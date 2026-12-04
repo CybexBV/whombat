@@ -95,6 +95,24 @@ export function houseMovingFixtureKind(option?: HouseMovingFixtureKind): HouseMo
   return 'off';
 }
 
+/** Where a browser keeps the fixture house's made-up history being on (`seeded`). */
+export const HOUSE_HISTORY_FIXTURE_KEY = 'whombat:fixture-house-history';
+
+/**
+ * The fixture house's made-up history and energy: explicit option, then `VITE_FIXTURE_HOUSE_HISTORY=seeded`, then
+ * `localStorage['whombat:fixture-house-history']`, else off (the reference comparisons keep a house with none).
+ */
+export function houseHistoryFixtureOn(option?: boolean): boolean {
+  if (option !== undefined) return option;
+  const env = (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_FIXTURE_HOUSE_HISTORY;
+  if (env === 'seeded') return true;
+  try {
+    return globalThis.localStorage?.getItem(HOUSE_HISTORY_FIXTURE_KEY) === 'seeded';
+  } catch {
+    return false;
+  }
+}
+
 export function createHouseFixtures(
   options: {
     kind?: HouseFixtureKind | undefined;
@@ -103,9 +121,13 @@ export function createHouseFixtures(
     moving?: HouseMovingFixtureKind | undefined;
     /** Who looks at House: the owner (Sam) or, in the members' world, a member (Anna). */
     viewer?: 'owner' | 'member' | undefined;
+    history?: boolean | undefined;
   } = {},
 ) {
-  const house = createHouseFixtureWorld({ kind: houseFixtureKind(options.kind) });
+  const house = createHouseFixtureWorld({
+    kind: houseFixtureKind(options.kind),
+    history: houseHistoryFixtureOn(options.history),
+  });
   // The household's members and the Home Assistant inventory, over Sam's house.
   const household = createHouseHouseholdFixtureWorld({ viewer: options.viewer }, (req) => house.handle(req));
   const native = createHouseNativeFixtureWorld(
@@ -115,7 +137,9 @@ export function createHouseFixtures(
     },
     (req) => household.handle(req),
   );
-  return createHouseMovingFixtureWorld({ kind: houseMovingFixtureKind(options.moving) }, (req) =>
+  const moving = createHouseMovingFixtureWorld({ kind: houseMovingFixtureKind(options.moving) }, (req) =>
     native.handle(req),
   );
+  // REST through moving and the house's own integrations; the session's own ops (room screens) straight to the house.
+  return { handle: moving.handle, session: house.session };
 }

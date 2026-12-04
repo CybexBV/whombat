@@ -618,6 +618,17 @@
   background: var(--sel);
 }
 
+/* A reading that opens its history is a button among the readings' rows: it keeps its line under the row before. */
+.ctl + .ctlRowBtn[data-house-history-row] {
+  border-top: 1px solid var(--line);
+}
+
+/* The arrow the phone draws after a reading that opens its history. */
+.rowArrow {
+  color: var(--mut);
+  flex: none;
+}
+
 .ctlTx small.why {
   color: var(--lit-ink);
 }
@@ -729,6 +740,11 @@
 .asknote:hover {
   border-color: var(--line2);
   color: var(--ink);
+}
+
+/* Energy follows the ask note at the end of Technical, once the house has recorded some. */
+.asknote + * {
+  margin-top: 16px;
 }
 
 .rlist {
@@ -848,6 +864,23 @@
   gap: 8px;
   align-items: center;
   margin-top: 8px;
+}
+
+/* A setting's number field under its row (HouseSettingRow): short, the unit and buttons beside it. */
+.settingForm {
+  margin-top: 0;
+  padding: 0 0 10px;
+  flex-wrap: wrap;
+}
+
+.settingInput {
+  width: 112px;
+  height: 34px;
+  font-family: var(--font-mono);
+}
+
+.ctlTx small.settingProblem {
+  color: var(--bad);
 }
 
 .fieldCol {
@@ -1237,4 +1270,24 @@
 
 .moveSourceRow .ctlTx {
   min-width: 180px;
+}
+
+/* Room screens' page in House settings: the six letters, and a field's own note or problem under it. */
+.lettersInput {
+  display: block;
+  width: 168px;
+  font-family: var(--font-mono);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+.fieldLabel small {
+  display: block;
+  margin-top: 4px;
+  font-size: 12.5px;
+  font-weight: 400;
+}
+
+.fieldLabel small.fieldProblem {
+  color: var(--bad);
 }

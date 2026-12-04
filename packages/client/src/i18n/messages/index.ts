@@ -19,12 +19,14 @@ import { HOST_OPTION_WORDS } from './hostOptions';
 import { HOUSE_WORDS } from './house';
 import { HOUSE_ALARM_WORDS } from './houseAlarm';
 import { HOUSE_APPLE_HOME_WORDS } from './houseAppleHome';
+import { HOUSE_CONTROLS_WORDS } from './houseControls';
 import { HOUSE_HA_AUTOMATIONS_WORDS } from './houseHaAutomations';
 import { HOUSE_INVENTORY_WORDS } from './houseInventory';
 import { HOUSE_MEMBERS_WORDS } from './houseMembers';
 import { HOUSE_MOVING_WORDS } from './houseMoving';
 import { HOUSE_NATIVE_WORDS } from './houseNative';
 import { HOUSE_PEOPLE_WORDS } from './housePeople';
+import { HOUSE_ROOM_SCREENS_WORDS } from './houseRoomScreens';
 import { HOUSE_SCENES_WORDS } from './houseScenes';
 import { HOUSE_SETUP_WORDS } from './houseSetup';
 import { ACCOUNTS_WORDS, MANAGED_STATUS_WORDS } from './managedStatus';
@@ -62,8 +64,10 @@ const AREAS = [
   GITHUB_SIGNIN_WORDS,
   HOST_OPTION_WORDS,
   HOUSE_ALARM_WORDS,
+  HOUSE_CONTROLS_WORDS,
   HOUSE_WORDS,
   HOUSE_NATIVE_WORDS,
+  HOUSE_ROOM_SCREENS_WORDS,
   HOUSE_SETUP_WORDS,
   HOUSE_MOVING_WORDS,
   VAULT_ROW_WORDS,

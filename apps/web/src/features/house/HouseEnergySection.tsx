@@ -14,7 +14,7 @@ import {
 } from '@whombat/client/house-history';
 import { useHouseEnergyInfinite } from '@whombat/client/house-history/react';
 import type { HouseEnergyPeriod } from '@whombat/core';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { TimeChart, type TimeSeries } from '../../components/charts';
 import { useWebI18n } from '../../i18n/provider';
 import styles from './HouseHistory.module.css';
@@ -25,6 +25,11 @@ export interface HouseEnergySectionProps {
   initialPeriod?: HouseEnergyPeriod;
   /** Optional initial anchor date (`YYYY-MM-DD`); defaults to today in the house timezone. */
   initialDate?: string;
+  /**
+   * Leaves the section out while the box has nothing to show (an older box, or no counters recorded yet), as Technical
+   * does; once it has shown figures it stays, so stepping to an empty period says so.
+   */
+  hideWhenEmpty?: boolean;
 }
 
 const PERIOD_KEY: Record<
@@ -40,7 +45,12 @@ const PERIOD_KEY: Record<
   year: 'houseEnergy.period.year',
 };
 
-export function HouseEnergySection({ burrow, initialPeriod = 'day', initialDate }: HouseEnergySectionProps) {
+export function HouseEnergySection({
+  burrow,
+  initialPeriod = 'day',
+  initialDate,
+  hideWhenEmpty = false,
+}: HouseEnergySectionProps) {
   const { t, locale } = useWebI18n();
   const [period, setPeriod] = useState<HouseEnergyPeriod>(initialPeriod);
   const [date, setDate] = useState<string | undefined>(initialDate);
@@ -153,6 +163,11 @@ export function HouseEnergySection({ burrow, initialPeriod = 'day', initialDate 
   }, [first, locale, t]);
 
   const hasAnyData = flowCards.length > 0 || devices.length > 0;
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    if (hasAnyData) setShown(true);
+  }, [hasAnyData]);
+  if (hideWhenEmpty && !shown && !hasAnyData) return null;
 
   return (
     <section className={styles.card} aria-label={t('houseEnergy.title')}>

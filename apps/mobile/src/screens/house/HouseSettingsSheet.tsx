@@ -17,6 +17,8 @@ import {
   useHouseSettings,
 } from '@whombat/client/house/react';
 import type { HouseHaAutomationTarget } from '@whombat/client/house-ha-automations/react';
+import { houseHistoryAvailable } from '@whombat/client/house-history';
+import { useHouseHistoryImports } from '@whombat/client/house-history/react';
 import { houseInventoryAvailable, houseInventoryWords } from '@whombat/client/house-inventory';
 import { houseMovingWords } from '@whombat/client/house-moving';
 import {
@@ -26,6 +28,7 @@ import {
 } from '@whombat/client/house-moving/react';
 import { houseNativeWords } from '@whombat/client/house-native';
 import { type BeginHouseSetup, useHouseNativeInstances } from '@whombat/client/house-native/react';
+import { houseRoomScreensWords } from '@whombat/client/house-room-screens';
 import { useBootstrap, useSessionProtocol } from '@whombat/client/react';
 import type { HouseTempUnit } from '@whombat/core';
 import type { HouseDevicesFilter, HouseSettingsResponse } from '@whombat/core/contracts';
@@ -64,6 +67,8 @@ import {
 import { HouseNativeAddSource, HouseNativeInstancePage } from './HouseNativeScreens';
 import { HouseSetupFlow } from './HouseNativeSetup';
 import { HouseMarkButtons, HousePlaceButtons } from './HousePlaceMark';
+import { HouseRoomScreenPage, HouseRoomScreensSection, type RoomScreenPage } from './HouseRoomScreens';
+import { HouseSourceHistoryRow } from './HouseSourceHistory';
 
 /** A page on top of the sub-view it was opened from: the house's own integrations, and moving from Home Assistant. */
 type NativeView =
@@ -94,6 +99,7 @@ type SettingsSubView =
   | 'member'
   | 'inventory'
   | 'appleHome'
+  | 'roomScreen'
   | 'remove'
   | HouseLaterSub;
 
@@ -140,6 +146,7 @@ export function HouseSettingsSheet({
   const appleHome = houseAppleHomeAvailable({ protocol, owner: true });
   const appleHomeBack: AppleHomeBack = useRef(null);
   const assistantName = useTheAgentHere()?.name ?? '';
+  const [roomScreenPage, setRoomScreenPage] = useState<RoomScreenPage>({ kind: 'add' });
   const [removeTyped, setRemoveTyped] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [native, setNative] = useState<readonly NativeView[]>([]);
@@ -193,6 +200,19 @@ export function HouseSettingsSheet({
   }, [visible, initialPage, initialSub]);
 
   const settings = settingsQuery.data;
+  const historyOn = houseHistoryAvailable(useSessionProtocol());
+  const hasHaSource = settings?.sources.some((src) => src.engine === 'homeassistant') ?? false;
+  const historyImports = useHouseHistoryImports(
+    visible && historyOn && hasHaSource ? burrow : null,
+    { limit: 20 },
+    {
+      // Follow a running import so the row counts up.
+      refetchInterval: (q) =>
+        q.state.data?.imports.some((job) => job.state === 'pending' || job.state === 'running')
+          ? 3_000
+          : false,
+    },
+  );
   const roomGroups = (settings?.groups ?? []).filter((g) => g.kind === 'rooms');
 
   const handleSaveError = (err: unknown) => {
@@ -354,6 +374,8 @@ export function HouseSettingsSheet({
           backHeader(houseAppleHomeWords(locale).title)
         ) : isHouseLaterSub(sub) ? (
           backHeader(houseLaterTitle(sub, locale))
+        ) : sub === 'roomScreen' ? (
+          backHeader(houseRoomScreensWords(locale).title)
         ) : (
           backHeader(t('house.settings.removeHouse'))
         )}
@@ -544,6 +566,9 @@ export function HouseSettingsSheet({
                           }}
                         />
                       ) : null}
+                      {src.engine === 'homeassistant' && historyImports.data ? (
+                        <HouseSourceHistoryRow sourceId={src.id} jobs={historyImports.data.imports} />
+                      ) : null}
                     </Fragment>
                   );
                 })}
@@ -680,6 +705,16 @@ export function HouseSettingsSheet({
                 }}
               />
             ) : null}
+
+            <HouseRoomScreensSection
+              burrow={burrow}
+              locale={locale}
+              onOpen={(page) => {
+                setErrorMsg(null);
+                setRoomScreenPage(page);
+                setSub('roomScreen');
+              }}
+            />
 
             <View style={{ gap: 6 }}>
               <HouseSectionLabel>{t('house.settings.thisHouse')}</HouseSectionLabel>
@@ -873,6 +908,17 @@ export function HouseSettingsSheet({
             burrow={burrow}
             rooms={settings.rooms}
             backRef={appleHomeBack}
+            onToast={onToast}
+          />
+        ) : null}
+
+        {settings && !nativeTop && sub === 'roomScreen' ? (
+          <HouseRoomScreenPage
+            burrow={burrow}
+            locale={locale}
+            page={roomScreenPage}
+            rooms={settings.rooms}
+            onDone={() => setSub('main')}
             onToast={onToast}
           />
         ) : null}

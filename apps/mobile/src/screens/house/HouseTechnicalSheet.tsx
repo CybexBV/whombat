@@ -1,4 +1,6 @@
 import { formatHouseName, formatHouseStatus } from '@whombat/client/house';
+import { houseHistoryAvailable } from '@whombat/client/house-history';
+import { useSessionProtocol } from '@whombat/client/react';
 import type { HouseTechnicalDevice, Principal } from '@whombat/core';
 import { useEffect, useState } from 'react';
 import { ScrollView, View } from 'react-native';
@@ -8,6 +10,7 @@ import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { Sheet } from '../../ui/sheet';
 import { Touchable } from '../../ui/Touchable';
+import { HouseEnergySection } from './HouseEnergySection';
 import { HouseSectionLabel } from './HouseIcons';
 import { HouseDeviceDetailView } from './HouseRoomSheet';
 
@@ -42,6 +45,7 @@ export function HouseTechnicalSheet({
   const { t } = useMobileT();
   const theme = useTheme();
   const [detailDeviceId, setDetailDeviceId] = useState<string | null>(null);
+  const historyOn = houseHistoryAvailable(useSessionProtocol());
 
   useEffect(() => {
     if (!visible) setDetailDeviceId(null);
@@ -122,6 +126,7 @@ export function HouseTechnicalSheet({
               </Text>
             </View>
           )}
+          {historyOn ? <HouseEnergySection burrow={burrow} hideWhenEmpty /> : null}
         </ScrollView>
       )}
     </Sheet>

@@ -17,17 +17,34 @@ import {
   type HouseDevicesFilter,
   type HouseDevicesPageResponse,
 } from '@whombat/core/contracts';
-import type { HouseActionResult, HouseDeviceDetail, HouseRoomDetail } from '@whombat/core/domain';
+import type {
+  HouseActionResult,
+  HouseDeviceDetail,
+  HouseRoomDetail,
+  ProjectedHouseCapability,
+} from '@whombat/core/domain';
+import { interpolate } from '@whombat/core/i18n';
 import { HOUSE_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CallInput, CommitResult, ResponseData } from '../http/types';
 import { HOUSE_READS, installHouseLiveMerge, invalidateHouseQueries } from '../query/house';
 import { endpointKey, queryKeys } from '../query/keys';
 import { useSessionProtocol, useWhombat } from '../react/context';
-import { type QueryHookOptions, queryHook } from '../react/queries';
+import { type QueryHookOptions, queryHook, useBootstrapSelect } from '../react/queries';
 import { HouseWatchReporter } from '../session/house-watch';
 import { rememberAlarmNotReporting } from './alarm-react';
-import { HOUSE_PENDING_DELAY_MS, houseSetupPreviewAvailable } from './index';
+import { formatHouseError } from './format';
+import { HOUSE_PENDING_DELAY_MS, houseAnswerLost, houseRefusal, houseSetupPreviewAvailable } from './index';
+import {
+  formatHouseSettingValue,
+  HOUSE_SETTING_TAKE_MS,
+  type HouseSetting,
+  houseControlsWords,
+  houseSetting,
+  houseSettingAction,
+  houseSettingMatches,
+  houseSettingWithValue,
+} from './setting';
 import { rememberHouseStatus } from './status';
 
 export * from './alarm-react';
@@ -636,4 +653,131 @@ export function useHouseTapState(delayMs = HOUSE_PENDING_DELAY_MS) {
   );
 
   return { entries, run, runOnce, busy, clear };
+}
+
+/** A setting's change on its way: sent and not answered yet, or answered and not on the device yet. */
+type SettingChange = { value: string | number; phase: 'sending' | 'waiting' };
+
+export interface HouseSettingChange {
+  /** The setting as the device has it now, or null when the capability isn't one. */
+  setting: HouseSetting | null;
+  /** What the row shows: the value sent while the device takes it, else the device's own. */
+  shown: HouseSetting | null;
+  /** “Setting to 55°C…” while the box hasn't answered. */
+  sendingLine: string | null;
+  /** Why the last change didn't happen: the box's refusal, a lost answer, or a device that didn't take it. */
+  problem: string | null;
+  setProblem: (problem: string | null) => void;
+  /** True from the send until the box answers; a second send meanwhile is dropped. */
+  sending: boolean;
+  send: (value: string | number) => Promise<void>;
+}
+
+/**
+ * Changes a device's setting (a choice or a number) the way the room sheet and More detail show it, on web and phone:
+ * “Setting to 55°C…” while the box hasn't answered; after it says done, the new value until the device's state has it;
+ * the device's real value and a plain line when it hasn't within `takeMs`; and the box's refusal, or that no answer
+ * came, in words.
+ */
+export function useHouseSettingChange(
+  burrow: string,
+  deviceId: string,
+  cap: ProjectedHouseCapability,
+  locale: string,
+  opts: { takeMs?: number } = {},
+): HouseSettingChange {
+  const { mutateAsync } = useHouseAct(burrow);
+  const takeMs = opts.takeMs ?? HOUSE_SETTING_TAKE_MS;
+  const [change, setChange] = useState<SettingChange | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const sendingNow = useRef(false);
+  const setting = houseSetting(cap);
+  const settingNow = useRef(setting);
+  settingNow.current = setting;
+
+  const taken = change?.phase === 'waiting' && setting !== null && houseSettingMatches(setting, change.value);
+  useEffect(() => {
+    if (taken) setChange(null);
+  }, [taken]);
+
+  // The device has `takeMs` to show the value the box sent; after that the row shows what it really is.
+  useEffect(() => {
+    if (change?.phase !== 'waiting') return;
+    const timer = setTimeout(() => {
+      const now = settingNow.current;
+      setChange(null);
+      if (now && houseSettingMatches(now, change.value)) return;
+      setProblem(
+        interpolate(houseControlsWords(locale).notTaken, {
+          value: now ? formatHouseSettingValue(houseSettingWithValue(now, change.value), locale) : '',
+        }),
+      );
+    }, takeMs);
+    return () => clearTimeout(timer);
+  }, [change, locale, takeMs]);
+
+  const send = useCallback(
+    async (value: string | number) => {
+      if (sendingNow.current) return;
+      sendingNow.current = true;
+      setProblem(null);
+      setChange({ value, phase: 'sending' });
+      try {
+        const res = await mutateAsync({
+          deviceId,
+          capabilityId: cap.id,
+          action: houseSettingAction(value),
+        });
+        if (res.outcome === 'done') {
+          setChange({ value, phase: 'waiting' });
+        } else {
+          setChange(null);
+          setProblem(
+            formatHouseError(
+              res.errorCode ?? (res.outcome === 'not_confirmed' ? 'not_confirmed' : 'failed'),
+              locale,
+            ),
+          );
+        }
+      } catch (err) {
+        setChange(null);
+        // A refusal says why; an answer that never came says so, since the device may have changed all the same.
+        const ref = houseAnswerLost(err) ? null : houseRefusal(err);
+        setProblem(
+          ref
+            ? formatHouseError(ref.code, locale, { reason: ref.reason })
+            : formatHouseError('not_confirmed', locale),
+        );
+      } finally {
+        sendingNow.current = false;
+      }
+    },
+    [mutateAsync, cap.id, deviceId, locale],
+  );
+
+  const shown = setting && change ? houseSettingWithValue(setting, change.value) : setting;
+  const sendingLine =
+    setting && change?.phase === 'sending'
+      ? interpolate(houseControlsWords(locale).settingTo, {
+          value: formatHouseSettingValue(houseSettingWithValue(setting, change.value), locale),
+        })
+      : null;
+  return {
+    setting,
+    shown,
+    sendingLine,
+    problem,
+    setProblem,
+    sending: change?.phase === 'sending',
+    send,
+  };
+}
+
+/**
+ * The house's time zone, its burrow's, which the box groups history and energy days in: charts label in it too, so a
+ * viewer abroad sees the house's own hours. The viewer's own only until the burrow has been read.
+ */
+export function useHouseTimeZone(burrow: string): string {
+  const zone = useBootstrapSelect(burrow, (b) => b.burrow.timeZone);
+  return zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
 }

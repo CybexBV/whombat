@@ -16,6 +16,8 @@ import {
   useHouseSettings,
 } from '@whombat/client/house/react';
 import type { HouseHaAutomationTarget } from '@whombat/client/house-ha-automations/react';
+import { houseHistoryAvailable } from '@whombat/client/house-history';
+import { useHouseHistoryImports } from '@whombat/client/house-history/react';
 import {
   formatInventoryRowLine,
   houseInventoryAvailable,
@@ -59,7 +61,9 @@ import {
 } from './HouseMovingScreens';
 import { HouseNativeAddSource, HouseNativeInstancePage, type NativeEscape } from './HouseNativeScreens';
 import { HouseMarkPick, HousePlaceSelect } from './HousePlaceMark';
+import { HouseRoomScreenPage, HouseRoomScreensSection, type RoomScreenPage } from './HouseRoomScreens';
 import { HouseSetupFlow } from './HouseSetupSteps';
+import { HouseSourceHistoryRow } from './HouseSourceHistory';
 import { useDialogFocus } from './useDialogFocus';
 
 type SettingsSubView =
@@ -75,6 +79,7 @@ type SettingsSubView =
   | 'member'
   | 'inventory'
   | 'appleHome'
+  | 'roomScreen'
   | HouseLaterSub;
 
 /** A page on top of the sub-view it was opened from: the house's own integrations, and moving from Home Assistant. */
@@ -133,6 +138,7 @@ export function HouseSettingsSheet({
   // What the open Apple Home page does with Back and Escape first (close its question).
   const appleHomeBack: AppleHomeBack = useRef(null);
   const assistantName = useTheAgent(burrow).words.name;
+  const [roomScreenPage, setRoomScreenPage] = useState<RoomScreenPage>({ kind: 'add' });
   const [native, setNative] = useState<readonly NativeView[]>(initialPage ? [initialPage] : []);
   const nativeTop = native[native.length - 1] ?? null;
   const pushNative = (view: NativeView) => setNative((stack) => [...stack, view]);
@@ -197,6 +203,19 @@ export function HouseSettingsSheet({
   }, [confirmRemove, sub, onClose, native.length, popNative]);
 
   const settings = settingsQuery.data;
+  const historyOn = houseHistoryAvailable(useSessionProtocol());
+  const hasHaSource = settings?.sources.some((src) => src.engine === 'homeassistant') ?? false;
+  const historyImports = useHouseHistoryImports(
+    historyOn && hasHaSource ? burrow : null,
+    { limit: 20 },
+    {
+      // Follow a running import so the row counts up.
+      refetchInterval: (q) =>
+        q.state.data?.imports.some((job) => job.state === 'pending' || job.state === 'running')
+          ? 3_000
+          : false,
+    },
+  );
   const roomGroups = (settings?.groups ?? []).filter((g) => g.kind === 'rooms');
 
   const handleSaveError = (err: unknown) => {
@@ -477,6 +496,9 @@ export function HouseSettingsSheet({
                         }}
                       />
                     ) : null}
+                    {src.engine === 'homeassistant' && historyImports.data ? (
+                      <HouseSourceHistoryRow sourceId={src.id} jobs={historyImports.data.imports} />
+                    ) : null}
                   </Fragment>
                 );
               })}
@@ -693,6 +715,16 @@ export function HouseSettingsSheet({
                 />
               ) : null}
 
+              <HouseRoomScreensSection
+                burrow={burrow}
+                locale={locale}
+                onOpen={(page) => {
+                  setErrorMsg(null);
+                  setRoomScreenPage(page);
+                  setSub('roomScreen');
+                }}
+              />
+
               <h3>{t('house.settings.thisHouse')}</h3>
               <div className={styles.ctl}>
                 <div className={styles.ctlTx}>
@@ -836,6 +868,15 @@ export function HouseSettingsSheet({
               backRef={inventoryBack}
               onToast={onToast}
               onPage={toTop}
+            />
+          ) : sub === 'roomScreen' ? (
+            <HouseRoomScreenPage
+              burrow={burrow}
+              locale={locale}
+              page={roomScreenPage}
+              rooms={settings.rooms}
+              onDone={() => setSub('main')}
+              onToast={onToast}
             />
           ) : (
             <PeopleMappingSubView

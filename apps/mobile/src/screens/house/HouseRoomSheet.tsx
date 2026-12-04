@@ -11,6 +11,7 @@ import {
   houseRefusal,
   houseRoomSheetEmpty,
   houseRoomSheetSections,
+  isHouseSetting,
 } from '@whombat/client/house';
 import {
   useHouseAct,
@@ -18,8 +19,14 @@ import {
   useHouseRoomWatch,
   useHouseSceneRunner,
   useHouseTapState,
+  useHouseTimeZone,
 } from '@whombat/client/house/react';
-import { useBootstrap } from '@whombat/client/react';
+import {
+  houseDeviceFromHomeAssistant,
+  houseHistoryAvailable,
+  houseReadingHasHistory,
+} from '@whombat/client/house-history';
+import { useBootstrap, useMyRole, useSessionProtocol } from '@whombat/client/react';
 import type { HouseWatchReporter } from '@whombat/client/session';
 import type { Principal, ProjectedHouseCapability, ProjectedHouseDevice } from '@whombat/core';
 import { Fragment, useEffect, useState } from 'react';
@@ -28,12 +35,14 @@ import { PrincipalAvatar, WhombatAvatar } from '../../avatars/Avatars';
 import { useI18n, useMobileT } from '../../i18n';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
-import { ChevronLeft, Minus, Plus } from '../../ui/icons';
+import { ChevronLeft, ChevronRight, Minus, Plus } from '../../ui/icons';
 import { Button } from '../../ui/primitives';
 import { Sheet } from '../../ui/sheet';
 import { Touchable } from '../../ui/Touchable';
+import { HouseCapabilityHistoryChart } from './HouseCapabilityHistoryChart';
 import { HouseSectionLabel, roomIconComponent } from './HouseIcons';
 import { HouseRoomScenes, HouseRoomStills } from './HouseLater';
+import { HouseSettingRow } from './HouseSettingRow';
 import { houseLightLine } from './lightLine';
 
 export function formatReadingValue(cap: ProjectedHouseCapability, locale: string): string {
@@ -55,6 +64,43 @@ export function formatReadingValue(cap: ProjectedHouseCapability, locale: string
   return formatHouseStatus({ kind: 'unavailable' }, locale);
 }
 
+/** The back button, title and line at the top of a device's page or one of its readings. */
+function HouseDetailHeader({ title, sub, onBack }: { title: string; sub: string; onBack: () => void }) {
+  const { t } = useMobileT();
+  const theme = useTheme();
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+      <Touchable
+        onPress={onBack}
+        feedback="wash"
+        ringRadius={10}
+        accessibilityRole="button"
+        accessibilityLabel={t('house.device.backToRoom')}
+        style={{
+          minWidth: 44,
+          minHeight: 44,
+          borderRadius: 10,
+          borderWidth: 1,
+          borderColor: theme.colors.line2,
+          backgroundColor: theme.colors.sf,
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <ChevronLeft size={20} color={theme.colors.ink} strokeWidth={1.9} />
+      </Touchable>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text size={19} weight={700} numberOfLines={1}>
+          {title}
+        </Text>
+        <Text size={13} color={theme.colors.mut} numberOfLines={1}>
+          {sub}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
 /** Paged readings list for a single device (room device or Technical device). */
 export function HouseDeviceDetailView({
   burrow,
@@ -70,42 +116,55 @@ export function HouseDeviceDetailView({
   const { t } = useMobileT();
   const theme = useTheme();
   const detail = useHouseDevicePages(burrow, deviceId);
+  const historyOn = houseHistoryAvailable(useSessionProtocol());
+  const owner = useMyRole(burrow).role === 'owner';
+  const houseZone = useHouseTimeZone(burrow);
+  const [readingId, setReadingId] = useState<string | null>(null);
   const name = detail.device
     ? formatHouseName(detail.device.name, detail.device.nameKey, detail.device.nameNumber, null, locale)
     : t('house.moreDetail');
+  const reading = readingId ? (detail.allReadings.find((c) => c.id === readingId) ?? null) : null;
+
+  if (reading && detail.device) {
+    const label = formatHouseName(reading.name, reading.nameKey, reading.nameNumber, reading.phase, locale);
+    return (
+      <ScrollView contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 24, gap: 12 }}>
+        <HouseDetailHeader title={label} sub={name} onBack={() => setReadingId(null)} />
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            paddingVertical: 11,
+          }}
+        >
+          <Text size={15} weight={600} style={{ flex: 1, minWidth: 0 }}>
+            {t('house.tech.now')}
+          </Text>
+          <Text mono size={14} color={theme.colors.mut}>
+            {formatReadingValue(reading, locale)}
+          </Text>
+        </View>
+        <HouseCapabilityHistoryChart
+          burrow={burrow}
+          deviceId={detail.device.id}
+          capabilityId={reading.id}
+          name={label}
+          timeZone={houseZone}
+          canImportFromHa={owner && houseDeviceFromHomeAssistant(detail.allReadings)}
+        />
+      </ScrollView>
+    );
+  }
 
   return (
     <ScrollView contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 24, gap: 12 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-        <Touchable
-          onPress={onBack}
-          feedback="wash"
-          ringRadius={10}
-          accessibilityRole="button"
-          accessibilityLabel={t('house.device.backToRoom')}
-          style={{
-            minWidth: 44,
-            minHeight: 44,
-            borderRadius: 10,
-            borderWidth: 1,
-            borderColor: theme.colors.line2,
-            backgroundColor: theme.colors.sf,
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        >
-          <ChevronLeft size={20} color={theme.colors.ink} strokeWidth={1.9} />
-        </Touchable>
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Text size={19} weight={700} numberOfLines={1}>
-            {name}
-          </Text>
-          <Text size={13} color={theme.colors.mut}>
-            {t('house.device.count', { count: detail.totalReadings })}
-          </Text>
-        </View>
-      </View>
-
+      <HouseDetailHeader
+        title={name}
+        sub={t('house.device.count', { count: detail.totalReadings })}
+        onBack={onBack}
+      />
       <HouseSectionLabel>{t('house.device.allReadings')}</HouseSectionLabel>
 
       {detail.isLoading ? (
@@ -114,29 +173,74 @@ export function HouseDeviceDetailView({
         </Text>
       ) : (
         <View>
-          {detail.allReadings.map((cap, idx) => (
-            <View
-              key={cap.id}
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 12,
-                paddingVertical: 11,
-                borderTopWidth: idx === 0 ? 0 : 1,
-                borderTopColor: theme.colors.line,
-              }}
-            >
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Text size={15} weight={600}>
-                  {formatHouseName(cap.name, cap.nameKey, cap.nameNumber, cap.phase, locale)}
+          {detail.allReadings.map((cap, idx) => {
+            const label = formatHouseName(cap.name, cap.nameKey, cap.nameNumber, cap.phase, locale);
+            // A setting (a choice or a number) changes here; everything else is a reading.
+            return detail.device && isHouseSetting(cap) ? (
+              <HouseSettingRow
+                key={cap.id}
+                burrow={burrow}
+                deviceId={detail.device.id}
+                cap={cap}
+                label={label}
+                locale={locale}
+                first={idx === 0}
+                disabled={detail.sourcesNotAnswering.length > 0}
+              />
+            ) : historyOn && houseReadingHasHistory(cap) ? (
+              // A reading with a history opens its page: the value now, then how it went.
+              <Touchable
+                key={cap.id}
+                onPress={() => setReadingId(cap.id)}
+                feedback="wash"
+                ringRadius={0}
+                accessibilityRole="button"
+                accessibilityLabel={`${label}, ${formatReadingValue(cap, locale)}`}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 12,
+                  minHeight: 44,
+                  paddingVertical: 11,
+                  borderTopWidth: idx === 0 ? 0 : 1,
+                  borderTopColor: theme.colors.line,
+                }}
+              >
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text size={15} weight={600}>
+                    {label}
+                  </Text>
+                </View>
+                <Text mono size={14} color={theme.colors.mut}>
+                  {formatReadingValue(cap, locale)}
+                </Text>
+                <ChevronRight size={16} color={theme.colors.mut} strokeWidth={1.9} />
+              </Touchable>
+            ) : (
+              <View
+                key={cap.id}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 12,
+                  paddingVertical: 11,
+                  borderTopWidth: idx === 0 ? 0 : 1,
+                  borderTopColor: theme.colors.line,
+                }}
+              >
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text size={15} weight={600}>
+                    {label}
+                  </Text>
+                </View>
+                <Text mono size={14} color={theme.colors.mut}>
+                  {formatReadingValue(cap, locale)}
                 </Text>
               </View>
-              <Text mono size={14} color={theme.colors.mut}>
-                {formatReadingValue(cap, locale)}
-              </Text>
-            </View>
-          ))}
+            );
+          })}
         </View>
       )}
 
@@ -636,6 +740,20 @@ export function HouseRoomSheet({
                       locale,
                     );
                     const canDo = !stale && cap.canAct && cap.available && !cap.state.stale;
+                    if (isHouseSetting(cap)) {
+                      return (
+                        <HouseSettingRow
+                          key={cap.id}
+                          burrow={burrow}
+                          deviceId={device.id}
+                          cap={cap}
+                          label={name}
+                          locale={locale}
+                          first={idx === 0}
+                          disabled={stale}
+                        />
+                      );
+                    }
                     return (
                       <View
                         key={cap.id}

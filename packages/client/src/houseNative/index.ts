@@ -28,7 +28,7 @@ import { interpolate } from '@whombat/core/i18n';
 import { formatBytes } from '@whombat/core/text';
 import { SESSION_MAX_DEADLINE_MS } from '@whombat/protocol';
 import { HOUSE_NATIVE_MINOR, type ProtocolVersion, protocolAtLeast } from '@whombat/protocol/session';
-import { houseRefusal } from '../house/index';
+import { houseErrorWords, houseRefusal } from '../house/index';
 import type { WhombatClient } from '../http/client';
 import { clientTree } from '../i18n/catalog';
 import { HOUSE_NATIVE_WORDS } from '../i18n/messages/houseNative';
@@ -571,7 +571,8 @@ function refusalLine(code: string | null | undefined, locale?: string | null): s
     case 'upload_busy':
       return w.setup.fileBusy;
     default:
-      return null;
+      // Any other House refusal says what happened in its own words rather than a plain “didn’t work”.
+      return houseErrorWords(code, locale);
   }
 }
 

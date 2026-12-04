@@ -1,5 +1,7 @@
 import { WhombatAvatar } from '@whombat/avatars/react';
 import { formatHouseName, formatHouseStatus } from '@whombat/client/house';
+import { houseHistoryAvailable } from '@whombat/client/house-history';
+import { useSessionProtocol } from '@whombat/client/react';
 import type { HouseTechnicalDevice, Principal } from '@whombat/core';
 import { useEffect, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
@@ -7,6 +9,7 @@ import { useWebI18n } from '../../i18n/provider';
 import { AppLink } from '../files/AppLink';
 import { PrincipalAvatar } from '../messaging/PrincipalAvatar';
 import styles from './House.module.css';
+import { HouseEnergySection } from './HouseEnergySection';
 import { CloseGlyph } from './HouseIcons';
 import { HouseDeviceDetailView } from './HouseRoomSheet';
 import { useDialogFocus } from './useDialogFocus';
@@ -37,6 +40,7 @@ export function HouseTechnicalSheet({
 }: HouseTechnicalSheetProps) {
   const { t, tag: locale } = useWebI18n();
   const [detailDeviceId, setDetailDeviceId] = useState<string | null>(null);
+  const historyOn = houseHistoryAvailable(useSessionProtocol());
   const sheetRef = useRef<HTMLDivElement>(null);
   useDialogFocus(true, sheetRef);
 
@@ -125,6 +129,7 @@ export function HouseTechnicalSheet({
                   <span>{t('house.technicalAsk', { name: assistantName })}</span>
                 </AppLink>
               )}
+              {historyOn ? <HouseEnergySection burrow={burrow} hideWhenEmpty /> : null}
             </div>
           </>
         )}

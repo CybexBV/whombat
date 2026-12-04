@@ -22,6 +22,7 @@ import {
 } from '@whombat/core';
 import { interpolate, resolveLanguage } from '@whombat/core/i18n';
 import { HOUSE_HA_AUTOMATIONS_MINOR, type ProtocolVersion, protocolAtLeast } from '@whombat/protocol/session';
+import { houseErrorWords } from '../house/format';
 import { houseInventoryRefusal } from '../house-inventory/index';
 import { clientTree } from '../i18n/catalog';
 import { HOUSE_HA_AUTOMATIONS_WORDS } from '../i18n/messages/houseHaAutomations';
@@ -385,7 +386,8 @@ export function houseHaAutomationsText(locale?: string | null) {
     /** A refused op in words (`failed` when the server sent no known code). */
     refusalText: (err: unknown) => {
       const code = houseHaAutomationsRefusal(err);
-      return code && code in w.errors ? w.errors[code as keyof typeof w.errors] : w.errors.failed;
+      if (code && code in w.errors) return w.errors[code as keyof typeof w.errors];
+      return houseErrorWords(code, lang) ?? w.errors.failed;
     },
     describeSummary: (summary: HouseHaPlainSummary): HouseHaSummaryText => {
       const stepLines = summary.steps.map((s) => ({ text: stepText(w, lang, s), depth: s.depth ?? 0 }));

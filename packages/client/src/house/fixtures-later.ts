@@ -36,6 +36,8 @@ import { api, matchPath } from '@whombat/core/contracts';
 /** The seeded world this wraps (`createHouseFixtureWorld({ kind: 'seeded' })`). */
 export interface HouseFixtureBase {
   handle(req: Request): Promise<Response | null>;
+  /** The house's own session ops the REST world doesn't serve (room screens); null for any other op. */
+  session(op: string, input: unknown): { status: number; body: unknown } | null;
   setHaAnswering(next: boolean): void;
   exists(): boolean;
 }
@@ -912,5 +914,5 @@ export function withHouseLaterFixtures(base: HouseFixtureBase): HouseFixtureBase
     };
   }
 
-  return { handle, setHaAnswering: base.setHaAnswering, exists: base.exists };
+  return { handle, session: base.session, setHaAnswering: base.setHaAnswering, exists: base.exists };
 }

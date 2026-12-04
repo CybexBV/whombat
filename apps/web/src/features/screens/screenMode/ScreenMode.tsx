@@ -16,6 +16,7 @@ import {
   type ScreenState,
 } from '@whombat/client/desk';
 import { useDeskClock } from '@whombat/client/desk/react';
+import type { RoomScreenController } from '@whombat/client/session';
 import { formatClock } from '@whombat/core/text';
 import { ChipIcon, Screen, ScreenChip } from '@whombat/screen/react';
 import { Lock, LockOpen, Maximize, Minimize } from 'lucide-react';
@@ -34,12 +35,15 @@ import {
   screenRemoved,
   SCREEN_MODE_TEXT as T,
 } from './model';
+import { RoomScreenView } from './RoomScreen';
 import m from './ScreenMode.module.css';
 
-/** What this device keeps about being a screen, per Whombat: its screen's id and name. */
+/** What this device keeps about being a screen, per Whombat: its screen's id and name, and whether it shows a room. */
 export interface ScreenRecord {
   id: string;
   name: string;
+  /** Added as a House room screen: it shows one room, never a person's desk. Absent: a desk screen. */
+  kind?: 'desk' | 'room';
 }
 
 /** How the screen page reaches its Whombat: the six letters' session, then the screen's own. */
@@ -48,6 +52,8 @@ export interface ScreenModeDeps {
   enrol(): { api: DisplayEnrolApi; close(): void };
   /** The screen's session, once it's a screen. */
   screen(): { api: ScreenApi; close(): void };
+  /** The room screen's session and its room, once it was added as a House room screen. */
+  roomScreen?(): { controller: RoomScreenController; close(): void };
   load(): ScreenRecord | null;
   save(record: ScreenRecord | null): void;
   /** “iPad · Safari”: how it shows in Settings → Screens. */
@@ -72,14 +78,31 @@ export function ScreenModePage({ deps }: { deps: ScreenModeDeps }) {
         }}
       />
     );
+  const onRemoved = () => {
+    deps.save(null);
+    setRecord(null);
+    deps.onRemoved?.();
+  };
+  if (record.kind === 'room' && deps.roomScreen) return <LiveRoomScreen deps={deps} onRemoved={onRemoved} />;
+  return <LiveScreen deps={deps} onRemoved={onRemoved} />;
+}
+
+/** A House room screen: its own session and the room's controller, for as long as it shows. */
+function LiveRoomScreen({ deps, onRemoved }: { deps: ScreenModeDeps; onRemoved: () => void }) {
+  const [room, setRoom] = useState<{ controller: RoomScreenController; close(): void } | null>(null);
+  useWakeLock();
+  useEffect(() => {
+    const opened = deps.roomScreen?.() ?? null;
+    setRoom(opened);
+    return () => opened?.close();
+  }, [deps]);
+  if (!room) return <div data-theme="dark" className={m.screenPage} data-screen-mode="room" />;
   return (
-    <LiveScreen
-      deps={deps}
-      onRemoved={() => {
-        deps.save(null);
-        setRecord(null);
-        deps.onRemoved?.();
-      }}
+    <RoomScreenView
+      controller={room.controller}
+      chips={<FullscreenChip />}
+      timeZone={deps.timeZone}
+      onRemoved={onRemoved}
     />
   );
 }
@@ -105,7 +128,8 @@ function Letters({ deps, onAdded }: { deps: ScreenModeDeps; onAdded: (record: Sc
         try {
           const s = await api.status(requestId);
           if (!live) return;
-          if (s.state === 'added' && s.screen) return added.current({ id: s.screen.id, name: s.screen.name });
+          if (s.state === 'added' && s.screen)
+            return added.current({ id: s.screen.id, name: s.screen.name, kind: s.screen.kind ?? 'desk' });
           if (s.state === 'expired') return setState('expired');
           poll(requestId);
         } catch {

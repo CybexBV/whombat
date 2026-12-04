@@ -18,6 +18,8 @@
  *   and compare unmasked; the tile's name also on its own, as one word is too little for the page's budget.
  * - House settings: what Home Assistant has (the inventory's row under its source) and Apple Home came after the
  *   reference, so the reference gets the same rows in its own markup (`addLaterSettingsRows`).
+ * - House settings: the Room screens section sits where the reference, drawn before room screens, has This house's
+ *   head; its few changed pixels stay well inside the sheet's budget, so it compares unmasked.
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';

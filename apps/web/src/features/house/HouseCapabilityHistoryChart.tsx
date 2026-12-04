@@ -6,6 +6,7 @@
  */
 import {
   buildCapabilityChartModel,
+  formatHistoryCount,
   formatHistoryTick,
   formatHistoryValue,
   HOUSE_HISTORY_RANGE_OPTIONS,
@@ -40,7 +41,7 @@ export interface HouseCapabilityHistoryChartProps {
 
 type PresetRange = Exclude<HouseHistoryRange, 'custom'>;
 
-const STOP_KEY = {
+export const HOUSE_HISTORY_STOP_KEY = {
   source_unavailable: 'houseHistory.importUnavailable',
   access_denied: 'houseHistory.importDenied',
   nothing_to_import: 'houseHistory.importNothing',
@@ -80,6 +81,20 @@ export function HouseCapabilityHistoryChart({
     requestError: importMutation.error,
   });
   const importing = importMutation.isPending || imported.status.kind === 'running';
+  const status = imported.status;
+  const importedHours = (n: number) =>
+    tp('houseHistory.importDone', n, { count: formatHistoryCount(n, locale) });
+  const importLine =
+    status.kind === 'done'
+      ? importedHours(status.importedHours)
+      : status.kind === 'partial'
+        ? `${importedHours(status.importedHours)} · ${tp('houseHistory.importMissed', status.missedSensors)}`
+        : status.kind === 'upToDate'
+          ? t('houseHistory.importUpToDate')
+          : status.kind === 'failed'
+            ? t(status.reason ? HOUSE_HISTORY_STOP_KEY[status.reason] : 'houseHistory.importFailed')
+            : null;
+  const importFailed = status.kind === 'failed';
 
   const model = useMemo(
     () => (data ? buildCapabilityChartModel(data, locale, timeZone) : null),
@@ -201,15 +216,8 @@ export function HouseCapabilityHistoryChart({
           >
             {importing ? t('houseHistory.importing') : t('houseHistory.importButton')}
           </button>
-          <span
-            role="status"
-            className={imported.status.kind === 'failed' ? styles.error : styles.importNote}
-          >
-            {imported.status.kind === 'done'
-              ? tp('houseHistory.importDone', imported.status.importedHours)
-              : imported.status.kind === 'failed'
-                ? t(imported.status.reason ? STOP_KEY[imported.status.reason] : 'houseHistory.importFailed')
-                : null}
+          <span role="status" className={importFailed ? styles.error : styles.importNote}>
+            {importLine}
           </span>
         </div>
       ) : null}
