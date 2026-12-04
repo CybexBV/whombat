@@ -128,7 +128,7 @@ export const AUTOMATIONS = splitPairs({
   ],
   'automations.house.haBackOn.unknown': [
     '“{name}” is on again in Home Assistant and I can’t tell who turned it on, so I left it on. It runs twice now: switch one of them off.',
-    '“{name}” staat weer aan in Home Assistant en ik kan niet zien wie dat deed, dus ik heb hem aan gelaten. Hij draait nu twee keer: zet er één uit.',
+    '“{name}” staat weer aan in Home Assistant en ik kan niet zien wie dat deed, dus ik heb hem aangelaten. Hij draait nu twee keer: zet er één uit.',
   ],
   'automations.house.haBackOn.personMany': [
     'Someone turned {count} of your brought-over automations back on in Home Assistant, so they run twice now: there and in Whombat. Switch one of each off: {names}.',
@@ -151,6 +151,7 @@ export const AUTOMATIONS = splitPairs({
     '{count} van je overgezette automatiseringen draaien nu nergens: ik zette ze in Home Assistant uit net toen die van Whombat werden uitgezet. Zet er van elk één weer aan: {names}.',
   ],
   'automations.house.haBackOn.andMore': ['{names} and {count} more', '{names} en nog {count}'],
+  'automations.house.haBackOn.andLast': ['{names} and {last}', '{names} en {last}'],
   'automations.house.askAgent': ['Over to you, from “{name}”.', 'Aan jou, van “{name}”.'],
   'automations.house.approvalAction': ['continue “{name}”', 'verdergaan met “{name}”'],
   'automations.house.approvalExplainer': [

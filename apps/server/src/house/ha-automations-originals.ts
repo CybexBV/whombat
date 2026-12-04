@@ -206,12 +206,15 @@ export type OriginalStep =
   /** A person turned it on there, nobody can tell who did, or it keeps coming back: both run, and the owner hears. */
   | { kind: 'runs_twice'; why: RunsTwiceWhy };
 
-/** What decides an original seen on: who turned it on, and whether Home Assistant had just started. */
+/** What decides an original seen on: who turned it on; and, for the words only, whether Home Assistant had just started. */
 export interface OriginalSeenFacts {
   on: boolean;
   fresh: boolean;
   by: TurnedOnBy;
-  /** Home Assistant's own start made the change (its logbook says it started then). */
+  /**
+   * The state came with Home Assistant's start: the logbook has no line for the change and says it started then. Only
+   * the words use it (“after a restart”); it never decides who turned it on.
+   */
   started: boolean;
 }
 
@@ -264,18 +267,21 @@ export function startedAround(starts: readonly number[], changedAtMs: number | n
   return starts.some((at) => at >= changedAtMs - START_BEFORE_MS && at <= changedAtMs + START_AFTER_MS);
 }
 
+/** What the logbook says about one change: who made it, that it has no line for it, or nothing (not read). */
+export type InLogbook = 'person' | 'nobody' | 'no_line' | null;
+
 /**
  * Who turned `entityId` on at `changedAtMs`, by the logbook's line for that change: its `context_user_id` is a person,
- * a line without one is nobody's. Null when the logbook has no such line: Home Assistant leaves out a state an entity
- * gets as it starts or is reloaded.
+ * a line without one is nobody's. `no_line` when the logbook has none: Home Assistant leaves out a state an entity gets
+ * as it starts or is reloaded. Null when the lines weren't read, or the change's time isn't known.
  */
 export function turnedOnByInLogbook(
-  lines: readonly unknown[],
+  lines: readonly unknown[] | null,
   entityId: string,
   changedAtMs: number | null,
-): 'person' | 'nobody' | null {
-  if (changedAtMs === null) return null;
-  let found: 'person' | 'nobody' | null = null;
+): InLogbook {
+  if (lines === null || changedAtMs === null) return null;
+  let found: InLogbook = 'no_line';
   for (const raw of lines) {
     const line = rec(raw);
     if (typeof line.entity_id !== 'string' || line.entity_id.toLowerCase() !== entityId.toLowerCase())
@@ -290,18 +296,22 @@ export function turnedOnByInLogbook(
 }
 
 /**
- * Who turned an original on, from what the event said and, when it couldn't say (a fresh look after the automation ran),
- * what the logbook says. A change Home Assistant's own start made is nobody's; anything still unclear stays unknown,
- * never “by itself”.
+ * Who turned an original on, judged by the change itself; Home Assistant's start decides nothing. A user in the change's
+ * own context is a person, and a live change without one is nobody's. On a fresh look the change happened while Whombat
+ * wasn't watching, so the logbook's line for it decides: its user, or nobody. With no line, the state came as Home
+ * Assistant started or reloaded, which turns an automation on only with `initial_state: true` (`turnsBackOn`); any other
+ * was on before, so someone turned it on. Anything unclear (the logbook unread) stays unknown, never “by itself”.
  */
 export function turnedOnBy(
-  seen: Pick<HaOriginalSeen, 'userId' | 'userKnown'>,
-  inLogbook: 'person' | 'nobody' | null,
-  started: boolean,
+  seen: Pick<HaOriginalSeen, 'fresh' | 'userId' | 'userKnown'>,
+  inLogbook: InLogbook,
+  turnsBackOn: boolean,
 ): TurnedOnBy {
-  if (seen.userKnown) return seen.userId !== null ? 'person' : 'nobody';
-  if (inLogbook) return inLogbook;
-  return started ? 'nobody' : 'unknown';
+  if (seen.userKnown && seen.userId !== null) return 'person';
+  if (!seen.fresh) return 'nobody';
+  if (inLogbook === 'person' || inLogbook === 'nobody') return inLogbook;
+  if (inLogbook === 'no_line') return turnsBackOn ? 'nobody' : 'unknown';
+  return 'unknown';
 }
 
 /* What the owner is told ---------------------------------------------------------------------------------------- */

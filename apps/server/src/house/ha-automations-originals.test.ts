@@ -136,23 +136,47 @@ describe('who turned it on, by Home Assistant’s logbook', () => {
     expect(startedAround([T0 + 30_000], null)).toBe(false);
   });
 
-  it('reads the user of the change’s own line, and nothing from a line far off', () => {
+  it('reads the user of the change’s own line, and says when it has none', () => {
     expect(turnedOnByInLogbook([byPerson], HALL, T0)).toBe('person');
     expect(turnedOnByInLogbook([byNobody], HALL, T0)).toBe('nobody');
-    expect(turnedOnByInLogbook([{ ...byPerson, when: T0 / 1000 + 60 }], HALL, T0)).toBeNull();
-    expect(turnedOnByInLogbook([{ ...byPerson, state: 'off' }], HALL, T0)).toBeNull();
-    expect(turnedOnByInLogbook([started], HALL, T0)).toBeNull();
+    expect(turnedOnByInLogbook([{ ...byPerson, when: T0 / 1000 + 60 }], HALL, T0)).toBe('no_line');
+    expect(turnedOnByInLogbook([{ ...byPerson, state: 'off' }], HALL, T0)).toBe('no_line');
+    expect(turnedOnByInLogbook([started], HALL, T0)).toBe('no_line');
+    // Not read (Home Assistant didn't answer), or no time to look at: nothing is known.
+    expect(turnedOnByInLogbook(null, HALL, T0)).toBeNull();
+    expect(turnedOnByInLogbook([byPerson], HALL, null)).toBeNull();
   });
 
-  it('never guesses “by itself”: what stays unclear is unknown', () => {
-    const unclear = { userId: null, userKnown: false };
-    expect(turnedOnBy(unclear, 'person', false)).toBe('person');
-    expect(turnedOnBy(unclear, 'nobody', false)).toBe('nobody');
-    // Home Assistant leaves the state an automation gets as it starts out of its logbook: its start says it.
-    expect(turnedOnBy(unclear, null, true)).toBe('nobody');
-    expect(turnedOnBy(unclear, null, false)).toBe('unknown');
-    expect(turnedOnBy({ userId: 'usr_1', userKnown: true }, null, true)).toBe('person');
-    expect(turnedOnBy({ userId: null, userKnown: true }, 'person', false)).toBe('nobody');
+  it('decides by the change itself, and never guesses “by itself”', () => {
+    const fresh = { fresh: true, userId: null, userKnown: false };
+    expect(turnedOnBy(fresh, 'person', false)).toBe('person');
+    expect(turnedOnBy(fresh, 'nobody', false)).toBe('nobody');
+    // No line: the state came as Home Assistant started, which turns one on only with `initial_state: true`.
+    expect(turnedOnBy(fresh, 'no_line', true)).toBe('nobody');
+    expect(turnedOnBy(fresh, 'no_line', false)).toBe('unknown');
+    expect(turnedOnBy(fresh, null, true)).toBe('unknown');
+    expect(turnedOnBy({ ...fresh, userId: 'usr_1', userKnown: true }, null, true)).toBe('person');
+    // A live change's own context says it.
+    expect(turnedOnBy({ fresh: false, userId: null, userKnown: true }, null, false)).toBe('nobody');
+    expect(turnedOnBy({ fresh: false, userId: 'usr_1', userKnown: true }, null, false)).toBe('person');
+  });
+
+  it('keeps a person’s turn-on that a restart hid on: no initial_state, so it runs twice', () => {
+    // Whombat was away; a person turned it on (their line is a minute earlier), then Home Assistant restarted and
+    // gave it its state again with a bare context of its own.
+    const states = new Map<string, HaOriginalLive>();
+    const [seen] = applyHaOriginalsEvent(states, {
+      a: { [HALL]: { s: 'on', a: {}, c: 'ctx_start', lc: T0 / 1000 } },
+    });
+    expect(seen).toMatchObject({ fresh: true, userId: null, userKnown: true });
+    const lines = [{ ...byPerson, when: T0 / 1000 - 60 }, started];
+    const inLogbook = turnedOnByInLogbook(lines, HALL, seen?.changedAtMs ?? null);
+    const by = turnedOnBy(seen ?? { fresh: true, userId: null, userKnown: true }, inLogbook, false);
+    expect(by).toBe('unknown');
+    expect(originalStep(switchedOff(), live({ fresh: true, by, started: true }), T0, null)).toEqual({
+      kind: 'runs_twice',
+      why: 'unknown',
+    });
   });
 });
 
@@ -284,5 +308,10 @@ describe('what one check tells the owner', () => {
     ]);
     expect(nl).toContain('“Example 1” en “Example 2”');
     expect(nl).toContain('2');
+
+    // One list style: no comma before “and”, whether all are named or some are counted.
+    const three = originalsNoticeText('en-US', 'switched_back', [item(1), item(2), item(3)]);
+    expect(three).toContain('“Example 1”, “Example 2” and “Example 3”');
+    expect(many).toContain('“Example 5” and 13 more');
   });
 });

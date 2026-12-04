@@ -189,9 +189,9 @@ export class HaOriginalsWatch {
   }
 
   /**
-   * Who turned each one on, and whether Home Assistant had just started. A live change's context says who; a fresh look
-   * that would change something asks Home Assistant's logbook whether it started then (the words say “after a restart”
-   * only then) and, when the context belongs to a later run, who made the change.
+   * Who turned each one on. A live change's context says who. A fresh look that would change something reads Home
+   * Assistant's logbook for the line of each change it can't place by its context (`turnedOnBy`), and, for the words
+   * only, whether Home Assistant started around it.
    */
   async #facts(
     src: Source,
@@ -206,37 +206,40 @@ export class HaOriginalsWatch {
       out.set(row.id, { on: seen.on, fresh: seen.fresh, by: turnedOnBy(seen, null, false), started: false });
       if (seen.fresh && originalBackOn(row, seen)) deciding.push({ row, seen });
     }
-    const times = deciding.flatMap((d) => (d.seen.changedAtMs !== null ? [d.seen.changedAtMs] : []));
     if (deciding.length === 0) return out;
-    // One read around the earliest change: Home Assistant's start, and the lines of the changes near it.
+    // One read around the earliest change: the lines of the changes near it, and Home Assistant's start. A filtered
+    // read leaves the start out, so a change further on gets a small read of its own and neutral words.
+    const times = deciding.flatMap((d) => (d.seen.changedAtMs !== null ? [d.seen.changedAtMs] : []));
     const from = times.length > 0 ? Math.min(...times) - START_BEFORE_MS : null;
     const to = from !== null ? from + START_BEFORE_MS + START_AFTER_MS : null;
     const around =
       from !== null && to !== null
-        ? ((await this.#logbook(src, { start_time: iso(from), end_time: iso(to) })) ?? [])
-        : [];
-    const starts = haStartsIn(around);
+        ? await this.#logbook(src, { start_time: iso(from), end_time: iso(to) })
+        : null;
+    const starts = haStartsIn(around ?? []);
     for (const { row, seen } of deciding) {
       const at = seen.changedAtMs;
-      const started = startedAround(starts, at);
-      let lines: unknown[] = around;
-      // A change the first read doesn't reach gets a small read of its own.
+      const placed = seen.userKnown && seen.userId !== null;
+      let lines = around;
       if (
-        !seen.userKnown &&
+        !placed &&
         at !== null &&
-        from !== null &&
-        to !== null &&
-        (at - LOGBOOK_CHANGE_PAD_MS < from || at + LOGBOOK_CHANGE_PAD_MS > to)
+        (from === null || to === null || at - LOGBOOK_CHANGE_PAD_MS < from || at + LOGBOOK_CHANGE_PAD_MS > to)
       ) {
-        lines =
-          (await this.#logbook(src, {
-            start_time: iso(at - LOGBOOK_CHANGE_PAD_MS),
-            end_time: iso(at + LOGBOOK_CHANGE_PAD_MS),
-            entity_ids: [seen.entityId],
-          })) ?? [];
+        lines = await this.#logbook(src, {
+          start_time: iso(at - LOGBOOK_CHANGE_PAD_MS),
+          end_time: iso(at + LOGBOOK_CHANGE_PAD_MS),
+          entity_ids: [seen.entityId],
+        });
       }
-      const inLogbook = seen.userKnown ? null : turnedOnByInLogbook(lines, seen.entityId, at);
-      out.set(row.id, { on: seen.on, fresh: true, by: turnedOnBy(seen, inLogbook, started), started });
+      const inLogbook = placed ? null : turnedOnByInLogbook(lines, seen.entityId, at);
+      const turnsBackOn = row.changes.some((c) => c.code === 'ha_turns_it_back_on');
+      out.set(row.id, {
+        on: seen.on,
+        fresh: true,
+        by: turnedOnBy(seen, inLogbook, turnsBackOn),
+        started: inLogbook === 'no_line' && startedAround(starts, at),
+      });
     }
     return out;
   }

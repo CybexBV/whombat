@@ -63,6 +63,7 @@ async function startFakeHa() {
   const logbookReads: Record<string, unknown>[] = [];
   let turnOffFails = false;
   let beforeTurnOff: ((entityId: string) => Promise<void>) | null = null;
+  let onLogbookRead: (() => Promise<void>) | null = null;
   let n = 0;
 
   const send = (ws: WebSocket, msg: unknown) => {
@@ -115,6 +116,7 @@ async function startFakeHa() {
         }
         case 'logbook/get_events': {
           logbookReads.push(msg);
+          await onLogbookRead?.();
           const from = Date.parse(String(msg.start_time)) / 1000;
           const to = Date.parse(String(msg.end_time)) / 1000;
           const only = msg.entity_ids as string[] | undefined;
@@ -162,6 +164,16 @@ async function startFakeHa() {
     },
     setBeforeTurnOff(fn: ((entityId: string) => Promise<void>) | null) {
       beforeTurnOff = fn;
+    },
+    /** Runs while Whombat reads the logbook: after it decided, before it switches anything off. */
+    setOnLogbookRead(fn: (() => Promise<void>) | null) {
+      onLogbookRead = fn;
+    },
+    /** A person turns one on while Whombat is away: no event reaches Whombat, the logbook keeps the line. */
+    turnedOnUnseen(entityId: string, userId: string) {
+      const at = haNow();
+      states.set(entityId, { s: 'on', c: { id: `ctx_${++n}`, user_id: userId }, lc: at });
+      logbook.push({ when: at, entity_id: entityId, state: 'on', context_user_id: userId });
     },
     /**
      * Home Assistant restarts: every socket drops, and it comes back with `on` set for these, by nobody, and says it
@@ -292,7 +304,7 @@ const AUTOS = {
     backOnAtRestart: true,
     on: true,
   },
-  study: { entity: 'automation.example_study_fan', name: 'Study fan', backOnAtRestart: false, on: true },
+  study: { entity: 'automation.example_study_fan', name: 'Study fan', backOnAtRestart: true, on: true },
   attic: {
     entity: 'automation.example_attic_heater',
     name: 'Attic heater',
@@ -300,6 +312,21 @@ const AUTOS = {
     on: true,
   },
   shed: { entity: 'automation.example_shed_light', name: 'Shed light', backOnAtRestart: false, on: true },
+  kitchen: {
+    entity: 'automation.example_kitchen_light',
+    name: 'Kitchen light',
+    backOnAtRestart: false,
+    on: true,
+  },
+  pool: { entity: 'automation.example_pool_pump', name: 'Pool pump', backOnAtRestart: false, on: true },
+  bath: { entity: 'automation.example_bath_fan', name: 'Bath fan', backOnAtRestart: false, on: true },
+  loft: { entity: 'automation.example_loft_lamp', name: 'Loft lamp', backOnAtRestart: false, on: true },
+  office: {
+    entity: 'automation.example_office_heater',
+    name: 'Office heater',
+    backOnAtRestart: false,
+    on: true,
+  },
   cellar: {
     entity: 'automation.example_cellar_pump',
     name: 'Cellar pump',
@@ -611,6 +638,25 @@ describe('Home Assistant turns a brought-over automation’s original back on', 
       expect(await newNotices(kind)).toEqual([]);
   });
 
+  it('names only the new one when a later check the same day finds a named one again', async () => {
+    fakeHa.change(AUTOS.kitchen.entity, 'on', null);
+    await switchedNow('kitchen');
+    const [first] = await newNotices('switched_back');
+    expect(first?.text).toContain('“Kitchen light”');
+
+    // Later the same day one burst brings the kitchen light back with the pool pump: both are switched off again, and
+    // the one message names only the pool pump.
+    w.advance(11 * 60_000);
+    fakeHa.change(AUTOS.kitchen.entity, 'on', null);
+    fakeHa.change(AUTOS.pool.entity, 'on', null);
+    await switchedNow('kitchen');
+    await switchedNow('pool');
+    const [next, ...more] = await newNotices('switched_back');
+    expect(more).toEqual([]);
+    expect(next?.text).toContain('“Pool pump”');
+    expect(next?.text).not.toContain('Kitchen light');
+  });
+
   it('tells what one restart brought back in one message, and a second restart three minutes later is no loop', async () => {
     w.advance(11 * 60_000);
     const before = fakeHa.turnOffs.length;
@@ -674,6 +720,53 @@ describe('Home Assistant turns a brought-over automation’s original back on', 
     expect(fakeHa.turnOffs).toHaveLength(before);
     const [twice] = await newNotices('runs_twice');
     expect(twice?.text).toContain('“Shed light”');
+  });
+
+  it('switches off one that ran since when the logbook’s line has no user and Home Assistant didn’t start', async () => {
+    w.advance(60_000);
+    const before = fakeHa.turnOffs.length;
+    fakeHa.dropWhile([{ entityId: AUTOS.bath.entity, userId: null, ranSince: true }]);
+    await switchedNow('bath');
+    expect(fakeHa.turnOffs.slice(before)).toEqual([AUTOS.bath.entity]);
+    const [told] = await newNotices('switched_back');
+    expect(told?.text).toContain('“Bath fan”');
+    expect(told?.text).not.toContain('restart');
+  });
+
+  it('keeps a person’s turn-on that a restart hid on: without initial_state it runs twice', async () => {
+    w.advance(60_000);
+    const before = fakeHa.turnOffs.length;
+    fakeHa.turnedOnUnseen(AUTOS.loft.entity, PERSON);
+    w.advance(60_000);
+    fakeHa.restart([AUTOS.loft.entity]);
+    await bothOn('loft');
+    expect(fakeHa.turnOffs).toHaveLength(before);
+    const [twice] = await newNotices('runs_twice');
+    expect(twice?.text).toContain('“Loft lamp”');
+    expect(await newNotices('switched_back')).toEqual([]);
+  });
+
+  it('leaves one alone whose Whombat copy is turned off after the decision, before the call', async () => {
+    w.advance(60_000);
+    const before = fakeHa.turnOffs.length;
+    fakeHa.setOnLogbookRead(async () => {
+      fakeHa.setOnLogbookRead(null);
+      await w.ok(IDS.mara, houseHaAutomationsSetEnabled, { whombatId: ids.office, enabled: false });
+    });
+    try {
+      fakeHa.dropWhile([{ entityId: AUTOS.office.entity, userId: null }]);
+      const row = await until(async () => {
+        const r = await record(ids.office);
+        return r?.haEnabledLastSeen ? r : null;
+      });
+      // Home Assistant's is the one that runs now: nothing is switched off, and nothing is said.
+      expect(row).toMatchObject({ enabled: false, bothOnSince: null });
+      expect(fakeHa.turnOffs).toHaveLength(before);
+      for (const kind of ['switched_back', 'runs_twice', 'nothing_runs'] as const)
+        expect(await newNotices(kind)).toEqual([]);
+    } finally {
+      fakeHa.setOnLogbookRead(null);
+    }
   });
 
   it('says nothing runs it when its Whombat copy is turned off just as Home Assistant’s is switched off', async () => {

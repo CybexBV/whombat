@@ -127,17 +127,18 @@ function manyKey(kind: OriginalNoticeKind, told: readonly Told[]): ServerMessage
   return 'automations.house.haBackOn.twiceMany';
 }
 
-/** “A”, “B” and “C”; past five, the first five and how many more. */
+/** “A”, “B” and “C”; past five, “A”, “B”, “C”, “D”, “E” and 13 more: one style for both, no comma before “and”. */
 function nameList(locale: string, names: readonly string[]): string {
   const sorted = [...names].sort((a, b) => a.localeCompare(b, locale, { numeric: true }));
   const { shown, more } = namesToShow(sorted.map((n) => `“${n}”`));
   if (more > 0)
     return tServer(locale, 'automations.house.haBackOn.andMore', { names: shown.join(', '), count: more });
-  try {
-    return new Intl.ListFormat(locale, { type: 'conjunction' }).format(shown);
-  } catch {
-    return shown.join(', ');
-  }
+  const lastName = shown.at(-1) ?? '';
+  if (shown.length < 2) return lastName;
+  return tServer(locale, 'automations.house.haBackOn.andLast', {
+    names: shown.slice(0, -1).join(', '),
+    last: lastName,
+  });
 }
 
 /** What the assistant says about one kind: the automation by name when it is one, else how many and which. */
