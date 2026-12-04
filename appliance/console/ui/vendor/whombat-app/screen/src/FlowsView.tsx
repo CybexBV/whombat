@@ -1,73 +1,60 @@
 /**
- * The Software page (Whombat software-page.md): software work as live flows. Along the top, one sentence of what goes
- * on now and the newest thing that happened. Under it a lane per AI maker: its card on the left (its tokens a second,
- * its last hour, its week) and its coding threads in T3 Code on the right. Its tokens run as ribbons from the card into
- * each thread they feed (a helper's into its thread in another lane), into the chip of what goes to Whombat and
- * elsewhere at the lane's foot, and down to its elder on the council's card. On the right the builds on their way to
- * Beta, Production and the phones; under them the machines the work runs on, their processor and memory now and over
- * the last hour, and what of this page runs there. What is at work is lit, what is idle is dimmed.
+ * The Software page (Whombat software-page.md): GPU-native live dashboard of the software stack in real time.
  *
- * Drawn once in a fixed stage of 1400 × 820 and scaled as one to the widget's box, centred, so every size from 6 × 4 to
- * 16 × 9 cells is the same page. A ribbon is a faint line on a Bézier path, side by side with the others where it
- * leaves its maker and where it joins its card, and a short dash in its maker's colour travels it from the maker's
- * card to the card it reaches, all the way in 1.8 s, then the next (a CSS animation of the dash's offset); the
- * ribbons' dashes set out at different moments. A ribbon draws in, moves to a new place and fades out with CSS
- * transitions. Where the screen asks for reduced motion (the box's kiosk does: it draws in software) the dashes move
- * in steps, about 20 a second. The elders' thought dots pulse while they think, a live station's light and a flowing
- * thread's dot blink in two steps. No script runs per frame.
+ * - Top live pulse strip: pulsing live beacon, one-sentence summary, hero total tok/s pill with 3-maker mix bar, and
+ *   newest event pill.
+ * - Left column (AI models): spacious cards for Claude, ChatGPT and Gemini with real marks, active count, models, big
+ *   tabular tok/s, smooth 60-minute live sparkline, combined weekly capacity bar and glowing exit ports.
+ * - Central Flow River (60 fps HiDPI `<canvas>`): 100% pure left-to-right glowing cubic Bézier streams with comets,
+ *   drifting particles and radial arrival flares. Falls back cleanly to static guide paths under
+ *   `prefers-reduced-motion: reduce` (software rendering on VMs) or `editing` (Settings previews).
+ * - Middle column: T3 Code coding threads (adapting row height cleanly from 0 to 6 threads), dedicated Whombat (Dusty)
+ *   card right below T3 Code, horizontal split Council Chamber with painted burrow wall and elders, and calm Done Today
+ *   list when quiet.
+ * - Right column (Ship): Testing & Building pipeline cards with machine tags, luminous progress bars and live ETAs,
+ *   twin Beta/Production channel tiles, and twin Android/iPhone app cards.
+ * - Full-width bottom band: wide side-by-side server cards (The Dragon & The Beast) with radial CPU/Memory gauges,
+ *   wide 1-hour live oscilloscopes and 3-column active workloads strip.
  */
-import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from 'react';
+
+import { type CSSProperties, useEffect, useMemo, useState } from 'react';
+import { FlowRiverCanvas, prefersReducedMotion, SparkCanvas, type Spotlight } from './FlowsCanvas';
 import { Council } from './FlowsCouncil';
 import { Machines } from './FlowsMachines';
 import { MakerMark, Note } from './FlowsParts';
-import { Ship, ShipLabel } from './FlowsShip';
+import { Ship, ShipLabel, shipFailed } from './FlowsShip';
 import f from './flows.module.css';
 import {
-  AXIS_H,
-  BAND_Y,
-  type BenchSeat,
-  CARD_HEAD,
-  CARD_PAD_B,
-  CARD_PAD_T,
   CODE_W,
   CODE_X,
   DASH_SECONDS,
   FLOWS_STAGE,
   type Flow,
+  type FlowStream,
   type FlowTo,
   flowsOf,
   LABEL_Y,
-  LANE_GAP,
-  LANES_H,
-  LANES_Y,
-  type Lane,
-  LEAVE_MS,
   LEFT,
-  lanesOf,
   MAKER_COLOUR,
+  MAKER_H,
   MAKER_MARK,
   MAKER_NAME,
   MAKER_W,
   MAKERS,
+  makerY,
+  middleLayout,
   NOW_H,
-  PAD_T,
-  RIGHT,
-  type Ribbon,
-  ROW_GAP,
-  ROW_H,
+  NOW_Y,
   r1,
   restingBench,
-  ribbonsOf,
   SHIP_W,
   SHIP_X,
-  SINK_H,
-  SPARK_GAP,
+  STAGE_W,
   seatOrder,
-  seatX,
-  tightCard,
-  WEEK_H,
+  streamsOf,
+  UPPER_H,
+  UPPER_Y,
   weekOf,
-  XT,
 } from './flowsLayout';
 import {
   elapsed,
@@ -79,154 +66,316 @@ import {
   type Words,
   whole,
 } from './flowsText';
-import { cx, Face, Mark, useEnv, useScreenWords } from './parts';
-import type { DeskFlowMaker, DeskFlowMakerId, DeskFlowsView, DeskFlowThread, DeskFlowWho } from './types';
-import { agoText, fillWords, screenNumberText } from './words';
+import { cx, Face, keyed, Mark, useEnv, useScreenWords } from './parts';
+import type { DeskFlowDone, DeskFlowMaker, DeskFlowMakerId, DeskFlowsView, DeskFlowThread } from './types';
+import { agoText, clockText, fillWords, screenNumberText } from './words';
 
-/* The page ------------------------------------------------------------------------------------------------------- */
+const WHOMBAT = 'Whombat';
 
 export function FlowsView({ v, pw, ph }: { v: DeskFlowsView; pw: number; ph: number }) {
   const env = useEnv();
   const words = useScreenWords();
   const fw = words.flows;
-  const now = Number.isFinite(parse(v.at)) ? parse(v.at) : Date.now();
+
+  const [spotlight, setSpotlight] = useState<Spotlight>(null);
+  const [tick, setTick] = useState<{ at: string | undefined; s: number }>({ at: v.at, s: 0 });
+  const [canvasReady, setCanvasReady] = useState(false);
+
+  const tickS = tick.at === v.at ? tick.s : 0;
+  const baseNow = Number.isFinite(parse(v.at)) ? parse(v.at) : Date.now();
+  const now = baseNow + tickS * 1000;
+
+  // Reset tick counter whenever the server sends a fresh snapshot (`v.at`), and tick smoothly every second in GPU mode.
+  useEffect(() => {
+    setTick({ at: v.at, s: 0 });
+    if (env.editing || prefersReducedMotion()) return;
+    const timer = setInterval(
+      () => setTick((prev) => ({ at: v.at, s: prev.at === v.at ? Math.min(59, prev.s + 1) : 1 })),
+      1000,
+    );
+    return () => clearInterval(timer);
+  }, [v.at, env.editing]);
+
+  // Clear stale spotlight if the highlighted target disappears on refresh.
+  useEffect(() => {
+    if (!spotlight) return;
+    if (spotlight.type === 'thread' && !v.threads.some((t) => t.id === spotlight.id)) setSpotlight(null);
+  }, [spotlight, v.threads]);
+
+  // Mark GPU canvas active on mount (client-only) so SSR/reduced-motion/editing keep static SVG guide paths visible.
+  useEffect(() => {
+    setCanvasReady(!env.editing && !prefersReducedMotion());
+  }, [env.editing]);
+
   const scale = Math.min(pw / FLOWS_STAGE.width, ph / FLOWS_STAGE.height);
-  const stage: CSSProperties = {
+  const stageStyle: CSSProperties = {
     width: FLOWS_STAGE.width,
     height: FLOWS_STAGE.height,
     transform: `translate(${(pw - FLOWS_STAGE.width * scale) / 2}px, ${(ph - FLOWS_STAGE.height * scale) / 2}px) scale(${scale})`,
   };
+
   const missing = new Set(v.missing ?? []);
   const down = new Set(v.down ?? []);
-  const makers = new Map(v.makers.map((m) => [m.id, m]));
+  const makersById = new Map(v.makers.map((m) => [m.id, m]));
+  const seats = v.council ? seatOrder(v.council.seats) : restingBench(v.makers);
+  const flows = useMemo(() => flowsOf(v, seats), [v, seats]);
 
-  const seats: BenchSeat[] = v.council ? seatOrder(v.council.seats) : restingBench(v.makers);
+  const showDonePanel = !v.locked && (v.doneList?.length ?? 0) > 0 && v.threads.length <= 2;
+  const mid = useMemo(() => middleLayout(v.threads, showDonePanel), [v.threads, showDonePanel]);
+  const threadRowMap = new Map(mid.threads.map((r) => [r.id, r]));
 
-  // Where the tokens flow now, and the cards they reach: the threads' rows, the elders, the sinks' chips.
-  const flows = flowsOf(v, seats);
-  const lanes = lanesOf(v, (who) =>
-    flows.some((x) => x.who === who && (x.to === 'whombat' || x.to === 'elsewhere')),
+  const makerIndex = new Map(MAKERS.map((id, idx) => [id, idx]));
+  const streams = useMemo(
+    () =>
+      streamsOf(
+        flows,
+        (who) => {
+          if (!makersById.has(who)) return undefined;
+          const idx = makerIndex.get(who);
+          return idx === undefined ? undefined : makerY(idx).cy;
+        },
+        (flow) => {
+          if (flow.to === 'council') {
+            if (!v.council) return undefined;
+            return { at: 'council', kind: 'council', y: mid.council.y + mid.council.h * 0.52 };
+          }
+          if (flow.to === 'whombat' || flow.to === 'elsewhere') {
+            return { at: 'whombat', kind: 'whombat', y: mid.whombat.y + mid.whombat.h / 2 };
+          }
+          const row = threadRowMap.get(flow.to.slice(4));
+          return row ? { at: flow.to, kind: 'thread', y: row.y + row.h / 2 } : undefined;
+        },
+      ),
+    [flows, makersById, makerIndex, v.council, mid.council, mid.whombat, threadRowMap],
   );
-  const laneOf = new Map(lanes.map((l) => [l.who, l]));
-  const rowY = new Map<string, number>();
-  for (const lane of lanes)
-    lane.threads.forEach((t, i) => {
-      rowY.set(t.id, lane.y + PAD_T + i * (ROW_H + ROW_GAP));
-    });
-  const sinkY = (lane: Lane) => lane.y + PAD_T + lane.threads.length * (ROW_H + ROW_GAP);
-  const ribbons = ribbonsOf(
-    flows,
-    (who) => {
-      const lane = laneOf.get(who);
-      return lane ? lane.y + lane.h / 2 : undefined;
-    },
-    (flow) => {
-      if (flow.to === 'council') {
-        if (!v.council) return undefined;
-        const i = seats.findIndex((s) => s.who === flow.who && s.pose === 'thinking');
-        const at = i < 0 ? seats.findIndex((s) => s.who === flow.who) : i;
-        return at < 0 ? undefined : { at: `seat:${at}`, side: 'top', x: seatX(at, seats.length), y: BAND_Y };
-      }
-      if (flow.to === 'whombat' || flow.to === 'elsewhere') {
-        const lane = laneOf.get(flow.who);
-        return lane?.sinks
-          ? { at: `sinks:${flow.who}`, side: 'left', x: XT, y: sinkY(lane) + SINK_H / 2 }
-          : undefined;
-      }
-      const y = rowY.get(flow.to.slice(4));
-      return y === undefined ? undefined : { at: flow.to, side: 'left', x: XT, y: y + ROW_H / 2 };
-    },
-  );
+
   const inflowOf = (to: FlowTo) =>
     flows.filter((x) => x.to === to).sort((a, b) => (b.rate ?? 0) - (a.rate ?? 0));
-  const total = v.makers.reduce((sum, m) => sum + (m.rate ?? 0), 0);
+  const whombatIn = inflowOf('whombat');
+  const elsewhereIn = inflowOf('elsewhere');
+  const councilIn = inflowOf('council');
+
+  const totalRate = v.makers.reduce((sum, m) => sum + (m.rate ?? 0), 0);
   const measured = v.makers.some((m) => m.rate !== undefined);
-  const hidden = lanes.reduce((n, l) => n + l.hidden, 0);
+  const flowingCount = MAKERS.filter((id) => streams.some((s) => s.who === id)).length;
   const noThreads = v.threads.length === 0;
+  const hasMakers = v.makers.length > 0;
+  const failedBuild = shipFailed(v.ship);
+  const busy = v.threads.some((t) => t.state !== 'waiting') || !!v.council || totalRate >= 0.5;
+
+  const toggleSpotlight = (next: Exclude<Spotlight, null>) => {
+    if (env.editing) return;
+    setSpotlight((prev) => {
+      if (!prev || prev.type !== next.type) return next;
+      if ('id' in prev && 'id' in next && prev.id !== next.id) return next;
+      return null;
+    });
+  };
+
+  // Spotlight dimming logic: when a maker/thread/whombat/council is focused, dim unrelated cards.
+  const dimState = useMemo(() => {
+    if (!spotlight) return null;
+    const activeMakers = new Set<DeskFlowMakerId>();
+    const activeTargets = new Set<string>();
+    let activeWhombat = false;
+    let activeCouncil = false;
+    for (const s of streams) {
+      const hit =
+        (spotlight.type === 'maker' && s.who === spotlight.id) ||
+        (spotlight.type === 'thread' && s.at === `row:${spotlight.id}`) ||
+        (spotlight.type === 'whombat' && s.kind === 'whombat') ||
+        (spotlight.type === 'council' && s.kind === 'council');
+      if (hit) {
+        activeMakers.add(s.who);
+        activeTargets.add(s.at);
+        if (s.kind === 'whombat') activeWhombat = true;
+        if (s.kind === 'council') activeCouncil = true;
+      }
+    }
+    if (spotlight.type === 'maker') activeMakers.add(spotlight.id);
+    if (spotlight.type === 'thread') activeTargets.add(`row:${spotlight.id}`);
+    if (spotlight.type === 'whombat') activeWhombat = true;
+    if (spotlight.type === 'council') activeCouncil = true;
+    return { activeMakers, activeTargets, activeWhombat, activeCouncil };
+  }, [spotlight, streams]);
+
+  const ambientStyle: CSSProperties = {
+    '--glow-claude': (makersById.get('claude')?.rate ?? 0) >= 0.5 ? '0.13' : '0.02',
+    '--glow-openai': (makersById.get('openai')?.rate ?? 0) >= 0.5 ? '0.10' : '0.015',
+    '--glow-gemini': (makersById.get('gemini')?.rate ?? 0) >= 0.5 ? '0.12' : '0.015',
+    '--glow-council': v.council ? '0.11' : '0.025',
+  } as CSSProperties;
 
   return (
-    <div className={f.page} data-flows="" data-still={env.editing ? '' : undefined}>
-      <div className={f.stage} style={stage}>
-        <NowLine v={v} words={words} now={now} locale={env.locale} />
+    <div
+      className={f.page}
+      data-flows=""
+      data-still={env.editing ? '' : undefined}
+      data-canvas-live={canvasReady || undefined}
+      data-alert={failedBuild ? 'bad' : undefined}
+      data-calm={!busy ? 'true' : undefined}
+    >
+      <div className={f.stage} style={{ ...stageStyle, ...ambientStyle }}>
+        <div className={f.ambientBg} aria-hidden="true" />
+        <div className={f.ambientGrid} aria-hidden="true" />
 
-        {/* The makers and their threads */}
-        <div className={f.label} style={{ left: LEFT, top: LABEL_Y, width: CODE_X - LEFT - 16 }}>
+        {/* 1. Top live pulse strip */}
+        <PulseStrip
+          v={v}
+          totalRate={totalRate}
+          measured={measured}
+          busy={busy}
+          failed={failedBuild}
+          words={words}
+          now={now}
+          locale={env.locale}
+        />
+
+        {/* 2. Left column: AI Models */}
+        <div className={f.label} style={{ left: LEFT, top: LABEL_Y, width: CODE_X - LEFT - 12 }}>
           {fw.models}
-          {lanes.length > 0 && down.has('models') ? (
+          {hasMakers && down.has('models') ? (
             <em className={f.downText}>{fw.down.models}</em>
-          ) : (
-            measured &&
-            total >= 0.5 && (
-              <em>
-                <b>{whole(total, env.locale)}</b> {fw.perSecond}
-              </em>
-            )
-          )}
+          ) : flowingCount > 0 ? (
+            <em>· {fillWords(fw.flowing, { n: flowingCount })}</em>
+          ) : null}
         </div>
+        {hasMakers ? (
+          MAKERS.map((id, i) => {
+            const maker = makersById.get(id);
+            const live = streams.some((s) => s.who === id);
+            const dim = dimState ? !dimState.activeMakers.has(id) : false;
+            return (
+              <MakerCard
+                key={id}
+                who={id}
+                m={maker}
+                threads={v.threads.filter((t) => t.who === id)}
+                top={makerY(i).y}
+                height={MAKER_H}
+                live={live}
+                dim={dim}
+                still={env.editing}
+                onSelect={env.editing ? undefined : () => toggleSpotlight({ type: 'maker', id })}
+                words={fw}
+                locale={env.locale}
+              />
+            );
+          })
+        ) : (
+          <Note
+            text={missing.has('models') ? fw.missing.models : fw.down.models}
+            down={!missing.has('models')}
+            style={{ left: LEFT, top: UPPER_Y, width: MAKER_W, height: UPPER_H }}
+          />
+        )}
+
+        {/* 3. Middle column: T3 Code + Whombat + Council Chamber (+ calm Done Today) */}
         <div className={f.label} style={{ left: CODE_X, top: LABEL_Y, width: CODE_W }}>
           <Mark mark="t3code" name="T3 Code" size={14} />
           T3 Code
           <em className={cx(!noThreads && down.has('code') && f.downText)}>
-            {!noThreads && down.has('code') ? fw.down.code : codeLine(v, hidden, fw)}
+            {!noThreads && down.has('code')
+              ? fw.down.code
+              : codeLine(v, Math.max(0, v.threads.length - mid.threads.length), fw)}
           </em>
           <span className={f.labelRight}>{startedLine(v.threads, fw, env.assistant)}</span>
         </div>
-        {lanes.map((lane, i) => (
-          <LaneView
-            key={lane.who}
-            lane={lane}
-            last={i === lanes.length - 1}
-            maker={lane.who === 'other' ? undefined : makers.get(lane.who)}
-            live={lane.who !== 'other' && ribbons.some((r) => r.who === lane.who)}
-            flows={flows}
-            inflowOf={inflowOf}
-            sinkTop={sinkY(lane)}
-            locked={v.locked === true}
-            words={words}
-            now={now}
-            locale={env.locale}
-            assistant={env.assistant}
-          />
-        ))}
-        {lanes.length === 0 && (missing.has('models') || down.has('models')) && (
-          <Note
-            text={missing.has('models') ? fw.missing.models : fw.down.models}
-            down={!missing.has('models')}
-            style={{ left: LEFT, top: LANES_Y, width: MAKER_W, height: LANES_H }}
-          />
-        )}
-        {noThreads && (
+
+        {mid.threads.map((placed) => {
+          const thread = v.threads.find((t) => t.id === placed.id);
+          if (!thread) return null;
+          return (
+            <ThreadRow
+              key={thread.id}
+              t={thread}
+              top={placed.y}
+              height={placed.h}
+              compact={mid.compact}
+              inflow={inflowOf(`row:${thread.id}`)}
+              dim={dimState ? !dimState.activeTargets.has(`row:${thread.id}`) : false}
+              locked={v.locked === true}
+              onSelect={env.editing ? undefined : () => toggleSpotlight({ type: 'thread', id: thread.id })}
+              words={words}
+              now={now}
+              locale={env.locale}
+              assistant={env.assistant}
+            />
+          );
+        })}
+
+        {mid.note && (
           <Note
             text={missing.has('code') ? fw.missing.code : down.has('code') ? fw.down.code : fw.noThreads}
             sub={
-              !missing.has('code') && !down.has('code') && v.done
+              !missing.has('code') && !down.has('code') && v.done && !mid.done
                 ? fillWords(fw.doneToday, { n: v.done })
                 : undefined
             }
             down={!missing.has('code') && down.has('code')}
             quiet={!missing.has('code') && !down.has('code')}
-            style={{ left: CODE_X, top: LANES_Y, width: CODE_W, height: LANES_H }}
+            style={{ left: CODE_X, top: mid.note.y, width: CODE_W, height: mid.note.h }}
           />
         )}
 
-        {/* The builds */}
+        <WhombatCard
+          v={v}
+          whombatIn={whombatIn}
+          elsewhereIn={elsewhereIn}
+          box={mid.whombat}
+          compact={mid.compact}
+          dim={dimState ? !dimState.activeWhombat : false}
+          onSelect={env.editing ? undefined : () => toggleSpotlight({ type: 'whombat' })}
+          words={fw}
+          locale={env.locale}
+        />
+
+        <Council
+          v={v}
+          seats={seats}
+          inflow={councilIn}
+          box={mid.council}
+          compact={mid.compact}
+          dim={dimState ? !dimState.activeCouncil : false}
+          onSelect={env.editing ? undefined : () => toggleSpotlight({ type: 'council' })}
+          words={words}
+          now={now}
+          locale={env.locale}
+        />
+
+        {mid.done && v.doneList && (
+          <DonePanel
+            items={v.doneList}
+            totalDone={v.done ?? v.doneList.length}
+            box={mid.done}
+            words={fw}
+            timeZone={env.timeZone}
+            locale={env.locale}
+          />
+        )}
+
+        {/* 4. Right column: Testing & Building (Ship) */}
         <ShipLabel v={v} words={fw} down={down.has('builds')} />
         {missing.has('builds') && !v.ship ? (
           <Note
             text={fw.missing.builds}
-            style={{ left: SHIP_X, top: LANES_Y, width: SHIP_W, height: LANES_H }}
+            style={{ left: SHIP_X, top: UPPER_Y, width: SHIP_W, height: UPPER_H }}
           />
         ) : (
-          <Ship ship={v.ship} words={words} now={now} locale={env.locale} timeZone={env.timeZone} />
+          <Ship
+            ship={v.ship}
+            words={words}
+            now={now}
+            tickS={tickS}
+            locale={env.locale}
+            timeZone={env.timeZone}
+          />
         )}
 
-        {/* The council */}
-        <Council v={v} seats={seats} inflow={inflowOf('council')} words={fw} />
+        {/* 5. Full-width bottom band: The Dragon & The Beast */}
+        <Machines v={v} words={words} tickS={tickS} still={env.editing} locale={env.locale} />
 
-        {/* The machines */}
-        <Machines v={v} words={words} now={now} locale={env.locale} />
-
-        {/* The ribbons, over the cards */}
+        {/* 6. Flow River: static SVG fallback (SSR & reduced-motion) + 60 fps HiDPI GPU `<canvas>` */}
         <svg
           className={f.wires}
           width={FLOWS_STAGE.width}
@@ -234,50 +383,42 @@ export function FlowsView({ v, pw, ph }: { v: DeskFlowsView; pw: number; ph: num
           viewBox={`0 0 ${FLOWS_STAGE.width} ${FLOWS_STAGE.height}`}
           aria-hidden="true"
         >
-          <Ribbons ribbons={ribbons} />
+          <StaticStreams streams={streams} />
         </svg>
+        <FlowRiverCanvas
+          streams={streams}
+          spotlight={spotlight}
+          still={env.editing}
+          className={f.flowCanvas}
+        />
       </div>
     </div>
   );
 }
 
-/**
- * The ribbons, each maker's in its colour: a faint line, and on it a short dash that travels from the maker's card to
- * the card it reaches and goes, as the next sets out (a CSS animation of the dash's offset). A ribbon that starts draws
- * its line out of its maker's card; one that ends fades and then goes; a path that changes eases to the new one (CSS
- * transitions on `d`).
- */
-function Ribbons({ ribbons }: { ribbons: readonly Ribbon[] }) {
-  const shown = useLeaving(ribbons, LEAVE_MS);
+/* Sub-components -------------------------------------------------------------------------------------------------- */
+
+function StaticStreams({ streams }: { streams: readonly FlowStream[] }) {
   return (
     <>
       {MAKERS.map((who) => {
-        const mine = shown.filter((r) => r.who === who);
+        const mine = streams.filter((s) => s.who === who);
         if (mine.length === 0) return null;
         return (
           <g key={who} data-maker={who} style={{ '--flow': MAKER_COLOUR[who] } as CSSProperties}>
-            {mine.map((r) => {
-              const path = { d: `path("${r.d}")` } as CSSProperties;
-              return (
-                <g
-                  key={r.key}
-                  className={f.ribbon}
-                  data-from={r.who}
-                  data-to={r.at}
-                  data-leaving={r.leaving || undefined}
-                >
-                  <path d={r.d} className={f.track} pathLength={1} style={path} />
-                  {/* Where its moment puts it, also where nothing moves; from there it runs on. */}
-                  <path
-                    d={r.d}
-                    className={f.dash}
-                    pathLength={100}
-                    strokeDashoffset={Math.round(12 - 112 * r.phase)}
-                    style={{ ...path, animationDelay: `${-Math.round(r.phase * DASH_SECONDS * 100) / 100}s` }}
-                  />
-                </g>
-              );
-            })}
+            {mine.map((s) => (
+              <g key={s.key} className={f.ribbon} data-from={s.who} data-to={s.at}>
+                <path d={s.d} className={f.track} pathLength={1} />
+                <path
+                  d={s.d}
+                  className={f.dash}
+                  pathLength={100}
+                  strokeDashoffset={Math.round(12 - 112 * s.phase)}
+                  style={{ animationDelay: `${-Math.round(s.phase * DASH_SECONDS * 100) / 100}s` }}
+                />
+                <circle cx={s.p3.x} cy={s.p3.y} r="2.8" className={f.inletDot} />
+              </g>
+            ))}
           </g>
         );
       })}
@@ -285,63 +426,27 @@ function Ribbons({ ribbons }: { ribbons: readonly Ribbon[] }) {
   );
 }
 
-/** The items now, and for a while those that were there before and aren't any more, `leaving`, so they can fade. */
-function useLeaving<T extends { key: string }>(
-  items: readonly T[],
-  ms: number,
-): (T & { leaving?: boolean })[] {
-  const last = useRef(new Map<string, T>());
-  const gone = useRef(new Map<string, { item: T; at: number }>());
-  const [, rerender] = useState(0);
-  const keys = new Set(items.map((i) => i.key));
-  for (const [key, item] of last.current)
-    if (!keys.has(key) && !gone.current.has(key)) gone.current.set(key, { item, at: Date.now() });
-  for (const key of keys) gone.current.delete(key);
-  last.current = new Map(items.map((i) => [i.key, i]));
-  const leaving = [...gone.current.values()];
-  useEffect(() => {
-    if (leaving.length === 0) return;
-    const timer = setTimeout(() => {
-      const until = Date.now() - ms;
-      for (const [key, g] of gone.current) if (g.at <= until) gone.current.delete(key);
-      rerender((n) => n + 1);
-    }, ms);
-    return () => clearTimeout(timer);
-  });
-  return [...items, ...leaving.map((g) => ({ ...g.item, leaving: true }))];
-}
-
-function codeLine(v: DeskFlowsView, hidden: number, fw: FlowWords): string {
-  const atWork = v.threads.filter((t) => t.state !== 'waiting').length + (v.more ?? 0);
-  const parts: string[] = [];
-  if (atWork) parts.push(atWork === 1 ? fw.threadsOne : fillWords(fw.threadsMany, { n: atWork }));
-  if (v.done) parts.push(fillWords(fw.doneToday, { n: v.done }));
-  const more = hidden + (v.more ?? 0);
-  if (more) parts.push(fillWords(fw.more, { n: more }));
-  return parts.length ? ` · ${parts.join(' · ')}` : '';
-}
-
-function startedLine(threads: readonly DeskFlowThread[], fw: FlowWords, assistant: string): string {
-  const n = threads.filter((t) => t.assistant).length;
-  return n ? fillWords(fw.started, { assistant, n }) : '';
-}
-
-/* The sentence at the top ---------------------------------------------------------------------------------------- */
-
-function NowLine({
+function PulseStrip({
   v,
+  totalRate,
+  measured,
+  busy,
+  failed,
   words,
   now,
   locale,
 }: {
   v: DeskFlowsView;
+  totalRate: number;
+  measured: boolean;
+  busy: boolean;
+  failed: boolean;
   words: Words;
   now: number;
   locale: string | undefined;
 }) {
   const fw = words.flows;
   const say = nowSentence(v, fw);
-  const busy = v.threads.some((t) => t.state !== 'waiting') || !!v.council;
   const news = v.news;
   const at = parse(news?.at);
   const ago = Number.isFinite(at)
@@ -349,98 +454,51 @@ function NowLine({
       ? fw.justNow
       : fillWords(fw.ago, { ago: agoText(at, now, locale) })
     : '';
-  const text = news ? newsText(news, fw) : '';
+  const nText = news ? newsText(news, fw) : '';
+  const newsTone = news?.kind === 'failed' ? 'bad' : news?.kind === 'waits' ? 'warn' : 'ok';
+
+  const rateOf = (id: DeskFlowMakerId) => v.makers.find((m) => m.id === id)?.rate ?? 0;
+  const denom = Math.max(1, totalRate);
+
   return (
-    <div className={f.now} style={{ left: LEFT, top: 0, width: RIGHT - LEFT, height: NOW_H }}>
-      <span className={f.nowLive} data-busy={busy || undefined}>
-        <i />
-        {v.title}
+    <div className={f.pulse} style={{ left: LEFT, top: NOW_Y, width: STAGE_W, height: NOW_H }}>
+      <span
+        className={f.beacon}
+        data-busy={busy || undefined}
+        data-bad={failed || undefined}
+        aria-hidden="true"
+      >
+        <i className={f.beaconDot} />
       </span>
       <span className={f.say}>{say}</span>
+      {measured && (
+        <span className={f.totalPill} title={`${whole(totalRate, locale)} ${fw.perSecond}`}>
+          <span className={f.mixBar} aria-hidden="true">
+            {MAKERS.map((id) => (
+              <i
+                key={id}
+                className={f.mixSeg}
+                style={{
+                  width: `${r1((rateOf(id) / denom) * 100)}%`,
+                  background: MAKER_COLOUR[id],
+                }}
+              />
+            ))}
+          </span>
+          <b className={f.totalNum}>{whole(totalRate, locale)}</b>
+          <span className={f.totalUnit}>{fw.totalUnit}</span>
+        </span>
+      )}
       {news && (
-        <span className={f.news} data-news={news.kind}>
+        <span className={f.newsPill} data-news={news.kind} data-tone={newsTone}>
+          <i className={f.newsDot} />
           <span className={f.newsAgo}>{ago}</span>
-          {/* A new event comes in once, lit; the same one stays still. */}
-          <b key={`${news.kind}|${news.at}|${text}`} className={f.newsText}>
-            {text}
+          <b key={`${news.kind}|${news.at}|${nText}`} className={f.newsMsg}>
+            {nText}
           </b>
         </span>
       )}
     </div>
-  );
-}
-
-function LaneView({
-  lane,
-  last,
-  maker,
-  live,
-  flows,
-  inflowOf,
-  sinkTop,
-  locked,
-  words,
-  now,
-  locale,
-  assistant,
-}: {
-  lane: Lane;
-  last: boolean;
-  maker: DeskFlowMaker | undefined;
-  live: boolean;
-  flows: readonly Flow[];
-  inflowOf: (to: FlowTo) => Flow[];
-  sinkTop: number;
-  locked: boolean;
-  words: Words;
-  now: number;
-  locale: string | undefined;
-  assistant: string;
-}) {
-  const who = lane.who;
-  const sink = (to: 'whombat' | 'elsewhere') => flows.filter((x) => x.who === who && x.to === to);
-  return (
-    <>
-      <MakerCard
-        who={who}
-        m={maker}
-        threads={lane.threads}
-        top={lane.y}
-        height={lane.h}
-        words={words.flows}
-        locale={locale}
-        live={live}
-      />
-      {lane.threads.map((t, i) => (
-        <Row
-          key={t.id}
-          t={t}
-          top={lane.y + PAD_T + i * (ROW_H + ROW_GAP)}
-          inflow={inflowOf(`row:${t.id}`)}
-          locked={locked}
-          words={words}
-          now={now}
-          locale={locale}
-          assistant={assistant}
-        />
-      ))}
-      {lane.sinks && who !== 'other' && (
-        <SinkChip
-          who={who}
-          top={sinkTop}
-          whombat={sink('whombat')}
-          elsewhere={sink('elsewhere')}
-          words={words.flows}
-          locale={locale}
-        />
-      )}
-      {!last && (
-        <div
-          className={f.laneLine}
-          style={{ left: CODE_X, top: lane.y + lane.h + LANE_GAP / 2, width: CODE_W }}
-        />
-      )}
-    </>
   );
 }
 
@@ -450,72 +508,75 @@ function MakerCard({
   threads,
   top,
   height,
+  live,
+  dim,
+  still,
+  onSelect,
   words,
   locale,
-  live,
 }: {
-  who: DeskFlowWho;
+  who: DeskFlowMakerId;
   m: DeskFlowMaker | undefined;
   threads: readonly DeskFlowThread[];
   top: number;
   height: number;
+  live: boolean;
+  dim: boolean;
+  still: boolean;
+  onSelect?: (() => void) | undefined;
   words: FlowWords;
   locale: string | undefined;
-  /** Its output flows somewhere now. */
-  live: boolean;
 }) {
-  const name = who === 'other' ? words.others : (m?.name ?? MAKER_NAME[who]);
+  const name = m?.name ?? MAKER_NAME[who];
   const models =
     m?.models ?? [...new Set(threads.map((t) => t.model).filter((x): x is string => !!x))].join(' · ');
-  // The week only where the card has room for it (a busy page leaves a quiet maker's card at its tightest).
-  const week = height >= tightCard(true) ? weekOf(m) : undefined;
+  const week = weekOf(m);
   const spark = m?.minutes?.slice(-60) ?? [];
-  const room = height - CARD_PAD_T - CARD_PAD_B - CARD_HEAD - (week ? WEEK_H + 4 : 0) - SPARK_GAP - 2;
-  const axis = room >= 64;
-  const sparkH = Math.floor(room - (axis ? AXIS_H : 0));
   const busy = m?.busy ?? 0;
-  const colour = who === 'other' ? undefined : MAKER_COLOUR[who];
+  const idle = !live && !busy && (m?.rate ?? 0) < 0.5 && threads.length === 0;
+
   return (
     <div
-      className={cx(f.card, f.maker)}
+      className={cx(f.card, f.maker, onSelect && f.interactive)}
       style={
         {
           left: LEFT,
           top,
           width: MAKER_W,
           height,
-          ...(colour ? { '--flow': colour } : {}),
+          '--flow': MAKER_COLOUR[who],
         } as CSSProperties
       }
       data-maker={who}
       data-live={live || undefined}
-      data-idle={(!live && !busy && (m?.rate ?? 0) < 0.5 && threads.length === 0) || undefined}
+      data-idle={idle || undefined}
+      data-dim={dim || undefined}
     >
+      {onSelect && <button type="button" className={f.hit} aria-label={name} onClick={onSelect} />}
+      <span className={f.portOut} aria-hidden="true" />
       <div className={f.makerHead}>
         <MakerMark who={who} name={name} size={18} />
         <span className={f.makerName}>{name}</span>
-        {m && <span className={f.busy}>{busy ? fillWords(words.answering, { n: busy }) : words.quiet}</span>}
+        {m && (
+          <span className={f.busyBadge}>{busy ? fillWords(words.answering, { n: busy }) : words.quiet}</span>
+        )}
       </div>
-      <div className={f.models}>{models || ' '}</div>
-      {who !== 'other' && (
-        <div className={f.rate}>
-          {m?.rate !== undefined ? (
-            <>
-              <b>{whole(m.rate, locale)}</b>
-              <span>{words.perSecond}</span>
-            </>
-          ) : (
-            <b className={f.rateNone}>–</b>
-          )}
-        </div>
-      )}
-      {spark.length > 1 && sparkH >= 8 && <Spark values={spark} height={sparkH} colour={colour} />}
-      {spark.length > 1 && sparkH >= 8 && axis && (
-        <div className={f.sparkAxis}>
-          <span>{words.machine.hourAgo}</span>
-          <span>{words.now}</span>
-        </div>
-      )}
+      <div className={f.models}>{models || '\u00a0'}</div>
+      <div className={f.rate}>
+        {m?.rate !== undefined ? (
+          <>
+            <b className={f.rateNum}>{whole(m.rate, locale)}</b>
+            <span>{words.perSecond}</span>
+          </>
+        ) : (
+          <b className={cx(f.rateNum, f.rateNone)}>–</b>
+        )}
+      </div>
+      <div className={f.sparkBox}>
+        {spark.length > 1 && (
+          <SparkCanvas values={spark} who={who} live={live} still={still} className={f.sparkCanvas} />
+        )}
+      </div>
       {week && (
         <div className={f.week}>
           <span
@@ -541,42 +602,15 @@ function MakerCard({
   );
 }
 
-/** A maker's last hour, a minute at a time: a soft area under a line, its newest minute at the right. */
-function Spark({
-  values,
-  height,
-  colour,
-}: {
-  values: readonly number[];
-  height: number;
-  colour: string | undefined;
-}) {
-  const w = MAKER_W - 26;
-  const top = Math.max(1, ...values) * 1.08;
-  const pts = values.map(
-    (v, i) => `${r1((i * w) / Math.max(1, values.length - 1))} ${r1(height - 1 - (v / top) * (height - 2))}`,
-  );
-  const line = `M ${pts.join(' L ')}`;
-  return (
-    <svg
-      className={f.spark}
-      width={w}
-      height={height}
-      viewBox={`0 0 ${w} ${height}`}
-      aria-hidden="true"
-      style={colour ? ({ '--flow': colour } as CSSProperties) : undefined}
-    >
-      <path d={`${line} L ${w} ${height} L 0 ${height} Z`} className={f.sparkArea} />
-      <path d={line} className={f.sparkLine} />
-    </svg>
-  );
-}
-
-function Row({
+function ThreadRow({
   t,
   top,
+  height,
+  compact,
   inflow,
+  dim,
   locked,
+  onSelect,
   words,
   now,
   locale,
@@ -584,56 +618,66 @@ function Row({
 }: {
   t: DeskFlowThread;
   top: number;
-  /** The makers' tokens flowing into it now, the most first. */
+  height: number;
+  compact: boolean;
   inflow: readonly Flow[];
+  dim: boolean;
   locked: boolean;
+  onSelect?: (() => void) | undefined;
   words: Words;
   now: number;
   locale: string | undefined;
   assistant: string;
 }) {
   const fw = words.flows;
-  // A turn under a minute old is just starting: no time yet.
   const since = parse(t.since) <= now - 60_000 ? elapsed(t.since, now, words, locale) : undefined;
-  const meta = [t.model, t.project].filter(Boolean).join(' · ');
   const helpers = Math.min(6, t.helpers ?? 0);
-  // Tinted in its own maker's colour while that maker's tokens flow in, else in the colour of what flows in most; a
-  // helper of another maker shows that maker's mark by its helpers.
   const fed = inflow.find((x) => x.who === t.who)?.who ?? inflow[0]?.who;
   const others = inflow.filter((x) => x.who !== t.who).map((x) => x.who);
+
   return (
     <div
-      className={cx(f.card, f.row)}
+      className={cx(f.card, f.row, compact && f.rowCompact, onSelect && f.interactive)}
       data-state={t.state}
       data-thread={t.id}
       data-fed={fed}
+      data-dim={dim || undefined}
       style={
         {
           left: CODE_X,
           top,
           width: CODE_W,
-          height: ROW_H,
+          height,
           ...(fed ? { '--flow': MAKER_COLOUR[fed] } : {}),
         } as CSSProperties
       }
     >
-      <span className={f.dot} />
+      {onSelect && (
+        <button
+          type="button"
+          className={f.hit}
+          aria-label={locked ? fw.thread[t.state] : t.title}
+          onClick={onSelect}
+        />
+      )}
       <div className={f.rowTop}>
+        <span className={f.dot} />
         <span className={cx(f.title, locked && f.hidden)}>{t.title}</span>
-        <span className={f.state}>{fw.thread[t.state]}</span>
+        <span className={f.statePill}>{fw.thread[t.state]}</span>
         {since && <span className={f.since}>{since}</span>}
       </div>
       <div className={f.rowBottom}>
         {t.assistant && (
           <span className={f.by} title={assistant}>
-            <Face size={12} />
+            <Face size={13} />
           </span>
         )}
-        {meta && <span className={f.meta}>{meta}</span>}
+        {t.project && <span className={f.projTag}>{t.project}</span>}
+        {t.model && <span className={f.meta}>{t.model}</span>}
         {helpers > 0 && (
           <span className={f.helpers} role="img" aria-label={fillWords(fw.helpers, { n: t.helpers ?? 0 })}>
             {Array.from({ length: helpers }, (_, i) => `h${i}`).map((k) => (
-              <i key={k} />
+              <i key={k} className={f.helperPip} />
             ))}
           </span>
         )}
@@ -650,59 +694,139 @@ function Row({
   );
 }
 
-/** Whombat's own name for the sink of its own use, the same in every language, as the makers' are. */
-const WHOMBAT = 'Whombat';
-
-/** What of a maker's tokens goes to Whombat's own assistant and elsewhere: a small chip at its lane's foot. */
-function SinkChip({
-  who,
-  top,
-  whombat,
-  elsewhere,
+function WhombatCard({
+  v,
+  whombatIn,
+  elsewhereIn,
+  box,
+  compact,
+  dim,
+  onSelect,
   words,
   locale,
 }: {
-  who: DeskFlowMakerId;
-  top: number;
-  whombat: readonly Flow[];
-  elsewhere: readonly Flow[];
+  v: DeskFlowsView;
+  whombatIn: readonly Flow[];
+  elsewhereIn: readonly Flow[];
+  box: { y: number; h: number };
+  compact: boolean;
+  dim: boolean;
+  onSelect?: (() => void) | undefined;
   words: FlowWords;
   locale: string | undefined;
 }) {
-  const part = (name: ReactNode, flows: readonly Flow[], key: string) => {
-    if (flows.length === 0) return null;
-    const rate = flows.reduce((sum, x) => sum + (x.rate ?? 0), 0);
-    const measured = flows.some((x) => x.rate !== undefined);
-    return (
-      <span key={key} className={f.sinkPart} data-sink={key}>
-        {name}
-        {measured && <b>{shortCount(rate, locale)}</b>}
-      </span>
-    );
-  };
+  const env = useEnv();
+  const whombatRate = whombatIn.reduce((sum, x) => sum + (x.rate ?? 0), 0);
+  const whombatMeasured = whombatIn.some((x) => x.rate !== undefined);
+  const elsewhereRate = elsewhereIn.reduce((sum, x) => sum + (x.rate ?? 0), 0);
+  const elsewhereMeasured = elsewhereIn.some((x) => x.rate !== undefined);
+  const hasWhombatFlow = whombatIn.length > 0;
+  const hasElsewhereFlow = elsewhereIn.length > 0;
+  const primary = whombatIn[0]?.who ?? elsewhereIn[0]?.who;
+  const active = hasWhombatFlow || !!v.whombat?.active;
+
+  const sub = v.whombat?.what ? v.whombat.what : active ? words.whombat.line : words.whombat.idle;
+
   return (
     <div
-      className={cx(f.card, f.sinkChip)}
-      data-sinks={who}
-      style={{ left: CODE_X, top, height: SINK_H, '--flow': MAKER_COLOUR[who] } as CSSProperties}
+      className={cx(f.card, f.whombat, compact && f.whombatCompact, onSelect && f.interactive)}
+      data-whombat=""
+      data-fed={primary}
+      data-active={active || undefined}
+      data-dim={dim || undefined}
+      style={
+        {
+          left: CODE_X,
+          top: box.y,
+          width: CODE_W,
+          height: box.h,
+          ...(primary ? { '--flow': MAKER_COLOUR[primary] } : {}),
+        } as CSSProperties
+      }
     >
-      {part(
-        <>
-          <Face size={13} />
-          <span className={f.sinkName}>{WHOMBAT}</span>
-        </>,
-        whombat,
-        'whombat',
-      )}
-      {part(
-        <>
-          <span className={f.sinkDot} />
-          <span className={f.sinkName}>{words.elsewhere}</span>
-        </>,
-        elsewhere,
-        'elsewhere',
-      )}
-      <span className={f.sinkUnit}>{words.perSecond}</span>
+      {onSelect && <button type="button" className={f.hit} aria-label={WHOMBAT} onClick={onSelect} />}
+      <span className={f.dustyWrap}>
+        <Face size={compact ? 28 : 34} />
+      </span>
+      <div className={f.whombatInfo}>
+        <div className={f.whombatTop}>
+          <span className={f.whombatTitle}>{WHOMBAT}</span>
+          {active && <span className={f.whombatRole}>{words.whombat.active}</span>}
+          <span className={f.whombatAgent}>{env.assistant}</span>
+          {hasElsewhereFlow && (
+            <span className={f.elsewherePill} data-sink="elsewhere">
+              {words.elsewhere}
+              {elsewhereMeasured && ` · ${shortCount(elsewhereRate, locale)}`}
+            </span>
+          )}
+          <span className={f.whombatRate} data-sink={hasWhombatFlow ? 'whombat' : undefined}>
+            {hasWhombatFlow && whombatMeasured ? (
+              <>
+                <b>{shortCount(whombatRate, locale)}</b> <span>{words.totalUnit}</span>
+              </>
+            ) : (
+              <span>{hasWhombatFlow ? words.whombat.active : `0 ${words.totalUnit}`}</span>
+            )}
+          </span>
+        </div>
+        <div className={f.whombatSub}>{sub}</div>
+      </div>
     </div>
   );
+}
+
+function DonePanel({
+  items,
+  totalDone,
+  box,
+  words,
+  timeZone,
+  locale,
+}: {
+  items: readonly DeskFlowDone[];
+  totalDone: number;
+  box: { y: number; h: number };
+  words: FlowWords;
+  timeZone: string | undefined;
+  locale: string | undefined;
+}) {
+  const maxRows = Math.max(1, Math.min(items.length, Math.floor((box.h - 32) / 28)));
+  const shown = items.slice(0, maxRows);
+  return (
+    <div
+      className={cx(f.card, f.donePanel)}
+      style={{ left: CODE_X, top: box.y, width: CODE_W, height: box.h }}
+    >
+      <div className={f.doneHead}>
+        <span>{fillWords(words.doneHeading, { n: totalDone })}</span>
+        <span>{words.newestFirst}</span>
+      </div>
+      {keyed(shown, (item) => `${item.title}:${item.at}`).map(([key, item]) => {
+        const at = parse(item.at);
+        const col = item.who === 'other' ? 'var(--brand)' : MAKER_COLOUR[item.who];
+        return (
+          <div key={key} className={f.doneRow}>
+            <i className={f.doneDot} style={{ background: col }} />
+            <b className={f.doneTitle}>{item.title}</b>
+            {Number.isFinite(at) && <span>{clockText(at, timeZone, locale)}</span>}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function codeLine(v: DeskFlowsView, hidden: number, fw: FlowWords): string {
+  const atWork = v.threads.filter((t) => t.state !== 'waiting').length + (v.more ?? 0);
+  const parts: string[] = [];
+  if (atWork) parts.push(atWork === 1 ? fw.threadsOne : fillWords(fw.threadsMany, { n: atWork }));
+  if (v.done) parts.push(fillWords(fw.doneToday, { n: v.done }));
+  const more = hidden + (v.more ?? 0);
+  if (more) parts.push(fillWords(fw.more, { n: more }));
+  return parts.length ? ` · ${parts.join(' · ')}` : '';
+}
+
+function startedLine(threads: readonly DeskFlowThread[], fw: FlowWords, assistant: string): string {
+  const n = threads.filter((t) => t.assistant).length;
+  return n ? fillWords(fw.started, { assistant, n }) : '';
 }

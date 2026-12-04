@@ -88,6 +88,11 @@ const both = {
     (x: Core.DeskFlowMachine): Mine.DeskFlowMachine => x,
     (x: Mine.DeskFlowMachine): Core.DeskFlowMachine => x,
   ],
+  flowWhombat: [
+    (x: Core.DeskFlowWhombat): Mine.DeskFlowWhombat => x,
+    (x: Mine.DeskFlowWhombat): Core.DeskFlowWhombat => x,
+  ],
+  flowDone: [(x: Core.DeskFlowDone): Mine.DeskFlowDone => x, (x: Mine.DeskFlowDone): Core.DeskFlowDone => x],
   flowNews: [(x: Core.DeskFlowNews): Mine.DeskFlowNews => x, (x: Mine.DeskFlowNews): Core.DeskFlowNews => x],
   locked: [
     (x: Core.DeskLockedView): Mine.DeskLockedView => x,

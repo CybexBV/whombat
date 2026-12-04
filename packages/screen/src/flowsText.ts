@@ -3,7 +3,7 @@
  */
 
 import { screenFormatLocale } from './i18n/catalog';
-import type { DeskFlowNews, DeskFlowsView } from './types';
+import type { DeskFlowJob, DeskFlowNews, DeskFlowsView } from './types';
 import { agoText, fillWords, screenNumberText, type screenWords } from './words';
 
 export type Words = ReturnType<typeof screenWords>;
@@ -43,6 +43,40 @@ export function elapsed(
   if (!Number.isFinite(at)) return undefined;
   const s = Math.max(0, Math.floor((now - at) / 1000));
   return s < 60 ? fillWords(words.flows.seconds, { n: s }) : agoText(at, now, locale);
+}
+
+/** Remaining time for a running build step: “~45s left”, “~2m 15s left”, “~14m left”, “~1h 5m left”. */
+export function etaText(seconds: number | undefined, fw: FlowWords): string | undefined {
+  if (seconds === undefined || !Number.isFinite(seconds) || seconds < 0) return undefined;
+  const s = Math.max(5, Math.round(seconds));
+  if (s < 60) return fillWords(fw.eta.left, { t: fillWords(fw.eta.sec, { s }) });
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  if (m < 10 && rem > 0) return fillWords(fw.eta.left, { t: fillWords(fw.eta.minSec, { m, s: rem }) });
+  if (m < 60) return fillWords(fw.eta.left, { t: fillWords(fw.eta.min, { m }) });
+  const h = Math.floor(m / 60);
+  return fillWords(fw.eta.left, { t: fillWords(fw.eta.hourMin, { h, m: m % 60 }) });
+}
+
+/**
+ * Estimated remaining seconds for a running job: honors the feed/server's `etaS`, else estimates from start time and
+ * progress so older servers still show live countdowns. `tickS` smoothly ticks down between 10 s polls.
+ */
+export function jobEtaS(
+  job: Pick<DeskFlowJob, 'state' | 'progress' | 'at' | 'etaS'>,
+  now: number,
+  tickS = 0,
+): number | undefined {
+  if (job.state !== 'running') return undefined;
+  let base = job.etaS;
+  if (base === undefined && job.progress !== undefined && job.progress >= 5 && job.progress < 100 && job.at) {
+    const start = parse(job.at);
+    const elapsedS = (now - start) / 1000;
+    if (Number.isFinite(elapsedS) && elapsedS >= 10)
+      base = Math.min(86_400, Math.max(5, Math.round((elapsedS * (100 - job.progress)) / job.progress)));
+  }
+  if (base === undefined) return undefined;
+  return Math.max(5, Math.round(base - tickS));
 }
 
 /** A branch as people say it: without the `t3/` its threads' branches start with. */
