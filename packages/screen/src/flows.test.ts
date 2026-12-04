@@ -1,33 +1,52 @@
 import { describe, expect, it } from 'vitest';
 import { FIXTURE_FLOWS_VIEW, FIXTURE_FLOWS_VIEW_OLDER } from './fixtures';
 import {
-  councilPath,
   dashPhase,
+  evalCubic,
   flowsOf,
-  lanesOf,
+  middleLayout,
   ribbonPath,
-  ribbonsOf,
   ribbonWidth,
   seatOrder,
+  streamsOf,
+  UPPER_H,
+  UPPER_Y,
+  X0,
+  XT,
 } from './flowsLayout';
-import { newsText, nowSentence, shortCount } from './flowsText';
+import { etaText, jobEtaS, newsText, nowSentence, shortCount } from './flowsText';
 import type { DeskFlowSeat, DeskFlowThread } from './types';
 import { screenWords } from './words';
 
-describe('the Software page’s ribbons', () => {
-  it('run as a bezier that leaves its card level and joins the next level', () => {
-    expect(ribbonPath(200, 100, 316, 60)).toBe('M 200 100 C 263.8 100 252.2 60 316 60');
+describe('the Software page’s flow streams', () => {
+  it('run as pure left-to-right cubic beziers that leave level and arrive level', () => {
+    expect(ribbonPath(228, 149, 332, 104)).toBe('M 228 149 C 284.2 149 275.8 104 332 104');
+    const mid = evalCubic(
+      { x: 228, y: 149 },
+      { x: 284.2, y: 149 },
+      { x: 275.8, y: 104 },
+      { x: 332, y: 104 },
+      0.5,
+    );
+    expect(mid.x).toBeCloseTo(280, 1);
+    expect(mid.y).toBeCloseTo(126.5, 1);
   });
 
-  it('are wider with more tokens, thin at most, and calm where nothing measures them', () => {
+  it('scale stroke width with tokens a second and stay calm where unmeasured', () => {
     expect(ribbonWidth(0)).toBe(1.5);
     expect(ribbonWidth(10)).toBeLessThan(ribbonWidth(1000));
     expect(ribbonWidth(1e9)).toBe(5);
     expect(ribbonWidth(undefined)).toBe(1.5);
   });
 
-  it('set their dashes out at moments of their own, the same on every read', () => {
-    const keys = ['claude|row:th_a', 'claude|row:th_b', 'claude|seat:0', 'openai|row:th_c', 'gemini|seat:2'];
+  it('give each stream a deterministic starting phase in [0, 1)', () => {
+    const keys = [
+      'claude|row:th_a',
+      'claude|row:th_b',
+      'claude|council',
+      'openai|row:th_c',
+      'gemini|council',
+    ];
     const phases = keys.map(dashPhase);
     expect(new Set(phases).size).toBe(keys.length);
     for (const p of phases) {
@@ -37,62 +56,54 @@ describe('the Software page’s ribbons', () => {
     expect(keys.map(dashPhase)).toEqual(phases);
   });
 
-  it('curve down to the council in their maker’s channel and reach its card from above', () => {
-    const d = councilPath(200, 150, 214, 92, 540);
-    // Level out of the card, as Bézier curves without a corner.
-    expect(d.startsWith('M 200 150 C 207.7 150')).toBe(true);
-    expect(d).not.toMatch(/[QA]/);
-    // Down its channel until just above the lanes' end, then one sweep arriving straight down into the card.
-    expect(d).toContain('L 214 490 C 214');
-    expect(d.endsWith('92 510 92 540')).toBe(true);
-  });
-
-  it('sit side by side where they leave a maker and where they join a card', () => {
-    const r = ribbonsOf(
+  it('stack departing and arriving ports cleanly and merge Whombat + Elsewhere into one Whombat card stream', () => {
+    const s = streamsOf(
       [
         { who: 'claude', to: 'row:a', rate: 100 },
         { who: 'claude', to: 'council', rate: 100 },
         { who: 'gemini', to: 'row:a', rate: 100 },
-        // Whombat's and Elsewhere's share one chip: one ribbon.
         { who: 'claude', to: 'whombat', rate: 50 },
         { who: 'claude', to: 'elsewhere', rate: 50 },
       ],
-      (who) => (who === 'claude' ? 120 : 400),
+      (who) => (who === 'claude' ? 149 : 461),
       (flow) =>
         flow.to === 'council'
-          ? { at: 'seat:0', side: 'top', x: 92, y: 540 }
+          ? { at: 'council', kind: 'council', y: 450 }
           : flow.to === 'row:a'
-            ? { at: 'row:a', side: 'left', x: 270, y: 60 }
-            : { at: 'sinks:claude', side: 'left', x: 270, y: 200 },
+            ? { at: 'row:a', kind: 'thread', y: 104 }
+            : { at: 'whombat', kind: 'whombat', y: 340 },
     );
-    const at = (key: string) => {
-      const d = r.find((x) => x.key === key)?.d ?? '';
-      const n = d.split(' ').map(Number);
-      return { from: n[2] ?? 0, to: n[n.length - 1] ?? 0 };
-    };
-    expect(r.map((x) => x.key).sort()).toEqual([
+    expect(s.map((x) => x.key).sort()).toEqual([
+      'claude|council',
       'claude|row:a',
-      'claude|seat:0',
-      'claude|sinks:claude',
+      'claude|whombat',
       'gemini|row:a',
     ]);
-    // Out of Claude's card: to the row above, the chip below, then the council last; into the row: Claude's first.
-    expect(at('claude|row:a').from).toBeLessThan(at('claude|sinks:claude').from);
-    expect(at('claude|sinks:claude').from).toBeLessThan(at('claude|seat:0').from);
-    expect(at('claude|row:a').to).toBeLessThan(at('gemini|row:a').to);
-    expect(at('claude|row:a').to + at('gemini|row:a').to).toBeCloseTo(120, 0);
-    expect(r.find((x) => x.key === 'claude|sinks:claude')?.width).toBe(ribbonWidth(100));
-    // A place the page doesn't draw has no ribbon.
+    const byKey = new Map(s.map((x) => [x.key, x]));
+    // Every stream leaves X0 and reaches XT directly left-to-right.
+    for (const item of s) {
+      expect(item.p0.x).toBe(X0);
+      expect(item.p3.x).toBe(XT);
+    }
+    // Out of Claude: row above, whombat middle, council bottom.
+    expect(byKey.get('claude|row:a')?.p0.y).toBeLessThan(byKey.get('claude|whombat')?.p0.y ?? -1);
+    expect(byKey.get('claude|whombat')?.p0.y).toBeLessThan(byKey.get('claude|council')?.p0.y ?? -1);
+    // Into row:a: Claude arrives above Gemini.
+    expect(byKey.get('claude|row:a')?.p3.y).toBeLessThan(byKey.get('gemini|row:a')?.p3.y ?? -1);
+    // Whombat + Elsewhere merged to combined rate 100.
+    expect(byKey.get('claude|whombat')?.rate).toBe(100);
+    expect(byKey.get('claude|whombat')?.width).toBe(ribbonWidth(100));
+    // Unplaced targets produce no stream.
     expect(
-      ribbonsOf(
+      streamsOf(
         [{ who: 'openai', to: 'elsewhere', rate: 5 }],
-        () => 100,
+        () => 305,
         () => undefined,
       ),
     ).toEqual([]);
   });
 
-  it('seat the elders by their makers’ lanes, keeping the council’s order within a maker', () => {
+  it('seat the elders in maker order, keeping council order within a maker', () => {
     const seat = (name: string, who: DeskFlowSeat['who']): DeskFlowSeat => ({
       name,
       model: name,
@@ -105,8 +116,8 @@ describe('the Software page’s ribbons', () => {
       seat('Other', 'other'),
       seat('Sol', 'openai'),
       seat('Fable', 'claude'),
+      seat('Neon', 'gemini'),
     ];
-    seats.push(seat('Neon', 'gemini'));
     expect(seatOrder(seats).map((s) => s.name)).toEqual(['Opus', 'Fable', 'Sol', 'Neon', 'Other']);
   });
 });
@@ -149,61 +160,47 @@ describe('where the tokens flow on the Software page', () => {
       },
     };
     const flows = flowsOf(view, view.council?.seats ?? []);
-    // Claude's 1020 coding tokens over three threads and two thinking seats; the seats are one council.
     expect(flows.find((x) => x.who === 'claude' && x.to === 'council')?.rate).toBe(408);
     expect(flows.find((x) => x.to === 'row:th_finance')?.rate).toBe(204);
     expect(flows.find((x) => x.to === 'whombat')).toEqual({ who: 'claude', to: 'whombat', rate: 126 });
   });
 });
 
-describe('the Software page’s lanes', () => {
-  const thread = (id: string, who: DeskFlowThread['who']): DeskFlowThread => ({
+describe('the Software page’s middle column layout', () => {
+  const thread = (id: string, who: DeskFlowThread['who'] = 'claude'): DeskFlowThread => ({
     id,
     title: id,
     who,
     state: 'working',
   });
 
-  it('give each maker a lane, other models one after them, and a maker without threads its card', () => {
-    const lanes = lanesOf(
-      { makers: FIXTURE_FLOWS_VIEW.makers, threads: [thread('a', 'other'), thread('b', 'claude')] },
-      () => false,
-    );
-    expect(lanes.map((l) => [l.who, l.threads.length])).toEqual([
-      ['claude', 1],
-      ['openai', 0],
-      ['gemini', 0],
-      ['other', 1],
-    ]);
-    // Every lane fits, one under the other, the room left shared alike.
-    const last = lanes.at(-1);
-    expect(last && last.y + last.h).toBeLessThanOrEqual(70 + 432);
-    expect(lanes[1]?.y).toBe((lanes[0]?.y ?? 0) + (lanes[0]?.h ?? 0) + 8);
-  });
-
-  it('show a thread fewer in the fullest lane when they don’t all fit, after the quiet lanes got tighter', () => {
-    const many = Array.from({ length: 12 }, (_, i) => thread(`c${i}`, 'claude'));
-    const lanes = lanesOf(
-      { makers: FIXTURE_FLOWS_VIEW.makers, threads: [...many, thread('g', 'gemini')] },
-      () => true,
-    );
-    const claude = lanes.find((l) => l.who === 'claude');
-    expect(claude?.threads.length).toBeLessThan(12);
-    expect((claude?.threads.length ?? 0) + (claude?.hidden ?? 0)).toBe(12);
-    expect(lanes.find((l) => l.who === 'gemini')?.threads.length).toBe(1);
-    // The quiet lanes at their tightest (no hour, no week) leave Claude's room for four threads and its chip.
-    expect(claude?.threads.length).toBe(4);
-    const last = lanes.at(-1);
-    expect(last && last.y + last.h).toBeLessThanOrEqual(70 + 432);
+  it('fits 0 through 6 active threads alongside Whombat and the Council Chamber inside UPPER_H', () => {
+    for (const count of [0, 1, 2, 3, 4, 5, 6]) {
+      const list = Array.from({ length: count }, (_, i) => thread(`t${i}`));
+      const lay = middleLayout(list, count <= 2);
+      expect(lay.threads).toHaveLength(count);
+      const bottom = lay.done ? lay.done.y + lay.done.h : lay.council.y + lay.council.h;
+      expect(bottom).toBeLessThanOrEqual(UPPER_Y + UPPER_H);
+      expect(lay.whombat.y).toBeGreaterThanOrEqual(UPPER_Y);
+      expect(lay.council.y).toBeGreaterThan(lay.whombat.y + lay.whombat.h);
+    }
+    expect(middleLayout([thread('a'), thread('b')], true).done).toBeDefined();
+    expect(middleLayout([thread('a'), thread('b'), thread('c'), thread('d')], true).done).toBeUndefined();
+    expect(
+      middleLayout(
+        Array.from({ length: 6 }, (_, i) => thread(`t${i}`)),
+        false,
+      ).compact,
+    ).toBe(true);
   });
 });
 
-describe('the Software page’s top line', () => {
+describe('the Software page’s top line and ETAs', () => {
   const fw = screenWords('en').flows;
+  const nl = screenWords('nl').flows;
 
   it('says what goes on now in one sentence', () => {
     const say = nowSentence(FIXTURE_FLOWS_VIEW, fw);
-    // Its parts: the threads at work (with the ones not shown), the one waiting, the council's round, the landing.
     for (const part of ['7', '1', 'round 2', 'finance-receipts']) expect(say).toContain(part);
     expect(say).not.toContain('t3/');
     expect(
@@ -223,6 +220,19 @@ describe('the Software page’s top line', () => {
       newsText({ kind: 'app', at: '', platform: 'ios', what: '3.242.0', where: 'TestFlight' }, fw),
     ).toContain('TestFlight');
   });
+
+  it('formats remaining time in English and Dutch and computes fallback ETAs from progress', () => {
+    expect(etaText(42, fw)).toBe('~42s left');
+    expect(etaText(135, fw)).toBe('~2m 15s left');
+    expect(etaText(780, fw)).toBe('~13m left');
+    expect(etaText(135, nl)).toBe('~2m 15s over');
+    const now = Date.parse('2026-12-04T14:32:30Z');
+    const at = new Date(now - 200_000).toISOString();
+    expect(jobEtaS({ state: 'running', progress: 50, at }, now)).toBe(200);
+    expect(jobEtaS({ state: 'running', progress: 50, at }, now, 12)).toBe(188);
+    expect(jobEtaS({ state: 'running', etaS: 90 }, now, 10)).toBe(80);
+    expect(jobEtaS({ state: 'queued', progress: 50, at }, now)).toBeUndefined();
+  });
 });
 
 describe('the Software page’s numbers', () => {
@@ -230,7 +240,7 @@ describe('the Software page’s numbers', () => {
     expect(shortCount(847)).toBe('847');
     expect(shortCount(1240)).toBe('1.2k');
     expect(shortCount(41_200)).toBe('41k');
-    expect(shortCount(1_250_000)).toBe('1.3 M');
+    expect(shortCount(1_250_000)).toBe('1.3\u00a0M');
     expect(shortCount(1240, 'nl')).toBe('1,2k');
   });
 });

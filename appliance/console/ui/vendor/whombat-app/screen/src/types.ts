@@ -316,6 +316,7 @@ export interface DeskFlowCouncil {
   topic: string;
   round?: number | undefined;
   rounds?: number | undefined;
+  since?: string | undefined;
   seats: DeskFlowSeat[];
   /** Its working seats' makers' tokens flowing into it now. */
   inflow?: DeskFlowInflow[] | undefined;
@@ -327,6 +328,7 @@ export interface DeskFlowJob {
   state: DeskFlowState;
   step?: string | undefined;
   progress?: number | undefined;
+  etaS?: number | undefined;
   at?: string | undefined;
 }
 
@@ -357,6 +359,7 @@ export interface DeskFlowMachineWork {
   platform?: 'android' | 'ios' | undefined;
   n?: number | undefined;
   helpers?: number | undefined;
+  etaS?: number | undefined;
 }
 
 /** A machine the software is made on: how busy it is now and over the last hour, and what of the page runs there. */
@@ -371,12 +374,26 @@ export interface DeskFlowMachine {
   memory?: number | undefined;
   memoryUsedGb?: number | undefined;
   memoryGb?: number | undefined;
+  diskPct?: number | undefined;
   tempC?: number | undefined;
   hot?: boolean | undefined;
   upS?: number | undefined;
   cpuLine?: number[] | undefined;
   memoryLine?: number[] | undefined;
   work?: DeskFlowMachineWork[] | undefined;
+}
+
+/** What Whombat's own assistant is doing right now; `what` is absent on a locked screen. */
+export interface DeskFlowWhombat {
+  what?: string | undefined;
+  active: boolean;
+}
+
+/** A coding thread finished today, shown in the calm state; absent on a locked screen. */
+export interface DeskFlowDone {
+  title: string;
+  who: DeskFlowWho;
+  at?: string | undefined;
 }
 
 export type DeskFlowNewsKind =
@@ -409,6 +426,7 @@ export interface DeskFlowsView extends DeskViewBase {
   threads: DeskFlowThread[];
   more?: number | undefined;
   done?: number | undefined;
+  doneList?: DeskFlowDone[] | undefined;
   council?: DeskFlowCouncil | undefined;
   ship?: DeskFlowShip | undefined;
   /**
@@ -417,6 +435,7 @@ export interface DeskFlowsView extends DeskViewBase {
    * share each maker's `to` over its work.
    */
   sinks?: { whombat: DeskFlowInflow[]; elsewhere: DeskFlowInflow[] } | undefined;
+  whombat?: DeskFlowWhombat | undefined;
   /** The machines the software is made on; without them `machinesState` says why (none to show, or not read now). */
   machines?: DeskFlowMachine[] | undefined;
   machinesState?: 'none' | 'down' | undefined;

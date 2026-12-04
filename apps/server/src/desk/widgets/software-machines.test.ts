@@ -305,6 +305,7 @@ describe('the machines’ cards', () => {
       memory: 52,
       memoryUsedGb: 66.9,
       memoryGb: 125.6,
+      diskPct: 40,
       tempC: 72,
       hot: false,
       upS: 259_242,
