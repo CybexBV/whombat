@@ -346,15 +346,13 @@ export function vatFilingKit(t: TestServer) {
         updatedAt: new Date(),
       });
     const documentId = await storedDocument(receivedAt, mailedAt);
-    await db()
-      .insert(financeDossierDocuments)
-      .values({
-        burrowId: TEST_BURROW_ID,
-        dossierId: id,
-        documentId,
-        role: 'original',
-        createdAt: new Date(),
-      });
+    await db().insert(financeDossierDocuments).values({
+      burrowId: TEST_BURROW_ID,
+      dossierId: id,
+      documentId,
+      role: 'original',
+      createdAt: new Date(),
+    });
     return id;
   }
 

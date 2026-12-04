@@ -38,10 +38,7 @@ const VAT_PERIODS: ReadonlySet<string> = new Set(['month', 'quarter', 'year']);
 /** The VAT cadence a business had on each day, from its settings' recorded changes. */
 export type CadenceOn = (day: FinanceDate) => VatPeriod;
 
-export async function vatCadence(
-  db: Reader,
-  admin: { id: string; vatPeriod: string },
-): Promise<CadenceOn> {
+export async function vatCadence(db: Reader, admin: { id: string; vatPeriod: string }): Promise<CadenceOn> {
   const rows = await db
     .select({
       effectiveFrom: financeAdminChanges.effectiveFrom,

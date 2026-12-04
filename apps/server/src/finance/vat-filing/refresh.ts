@@ -93,7 +93,10 @@ export async function afterVatBooksChanged(
 ): Promise<void> {
   const filings = [...(await liveFilings(tx, adminId)).values()];
   if (filings.length === 0) return;
-  const [admin] = await tx.select().from(financeAdministrations).where(eq(financeAdministrations.id, adminId));
+  const [admin] = await tx
+    .select()
+    .from(financeAdministrations)
+    .where(eq(financeAdministrations.id, adminId));
   if (!admin || admin.baseCurrency !== 'EUR') return;
   const touches = (filing: FilingRow, until: string) => {
     const { from } = periodRange(filing.periodKey);
@@ -150,7 +153,11 @@ export async function afterVatBooksChanged(
       // A role the settlement needs that went missing keeps the draft; approving it is refused until it is back.
       if (plan.kind === 'missing') continue;
       const draft = filing.settlementProposalId ? proposals.get(filing.settlementProposalId) : undefined;
-      if (draft && plan.kind === 'lines' && sameSettlement(draft, { entryDate: settlementDay, lines: plan.lines }))
+      if (
+        draft &&
+        plan.kind === 'lines' &&
+        sameSettlement(draft, { entryDate: settlementDay, lines: plan.lines })
+      )
         continue;
       if (!draft && plan.kind === 'nothing') continue;
       if (filing.settlementProposalId && draft)

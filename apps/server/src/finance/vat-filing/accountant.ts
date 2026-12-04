@@ -119,7 +119,12 @@ export async function vatAccountantItems(
   }
 
   // 4. Purchase documents that arrived in `[from, to]` after their own period had ended, with the day they are booked on.
-  for (const row of await lateDocuments(db, admin.id, { timeZone, cadenceOn, closed }, { arrived: { from, to } }))
+  for (const row of await lateDocuments(
+    db,
+    admin.id,
+    { timeZone, cadenceOn, closed },
+    { arrived: { from, to } },
+  ))
     items.push({
       kind: 'vat_late_document',
       period: periodOn(row.issueDate, cadenceOn),

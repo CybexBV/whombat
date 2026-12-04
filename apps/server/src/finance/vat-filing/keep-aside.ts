@@ -86,8 +86,7 @@ export async function vatToKeepAside(
       const due = f.fiveG as number;
       const paidOn = paid.get(f.periodKey) ?? 0;
       parts.push(due - paidOn);
-      const inForce =
-        f.settlementProposalId === null || states.get(f.settlementProposalId) === 'in_force';
+      const inForce = f.settlementProposalId === null || states.get(f.settlementProposalId) === 'in_force';
       if (inForce) {
         onSettlement += due - paidOn;
         continue;
@@ -189,12 +188,7 @@ async function periodBuckets(
           lte(financeEntries.entryDate, today),
         ),
       )
-      .groupBy(
-        financeLines.accountId,
-        sql`2`,
-        sql`3`,
-        sql`4`,
-      ),
+      .groupBy(financeLines.accountId, sql`2`, sql`3`, sql`4`),
     db
       .select({
         entryId: financeEntries.id,

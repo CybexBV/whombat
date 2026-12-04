@@ -79,67 +79,67 @@ export function vatFilingPackageSection(locale: string | undefined): PeriodPacka
     id: 'vat_filing',
     note: tServer(locale, 'finance.package.vatFilingNone'),
     readSnapshot: (tx, ctx) => filedReturns(tx, ctx.administration, ctx.from, ctx.to, ctx.today),
-  async *entries(data, ctx, record) {
-    const returns = (data as FiledReturn[] | undefined) ?? [];
-    if (returns.length === 0) return;
-    const money = (n: number | null) => (n === null ? null : minorToDecimal(n, ctx.exp));
-    for (const r of returns) {
-      const path = `vat-filing/${r.period}.json`;
-      const text = `${JSON.stringify({ period: r.period, ...r.record, correction: r.correction }, null, 2)}\n`;
+    async *entries(data, ctx, record) {
+      const returns = (data as FiledReturn[] | undefined) ?? [];
+      if (returns.length === 0) return;
+      const money = (n: number | null) => (n === null ? null : minorToDecimal(n, ctx.exp));
+      for (const r of returns) {
+        const path = `vat-filing/${r.period}.json`;
+        const text = `${JSON.stringify({ period: r.period, ...r.record, correction: r.correction }, null, 2)}\n`;
+        yield {
+          name: path,
+          data: utf8Source(text),
+          onWritten: (s) =>
+            record({
+              path,
+              section: 'vat_filing',
+              mediaType: 'application/json',
+              size: s.size,
+              sha256: s.sha256,
+              source: { kind: 'vat_filing', period: r.period },
+            }),
+        };
+      }
+      const summary = toCsv([
+        [
+          'period',
+          'filed on',
+          'filed by',
+          '5g filed',
+          '5g computed',
+          'cut-off entry',
+          'settlement',
+          'paid',
+          'payment',
+          'correction',
+        ],
+        ...returns.map((r) => [
+          r.period,
+          r.record.filedOn,
+          r.record.filedBy,
+          money(r.record.fiveG),
+          money(r.record.computedFiveG),
+          r.record.cutoffEntryNumber,
+          r.record.settlement.state,
+          money(r.record.paid),
+          r.record.payment,
+          r.correction ? `${r.correction.rule} (${money(r.correction.difference)})` : null,
+        ]),
+      ]);
+      const path = 'vat-filing/filed-returns.csv';
       yield {
         name: path,
-        data: utf8Source(text),
+        data: utf8Source(summary),
         onWritten: (s) =>
           record({
             path,
             section: 'vat_filing',
-            mediaType: 'application/json',
+            mediaType: 'text/csv',
             size: s.size,
             sha256: s.sha256,
-            source: { kind: 'vat_filing', period: r.period },
+            source: { kind: 'vat_filing', period: ctx.period },
           }),
       };
-    }
-    const summary = toCsv([
-      [
-        'period',
-        'filed on',
-        'filed by',
-        '5g filed',
-        '5g computed',
-        'cut-off entry',
-        'settlement',
-        'paid',
-        'payment',
-        'correction',
-      ],
-      ...returns.map((r) => [
-        r.period,
-        r.record.filedOn,
-        r.record.filedBy,
-        money(r.record.fiveG),
-        money(r.record.computedFiveG),
-        r.record.cutoffEntryNumber,
-        r.record.settlement.state,
-        money(r.record.paid),
-        r.record.payment,
-        r.correction ? `${r.correction.rule} (${money(r.correction.difference)})` : null,
-      ]),
-    ]);
-    const path = 'vat-filing/filed-returns.csv';
-    yield {
-      name: path,
-      data: utf8Source(summary),
-      onWritten: (s) =>
-        record({
-          path,
-          section: 'vat_filing',
-          mediaType: 'text/csv',
-          size: s.size,
-          sha256: s.sha256,
-          source: { kind: 'vat_filing', period: ctx.period },
-        }),
-    };
-  },
-};
+    },
+  };
 }

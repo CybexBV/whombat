@@ -24,12 +24,12 @@ import {
 } from '../../db/schema/index';
 import { conflict, notFound } from '../../lib/errors';
 import { financeError, publishFinanceChanged } from '../module';
+import { afterVatBooksChanged } from '../vat-filing/refresh';
 import { type ApprovedSnapshot, reverseEntry } from './approve';
 import { bankLedgerAccountIds, checkedRole } from './bank-accounts';
 import { inClosedPeriod } from './problems';
 import { linesWithVat, type VatChangeRefusal } from './set-vat';
 import { ledgerFor } from './whombat';
-import { afterVatBooksChanged } from '../vat-filing/refresh';
 
 export interface SetVatInput {
   entryId: string;

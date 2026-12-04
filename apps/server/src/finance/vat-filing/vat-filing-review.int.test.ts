@@ -5,13 +5,26 @@
  * apart from refunds. Needs Postgres: each case runs settlements, reversals, closed months and settings changes
  * through the commit pipeline and reads them back from the journal.
  */
-import type { ProposalLine } from '@whombat/core';
+import {
+  AccountantReportItem,
+  FinanceBankAnswers,
+  FinanceBusinessFigures,
+  type ProposalLine,
+} from '@whombat/core';
 import { betalingskenmerkCheckDigit, VAT_NL_RUBRIC_COVERAGE } from '@whombat/core/finance';
 import { eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { financeBankStatements, financeProposals, financeVatFilings } from '../../db/schema/index';
 import { IDS } from '../../seed/test-world';
-import { draftDay, draftDossier, line, postWith, vat, vatFilingKit } from '../../test/finance-vat-filing';
+import {
+  draftDay,
+  draftDossier,
+  line,
+  MINOR,
+  postWith,
+  vat,
+  vatFilingKit,
+} from '../../test/finance-vat-filing';
 import { useTestServer } from '../../test/harness';
 import { financeApproveProposal } from '../commands/booking';
 import { financeClosePeriod } from '../commands/settings';
@@ -557,5 +570,62 @@ describe('years and the package', () => {
     const nl = vatFilingPackageSection('nl').note;
     expect(nl).toMatch(/btw-aangifte/);
     expect(nl).not.toBe(en);
+  });
+});
+
+describe('an app from before', () => {
+  it('reads what this box answers it with the contracts it was built with', async () => {
+    const { admin, bank, statementId } = await covered('Older BV');
+    await sale(admin, '2025-02-01', 21_000);
+    const v = await view(admin, '2025-Q1');
+    const filed = await file(admin, '2025-Q1', 22_000, v.figuresKey);
+    if (filed.status !== 'ok') throw new Error(JSON.stringify(filed));
+    await approve(filed.result.settlementProposalId as string);
+    const mailed = new Date('2025-04-05T08:00:00Z');
+    await purchaseDossier(admin, '2025-03-28', mailed, 'ready', mailed);
+    await t.commit(IDS.mara, financeTaxAssessmentSet, {
+      administrationId: admin,
+      kind: 'vpb',
+      from: '2025-01-01',
+      to: '2025-12-31',
+      amount: 100_000,
+    });
+    const body = '123456781500210';
+    const lineId = await kit.bankLine(
+      admin,
+      bank,
+      statementId,
+      '2025-05-10',
+      -22_000,
+      `Betalingskenmerk ${betalingskenmerkCheckDigit(body)}${body}`,
+    );
+
+    // The previous contracts: the same answers without what this release added.
+    const added = new Set([
+      'vat_opening_balance',
+      'vat_settlement_difference',
+      'vat_correction',
+      'vat_late_document',
+    ]);
+    const PreviousFigures = FinanceBusinessFigures.omit({ setAside: true }).strict();
+    const PreviousAnswers = FinanceBankAnswers.omit({ reference: true }).strict();
+    const range = { administrationId: admin, from: '2025-01-01', to: '2025-06-30' };
+
+    const now = await apiCall('finance.reportsAccountant', { query: range });
+    expect(now.items.filter((i: { kind: string }) => added.has(i.kind)).length).toBeGreaterThan(1);
+    const report = await apiCall('finance.reportsAccountant', { query: range }, MINOR - 1);
+    for (const item of report.items) {
+      expect(added.has(item.kind), item.kind).toBe(false);
+      expect(AccountantReportItem.safeParse(item).success).toBe(true);
+    }
+    const overview = await apiCall('finance.overview', { query: { administrationId: admin } }, MINOR - 1);
+    for (const business of overview.businesses)
+      expect(PreviousFigures.safeParse(business).success).toBe(true);
+    const answers = await apiCall('finance.bankAnswers', { params: { bankLineId: lineId } }, MINOR - 1);
+    expect(PreviousAnswers.safeParse(answers).success).toBe(true);
+    expect(
+      FinanceBankAnswers.safeParse(await apiCall('finance.bankAnswers', { params: { bankLineId: lineId } }))
+        .success,
+    ).toBe(true);
   });
 });

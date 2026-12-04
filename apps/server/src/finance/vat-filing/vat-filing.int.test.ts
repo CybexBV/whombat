@@ -9,18 +9,35 @@ import { newId } from '@whombat/core';
 import { addDays, betalingskenmerkCheckDigit } from '@whombat/core/finance';
 import { eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { financeAdministrations, financeBankLines, financeDossiers, financeProposals } from '../../db/schema/index';
+import {
+  financeAdministrations,
+  financeBankLines,
+  financeDossiers,
+  financeProposals,
+} from '../../db/schema/index';
 import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
-import { dayIn } from '../dates';
 import { draftDay, line, MINOR, postWith, vat, vatFilingKit } from '../../test/finance-vat-filing';
 import { useTestServer } from '../../test/harness';
+import { dayIn } from '../dates';
 import { financeTaxAssessmentSet, financeVatFilingUndo } from './commands';
 import { vatFilingPackageSection } from './package';
 
 const t = useTestServer({ seed: true });
 const kit = vatFilingKit(t);
-const { db, apiCall, post, createBv, addBank, statement, purchaseDossier, view, file, refused, balance, approve } =
-  kit;
+const {
+  db,
+  apiCall,
+  post,
+  createBv,
+  addBank,
+  statement,
+  purchaseDossier,
+  view,
+  file,
+  refused,
+  balance,
+  approve,
+} = kit;
 
 beforeAll(() => kit.init());
 

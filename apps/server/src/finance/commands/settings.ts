@@ -83,13 +83,13 @@ import {
 } from '../module';
 import { fiscalYearStart } from '../reports/balances';
 import { allowedTemplateRoles, NEW_RELEASE_B_ROLES, resolveAccountSave, roleVisibleTo } from '../roles';
+import { afterVatBooksChanged } from '../vat-filing/refresh';
 import {
   loadAdminVatSchemes,
   replaceVatSchemes,
   resolveVatSchemesOnCreate,
   resolveVatSchemesOnUpdate,
 } from '../vat-schemes';
-import { afterVatBooksChanged } from '../vat-filing/refresh';
 import {
   type AccountRow,
   type AdministrationRow,

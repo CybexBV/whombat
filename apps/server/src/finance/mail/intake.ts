@@ -552,7 +552,12 @@ export class FinanceMailIntake {
 
   private async record(
     run: Run,
-    id: { messageId: string; rfcMessageId: string | null; sender?: string | null; receivedAt?: string | null },
+    id: {
+      messageId: string;
+      rfcMessageId: string | null;
+      sender?: string | null;
+      receivedAt?: string | null;
+    },
     status: 'stored' | 'retry' | 'gone' | 'no_documents' | 'skipped',
     attempts: number,
     staged: Staged[] = [],
