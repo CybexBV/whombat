@@ -66,7 +66,7 @@ describe('Whombat Finance over the session (minor 30, its address look-up 31, it
     expect(FINANCE_DEADLINES_MINOR).toBeLessThanOrEqual(SESSION_PROTOCOL.minor);
     expect(FINANCE_PERIOD_PACKAGE_MINOR).toBeLessThanOrEqual(SESSION_PROTOCOL.minor);
     expect(FINANCE_VAT_SCHEME_MINOR).toBeLessThanOrEqual(SESSION_PROTOCOL.minor);
-    expect(FINANCE_ICP_MINOR).toBe(50);
+    expect(FINANCE_ICP_MINOR).toBe(62);
     expect(FINANCE_ICP_MINOR).toBeLessThanOrEqual(SESSION_PROTOCOL.minor);
   });
 

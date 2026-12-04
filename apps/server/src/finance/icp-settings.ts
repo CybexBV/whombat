@@ -155,7 +155,7 @@ export function defaultIcpKorColumns(incoming: IcpKorSettingValues): {
   };
 }
 
-/** Strips minor-50 ICP/EU-KOR/distance-sales keys from administration change history for older apps. */
+/** Strips minor-62 ICP/EU-KOR/distance-sales keys from administration change history for older apps. */
 export function stripIcpHistoryFields(
   changed: Record<string, { from: JsonValue; to: JsonValue }>,
   protocolMinor?: number,

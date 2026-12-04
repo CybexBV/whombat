@@ -2843,4 +2843,4 @@ download at a time, and Dutch copy. `icp-kor.int.test.ts`, `icp-dated.int.test.t
 `icpKor.test.tsx` cover migration `0097` settings, Opgaaf ICP goods/services/box 3b/€50k crossing quarter/yearly
 permit, settings changed partway through a year, KOR €20k turnover per sales line and owner-confirmed KOR end, EU-KOR
 €100k quarterly turnover report, €10k EU distance sales, credits placed with their sale, `icpPackageSection` parity,
-Overview notes, count-only Inbox alerts, assistant tools, older apps, and minor-49 tolerant decoding.
+Overview notes, count-only Inbox alerts, assistant tools, older apps, and minor-61 tolerant decoding.

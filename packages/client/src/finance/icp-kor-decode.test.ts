@@ -1,9 +1,9 @@
 /**
- * Tolerant decoding across session minor 49 → 50 (`FINANCE_ICP_MINOR`):
- * verifies that minor-50 responses for `FinanceAdministration`, `FinanceOverview` (with `thresholds`),
+ * Tolerant decoding across session minor 61 → 62 (`FINANCE_ICP_MINOR`):
+ * verifies that minor-62 responses for `FinanceAdministration`, `FinanceOverview` (with `thresholds`),
  * `FinanceProposal` (with `kor_threshold_crossed`), `IcpReport`, `VatThresholdsReport`, and `FinancePackageManifest`
- * (with `icp` section and `icp`/`eu_kor` file sources) parse with minor-50 schemas and decode cleanly through
- * minor-49 schemas without breaking older apps.
+ * (with `icp` section and `icp`/`eu_kor` file sources) parse with minor-62 schemas and decode cleanly through
+ * minor-61 schemas without breaking older apps.
  */
 import {
   api,
@@ -25,7 +25,7 @@ const ADMIN_ID = newId('financeAdministration');
 const PROP_ID = newId('financeProposal');
 const ENTRY_ID = newId('financeEntry');
 
-// Minor-49 schemas (before `FINANCE_ICP_MINOR`).
+// Minor-61 schemas (before `FINANCE_ICP_MINOR`).
 const FinanceAdministration49 = FinanceAdministration.omit({
   icpPeriod: true,
   icpYearlyPermit: true,
@@ -49,8 +49,8 @@ const FinanceProposal49 = FinanceProposal.extend({
   lookReasons: z.array(DraftLookReason49).optional(),
 });
 
-describe('Finance ICP & KOR/EU-KOR/distance-sales (minor 49 → 50) tolerant decoding', () => {
-  it('decodes minor-50 administration, overview thresholds, and kor_threshold_crossed proposal through minor-49 schemas', () => {
+describe('Finance ICP & KOR/EU-KOR/distance-sales (minor 61 → 62) tolerant decoding', () => {
+  it('decodes minor-62 administration, overview thresholds, and kor_threshold_crossed proposal through minor-61 schemas', () => {
     const admin50 = {
       id: ADMIN_ID,
       name: 'Studio',
@@ -220,7 +220,7 @@ describe('Finance ICP & KOR/EU-KOR/distance-sales (minor 49 → 50) tolerant dec
     }
   });
 
-  it('validates minor-50 ICP report, VAT thresholds report, and period package manifest with icp section', () => {
+  it('validates minor-62 ICP report, VAT thresholds report, and period package manifest with icp section', () => {
     const icp = {
       administrationId: ADMIN_ID,
       period: '2026-Q1',

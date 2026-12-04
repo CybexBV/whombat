@@ -956,13 +956,13 @@ answers.
 
 ## ICP listing and VAT turnover thresholds (KOR, EU-KOR, distance sales)
 
-The Opgaaf ICP and the KOR, EU-KOR and €10,000 limits; session minor 50 (`FINANCE_ICP_MINOR`), expand-only migration
+The Opgaaf ICP and the KOR, EU-KOR and €10,000 limits; session minor 62 (`FINANCE_ICP_MINOR`), expand-only migration
 `0097_finance_icp_kor`. Every rule, limit and date was read on belastingdienst.nl on 2026-12-04; the code cites the page
 next to the rule.
 
 | ID | Decision | Why |
 |---|---|---|
-| FIN-2000 | **Minor 50 and migration 0097 gate everything here.** Seven nullable columns on `finance_administrations` (ICP period, yearly permit and its date, EU-KOR and its countries, `distance_sales_foreign_vat`, `distance_sales_opted_foreign`), a sales document's `supplyDate`, and the reports, CSVs, package files, Overview notes, Inbox item and KOR look reasons. Below minor 50 the reports and their CSVs are refused (`unavailable`, `update_app`), fields and Inbox items are left out, and a KOR hold is sent as `draft_outdated`. | Older apps and rolled-back runtimes keep reading and writing, and never get a note pointing to a panel they lack. |
+| FIN-2000 | **Minor 62 and migration 0097 gate everything here.** Seven nullable columns on `finance_administrations` (ICP period, yearly permit and its date, EU-KOR and its countries, `distance_sales_foreign_vat`, `distance_sales_opted_foreign`), a sales document's `supplyDate`, and the reports, CSVs, package files, Overview notes, Inbox item and KOR look reasons. Below minor 50 the reports and their CSVs are refused (`unavailable`, `update_app`), fields and Inbox items are left out, and a KOR hold is sent as `draft_outdated`. | Older apps and rolled-back runtimes keep reading and writing, and never get a note pointing to a panel they lack. |
 | FIN-2001 | **The Opgaaf ICP lists each supply in the period it was supplied:** goods on the invoice date, at the latest the 15th of the month after the supply; services on the day they were supplied, else the invoice date (counted to check). Lines whose ICP day falls in another period than their booking are listed both ways. | The tax office's rule for the ICP period differs from the booking day; the owner sees every line that moves. |
 | FIN-2002 | **Credits within one filing net; a credit for a supply in an earlier filing is a correction of that filing's period,** shown and exported apart with the period it corrects. Box 3b is compared over the same period, signed, with the difference explained by corrections, lines with an issue, and timing. | Matches how corrections are filed and makes every euro of the difference traceable. |
 | FIN-2003 | **VAT ids are checked per country's format** (`vat-id-format.ts`, `EL` for Greece, `XI` for goods only); a missing, malformed or non-EU id is an issue, never a row. | A malformed id would be refused by the tax office. |

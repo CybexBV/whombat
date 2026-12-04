@@ -144,8 +144,8 @@ describe('session codec', () => {
 
 describe('version negotiation', () => {
   it('speaks one major: the box’s, at the lower minor, or nothing (CT-1260, CT-1432, CT-1540, report trackers)', () => {
-    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: FINANCE_VAT_SCHEME_MINOR });
-    expect(FINANCE_ICP_MINOR).toBe(50);
+    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: FINANCE_ICP_MINOR });
+    expect(FINANCE_ICP_MINOR).toBe(62);
     expect(FINANCE_VAT_SCHEME_MINOR).toBe(61);
     expect(HOUSE_AUTOMATIONS_MINOR).toBe(60);
     expect(HOUSE_HISTORY_MINOR).toBe(59);

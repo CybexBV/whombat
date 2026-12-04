@@ -165,9 +165,12 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * `house.history.imports`); minor 60 wires house automations into Whombat's one Automations list
  * (`AutomationDefinition.house`, `Automation.house`, `house` source/trigger/step kinds, and `house.automations.*` ops for
  * helpers, sequences, presence and house automation watch checks; owner only); minor 61 is dated VAT schemes
- * (`standard`, `kor`, `exempt`), gross purchase drafting, no-input-VAT reverse charge and scheme-aware VAT reporting.
+ * (`standard`, `kor`, `exempt`), gross purchase drafting, no-input-VAT reverse charge and scheme-aware VAT reporting;
+ * minor 62 is the Dutch ICP listing (`finance.reportsIcp`), VAT threshold counters (`finance.reportsThresholds`, KOR
+ * €20,000, EU-KOR €100,000 + quarterly turnover report, €10,000 distance sales, €50,000 ICP goods), crossing-sale `look`
+ * reason, Overview threshold notes, and the `icp` period-package section.
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 61 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 62 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -413,7 +416,7 @@ export const FINANCE_VAT_SCHEME_MINOR = 61;
  * administration ICP/EU-KOR/distance-sales settings, and `kor_threshold_crossed` live `look` reason). Below it new
  * optional fields are left out and `kor_threshold_crossed` downgrades cleanly.
  */
-export const FINANCE_ICP_MINOR = 50;
+export const FINANCE_ICP_MINOR = 62;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what
