@@ -41,6 +41,7 @@ import {
   triesOf,
 } from './record';
 import {
+  checkKey,
   missingOf,
   orderedStages,
   roadmapApproved,
@@ -627,7 +628,7 @@ export const draftRoadmap = defineCommand({
         KEPT_STATES.has(kept.state) &&
         (kept.doneCheck !== m.doneCheck ||
           (kept.uses ?? null) !== (m.uses ?? null) ||
-          JSON.stringify(kept.check) !== JSON.stringify(m.check ?? null))
+          checkKey(kept.check) !== checkKey(m.check))
       )
         throw new ApiError('conflict', 'started', {
           details: { message: 'A milestone that has started keeps what done means for it.' },

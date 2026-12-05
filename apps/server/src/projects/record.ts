@@ -215,7 +215,8 @@ export function leadReportOf(answer: string | null | undefined): LeadReport {
 /** How a stage's second reviewer ends its answer. */
 export const REVIEW_PASSED = '[whombat: review passed]';
 export const REVIEW_FAILED = '[whombat: review failed]';
-const REVIEW = /^\s*\[whombat: review (passed|failed)\]\s*$/gim;
+// Lenient about the markdown around it, as a lead's line is.
+const REVIEW = /^[\s`*_]*\[whombat: review (passed|failed)\][\s`*_.]*$/gim;
 
 /** The reviewer's verdict (the last line counts; none is a failed review) and what it found, short. Pure. */
 export function reviewOf(answer: string | null | undefined): { passed: boolean; findings: string } {

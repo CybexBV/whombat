@@ -168,6 +168,14 @@ export async function followLanding(
         ? ((await landingOnMain(gh.adapter, gh.repo, approved, head.sha, mainSeen)) ?? landed)
         : landed;
     const before = onMain ? await landedAsApproved(gh.adapter, gh.repo, checked, approved, mainSeen) : null;
+    // Work the person let go on after it reached the default branch early: it was there before the gate already, so
+    // there is no landing of its own to check, and what it changed is unknown (it must reach Beta).
+    const earlyAccepted =
+      onMain &&
+      typeof m.handoffs.earlyOk === 'string' &&
+      sameSha(m.handoffs.earlyOk, approved) &&
+      mainSeen !== null &&
+      contains(await gh.adapter.compareStatus(gh.repo, approved, mainSeen));
     // What the milestone changed decides whether it must reach Beta: only Whombat's own runtime files do. When the
     // default branch held the approved commit before the landing (it got there early), what it changed is unknown.
     const early = before !== null && contains(await gh.adapter.compareStatus(gh.repo, approved, before));
@@ -175,7 +183,14 @@ export async function followLanding(
     const runtime = isOwnRepository(gh.repo) && affectsRuntime(own?.files ?? null, own?.truncated ?? true);
     await services.pipeline.commit(
       landedChecked,
-      { projectId: project.id, stepId: m.stepId, landed, checked, ok: before !== null || accepted, runtime },
+      {
+        projectId: project.id,
+        stepId: m.stepId,
+        landed,
+        checked,
+        ok: before !== null || accepted || earlyAccepted,
+        runtime,
+      },
       projectCommit(project),
     );
   });

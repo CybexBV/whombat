@@ -270,7 +270,7 @@ decision gets a row in the section it belongs to.
 | CODE-01…CODE-45 | One Chat: software work stays in Chat, and there is no separate Code place. (`one-chat.md`) |
 | FT-01…FT-24 | Work is tested with `fast-test`; Repositories and the build servers are gone. (`fast-testing.md`) |
 | FAC-01…FAC-11 | Whombat is the foreman of software work in T3 Code: a finish line per job it checks itself, and a big plan waits for the person. (`factory.md`) |
-| PRJ-01…PRJ-41 | A project is a record tied to one plan, behind a Beta switch; Whombat runs its approved milestones in T3 Code, gates each landing, wakes its agent and pauses on a brake. (`projects.md`) |
+| PRJ-01…PRJ-42 | A project is a record tied to one plan, behind a Beta switch; Whombat runs its approved milestones in T3 Code, gates each landing, wakes its agent and pauses on a brake. (`projects.md`) |
 | CM-01…CM-13 | A live council's or checklist's card moves to its thread's end with its next news. (`card-moves.md`) |
 | CTC-01…CTC-17 | Chat rows, threads and cards follow the final design. (`chat-threads-cards.md`) |
 | AGH-* | **The agent's `gh` is run by Whombat for it**; the token never reaches the agent. (`agent-gh.md`) |
