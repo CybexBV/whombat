@@ -38,6 +38,7 @@ import {
   backupServersStateText,
   formatBackupSize,
   isBackupFileError,
+  isRetiredBackupCategory,
   sortBackupCategories,
 } from '@whombat/core/backup';
 import type {
@@ -90,10 +91,10 @@ export function backupFileText(locale?: string | null) {
 
 /**
  * Categories the download panel lists only once the estimate says this Whombat offers them: servers (only where this
- * Whombat watches servers) and house (only where a house exists). Before the estimate is in they stay out, and an
- * older Whombat's estimate doesn't list them at all.
+ * Whombat watches servers). Before the estimate is in they stay out, and an older Whombat's estimate doesn't list them
+ * at all.
  */
-export const BACKUP_OFFERED_ONLY: readonly BackupCategoryId[] = Object.freeze(['servers', 'house']);
+export const BACKUP_OFFERED_ONLY: readonly BackupCategoryId[] = Object.freeze(['servers']);
 
 /**
  * The categories the download panel lists, in order (AP-4411): those the estimate offers (`offered`, CT-901; absent
@@ -102,9 +103,10 @@ export const BACKUP_OFFERED_ONLY: readonly BackupCategoryId[] = Object.freeze(['
 export function backupShownCategories(
   estimate: Pick<BackupEstimate, 'categories'> | null | undefined,
 ): BackupCategoryId[] {
-  if (!estimate) return BACKUP_CATEGORY_IDS.filter((id) => !BACKUP_OFFERED_ONLY.includes(id));
-  const offered = new Set(estimate.categories.filter((c) => c.offered !== false).map((c) => c.id));
-  return BACKUP_CATEGORY_IDS.filter((id) => offered.has(id));
+  if (!estimate)
+    return sortBackupCategories(BACKUP_CATEGORY_IDS.filter((id) => !BACKUP_OFFERED_ONLY.includes(id)));
+  // A retired category an older box still lists (`house`) is left out by `sortBackupCategories`.
+  return sortBackupCategories(estimate.categories.filter((c) => c.offered !== false).map((c) => c.id));
 }
 
 /**
@@ -469,7 +471,9 @@ export function backupRestoreRows(
 ): BackupRestoreRow[] {
   const labels = backupCategoryLabels(locale);
   const servers = preview.servers ?? null;
-  return [...preview.categories]
+  // An older box's preview may still list a retired category (`house`): it never comes back, so it has no row.
+  return preview.categories
+    .filter((c) => !isRetiredBackupCategory(c.id))
     .sort((a, b) => BACKUP_CATEGORY_IDS.indexOf(a.id) - BACKUP_CATEGORY_IDS.indexOf(b.id))
     .map((c) => {
       const disabled = backupRestoreBlocked(preview, c.id);

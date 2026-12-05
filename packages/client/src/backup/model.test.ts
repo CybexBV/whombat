@@ -227,6 +227,19 @@ describe('the download panel', () => {
     expect(backupShownCategories(older)).not.toContain('servers');
   });
 
+  it('never lists Whombat House’s retired category, even when a box from its Beta trial still offers it', () => {
+    const houseEra = {
+      ...estimate,
+      categories: [...estimate.categories, { id: 'house' as const, count: 3, bytes: 9_000, offered: true }],
+    };
+    expect(backupShownCategories(houseEra)).not.toContain('house');
+    expect(backupDownloadRows(houseEra, ['agents', 'house']).map((r) => r.id)).not.toContain('house');
+    // A stored default or an earlier choice that still names it starts unticked.
+    expect(backupStartingTicks({ categories: ['agents', 'house'] }, houseEra)).toEqual(['agents']);
+    expect(backupShownTicks(['house', 'agents'], houseEra)).toEqual(['agents']);
+    expect(toggleBackupCategory(['agents'], 'house')).toEqual(['agents']);
+  });
+
   it('sizes the button by the ticked categories', () => {
     const ticked = backupStartingTicks(null).filter((id) => id !== 'messages');
     expect(backupChosenBytes(estimate, ticked)).toBe(1_833_000);
@@ -337,6 +350,18 @@ describe('the restore panel', () => {
     expect(
       resumableBackupUpload({ uploads: [upload()] }, { name: upload().fileName, size: 1_833_000 }, NOW),
     ).toBeNull();
+  });
+
+  it('leaves Whombat House’s retired category out of an older box’s preview: it never comes back', () => {
+    const houseEra: BackupRestorePreview = {
+      ...preview,
+      categories: [
+        ...preview.categories,
+        { id: 'house', count: 2, new: 2, here: 0, different: 0, notes: [] },
+      ],
+    };
+    expect(backupRestoreStartingTicks(houseEra)).not.toContain('house');
+    expect(backupRestoreRows(houseEra, ['agents', 'house']).map((r) => r.id)).not.toContain('house');
   });
 
   it('lays out the preview as the sketch: rows in order, chips, the fixed lines and notes', () => {
