@@ -1329,7 +1329,7 @@ to John at home, and *Private* refused on every invoice that had Whombat's own d
 
 Found on Home after the first months of mail came in: one cloud supplier's two dozen invoices each waited on the
 suspense account with the same two questions, the account and the VAT. Session minor 89
-(`FINANCE_SUPPLIER_CHOICE_MINOR`), migration `0108_finance_home_setup`.
+(`FINANCE_SUPPLIER_CHOICE_MINOR`), migration `0110_finance_home_setup`.
 
 | ID | Decision | Why |
 |---|---|---|
@@ -1373,7 +1373,7 @@ documents untouched. Session minor 94 (`FINANCE_AI_SHARED_MAIL_MINOR`).
 ## Stopping a business
 
 John, 2026-12-05, after setting up Home with an inactive holding company: a business that no longer trades needs a stop
-date instead of hard deletion. Session minor 91 (`FINANCE_BUSINESS_STOP_MINOR`), migration `0108_finance_home_setup`.
+date instead of hard deletion. Session minor 91 (`FINANCE_BUSINESS_STOP_MINOR`), migration `0110_finance_home_setup`.
 
 | ID | Decision | Why |
 |---|---|---|
@@ -1390,7 +1390,7 @@ date instead of hard deletion. Session minor 91 (`FINANCE_BUSINESS_STOP_MINOR`),
 John, 2026-12-05, after a week of Finance on Home: To do held about 450 rows, oldest first, with nothing saying what
 stood in the way of the next VAT return, and 39 of its rows were payments waiting for an invoice that was in To do too.
 One business had no bank statements at all and another's stopped in early December. Session minor 92
-(`FINANCE_TODO_SETUP_MINOR`), migration `0109_finance_setup_dismissals`.
+(`FINANCE_TODO_SETUP_MINOR`), migration `0111_finance_setup_dismissals`.
 
 | ID | Decision | Why |
 |---|---|---|
@@ -1413,7 +1413,7 @@ One business had no bank statements at all and another's stopped in early Decemb
 
 Found on 2026-12-05 on Home: two USD receipts waited in To do for a manual rate even though the box held USD ECB rates,
 and five drafts dated before the business's first day sat in Needs a look unable to post. Session minor 93
-(`FINANCE_RATES_BEFORE_START_MINOR`), migration `0110_finance_before_start`.
+(`FINANCE_RATES_BEFORE_START_MINOR`), migration `0112_finance_before_start`.
 
 | ID | Decision | Why |
 |---|---|---|

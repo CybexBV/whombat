@@ -110,11 +110,11 @@ the web app.
   (the period a settlement by hand was counted for), a nullable `finance_dossiers.arrived_on` (the day the owner says a
   purchase document arrived) and a nullable `finance_proposals.rule_day` (the day the rule gave a draft), expand-only at
   baseline floors.
-  `0108_finance_home_setup` adds a nullable `finance_administrations.ended_on` (the day a business stops) and the
+  `0110_finance_home_setup` adds a nullable `finance_administrations.ended_on` (the day a business stops) and the
   `default_vat_rate` and `supplier_choice` maps on `finance_counterparties`, expand-only.
-  `0109_finance_setup_dismissals` adds `finance_setup_dismissals` (a fact of To do's setup list the owner left out for
+  `0111_finance_setup_dismissals` adds `finance_setup_dismissals` (a fact of To do's setup list the owner left out for
   good, by business and key), expand-only.
-  `0110_finance_before_start` adds nullable `before_start_at` on `finance_dossiers` (documents set aside as dated before
+  `0112_finance_before_start` adds nullable `before_start_at` on `finance_dossiers` (documents set aside as dated before
   their business's `startDate`, handled by `documents/before-start.ts`), expand-only at baseline floors.
 - The Inbox words: `apps/server/src/i18n/messages/finance.ts`, in English and Dutch.
 - The client: `packages/client/src/finance/` (`@whombat/client/finance`): who sees Finance, a hook for every read and
