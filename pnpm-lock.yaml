@@ -293,9 +293,6 @@ importers:
       expo:
         specifier: ~57.0.22
         version: 57.0.24(767c4128568ba78a5483152d512acb2a)
-      expo-background-task:
-        specifier: ~57.0.24
-        version: 57.0.24(expo@57.0.24(767c4128568ba78a5483152d512acb2a))(react-native@0.86.3(@babel/core@7.29.7(supports-color@10.2.2))(@react-native/metro-config@0.86.3(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.2.18)(react@19.2.3)(supports-color@10.2.2))
       expo-build-properties:
         specifier: ~57.0.17
         version: 57.0.21(expo@57.0.24(767c4128568ba78a5483152d512acb2a))
@@ -338,9 +335,6 @@ importers:
       expo-linking:
         specifier: ~57.0.10
         version: 57.0.10(expo@57.0.24(767c4128568ba78a5483152d512acb2a))(react-native@0.86.3(@babel/core@7.29.7(supports-color@10.2.2))(@react-native/metro-config@0.86.3(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.2.18)(react@19.2.3)(supports-color@10.2.2))(react@19.2.3)(supports-color@10.2.2)
-      expo-location:
-        specifier: ~57.0.24
-        version: 57.0.24(expo@57.0.24(767c4128568ba78a5483152d512acb2a))(supports-color@10.2.2)(typescript@7.0.2)
       expo-notifications:
         specifier: ~57.0.20
         version: 57.0.20(expo@57.0.24(767c4128568ba78a5483152d512acb2a))(react-native@0.86.3(@babel/core@7.29.7(supports-color@10.2.2))(@react-native/metro-config@0.86.3(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.2.18)(react@19.2.3)(supports-color@10.2.2))(react@19.2.3)(supports-color@10.2.2)(typescript@7.0.2)
@@ -362,9 +356,6 @@ importers:
       expo-system-ui:
         specifier: ~57.0.4
         version: 57.0.4(expo@57.0.24(767c4128568ba78a5483152d512acb2a))(react-native@0.86.3(@babel/core@7.29.7(supports-color@10.2.2))(@react-native/metro-config@0.86.3(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.2.18)(react@19.2.3)(supports-color@10.2.2))(supports-color@10.2.2)
-      expo-task-manager:
-        specifier: ~57.0.24
-        version: 57.0.24(expo@57.0.24(767c4128568ba78a5483152d512acb2a))(react-native@0.86.3(@babel/core@7.29.7(supports-color@10.2.2))(@react-native/metro-config@0.86.3(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.2.18)(react@19.2.3)(supports-color@10.2.2))
       expo-web-browser:
         specifier: ~57.0.3
         version: 57.0.3(expo@57.0.24(767c4128568ba78a5483152d512acb2a))(react-native@0.86.3(@babel/core@7.29.7(supports-color@10.2.2))(@react-native/metro-config@0.86.3(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.2.18)(react@19.2.3)(supports-color@10.2.2))
@@ -2410,9 +2401,6 @@ packages:
   '@expo/image-utils@0.11.5':
     resolution: {integrity: sha512-KPQBTpmpAfy/Vu9y4wPW808/qtZxjYmyJg8cm2QCPAupp+qEWA3b5zmk0ulOwQ9OgeHxuCPgUqWgkwHFo7UsrQ==}
 
-  '@expo/image-utils@0.11.7':
-    resolution: {integrity: sha512-3tkOvjo9N6XXcvpTmw7GnesLZrfnEuaVS4vMU+7AOf7vtxBwSiuknFvLyuyHIZ/Hzw0WojbMIMFc0qW3e11ciQ==}
-
   '@expo/inline-modules@0.1.7':
     resolution: {integrity: sha512-Bz/khd1gIJqDkje7t5ejD5e9jFbm4xEJzWSwRKadRo6gruepbw1xJ3Eb+e58OS8fY1ZNQYjzZbspnuph67sN0g==}
 
@@ -2459,14 +2447,6 @@ packages:
 
   '@expo/require-utils@57.0.5':
     resolution: {integrity: sha512-kTAXj9lDFEIPMsbAOGCGbjBbMF0oi7CqkYM79KOX0DDD9wSwXmlKL1z2h8OwsrBf7mbOo2DjlRvZu4BEjrIxGw==}
-    peerDependencies:
-      typescript: ^5.0.0 || ^5.0.0-0 || ^6.0.0 || ^7.0.0
-    peerDependenciesMeta:
-      typescript:
-        optional: true
-
-  '@expo/require-utils@57.0.7':
-    resolution: {integrity: sha512-mZGG9A81/i+vuJbinvVCOmEA4KI3yekUnsQvcSKx2hRPHqbCuNA/kp+y6j1tp1wlW1EBydft5/NqAUVMpO9J9A==}
     peerDependencies:
       typescript: ^5.0.0 || ^5.0.0-0 || ^6.0.0 || ^7.0.0
     peerDependenciesMeta:
@@ -5123,11 +5103,6 @@ packages:
       react: '*'
       react-native: '*'
 
-  expo-background-task@57.0.24:
-    resolution: {integrity: sha512-SEaqRP+JkHSu1rPrKC/q2hdthmhrCJWCiuJUhLpffs2IVhYkRs70amUwMcxfzCFvahm5tx2KqM4r559OQiQAJQ==}
-    peerDependencies:
-      expo: '*'
-
   expo-build-properties@57.0.21:
     resolution: {integrity: sha512-IF5/FPU4SezMYMupB2gfH6eAu197/oKI6Bn0oOT9UQiAg70BNiiQJ499eV21kIWIOGGPdLHg6XqIV5Zq4Gnn7Q==}
     peerDependencies:
@@ -5228,11 +5203,6 @@ packages:
       react: '*'
       react-native: '*'
 
-  expo-location@57.0.24:
-    resolution: {integrity: sha512-a4YWAOWda7kUt8V2bFEmaFccpUv015G+qCC4M1+icxaVAIP1e7JpBXLctk0jeRSC5ZsALZ0awSE6xx6JoXTb3w==}
-    peerDependencies:
-      expo: '*'
-
   expo-modules-autolinking@57.0.13:
     resolution: {integrity: sha512-Hj5NjZRlfccazhKab+wK19leRVUr1Y/PUERaRvegIbUSkq4GVxKq6lU9QHlKQyC16MdD/VS4iwsiLivB4o7lvQ==}
     hasBin: true
@@ -5305,12 +5275,6 @@ packages:
     peerDependenciesMeta:
       react-native-web:
         optional: true
-
-  expo-task-manager@57.0.24:
-    resolution: {integrity: sha512-0nUBbz+j8YbBViNMz/droWVsKEuhDaOVBE/A8RqfzidkZ9kndbX1VfQGLovVvvgrM6xL9FepZVxpTEMwYBIuag==}
-    peerDependencies:
-      expo: '*'
-      react-native: '*'
 
   expo-web-browser@57.0.3:
     resolution: {integrity: sha512-+ecvhyS/PdWkpv4ai6FF1Trd6Y/4kn/eQ3O86mie2ecU3w+I8bKZh13kppY/jw1uSL7yikt03L5W/iiHojrFwQ==}
@@ -6955,11 +6919,6 @@ packages:
     engines: {node: '>=10'}
     hasBin: true
 
-  semver@7.8.6:
-    resolution: {integrity: sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw==}
-    engines: {node: '>=10'}
-    hasBin: true
-
   send@0.19.2:
     resolution: {integrity: sha512-VMbMxbDeehAxpOtWJXlcUS5E8iXh6QmN+BkRX1GARS3wRaXEEgzCcB10gTQazO42tpNIya8xIyNx8fll1OFPrg==}
     engines: {node: '>= 0.8.0'}
@@ -7384,9 +7343,6 @@ packages:
   unicode-property-aliases-ecmascript@2.2.0:
     resolution: {integrity: sha512-hpbDzxUY9BFwX+UeBnxv3Sh1q7HFxj48DTmXchNgRa46lO8uj3/1iEn3MiNUYTg1g9ctIqXCCERn8gYZhHC5lQ==}
     engines: {node: '>=4'}
-
-  unimodules-app-loader@57.0.2:
-    resolution: {integrity: sha512-1Ja+r1VR556m1cTn4BBwAe0AQpX8mDobvN+6Kx12h0jqf0euHfvkPHg83ijuC7pWHff9vTOUc7qr5t8vnmnljg==}
 
   unlimited-timeout@0.1.0:
     resolution: {integrity: sha512-D4g+mxFeQGQHzCfnvij+R35ukJ0658Zzudw7j16p4tBBbNasKkKM4SocYxqhwT5xA7a9JYWDzKkEFyMlRi5sng==}
@@ -8813,18 +8769,6 @@ snapshots:
       - supports-color
       - typescript
 
-  '@expo/image-utils@0.11.7(supports-color@10.2.2)(typescript@7.0.2)':
-    dependencies:
-      '@expo/require-utils': 57.0.7(supports-color@10.2.2)(typescript@7.0.2)
-      '@expo/spawn-async': 1.8.0
-      chalk: 4.1.2
-      jimp-compact: 0.16.1
-      parse-png: 2.1.0
-      semver: 7.8.6
-    transitivePeerDependencies:
-      - supports-color
-      - typescript
-
   '@expo/inline-modules@0.1.7(supports-color@10.2.2)(typescript@7.0.2)':
     dependencies:
       '@expo/config-plugins': 57.0.9(supports-color@10.2.2)(typescript@7.0.2)
@@ -8955,16 +8899,6 @@ snapshots:
       - typescript
 
   '@expo/require-utils@57.0.5(supports-color@10.2.2)(typescript@7.0.2)':
-    dependencies:
-      '@babel/code-frame': 7.29.7
-      '@babel/core': 7.29.7(supports-color@10.2.2)
-      '@babel/plugin-transform-modules-commonjs': 7.29.7(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2)
-    optionalDependencies:
-      typescript: 7.0.2
-    transitivePeerDependencies:
-      - supports-color
-
-  '@expo/require-utils@57.0.7(supports-color@10.2.2)(typescript@7.0.2)':
     dependencies:
       '@babel/code-frame': 7.29.7
       '@babel/core': 7.29.7(supports-color@10.2.2)
@@ -11776,13 +11710,6 @@ snapshots:
       - supports-color
       - typescript
 
-  expo-background-task@57.0.24(expo@57.0.24(767c4128568ba78a5483152d512acb2a))(react-native@0.86.3(@babel/core@7.29.7(supports-color@10.2.2))(@react-native/metro-config@0.86.3(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.2.18)(react@19.2.3)(supports-color@10.2.2)):
-    dependencies:
-      expo: 57.0.24(767c4128568ba78a5483152d512acb2a)
-      expo-task-manager: 57.0.24(expo@57.0.24(767c4128568ba78a5483152d512acb2a))(react-native@0.86.3(@babel/core@7.29.7(supports-color@10.2.2))(@react-native/metro-config@0.86.3(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.2.18)(react@19.2.3)(supports-color@10.2.2))
-    transitivePeerDependencies:
-      - react-native
-
   expo-build-properties@57.0.21(expo@57.0.24(767c4128568ba78a5483152d512acb2a)):
     dependencies:
       '@expo/schema-utils': 57.0.2
@@ -11878,14 +11805,6 @@ snapshots:
       - expo
       - supports-color
 
-  expo-location@57.0.24(expo@57.0.24(767c4128568ba78a5483152d512acb2a))(supports-color@10.2.2)(typescript@7.0.2):
-    dependencies:
-      '@expo/image-utils': 0.11.7(supports-color@10.2.2)(typescript@7.0.2)
-      expo: 57.0.24(767c4128568ba78a5483152d512acb2a)
-    transitivePeerDependencies:
-      - supports-color
-      - typescript
-
   expo-modules-autolinking@57.0.13(supports-color@10.2.2)(typescript@7.0.2):
     dependencies:
       '@expo/require-utils': 57.0.5(supports-color@10.2.2)(typescript@7.0.2)
@@ -11978,12 +11897,6 @@ snapshots:
       react-native: 0.86.3(@babel/core@7.29.7(supports-color@10.2.2))(@react-native/metro-config@0.86.3(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.2.18)(react@19.2.3)(supports-color@10.2.2)
     transitivePeerDependencies:
       - supports-color
-
-  expo-task-manager@57.0.24(expo@57.0.24(767c4128568ba78a5483152d512acb2a))(react-native@0.86.3(@babel/core@7.29.7(supports-color@10.2.2))(@react-native/metro-config@0.86.3(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.2.18)(react@19.2.3)(supports-color@10.2.2)):
-    dependencies:
-      expo: 57.0.24(767c4128568ba78a5483152d512acb2a)
-      react-native: 0.86.3(@babel/core@7.29.7(supports-color@10.2.2))(@react-native/metro-config@0.86.3(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.2.18)(react@19.2.3)(supports-color@10.2.2)
-      unimodules-app-loader: 57.0.2
 
   expo-web-browser@57.0.3(expo@57.0.24(767c4128568ba78a5483152d512acb2a))(react-native@0.86.3(@babel/core@7.29.7(supports-color@10.2.2))(@react-native/metro-config@0.86.3(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.2.18)(react@19.2.3)(supports-color@10.2.2)):
     dependencies:
@@ -13993,8 +13906,6 @@ snapshots:
 
   semver@7.8.5: {}
 
-  semver@7.8.6: {}
-
   send@0.19.2(supports-color@10.2.2):
     dependencies:
       debug: 2.6.9(supports-color@10.2.2)
@@ -14427,8 +14338,6 @@ snapshots:
   unicode-match-property-value-ecmascript@2.2.1: {}
 
   unicode-property-aliases-ecmascript@2.2.0: {}
-
-  unimodules-app-loader@57.0.2: {}
 
   unlimited-timeout@0.1.0: {}
 

@@ -19,14 +19,9 @@ import androidx.core.app.NotificationManagerCompat
  * that turns it back on.
  */
 object Delivery {
-  /** The channels in the order they matter: the house alarm first, then an approval waiting. */
+  /** The channels in the order they matter: an approval waiting first. */
   private val CHANNELS =
-    listOf(
-      LiveNotifications.CHANNEL_ALARM,
-      LiveNotifications.CHANNEL_NEEDS_YOU,
-      LiveNotifications.CHANNEL_UPDATES,
-      LiveNotifications.CHANNEL_RUNS,
-    )
+    listOf(LiveNotifications.CHANNEL_NEEDS_YOU, LiveNotifications.CHANNEL_UPDATES, LiveNotifications.CHANNEL_RUNS)
 
   /** `Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS` (public from API 36.1). */
   private const val ACTION_PROMOTION_SETTINGS = "android.settings.APP_NOTIFICATION_PROMOTION_SETTINGS"

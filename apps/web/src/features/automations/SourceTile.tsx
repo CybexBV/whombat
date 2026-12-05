@@ -11,7 +11,6 @@ import type { AutomationSource } from '@whombat/core';
 import {
   Activity,
   Clock,
-  House,
   Inbox,
   type LucideIcon,
   Mail,
@@ -34,7 +33,6 @@ const SOURCE_ICONS: Record<Exclude<AutomationSource, 'github'>, LucideIcon> = {
   mail: Mail,
   thing: Activity,
   findmy: MapPin,
-  house: House,
   schedule: Clock,
   message: MessageSquare,
   reaction: SmilePlus,

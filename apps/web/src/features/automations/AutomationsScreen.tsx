@@ -1,4 +1,5 @@
 import {
+  type AutomationListRow,
   type AutomationOverview,
   automationIdeas,
   automationListRows,
@@ -25,9 +26,9 @@ import { currentLocale, useWebI18n, webTranslator } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import { AskBox } from '../chats/AskBox';
 import { useBurrowViewer } from '../runs/useBurrowViewer';
-import { type AutomationListRowWithHouse, AutomationRow, ScheduleRow } from './AutomationRow';
+import { AutomationRow, ScheduleRow } from './AutomationRow';
 import styles from './Automations.module.css';
-import { houseRows, listedSchedules, overviewWords } from './automationModel';
+import { listedSchedules, overviewWords } from './automationModel';
 import { useAutomationNames, useAutomations } from './hooks';
 import { useTalk } from './useAutomationActions';
 
@@ -86,15 +87,7 @@ export function AutomationsScreen({ burrow, asking = false, onAsked }: Automatio
   const [fill, setFill] = useState<{ text: string; key: number } | null>(null);
   const now = new Date();
   const rows = useMemo(
-    () =>
-      data
-        ? houseRows(
-            automationListRows(data.automations, new Date(), viewer.timeZone, names, uiLocale),
-            data.automations,
-            uiLocale,
-            names.agent,
-          )
-        : [],
+    () => (data ? automationListRows(data.automations, new Date(), viewer.timeZone, names, uiLocale) : []),
     [data, viewer.timeZone, names, uiLocale],
   );
   const scheduleRead = useAgentSchedules({ params: { burrow } }, { retry: false });
@@ -242,7 +235,7 @@ function OverviewList({
   onTell,
 }: {
   burrow: string;
-  rows: readonly AutomationListRowWithHouse[];
+  rows: readonly AutomationListRow[];
   schedules: readonly AgentScheduleView[];
   overview: AutomationOverview;
   schedulesError: unknown;
