@@ -1269,3 +1269,14 @@ make a suggestion perhaps in the options at To do?” Session minor 86 (`FINANCE
 | FIN-2172 | **The pair is offered on the ready invoice draft and on its payment, as the row's first, highlighted button; *Book* stays, and *Book all* books the draft alone.** | Either row is where the owner meets it; after *Book all* the payment pairs with the booked invoice and offers *Book payment*. |
 | FIN-2173 | **“Which business?” names the business whose account paid the invoice and suggests it,** unless the routing's candidates leave that business out; it never routes by itself. | The account that paid is strong evidence of whose invoice it is (John's Coolblue invoices), but an invoice addressed to one business can be paid by another. |
 | FIN-2174 | **A posted payment of one party's items teaches that party the line's IBAN,** never a payment provider's (“via”, Mollie, Stripe, PayPal and others), a batch's, an own account's, or one any party already holds. | The next payment from the same account then pairs by the account, not only by name; a provider's account is shared by many shops and would make them one party. |
+| FIN-2175 | **One supplier's bills of the same amount pair in date order** when as many payments as bills, of one business, fit only among themselves and the oldest payment fits the oldest bill, the next the next; any other group pairs nothing. | A monthly fee's payments each fit two or three bills, so no single pair stands out; bills are paid in the order they come, and a missing bill or payment leaves the whole group alone. |
+
+## A supplier's name follows its documents
+
+Found on 2026-12-05 after John's first statement: To do named a hosting company's invoices by its bank, and a notary's
+by the business the notary acted for.
+
+| ID | Decision | Why |
+|---|---|---|
+| FIN-2176 | **A supplier's or customer's name is the one most of its documents give** (copies counted once), the newest of them when as many give another; an hourly round, first soon after a start, puts it right, signed by Finance's signer. A sighting still never renames a row. | The first reading named the row, and reading the documents again put their fields right but never the row; nobody renames a row by hand, so the name is Whombat's to keep true. |
+| FIN-2177 | **Support reads To do through the box's root socket as the owner's newest app reads it, reads only.** | Testing on Home means seeing what a statement or a reading put in To do without asking the owner to look. |
