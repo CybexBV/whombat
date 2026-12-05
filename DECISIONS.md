@@ -152,6 +152,11 @@ decision gets a row in the section it belongs to.
 | ISG-01…04 | The installer's checksum shows a whole download; it is signed once the release key exists. (`installer-signature.md`) |
 | NM-01…NM-17 | A Whombat moves to Wi-Fi without losing its servers. (`network-move.md`, `network-move-server.md`, `docs/app/decisions/network-move-app.md`) |
 | FIN-* | Finance keeps the owner's books, off until turned on: owner only, the assistant in their own turns and on their card, a journal the database guards, no figures in events. (`finance.md`) |
+| FIN-2240 | A business stops trading on `endedOn` (never deleted), recorded in settings history and gated at minor 90; clearing it undoes it. (`finance.md`) |
+| FIN-2241 | Routing ignores a stopped business for undated or post-end documents and re-routes untouched rule-routed ones while keeping owner answers. (`finance.md`) |
+| FIN-2242 | Bank-line matching, To do, deadlines, VAT periods and year-end stop after the stop period while keeping the final return, final year-end and later settlements. (`finance.md`) |
+| FIN-2243 | Overview shows a stopped business calmly without post-stop alarms and hides the VAT tile once its final return is done; mail sources keep listing it. (`finance.md`) |
+| FIN-2244 | Imports include other businesses' `vatTaxNumber` in `othersVatIds` alongside `vatId`, matching routing without nagging for a separate VAT id. (`finance.md`) |
 | HRM-01 | Whombat House is gone: its service, screens, contracts, data and pushes; Home Assistant stays a connection like any other. (`house-removed.md`) |
 | HRM-02…HRM-09 | What House left that may still arrive stays readable and is refused or ignored: its backup category and schemas, checkpoint source, topic, upload target, refs and ids. (`house-removed.md`) |
 | HRM-10, HRM-11 | House's migrations stay for good and its tables one more release, unused and named by no code outside the schema. (`house-removed.md`) |
