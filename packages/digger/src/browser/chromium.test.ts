@@ -686,14 +686,25 @@ describe.skipIf(!CHROMIUM_BIN)('real headless Chromium via direct CDP', () => {
       clients.push(client);
       return client;
     };
-    // After the reconnect, the check can be put on the page the tools drive and on nothing else.
+    // After the reconnect, the check can be put on the page the tools drive and on nothing else. And the list of pages
+    // names the window by no address, as Chromium's list can for a moment after a new window's page has loaded.
     let checksLeft = Number.POSITIVE_INFINITY;
+    let unnamed: string | undefined;
     CdpClient.prototype.send = function (this: CdpClient, method, params, sessionId, options) {
       if (method === 'Fetch.enable' && sessionId) {
         if (checksLeft <= 0) return Promise.reject(new Error('Fetch.enable made to fail'));
         checksLeft -= 1;
       }
-      return realSend.call(this, method, params, sessionId, options) as never;
+      const sent = realSend.call(this, method, params, sessionId, options) as Promise<
+        Record<string, unknown>
+      >;
+      if (method !== 'Target.getTargets' || !unnamed) return sent as never;
+      return sent.then((answer) => ({
+        ...answer,
+        targetInfos: (answer.targetInfos as { targetId: string }[]).map((t) =>
+          t.targetId === unnamed ? { ...t, url: '', title: '' } : t,
+        ),
+      })) as never;
     } as typeof realSend;
     const session = new BrowserSession({
       access: { cdpUrl, sites: null, allowPrivateUrls: true },
@@ -724,6 +735,7 @@ describe.skipIf(!CHROMIUM_BIN)('real headless Chromium via direct CDP', () => {
       expect(windows).toHaveLength(1);
 
       checksLeft = 1;
+      unnamed = windows[0];
       clients.at(-1)?.close();
       const after = await tool('browser_console').run({ expression: '1 + 1' }, makeCtx());
       expect(after.isError).toBeFalsy();
