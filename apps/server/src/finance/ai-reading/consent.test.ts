@@ -331,9 +331,9 @@ describe('governingAdminIdsOn', () => {
     expect(governingAdminIdsOn({ adminId: HOLDING, fields: { issueDate: null } }, shared, admins)).toEqual([
       HOLDING,
     ]);
-    expect(governingAdminIdsOn(unrouted(null), shared, new Map([[HOLDING, { endedOn: '2025-06-30' }]]))).toEqual(
-      [A, B],
-    );
+    expect(
+      governingAdminIdsOn(unrouted(null), shared, new Map([[HOLDING, { endedOn: '2025-06-30' }]])),
+    ).toEqual([A, B]);
     expect(
       governingAdminIdsOn(unrouted(null), [{ source: 'mail', sourceRef: { adminIds: [HOLDING] } }], admins),
     ).toEqual([]);

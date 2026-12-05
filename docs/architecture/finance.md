@@ -2394,7 +2394,9 @@ and settled dossiers), `finance.aiReadingModels` lists shared-source waiting gro
 business is off or uses another model or place (`sharedBlocked`), and `finance.dossiersGet` includes `aiConsent` for
 unrouted documents so the document page can name which business is off or differs. Pressing *Read the N waiting
 documents now* in Settings calls `finance.aiReadingReadWaiting` (owner-only), which queues up to 50 eligible documents
-per tap (`FINANCE_AI_READ_WAITING_MAX`) through `finance_start_ai_read`. A model that isn't ready
+per tap (`FINANCE_AI_READ_WAITING_MAX`) through `finance_start_ai_read`, which checks each again under the dossier's
+lock: one changed since the scan found it (the owner filled something in) isn't read. A read Finance starts on arrival
+is checked the same way (`dossierNeedsAutoAiRead`); the owner's own *Read with AI* isn't. A model that isn't ready
 fails the read (`provider_not_ready`), also a turn the gateway's route refuses at its claim; no other model is tried, by
 the runner (no fallback for `finance_read`) or the gateway (never the vendor directly). While the release gate says the rollback target doesn't know these reads yet
 (`financeAiReadingReady`), a read Finance asks for waits (`aiRead.problem: not_yet`) and `resumeWaitingAiReads` starts
@@ -2406,8 +2408,10 @@ ask (including `finance.aiReadingReadWaiting`) is refused (`ai_not_yet`), and Se
 **Consent at every step** (`consent.ts`, `aiReadRefusal`). The turn's context, each file it fetches
 (`financeReadAttachment`) and its report each check that every governing business (`governingAdminIdsOf`: the routed
 business, or every business the unrouted document's sources serve) still has the read's choice (on, same model, same
-route) and that the document is not private, not put aside and not a typed receipt; a refusal
-at the start ends the read (`finance_stop_ai_read`), and a refused file stops the turn in the runner, which removes the
+route) and that the document is not private, not put aside and not a typed receipt. When the turn is handed to a
+runner and for each file it fetches, the read also goes on only while the dossier is unchanged since the read was asked
+for or still waits for reading (`readStillWanted`), so a read that waited in the queue never takes a document the owner
+filled in meanwhile. A refusal at the start ends the read (`finance_stop_ai_read`), and a refused file stops the turn in the runner, which removes the
 files it already fetched, so a document is never read in part. The AI gateway's relay (`gateway/relay.ts`) forwards a
 `finance_read` turn only through the connection and address the read agreed to, and only while the read passes the same
 consent check against that connection, asked right before it forwards (`financeReadRelayAllowed`), else 403.

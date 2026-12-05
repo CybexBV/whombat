@@ -73,7 +73,7 @@ import { startFinance } from '../start';
 import { financeUploadTarget } from '../uploads';
 import { FINANCE_AI_READ_MAX_MS } from './limits';
 import { disposeReadScan, scansKept } from './scan-cache';
-import { FinanceReadRefused, financeReadAttachment } from './turn';
+import { FinanceReadRefused, financeReadAttachment, financeReadOriginalAttId } from './turn';
 import { resumeWaitingAiReads, tidyFinanceAiReads } from './watch';
 
 const t = useTestServer({ seed: true, app: true, listen: true });
@@ -1570,6 +1570,62 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
     // The typed and filled-in ones neither read nor say they stopped.
     for (const done of [typed, filled])
       expect((await getDossier(done.id)).aiRead).toMatchObject({ problem: null });
+  });
+
+  it('doesn’t send a document the owner filled in while its read waited in the queue, but sends one they then ask for', async () => {
+    const scan = await dossierForDocument(
+      await uploadFile({
+        name: 'queued-filled.pdf',
+        bytes: scannedPdf('queued-filled', 1),
+        purpose: 'dossier',
+        administrationId: adminAId,
+      }),
+    );
+    expect(scan.aiRead?.status).toBe('reading');
+    const { read, dispatch } = await readOf(scan.id);
+    const original = financeReadOriginalAttId(read.id);
+    expect(await financeReadAttachment(t.services, dispatch, original)).not.toBeNull();
+
+    // The owner fills in the supplier while the read still waits for a runner.
+    const edited = await call('PATCH', `/dossiers/${scan.id}/fields`, {
+      expectedVersion: scan.version,
+      fields: { ...scan.fields, supplier: { ...scan.fields.supplier, name: 'Drukkerij Voorbeeld' } },
+    });
+    expect(edited.statusCode, edited.body).toBe(200);
+    expect(await financeReadAttachment(t.services, dispatch, original)).toBeNull();
+    await onlyQueued(dispatch.id);
+    expect(
+      await t.services.runtime.claim({
+        runnerId: RUNNER,
+        providers: ['claude', 'codex', 'local'],
+        engines: ['hermes', 'digger'],
+        waitMs: 0,
+      }),
+    ).toBeNull();
+    const [ended] = await db().select().from(financeAiReads).where(eq(financeAiReads.id, read.id));
+    expect(ended).toMatchObject({ state: 'failed', problem: 'stopped' });
+
+    // Asked for on the filled-in document itself, the read goes.
+    const asked = await call('POST', `/dossiers/${scan.id}/ai-read`, {
+      expectedVersion: (await getDossier(scan.id)).version,
+    });
+    expect(asked.statusCode, asked.body).toBe(200);
+    expect(asked.json().started).toBe(true);
+    const again = await readOf(scan.id);
+    await onlyQueued(again.dispatch.id);
+    const claimed = await t.services.runtime.claim({
+      runnerId: RUNNER,
+      providers: ['claude', 'codex', 'local'],
+      engines: ['hermes', 'digger'],
+      waitMs: 0,
+    });
+    expect(claimed?.dispatch.id).toBe(again.dispatch.id);
+    expect(
+      await financeReadAttachment(t.services, again.dispatch, financeReadOriginalAttId(again.read.id)),
+    ).not.toBeNull();
+    const done = await report(again.dispatch.id, { fields: { invoiceNumber: 'QF-2026-01' } });
+    expect(done.isError).toBe(false);
+    expect((await getDossier(scan.id)).aiRead?.status).toBe('done');
   });
 
   it('ends a read that runs past its time: its turn is stopped where it is, and the read says why', async () => {

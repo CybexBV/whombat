@@ -12,7 +12,8 @@
  * - The route the turn takes is worked out once (`financeReadBinding`): the consent is checked against it, and a model
  *   on the network is reached at the addresses checked then, and no others.
  * - Every step checks the owner's consent as it is then (`aiReadRefusal`): the context isn't built and no file is
- *   served once the business's choice, the place the model runs, the dossier's business or privacy changed.
+ *   served once the business's choice, the place the model runs, the dossier's business or privacy changed, nor once
+ *   the owner filled in a document whose read waited in the queue (`readStillWanted`).
  */
 import { createHash } from 'node:crypto';
 import { ATTACHMENT_LIMITS } from '@whombat/agent-runtime';
@@ -43,7 +44,13 @@ import { localModelContext, localModelRoute } from '../../local-model/check';
 import type { DispatchRow } from '../../runtime/context';
 import type { Services } from '../../services';
 import { financeArchive } from '../archive';
-import { aiReadRefusal, baseCurrencyOfAdmins, type FinanceAiReadRow, governingAdminIdsOf } from './consent';
+import {
+  aiReadRefusal,
+  baseCurrencyOfAdmins,
+  type FinanceAiReadRow,
+  governingAdminIdsOf,
+  readStillWanted,
+} from './consent';
 import { cloudWhere, currentAiRoute, gatewayWhere, localWhere } from './models';
 import { photoForModel } from './photo-copy';
 import { heldScan, keptScan, type ReadScan } from './scan-cache';
@@ -337,8 +344,10 @@ export async function financeReadRelayAllowed(
 }
 
 /**
- * The read of a `finance_read` dispatch, while the owner's consent still holds; else why not. `route` is where the
- * turn goes (its binding); without it, where a document would go right now.
+ * The read of a `finance_read` dispatch, while the owner's consent still holds and the document still waits for it;
+ * else why not. Asked when the turn is handed to a runner and for each file the runner then fetches: a read that waited
+ * in the queue doesn't take a document the owner filled in meanwhile (`readStillWanted`). `route` is where the turn goes
+ * (its binding); without it, where a document would go right now.
  */
 async function consentedRead(
   services: Services,
@@ -351,7 +360,13 @@ async function consentedRead(
   if (!read) return { refused: 'stopped' };
   const route = binding ? binding.where : await currentAiRoute(services, dispatch.burrowId, read.provider);
   const refused = await aiReadRefusal(db, read, route);
-  return refused ? { refused } : { read };
+  if (refused) return { refused };
+  const [dossier] = await db
+    .select()
+    .from(financeDossiers)
+    .where(and(eq(financeDossiers.id, read.dossierId), eq(financeDossiers.burrowId, read.burrowId)));
+  if (!dossier || !readStillWanted(read, dossier)) return { refused: 'stopped' };
+  return { read };
 }
 
 /**

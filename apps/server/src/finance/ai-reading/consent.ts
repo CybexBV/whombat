@@ -78,6 +78,17 @@ export function dossierNeedsWaitingAiRead(row: DossierRow): boolean {
 }
 
 /**
+ * Whether a read asked for earlier may still take its document to the model now (pure): the dossier is as it was when
+ * the read was asked for, or it still waits for reading the way Finance reads one by itself (its own read left aside).
+ * A document the owner filled in meanwhile, or that a UBL copy or reading it again completed, waits for nothing any more:
+ * it isn't sent.
+ */
+export function readStillWanted(read: Pick<FinanceAiReadRow, 'startedAt'>, dossier: DossierRow): boolean {
+  if (dossier.updatedAt.getTime() <= read.startedAt.getTime()) return true;
+  return dossierNeedsAutoAiRead({ ...dossier, aiRead: null });
+}
+
+/**
  * Which disjoint waiting bucket a dossier belongs to for Settings' breakdown:
  * - `unreadable`: scan or photo without a text layer (`problem === 'no_text'`);
  * - `noSupplier`: readable document with no supplier name extracted;

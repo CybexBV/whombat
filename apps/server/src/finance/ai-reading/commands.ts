@@ -48,6 +48,8 @@ import { toFinanceAdministration } from '../views';
 import {
   aiReadRefusal,
   baseCurrencyOfAdmins,
+  dossierNeedsAutoAiRead,
+  dossierNeedsWaitingAiRead,
   endAiReads,
   type FinanceAiReadRow,
   governingAdminIdOf,
@@ -213,6 +215,11 @@ export const financeStartAiRead = financeCommand({
     model: z.string().min(1).max(160),
     /** True when initiated manually by the owner (*Read with AI*), false when automatic after intake. */
     manual: z.boolean().default(false),
+    /**
+     * For *Read waiting documents*: the version its scan found the dossier at. Changed since (the owner filled something
+     * in), it isn't read.
+     */
+    waitingVersion: z.number().int().min(1).optional(),
   }),
   async apply(
     tx,
@@ -232,6 +239,15 @@ export const financeStartAiRead = financeCommand({
     if (row.receipt) {
       if (input.manual) throw financeError('not_ready', 'This receipt is typed already.');
       return { dossier: row, started: false, dispatchId: null };
+    }
+    // A read the owner didn't ask for one by one (on arrival, or one of the waiting documents they had read) goes only
+    // while the document still waits as it did when Finance found it: one they filled in or changed since is theirs.
+    if (!input.manual) {
+      const waits =
+        input.waitingVersion === undefined
+          ? dossierNeedsAutoAiRead(row)
+          : row.version === input.waitingVersion && dossierNeedsWaitingAiRead(row);
+      if (!waits) return { dossier: row, started: false, dispatchId: null };
     }
 
     const consent = await resolveDossierAiConsent(tx, ctx.burrow.id, row);

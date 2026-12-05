@@ -46,6 +46,8 @@ const WAITING_SCAN = 5_000;
 /** One waiting dossier ready to be handed to `financeStartAiRead` when the owner taps *Read waiting documents*. */
 export interface WaitingAiCandidate {
   dossierId: string;
+  /** The version the scan found the dossier at: changed by the time its read starts, it isn't read. */
+  version: number;
   documentId: string;
   administrationId: string;
   provider: AgentProvider;
@@ -239,6 +241,7 @@ export async function collectWaitingAiReads(
       waiting[waitingCategoryOf(row)] += 1;
       candidates.push({
         dossierId: row.id,
+        version: row.version,
         documentId,
         administrationId: consent.anchorAdminId,
         provider: consent.provider,
