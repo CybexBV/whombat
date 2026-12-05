@@ -158,7 +158,8 @@ type Manifest struct {
 	Hosts *Hosts `json:"hosts,omitempty"`
 	// Hermes is set when the checkpoint carries the agent's Hermes home (the `hermes` source; BK-36, NX-466).
 	Hermes *Hermes `json:"hermes,omitempty"`
-	// House is set when the checkpoint carries the house service's export (the `house` source).
+	// House is set when the checkpoint carries the house service's export (the `house` source), which only releases
+	// from Whombat House's Beta trial took. Kept so their checkpoints still verify; nothing writes it any more.
 	House *House `json:"house,omitempty"`
 	// Incomplete is set when the checkpoint knowingly lacks something and was uploaded anyway.
 	Incomplete *Incomplete `json:"incomplete,omitempty"`
@@ -298,8 +299,9 @@ func Verify(b, sig []byte, trusted ed25519.PublicKey) (*Manifest, error) {
 }
 
 // SourceNames are the only snapshot sources a checkpoint can contain (coverage.Layout.Sources): `hosts` only on a box
-// with the hosts service, `house` only on one with the house service. A tool from before a name was added refuses
-// the checkpoints that have it, so every source a box takes must be here.
+// with the hosts service; `house` only in checkpoints from Whombat House's Beta trial, which no box takes any more but
+// whose checkpoints must still verify and restore. A tool from before a name was added refuses the checkpoints that
+// have it, so every source a box takes, or once took, must be here.
 var SourceNames = []string{"home", "workspaces", "credentials", "hermes", "agent", "secrets", "hosts", "house"}
 
 // HermesStorePath reports whether p is where a Hermes store may be: a file directly in the home (HermesDir) or directly
