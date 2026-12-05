@@ -1780,7 +1780,11 @@ Bank-line drafts store their `origin` (`match`, `bank_fee`, `fallback`) and `lin
 line, in date order:
 
 1. **Own-account line.** A line whose counterparty IBAN names another of the same business's own bank accounts in
-   Finance (`isOwnAccountLine`) never matches an invoice and never asks `paid_by_other`; it stays `new`.
+   Finance (`isOwnAccountLine`) never matches an invoice and never asks `paid_by_other`. In the books' currency, with
+   one open `transit` account, it is drafted as an own transfer (bank ↔ `transit`, `vatCode: 'none'`, `origin:
+   own_transfer`), each leg as its own draft; not when the other leg (the opposite amount on the other own account,
+   within five days) is booked by an entry, or drafted, that books this side's ledger account directly: then, and
+   without a single `transit` account, it stays `new`.
 2. **Its own administration's item (strong reference or corroborated match).** Core's `bestBankMatch` must be sure: a
    strong reference that names the open item (end-to-end id, payment reference, invoice number; 4-character references
    need the counterparty's IBAN and 5–6-character references need the IBAN or exact amount; uncorroborated references
@@ -1915,6 +1919,28 @@ own-account rule on write and unedited approval (`own_account_line`), and always
 `Current account · personal tax` regardless of IBAN), and `for_accountant` / `decide_later` (bank ↔
 `suspense`, also answering `paid_by_other` lines while keeping the question open until the draft posts). Every answer
 checks `expectedDraft` (`stale` on mismatch) and supersedes an unedited `fallback` draft in the same command.
+**The sure answer** (`booking/sure-answers.ts`, core's `finance/sure-answers.ts`, from `FINANCE_SAME_WAY_MINOR` 100):
+To do's bank line that waits as `new` with no draft and takes quick answers carries `sureAnswer` when its own words
+make the answer sure and its business can draft it now: `vat` from the tax office's reference (a period of the
+business's own that ended before the payment) or, on money in, a refund's text (“TERUGGAAF … OB.2EKWART26”, one
+quarter), each with `refund`; `payroll` with `payroll_tax` from its reference or `net_salary` from a salary word and one
+month in the text (money out, not a provider's payment), only after a payroll run and while that part can be tapped;
+`vpb` for a BV with a calendar year; and, for a BV, dividend tax from its return number (RSIN, `DIB`, the year and month;
+on either dividend tax account or in the tax office's name) as `for_accountant` or `decide_later` with the tax and
+month, drafted as “Dividend tax · 2026-05”. Income tax and Zvw are only pre-picked. Nothing is drafted until the owner
+presses it; it sends `finance.bankAnswer` with the body the reading fills in. **The same way for the rest:**
+`finance.bankAnswer`'s own command (`booking/same-way.ts`, `withSameWayOffer`) adds `sameWay` to its reply when other
+lines of the same business may take the same answer: the same party (the counterparty IBAN, normalised; only without
+one on either side the normalised name; never a payment a provider collected), the same direction and currency,
+waiting as `new` with no draft and taking quick answers, with no unbooked document and no open invoice that fits it
+(exact amount with a reference, IBAN or name), a salary only with salaries; a tax office line only for the same tax,
+each with the period its own reference or text gives (one that doesn't read is left out). The offer names the answer
+without its period, the lines oldest first up to 200 and how many wait; none for a pension payment or a cost answer
+without its account. **`finance.bankAnswerSame`** (owner only, no assistant form) is the yes: under the write lock it
+refuses with `same_way_changed` when the answered line's live draft no longer carries that answer, then answers each
+listed line that still fits as answering it alone does (its checks run before it writes), oldest first, and returns
+`done`, each refusal by line (`code`, `reason`, the line stays as it was), `left` and a `next` offer for the rest
+without the refused ones.
 **The cost answers** *Receipt lost* and *No receipt for this kind* (`receipt_lost`, `no_receipt_kind`,
 `booking/answers-cost.ts`, from `FINANCE_COST_ANSWERS_MINOR` 68) are offered on money out, never to the tax office, an
 own account or another business on the box, right before *For my accountant* / *Decide later*, and only while the release gate allows them
@@ -3738,6 +3764,12 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   did, or asks again with the box's `next` offer for what still waits, under “Done for 3 invoices.”, or, when none was
   done (the listed ones were answered elsewhere), under “Nothing left to do: they were answered already.”; a refusal
   (the invoice changed since) shows in its place; *No* only closes it. A newer answer in another row replaces it.
+  From minor 100 a bank row's `sureAnswer` is its first button, named by its tax and short period (“VAT · Q2 2026”,
+  “Payroll tax · Oct 2026”, “VAT refund · Q1 2026”), with *Quick answer…* beside it (a dividend tax answer for the
+  accountant takes the plain *For my accountant*'s place), and an answer from the row or from *Quick answer…* that comes
+  back with `sameWay` asks in the row's place “Answer the other 4 from {party} the same way?” with *Yes, all 4* and *No*
+  (`SameWayOffer.tsx`): *Yes* sends the offer back once to `finance.bankAnswerSame`, asks again with the box's `next`
+  offer, and when some couldn't be answered says how many and why (the first refusal's words) until *Close*.
   Without such a filter, the top of To do reads, in this order: a bank link that needs the owner (`BankLink.tsx`); from
   minor 93 *Missing from the books* (`TodoTop.tsx`, To do's `setup`), one row per fact with its import as the one action
   (bank statements, the accountant's audit file for the year before the books, the earlier returns as filed) and a way
