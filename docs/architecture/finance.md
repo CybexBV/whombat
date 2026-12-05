@@ -110,6 +110,8 @@ the web app.
   (the period a settlement by hand was counted for), a nullable `finance_dossiers.arrived_on` (the day the owner says a
   purchase document arrived) and a nullable `finance_proposals.rule_day` (the day the rule gave a draft), expand-only at
   baseline floors.
+  `0111_finance_before_start` adds nullable `before_start_at` on `finance_dossiers` (documents set aside as dated before
+  their business's `startDate`, handled by `documents/before-start.ts`), expand-only at baseline floors.
 - The Inbox words: `apps/server/src/i18n/messages/finance.ts`, in English and Dutch.
 - The client: `packages/client/src/finance/` (`@whombat/client/finance`): who sees Finance, a hook for every read and
   change, uploads, originals and the CSV export.
@@ -230,7 +232,8 @@ A stale `expectedVersion` gets the object as it is now in `details.current`.
   another legal form's, `otherForm`; the words name them and say to clear them in Reports → For your accountant first):
   the answers are stored per fiscal year, their amounts in the books' currency. Moving the start date earlier clears the looked-at mark on eligible `new` bank lines in the newly
   open range (those with no rejected, posted or live draft) and hands them to matching in the same command
-  (`reopenBankLinesForMatching`). The start date also stays while an opening import (`xaf` or `opening_csv`) hasn't
+  (`reopenBankLinesForMatching`), and re-queues eligible `ready` dossiers in the newly open range for drafting
+  (`reopenDossiersForDrafting`). The start date also stays while an opening import (`xaf` or `opening_csv`) hasn't
   finished: one running, or a part of the opening (its balances or its open items) an import posted only partly
   (`import_unfinished`, with the `part`; see Imports). A base currency, like a bank account's, must be one whose
   decimals core knows (`KnownCurrencyCode`).
@@ -402,7 +405,9 @@ and nothing there renames, moves or removes one.
 
 `shelf.ts` works out where each document sits; nothing is stored for it. One query places every document: a dossier's
 documents in the dossier's business (none: staging) under a folder by its kind (`purchases` for purchase invoices and
-their credit notes, `sales` for sales invoices and theirs, `receipts`, `other` for kind other or not an invoice), and
+their credit notes, `sales` for sales invoices and theirs, `receipts`, `other` for kind other or not an invoice, while
+documents set aside as before the books with `before_start_at` stay in their kind's folder and carry `beforeStart: true`
+from session minor 92), and
 an import's file in the import's business under `imports`. A copy marked duplicate is left out, and so are mail Finance
 put aside and a document nothing placed yet. A document's day is the invoice date Finance read, else the day it arrived on the box's clock; its
 calendar year is the year folder. `finance.archiveTree` counts per business, year and folder (every business, one
@@ -745,7 +750,13 @@ The owner answers through three commands (`documents/commands.ts`), each against
   quote, books in another currency, a day whose rate isn't out yet) gets no draft from booking alone: *Ready* with the owner's
   `fxRate` (books' currency per unit of the invoice's) drafts it at once at that rate (`fxSource: manual`), as the
   owner's own draft (`booking/dossiers.ts` `draftAtOwnersRate`); the owner's rate wins over the ECB's there too.
-  `dossiersGet` names the ECB rate the document takes now (`ecbRate`, from session minor 45). The assistant's card for
+  `dossiersGet` names the ECB rate the document takes now (`ecbRate`, from session minor 45) and, for a foreign receipt
+  (from session minor 92, `FINANCE_RATES_BEFORE_START_MINOR`), a one-tap rate suggestion (`suggestedRate`: its linked
+  money-out euro bank line's implied rate first, else the stored ECB rate of the receipt's day or last published day
+  before it); tapping submits `dossiersAct` (`ready` with `fxRate`) as the owner's own rate (`fx_from: 'person'`,
+  `fxSource: 'manual'`). `finance.dossiersSetAsideBeforeStart` (`documents/before-start.ts`, minor 92) sets aside a
+  business's eligible pre-start documents in one transaction (`before_start_at`, `status: 'not_invoice'`, superseding
+  untouched rule drafts while leaving edited, person or assistant drafts untouched). The assistant's card for
   it refuses a rate that isn't above zero, names the rate in what the yes does, and the draft its yes makes is the
   assistant's (`madeBy`).
 
@@ -2013,10 +2024,12 @@ share this one module.
 ## ECB rates
 
 An invoice or credit note in another currency than its euro books is booked at the ECB's euro reference rate. One rule
-says which documents take it, for the currency scan, the drafter and the document page alike (`fx/rates.ts`
+says which documents take it automatically, for the drafter and the document page alike (`fx/rates.ts`
 `takesEcbRate`): euro books, a purchase or sales invoice or credit note, and a currency whose decimals the box knows
-(core's `currencyExponent`). A receipt, a bank line and a currency without known decimals keep the question for a rate
-and are drafted at the rate the owner gives, as [Booking](#booking) says.
+(core's `currencyExponent`). A receipt, a bank line and a currency without known decimals never auto-draft at the ECB
+rate and keep the owner's rate, as [Booking](#booking) says; a foreign receipt still receives a one-tap rate suggestion
+(`receiptSuggestedRate`, core's `suggestReceiptRate`: its linked money-out euro bank line's implied rate first, else the
+stored ECB rate of its day or the last published day before it) that stores as the owner's own rate when tapped.
 
 **What the box keeps.** `finance_fx_rates` holds each quote as the ECB writes it (units of the currency for one euro,
 `1.0827`), per box, currency and day. `finance_fx_currencies` holds what the box knows of each currency: `known` with
@@ -2027,8 +2040,8 @@ day stored again takes the newer quote). The command carries when its request we
 asked again since, a late answer only fills days the box doesn't have and leaves its state alone.
 
 **When the box asks** (`fx/refresh.ts`). Only a box with Finance on, and only for the currencies of documents that
-take the ECB's rate and are still on their way to the books (`new`, `needs_review`, `ready`, `proposed`)
-(`fxCurrenciesInUse`): with none, nothing is asked. A currency it hasn't asked for yet gets its whole history, from the
+need ECB rates — invoices, credit notes and waiting foreign receipts dated on or after their business's `startDate`
+(`wantsEcbRates`, `fxCurrenciesInUse`, statuses `new`, `needs_review`, `ready`, `proposed`): with none, nothing is asked. A currency it hasn't asked for yet gets its whole history, from the
 ECB's first day (4 January 1999) to the day out, in pages of at most 3,000 currency-days, about eight years of one
 currency, because the ECB takes longer the more years one request spans. Then each known currency
 while a day is due: a day is out from 17:00 in Frankfurt (the ECB publishes around 16:00 CET on its working days), and
@@ -2046,11 +2059,12 @@ together, one further behind alone, and one more than a week behind (a currency 
 publication day. A currency the ECB doesn't quote is asked again after a week.
 
 **One round at a time.** The round runs every hour for every box (housekeeping's “finance exchange rates”), and soon
-after booking found a ready document that takes the ECB's rate and couldn't draft it for want of one (the
-`ratesWanted` hand-off, naming the currencies, each at most once in ten minutes a box; a receipt never sends it). Both take turns per box (`fxRound`), so two rounds never ask the
+after booking found a ready invoice, credit note or unlinked foreign receipt that needed an ECB rate (the
+`ratesWanted` hand-off, naming the currencies, each at most once in ten minutes a box). Both take turns per box (`fxRound`), so two rounds never ask the
 same thing at once. Before each request the round checks again that Finance is on and that a document still wants the
-currency; switched off, it stops and stores nothing more. When it stored anything it drafts the ready documents that
-waited (`draftStrandedDossiers`).
+currency; switched off, it stops and stores nothing more. When it stored anything it publishes a `dossiers` change (so
+open screens show fresh receipt rate suggestions) and drafts the ready invoices and credit notes that
+waited (`draftStrandedDossiers`, which skips documents dated before `startDate`).
 
 **The ECB's data service** (`fx/ecb.ts`, through the open-data fetch, so tests answer from recorded files). One request
 names its currencies joined by `+`: `https://data-api.ecb.europa.eu/service/data/EXR/D.USD+JPY.EUR.SP00.A`, with
@@ -2133,7 +2147,9 @@ amounts or so small the document comes to nothing with the same reasons.
 **Older apps.** From session minor 45 (`FINANCE_ECB_RATES_MINOR`) a proposal carries `fxDate`, `readyNotes` may carry
 `ecb_rate`, `dossiersGet` answers `ecbRate`, `invoiceRate` and `rateRefused`, and `proposalsUpdate` takes `fxRate`; below it none of them is sent, also
 not in the proposal a stale change or approval answers with (`routes/booking.ts`), and an older app's body without
-`fxRate` is read as before.
+`fxRate` is read as before. From session minor 92 (`FINANCE_RATES_BEFORE_START_MINOR`), `dossiersGet` and `finance.todo`
+carry `suggestedRate` on foreign receipts, dossiers and archive entries carry `beforeStart`, `finance.todo` carries
+`beforeStart` groups, and `finance.dossiersSetAsideBeforeStart` is exposed; below minor 92 all of them are omitted.
 
 ## Receipts and own money
 
@@ -2430,10 +2446,15 @@ duplicate copies, what is related, each bank line's live `notes` (`bank/notes.ts
 `canPaysItem` (`booking/pays-item.ts`), (from session minor 36) each draft's main account (`draftAccount`: code and
 name) so the web doesn't load charts for To do, and (from session minor 75, `FINANCE_NO_DRAFT_REASON_MINOR`) why each
 `ready` dossier without a draft on the page got no draft (`noDraftReason`, evaluated read-only by
-`readyDossierNoDraftReasons` through `buildDossierDraft` with `bookingChart` cached once per business: unconfirmed AI
+`readyDossierTodoDetails` through `buildDossierDraft` with `bookingChart` cached once per business: unconfirmed AI
 fields, `buildDossierDraft` refusal including late-purchase booking-day schemes, ECB/manual FX rate or missing account
-role, rejected draft, reversed booking, or waiting draft) so To do shows the real reason and its settling
-action. A bank line and a document
+role, rejected draft, reversed booking, or waiting draft), and (from session minor 92,
+`FINANCE_RATES_BEFORE_START_MINOR`) `suggestedRate` on ready foreign receipts whose rate is suggested from a linked
+money-out bank line or stored ECB quote, so To do shows the real reason and its settling
+action. Documents dated before their business's `startDate` are never drafted (`before_start` refusal in
+`dossierDraft`); outside staging and reason filters at minor 92+, eligible waiting pre-start documents (including open
+questions and untouched rule-made drafts, excluding edited, person or assistant drafts) are grouped once per business
+under `beforeStart` (up to 100 summaries oldest first) with one-tap `finance.dossiersSetAsideBeforeStart`. A bank line and a document
 relate when the line doesn't name another of the business's own bank accounts and core's `scoreBankMatch` finds the exact
 amount and one more sign (an invoice number, payment reference, IBAN or name) in the same business, and exactly one
 fits.

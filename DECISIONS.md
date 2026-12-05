@@ -152,6 +152,8 @@ decision gets a row in the section it belongs to.
 | ISG-01…04 | The installer's checksum shows a whole download; it is signed once the release key exists. (`installer-signature.md`) |
 | NM-01…NM-17 | A Whombat moves to Wi-Fi without losing its servers. (`network-move.md`, `network-move-server.md`, `docs/app/decisions/network-move-app.md`) |
 | FIN-* | Finance keeps the owner's books, off until turned on: owner only, the assistant in their own turns and on their card, a journal the database guards, no figures in events. (`finance.md`) |
+| FIN-2280, FIN-2281 | Foreign receipts offer a one-tap bank-line or stored ECB rate that stores as the owner's rate; waiting receipts count as ECB demand without auto-drafting. (`finance.md`) |
+| FIN-2282, FIN-2283 | Documents before start date never draft, group in To do for one-tap Set aside (kept in archive and Files marked before-start), and re-open if start date moves earlier. (`finance.md`) |
 | HRM-01 | Whombat House is gone: its service, screens, contracts, data and pushes; Home Assistant stays a connection like any other. (`house-removed.md`) |
 | HRM-02…HRM-09 | What House left that may still arrive stays readable and is refused or ignored: its backup category and schemas, checkpoint source, topic, upload target, refs and ids. (`house-removed.md`) |
 | HRM-10, HRM-11 | House's migrations stay for good and its tables one more release, unused and named by no code outside the schema. (`house-removed.md`) |
