@@ -2068,7 +2068,8 @@ snapshot (`loadSingleDraftLookSnapshot` / `checkDraftLookForApproval`, used unde
 budget). Approval (`checkDraftFits`) also re-checks non-accepted live twins under the write lock and refuses with
 `draft_outdated` (`reason: 'twin_booked'`) when a twin is already booked. Structured `DraftLookReason`s report approval
 refusals first (`item_not_in_books`, `item_not_open`, `bank_line_mismatch`, `draft_outdated`, `dossier_not_ready`,
-`business_stopped` from minor 91, `own_account_line`), followed by non-refusal notes (`pending_twin` when a live twin
+`business_stopped` from minor 91 and `draft_outdated`, once, below it, a 409's stale draft included (`minor-details.ts`),
+`own_account_line`), followed by non-refusal notes (`pending_twin` when a live twin
 is still pending, sent from `FINANCE_NUMBERLESS_MINOR` 38 through `filterDraftLookReasons`; `another_draft_first` from `reservations.ts`,
 `two_documents` from `openItems`'s opening-direction dossier count `>= 2`, `batch_line` from `financeDraftOnBatchLine`,
 `fee_names_party` from `bankFeeOtherParty`, `other_counterparty_iban` from `matchDraftOtherCounterpartyIban`; on
@@ -2432,7 +2433,7 @@ documents now* in Settings calls `finance.aiReadingReadWaiting` (owner-only), wh
 per tap (`FINANCE_AI_READ_WAITING_MAX`) through `finance_start_ai_read`, which checks each again under the dossier's
 lock: one changed since the scan found it (the owner filled something in) isn't read. A read Finance starts on arrival
 is checked the same way (`dossierNeedsAutoAiRead`); the owner's own *Read with AI* isn't, and its read says so
-(`aiRead.askedByOwner`, omitted below minor 94). A model that isn't ready
+(`aiRead.askedByOwner`, omitted below minor 94, a 409's stale dossier included). A model that isn't ready
 fails the read (`provider_not_ready`), also a turn the gateway's route refuses at its claim; no other model is tried, by
 the runner (no fallback for `finance_read`) or the gateway (never the vendor directly). While the release gate says the rollback target doesn't know these reads yet
 (`financeAiReadingReady`), a read Finance asks for waits (`aiRead.problem: not_yet`) and `resumeWaitingAiReads` starts
