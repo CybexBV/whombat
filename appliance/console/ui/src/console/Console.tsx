@@ -9,6 +9,7 @@ import {
 import btStyles from '../bluetooth/bluetooth.module.css';
 import { Desk, type DeskInitial } from '../desk/Desk';
 import deskStyles from '../desk/desk.module.css';
+import { DeskLook } from '../desk/parts';
 import {
   RemoteHelpChip,
   type RemoteHelpInitial,
@@ -93,16 +94,18 @@ function Screens(props: Props) {
   const { state } = props;
   if (state.desk && deskActive(state)) {
     return (
-      <Desk
-        state={state}
-        desk={state.desk}
-        offset={props.offset}
-        client={props.client}
-        refresh={props.refresh}
-        idleMs={props.idleMs}
-        held={props.held ?? false}
-        initial={props.desk}
-      />
+      <DeskLook desk={state.desk}>
+        <Desk
+          state={state}
+          desk={state.desk}
+          offset={props.offset}
+          client={props.client}
+          refresh={props.refresh}
+          idleMs={props.idleMs}
+          held={props.held ?? false}
+          initial={props.desk}
+        />
+      </DeskLook>
     );
   }
   return (

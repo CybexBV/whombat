@@ -5,6 +5,7 @@ import { translator } from '../i18n/translate';
 import { parseState } from '../lib/api';
 import type { Client } from '../lib/client';
 import { Desk } from './Desk';
+import { DeskLook } from './parts';
 
 const client = {
   state: vi.fn<Client['state']>(),
@@ -50,7 +51,9 @@ function screen(assistant: Record<string, unknown>): string {
   if (state?.mode !== 'console' || !state.desk) throw new Error('expected a paired desk');
   return renderToStaticMarkup(
     <Translation.Provider value={translator('en-GB')}>
-      <Desk state={state} desk={state.desk} offset={0} client={client} refresh={() => {}} />
+      <DeskLook desk={state.desk}>
+        <Desk state={state} desk={state.desk} offset={0} client={client} refresh={() => {}} />
+      </DeskLook>
     </Translation.Provider>,
   );
 }
