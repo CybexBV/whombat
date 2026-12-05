@@ -161,7 +161,7 @@ const projectRoadmap: ToolHandler<'project_roadmap'> = async (ctx, input): Promi
     if (err instanceof ApiError && err.message === 'started')
       return refuse(
         'busy',
-        'A milestone that has started stays in the roadmap under its own title: keep it and redraft around it.',
+        'A milestone that has started stays in the roadmap under its own title, with what done means for it: keep it and redraft around it.',
       );
     if (err instanceof ApiError && err.message === 'missing') {
       const missing = missingOf(project);
@@ -181,7 +181,8 @@ const projectRead: ToolHandler<'project_read'> = async (ctx, input): Promise<Pro
 async function projectsTurn(ctx: ToolContext, projectId: string) {
   const project = await loadProject(ctx.services.db, ctx.burrowId, projectId);
   if (!project || project.endedAt) return null;
-  if (ctx.dispatch.trigger === 'project') {
+  // The project's wake, or a wake for a council in its thread (that council's decision is logged then).
+  if (ctx.dispatch.trigger === 'project' || ctx.dispatch.trigger === 'council') {
     const ours =
       ctx.dispatch.conversationId === project.conversationId &&
       ctx.dispatch.threadRootId === project.threadRootId;
@@ -242,14 +243,17 @@ const projectPause: ToolHandler<'project_pause'> = async (ctx, input): Promise<P
   if (res.status !== 'ok') return refuse('not_now', 'That couldn’t be done now.');
   const after = await loadProject(ctx.services.db, ctx.burrowId, project.id);
   const state = after?.state ?? project.state;
+  const resumed = !input.pause && (res.result as { resumed?: boolean }).resumed === true;
   return {
     status: 'ok',
     state,
     message: input.pause
       ? 'Paused: nothing of it starts until the person lets it go on.'
-      : state === 'paused'
+      : !resumed
         ? 'It wasn’t paused.'
-        : 'It goes on from where it was.',
+        : state === 'roadmap'
+          ? 'It goes on, but its roadmap changed: it waits for the person’s Go ahead first.'
+          : 'It goes on from where it was.',
   };
 };
 

@@ -8,7 +8,7 @@
 import { api, buildPath, type ProjectStage } from '@whombat/core';
 import { and, eq, isNull } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { createPlan, startPlanStep } from '../commands/plans';
+import { createPlan, startPlanStep, updatePlanStep } from '../commands/plans';
 import { startT3Code, type T3CodeStub } from '../connections/testing/t3code-stub';
 import { sweepCouncils } from '../council/run';
 import {
@@ -96,29 +96,6 @@ beforeAll(async () => {
   await db().update(burrows).set({ projects: true }).where(eq(burrows.id, t.burrowId));
   await fake().addRepo({ fullName: REPO, defaultBranch: 'main' });
   await fake().simulateCommitOn({ repo: REPO, branch: 'main', message: 'Start', files: ['README.md'] });
-});
-
-describe('the gate and councils', () => {
-  it('holds a milestone at the gate until the council the roadmap named for it is done', async () => {
-    const ready = await push();
-    const { projectId } = await aProject({
-      state: 'gate',
-      stage: 'backend',
-      handoffs: { ready, backendDone: ready },
-      councils: [{ title: 'Storage format', question: 'Which storage format?', councilId: null }],
-    });
-    await projectsPass(t.services);
-    expect((await milestone(projectId)).m.state).toBe('gate');
-    const { m } = await milestone(projectId);
-    await db()
-      .update(projects)
-      .set({
-        milestones: [{ ...m, councils: m.councils.map((c) => ({ ...c, councilId: 'cnl_sat_and_done' })) }],
-      })
-      .where(eq(projects.id, projectId));
-    await projectsPass(t.services);
-    expect((await milestone(projectId)).m).toMatchObject({ state: 'landing', approvedCommit: ready });
-  });
 });
 
 afterEach(async () => {
@@ -371,6 +348,51 @@ describe('the second reviewer', () => {
   });
 });
 
+describe('the checks', () => {
+  it('fails a stage on a failing commit status, also with no check runs', async () => {
+    const { projectId } = await aProject({ stages: ['backend'] });
+    await projectsPass(t.services);
+    const b1 = await push();
+    await hand(projectId, 'backend', b1);
+    await fake().simulateCommitStatus({ repo: REPO, sha: b1, context: 'ci/legacy', state: 'failure' });
+    t3.finish(await thread(projectId, 'review'), 'Fine.\n[whombat: review passed]');
+    await projectsPass(t.services);
+    const { m } = await milestone(projectId);
+    expect(m).toMatchObject({ state: 'running', fails: { backend: 1 } });
+  });
+});
+
+describe('cancel and go ahead', () => {
+  it('starts the stage under review again, with a new lead and a new review', async () => {
+    const { projectId, planId, stepId } = await aProject({ stages: ['backend'] });
+    await projectsPass(t.services);
+    const b1 = await push();
+    await hand(projectId, 'backend', b1);
+    await thread(projectId, 'review');
+    expect((await t.commit(IDS.mara, updatePlanStep, { planId, stepId, state: 'cancelled' })).status).toBe(
+      'ok',
+    );
+    await t.services.background.settle();
+    expect((await t.commit(IDS.mara, startPlanStep, { planId, stepId })).status).toBe('ok');
+    await projectsPass(t.services);
+    let { m } = await milestone(projectId);
+    expect(m).toMatchObject({ state: 'running', stage: 'backend' });
+    expect(m.handoffs.backendCommit ?? null).toBeNull();
+    const leads = await db()
+      .select()
+      .from(projectLaunches)
+      .where(and(eq(projectLaunches.projectId, projectId), eq(projectLaunches.kind, 'lead')));
+    expect(leads.map((l) => l.state).sort()).toEqual(['ended', 'started']);
+    // The new lead hands on: a new review starts on its commit.
+    const b2 = await push();
+    await hand(projectId, 'backend', b2);
+    const review = await thread(projectId, 'review');
+    expect((await launchOf(review))?.args.workspaceStrategy).toMatchObject({ baseRef: b2 });
+    ({ m } = await milestone(projectId));
+    expect(m.handoffs.backendCommit).toBe(b2);
+  });
+});
+
 describe('councils', () => {
   /** A turn of Dusty the project started (its own wake) in Mara's thread. */
   async function wakeTurn() {
@@ -388,6 +410,35 @@ describe('councils', () => {
       close: () => mcp.close(),
     };
   }
+
+  it('holds a milestone at the gate until the council the roadmap named for it is done', async () => {
+    const ready = await push();
+    const { projectId } = await aProject({
+      state: 'gate',
+      stage: 'backend',
+      handoffs: { ready, backendDone: ready },
+      councils: [{ title: 'Storage format', question: 'Which storage format?', councilId: null }],
+    });
+    // Not sat yet: the gate waits.
+    await projectsPass(t.services);
+    expect((await milestone(projectId)).m.state).toBe('gate');
+    const x = await wakeTurn();
+    const sat = await x.call('council_start', {
+      kind: 'research',
+      title: 'Storage format',
+      question: 'Which storage format?',
+      intro: 'Asked.',
+    });
+    await x.close();
+    expect(sat).toMatchObject({ status: 'started' });
+    // At work: the gate still waits.
+    await projectsPass(t.services);
+    expect((await milestone(projectId)).m.state).toBe('gate');
+    // Done: the milestone goes on to land.
+    await db().update(councils).set({ state: 'done' }).where(eq(councils.id, sat.councilId));
+    await projectsPass(t.services);
+    expect((await milestone(projectId)).m).toMatchObject({ state: 'landing', approvedCommit: ready });
+  });
 
   it('starts only one the roadmap names, links it, and no council time-out ends it while the project runs', async () => {
     const { projectId } = await aProject({

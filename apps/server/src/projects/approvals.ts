@@ -18,6 +18,7 @@ import type { PlanRow } from '../domain/plans';
 import { conflict, forbidden } from '../lib/errors';
 import type { Services } from '../services';
 import { callT3 } from '../things/kinds/business/t3code';
+import { restarted } from './commands';
 import { projectOfPlan, sendRequestId } from './record';
 import { roadmapApproved, syncPlan } from './roadmap';
 
@@ -58,7 +59,7 @@ export async function projectGoAhead(
     set.approval = { fingerprint: project.fingerprint, at: ctx.at, by: ctx.actor.id };
     if (project.state === 'roadmap') set.state = 'running';
     // A milestone Cancel stopped starts again where it was, under the new approval.
-    milestones = milestones.map((m) => (m.state === 'stopped' ? { ...m, state: 'queued' as const } : m));
+    milestones = milestones.map((m) => (m.state === 'stopped' ? restarted(m) : m));
     set.milestones = milestones;
   } else {
     // A milestone's design, contract or sensitive change, approved as the commit it was offered at.

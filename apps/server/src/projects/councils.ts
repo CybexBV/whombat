@@ -90,5 +90,6 @@ export async function councilsPending(db: Db, m: Pick<ProjectMilestone, 'council
   const ids = m.councils.flatMap((c) => (c.councilId ? [c.councilId] : []));
   if (!ids.length) return false;
   const rows = await db.select({ state: councils.state }).from(councils).where(inArray(councils.id, ids));
-  return rows.some((r) => r.state === 'active');
+  // Each sat to the end (done, or stopped by the person): one Whombat can't find is no decision.
+  return rows.length < ids.length || rows.some((r) => r.state === 'active');
 }

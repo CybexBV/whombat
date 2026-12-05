@@ -102,19 +102,19 @@ const councilStart: ToolHandler<'council_start'> = async (ctx, input) => {
   const threadRootId = await threadOf(ctx);
   // A project's own wake starts only a council its approved roadmap names for the step at work: that was the ask.
   let forProject: { projectId: string; stepId: string; question: string } | null = null;
-  if (ctx.dispatch.trigger === 'project') {
+  // A council's own wake in an open project's thread is the project's too: it can't start a council of its own.
+  const wokenProject =
+    ctx.dispatch.trigger === 'project' || ctx.dispatch.trigger === 'council'
+      ? await projectOfChatThread(services.db, ctx.burrowId, ctx.dispatch.conversationId, threadRootId)
+      : null;
+  if (ctx.dispatch.trigger === 'project' || wokenProject) {
     // It decides what the roadmap asked; the project's own lead builds what it decided.
     if (input.kind === 'improve')
       return refuse(
         'limit',
         'A project’s council decides the question the roadmap names; it builds nothing itself.',
       );
-    const project = await projectOfChatThread(
-      services.db,
-      ctx.burrowId,
-      ctx.dispatch.conversationId,
-      threadRootId,
-    );
+    const project = wokenProject;
     const found = await projectCouncilFor(services.db, {
       burrowId: ctx.burrowId,
       projectId: project?.id ?? null,

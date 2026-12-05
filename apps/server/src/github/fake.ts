@@ -1565,6 +1565,28 @@ export class FakeGitHub implements GitHubAdapter {
     if (f.parent) r.parents.set(f.sha, f.parent);
   }
 
+  /** A commit status reports on a commit (CI of the older kind); one of the same context is replaced. */
+  async simulateCommitStatus(c: {
+    repo: string;
+    sha: string;
+    context: string;
+    state: string;
+  }): Promise<void> {
+    await this.ready();
+    const r = this.repo(c.repo);
+    const at = new Date().toISOString();
+    const list = (r.statuses.get(c.sha) ?? []).filter((x) => x.context !== c.context);
+    list.push({
+      id: this.nextId++,
+      context: c.context,
+      state: c.state,
+      createdAt: at,
+      updatedAt: at,
+      url: null,
+    });
+    r.statuses.set(c.sha, list);
+  }
+
   /** A check run reports on a commit (CI); a run of the same name on that commit is replaced. */
   async simulateCheckRun(c: {
     repo: string;
@@ -1854,6 +1876,34 @@ export class FakeGitHub implements GitHubAdapter {
     }
     if (c.files) r.changedFiles.set(sha, [...c.files]);
     return sha;
+  }
+
+  /** A push that fast-forwards `branch` to `to` (in-memory repos): the commits from its head up to `to` become its own. */
+  async simulateFastForward(c: { repo: string; branch: string; to: string }): Promise<void> {
+    await this.ready();
+    const r = this.repo(c.repo);
+    const head = r.branches.get(c.branch);
+    const path: string[] = [];
+    for (let sha: string | undefined = c.to; sha && sha !== head; sha = r.parents.get(sha)) path.unshift(sha);
+    const at = new Date().toISOString();
+    for (const sha of path) {
+      const known = r.commits.get(sha);
+      r.commits.delete(sha);
+      r.commits.set(sha, {
+        ...(known ?? {
+          sha,
+          message: 'Work',
+          fullMessage: 'Work',
+          authorName: this.login,
+          authorEmail: null,
+          authorLogin: this.login,
+          at,
+          committedAt: at,
+        }),
+        branch: c.branch,
+      });
+    }
+    r.branches.set(c.branch, c.to);
   }
 
   async simulateReopen(c: { repo: string; number: number }): Promise<void> {

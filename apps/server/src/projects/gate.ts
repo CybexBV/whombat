@@ -158,12 +158,14 @@ export async function followLanding(
       sameSha(landed, head.sha) || contains(await gh.adapter.compareStatus(gh.repo, landed, head.sha));
     const mainSeen = typeof m.handoffs.mainSeen === 'string' ? m.handoffs.mainSeen : null;
     const before = onMain ? await landedAsApproved(gh.adapter, gh.repo, landed, approved, mainSeen) : null;
+    // The person let a landing that differed go on: it counts, but only once it is on the default branch.
+    const accepted = onMain && m.handoffs.landingOk === landed;
     // What the milestone changed decides whether it must reach Beta: only Whombat's own runtime files do.
     const own = before ? await gh.adapter.compareFiles(gh.repo, before, approved) : null;
     const runtime = isOwnRepository(gh.repo) && affectsRuntime(own?.files ?? null, own?.truncated ?? true);
     await services.pipeline.commit(
       landedChecked,
-      { projectId: project.id, stepId: m.stepId, landed, ok: before !== null, runtime },
+      { projectId: project.id, stepId: m.stepId, landed, ok: before !== null || accepted, runtime },
       projectCommit(project),
     );
   });
@@ -190,13 +192,22 @@ export async function landedAsApproved(
     sameSha(base, head) || contains(await adapter.compareStatus(repo, base, head));
   if (!(await holds(approved, landed))) return null;
   let before: string | null = null;
-  for (const p of (await adapter.commitParents(repo, landed)) ?? [])
-    if (!(await holds(approved, p))) {
-      before = p;
-      break;
-    }
+  // A fast-forward has no landing merge: its parents are the branch's own, so the default branch is what Whombat saw.
+  if (!sameSha(landed, approved))
+    for (const p of (await adapter.commitParents(repo, landed)) ?? [])
+      if (!(await holds(approved, p))) {
+        before = p;
+        break;
+      }
   before ??= mainSeen;
-  if (!before) return null;
+  if (!before || !mainSeen) return null;
+  // What it merged as the default branch must be the default branch: what Whombat last saw there, or that with only
+  // other landings merged on top (a commit of the lead's own there would pass as the default branch's).
+  for (let at = before, n = 0; !sameSha(at, mainSeen); n++) {
+    const parents = (await adapter.commitParents(repo, at)) ?? [];
+    if (n >= LANDING_DEPTH || parents.length < 2 || !parents[0]) return null;
+    at = parents[0];
+  }
   const seen = new Set<string>();
   const queue = [landed];
   while (queue.length) {
@@ -220,7 +231,14 @@ export async function landedAsApproved(
   }
   const added = await adapter.compareFiles(repo, approved, landed);
   const fromMain = await adapter.compareFiles(repo, approved, before);
-  if (!added || !fromMain || added.truncated || fromMain.truncated) return null;
-  const merged = new Set(fromMain.files);
-  return added.files.every((f) => merged.has(f) || onlyLandingFiles([f])) ? before : null;
+  // And what the landing brought to the default branch is what the branch changed, besides What's new.
+  const brought = await adapter.compareFiles(repo, before, landed);
+  const branch = await adapter.compareFiles(repo, before, approved);
+  const lists = [added, fromMain, brought, branch];
+  if (lists.some((l) => !l || l.truncated)) return null;
+  const merged = new Set(fromMain?.files);
+  const own = new Set(branch?.files);
+  const fits = (files: readonly string[] | undefined, ok: Set<string>) =>
+    (files ?? []).every((f) => ok.has(f) || onlyLandingFiles([f]));
+  return fits(added?.files, merged) && fits(brought?.files, own) ? before : null;
 }

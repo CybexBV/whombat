@@ -308,9 +308,10 @@ describe('the project’s threads are Whombat’s', () => {
 
 describe('followed until the project ends', () => {
   it('checks a 31-day-old milestone’s landing and follows it into this box’s build', async () => {
-    const { project, stepIds } = await aProject(1);
+    const { project, stepIds, planId } = await aProject(1);
     const step = stepIds[0] as string;
     // It changes the runtime, so it must reach this box's build before it counts as done.
+    const [seen] = await fake().listCommits(REPO, { limit: 1 });
     const approved = await fake().simulateCommitOn({
       repo: REPO,
       branch: 'main',
@@ -329,7 +330,7 @@ describe('followed until the project ends', () => {
           runtime: true,
           checkedAt: monthAgo,
           // The lead was told a month ago and said it landed exactly the approved commit.
-          handoffs: { landTold: approved, landedReport: approved },
+          handoffs: { landTold: approved, landedReport: approved, mainSeen: seen?.sha ?? null },
         })),
       })
       .where(eq(projects.id, project.id));
@@ -375,6 +376,9 @@ describe('followed until the project ends', () => {
     m = (await reload(project.id)).milestones[0];
     expect(m?.state).toBe('in_beta');
     expect(m?.inBetaAt).not.toBeNull();
+    // The plan card shows it too.
+    const [card] = await db().select().from(plans).where(eq(plans.id, planId));
+    expect(card?.steps.find((s) => s.id === step)?.state).toBe('done');
   });
 });
 

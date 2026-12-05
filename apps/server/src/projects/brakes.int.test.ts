@@ -222,6 +222,25 @@ async function handOn(projectId: string, thread: string, commit: string) {
   await projectsPass(t.services);
 }
 
+/** Someone else's landing on the default branch: their branch merged in, as the landing step does. */
+async function landElsewhere(files: string[]) {
+  const base = await mainHead();
+  const theirs = await fake().simulateCommitOn({
+    repo: REPO,
+    branch: `someone-else-${Math.random()}`,
+    parent: base,
+    files,
+  });
+  return fake().simulateCommitOn({
+    repo: REPO,
+    branch: 'main',
+    message: 'Merge someone else’s branch',
+    parent: base,
+    merge: theirs,
+    files: [],
+  });
+}
+
 /** Puts the first milestone at work, as Whombat does once the roadmap was approved: only then may it launch. */
 async function firstAtWork(projectId: string) {
   const [r] = await db().select().from(projects).where(eq(projects.id, projectId));
@@ -370,7 +389,8 @@ describe('landing', () => {
       parent: commit,
       merge: moved,
       message: 'Merge main',
-      files: ['x.ts'],
+      // A clean merge changes nothing of its own.
+      files: [],
     });
     const landed = await fake().simulateCommitOn({
       repo: REPO,
@@ -403,12 +423,7 @@ describe('landing', () => {
 
     // Someone else lands first; the landing step merges that into the branch, adds What's new, then merges the
     // branch into the default branch with the default branch as the first parent.
-    const other = await fake().simulateCommitOn({
-      repo: REPO,
-      branch: 'main',
-      message: 'Other',
-      files: ['y.ts'],
-    });
+    const other = await landElsewhere(['y.ts']);
     const synced = await fake().simulateCommitOn({
       repo: REPO,
       branch: 'project-branch-3',
@@ -436,6 +451,33 @@ describe('landing', () => {
     const r = await row(projectId);
     expect(r.state).toBe('running');
     expect(r.milestones[0]).toMatchObject({ state: 'landed', landedCommit: landed });
+  });
+
+  it('accepts a branch pushed onto the default branch as a fast-forward of exactly what passed', async () => {
+    const { projectId } = await approvedProject();
+    await projectsPass(t.services);
+    const thread = await liveLead(projectId);
+    const first = await fake().simulateCommitOn({
+      repo: REPO,
+      branch: 'project-branch-ff',
+      parent: await mainHead(),
+      files: ['apps/web/src/a.tsx'],
+    });
+    const commit = await fake().simulateCommitOn({
+      repo: REPO,
+      branch: 'project-branch-ff',
+      parent: first,
+      files: ['apps/web/src/b.tsx'],
+    });
+    await handOn(projectId, thread, commit);
+    await projectsPass(t.services);
+    expect((await row(projectId)).milestones[0]).toMatchObject({ state: 'landing', approvedCommit: commit });
+    await fake().simulateFastForward({ repo: REPO, branch: 'main', to: commit });
+    t3.finish(thread, `${LANDED_MARK} ${commit}]`);
+    await projectsPass(t.services);
+    const r = await row(projectId);
+    expect(r.state).toBe('running');
+    expect(r.milestones[0]).toMatchObject({ state: 'landed', landedCommit: commit });
   });
 
   it('counts a milestone that changes no runtime file as done once it landed, and finishes the project', async () => {
@@ -480,12 +522,7 @@ describe('landing', () => {
     });
     await handOn(projectId, thread, commit);
     await projectsPass(t.services);
-    const other = await fake().simulateCommitOn({
-      repo: REPO,
-      branch: 'main',
-      message: 'Other',
-      files: ['z.ts'],
-    });
+    const other = await landElsewhere(['z.ts']);
     const sneaked = await fake().simulateCommitOn({
       repo: REPO,
       branch: 'project-branch-4',
@@ -503,6 +540,64 @@ describe('landing', () => {
     t3.finish(thread, `${LANDED_MARK} ${landed}]`);
     await projectsPass(t.services);
     expect(await row(projectId)).toMatchObject({ state: 'paused', pausedWhy: 'landed_differs' });
+  });
+
+  it('pauses when what the landing merged as the default branch holds a commit of the lead’s own', async () => {
+    const { projectId } = await approvedProject();
+    await projectsPass(t.services);
+    const thread = await liveLead(projectId);
+    const commit = await fake().simulateCommitOn({
+      repo: REPO,
+      branch: 'project-branch-5',
+      parent: await mainHead(),
+      files: ['apps/web/src/report.tsx'],
+    });
+    await handOn(projectId, thread, commit);
+    await projectsPass(t.services);
+    const own = await fake().simulateCommitOn({
+      repo: REPO,
+      branch: 'main',
+      message: 'Quick fix',
+      files: ['apps/server/src/keys/extra.ts'],
+    });
+    const landed = await fake().simulateCommitOn({
+      repo: REPO,
+      branch: 'main',
+      message: 'Merge the project branch',
+      parent: own,
+      merge: commit,
+      files: [],
+    });
+    t3.finish(thread, `${LANDED_MARK} ${landed}]`);
+    await projectsPass(t.services);
+    expect(await row(projectId)).toMatchObject({ state: 'paused', pausedWhy: 'landed_differs' });
+  });
+
+  it('checks a landing whose run didn’t say what landed, rather than doing the work again', async () => {
+    const { projectId } = await approvedProject();
+    await projectsPass(t.services);
+    const thread = await liveLead(projectId);
+    const commit = await fake().simulateCommitOn({
+      repo: REPO,
+      branch: 'project-branch-6',
+      parent: await mainHead(),
+      files: ['apps/web/src/report.tsx'],
+    });
+    await handOn(projectId, thread, commit);
+    await projectsPass(t.services);
+    const landed = await fake().simulateCommitOn({
+      repo: REPO,
+      branch: 'main',
+      message: 'Merge the project branch',
+      parent: await mainHead(),
+      merge: commit,
+      files: [],
+    });
+    t3.finish(thread, 'Landed it.');
+    await projectsPass(t.services);
+    const r = await row(projectId);
+    expect(r.state).toBe('running');
+    expect(r.milestones[0]).toMatchObject({ state: 'landed', landedCommit: landed, fails: {} });
   });
 
   it('pauses when what landed isn’t what was checked', async () => {
