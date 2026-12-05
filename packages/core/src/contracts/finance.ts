@@ -62,6 +62,7 @@ import {
   FinanceStatementId,
   FinanceStatus,
   FinanceSuggestedRate,
+  FinanceSupplierHint,
   FxRate,
   Iban,
   ImportKind,
@@ -530,6 +531,12 @@ export const FinanceDossierAnswer = z.object({
    * routed, when no source names businesses, and below `FINANCE_AI_SHARED_MAIL_MINOR`).
    */
   aiConsent: FinanceDossierAiConsent.optional(),
+  /**
+   * On a read of a purchase without a supplier name: Finance's suggestion of who it is from, from the business's payment
+   * of it or the mail it came in (*Use {name}* saves it as the owner's). Absent otherwise and below
+   * `FINANCE_SUPPLIER_HINT_MINOR`.
+   */
+  supplierHint: FinanceSupplierHint.optional(),
 });
 export type FinanceDossierAnswer = z.infer<typeof FinanceDossierAnswer>;
 

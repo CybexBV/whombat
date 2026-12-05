@@ -188,6 +188,8 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * Minor 96 (`FINANCE_ARRIVAL_LOOKUP_MINOR`) is a purchase whose mail's own date Finance still looks up: `looking_up` on
  * `finance.dossierArrival`, To do's `waitsOn` `arrival_lookup`, and no stored day of a mail offered as the day it
  * arrived.
+ * Minor 98 (`FINANCE_SUPPLIER_HINT_MINOR`) is who a purchase is from when its text doesn't say: `payment` and `mail` on
+ * `FieldEvidence.source`, To do's `whoFrom` and `supplierHint` on `finance.dossiersGet`.
  *
  * Retired: minors 42, 46 to 51, 53, 55 to 60, 63, 64, 69 and 76 to 85 were Whombat House's, whose Beta trial ended. Its
  * ops, events and fields are gone and an app that asks for one gets `unknown_op`; the numbers stay used, so the major
@@ -214,7 +216,7 @@ export const HOSTED_PASSKEY_ENROLL_MINOR = 89;
 export const BOX_WEBPUSH_MINOR = 89;
 
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 96 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 98 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -514,6 +516,14 @@ export const FINANCE_AI_SHARED_MAIL_MINOR = 95;
  * minor, as an older app drops what it doesn't know; an app reading an older box gets none and shows the stored day.
  */
 export const FINANCE_ARRIVAL_LOOKUP_MINOR = 96;
+
+/**
+ * Session protocol minor (major 5) for who a purchase is from when its text doesn't say: a supplier's name Finance
+ * filled in from the business's bank payment or the mail (`payment` and `mail` on `FieldEvidence.source`), To do's
+ * `whoFrom` on a `check_fields` row and `supplierHint` on `finance.dossiersGet`. Below it that evidence is left out (the
+ * name stays) and the new fields are omitted.
+ */
+export const FINANCE_SUPPLIER_HINT_MINOR = 98;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what
