@@ -29,7 +29,7 @@ import type {
   ReceiptRate,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { CURRENCY_EXPONENTS } from '@whombat/core/finance';
+import { bankLineName, CURRENCY_EXPONENTS } from '@whombat/core/finance';
 import { FINANCE_AI_READING_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { useEffect, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
@@ -180,7 +180,7 @@ function LineReceipt({
     [],
   );
   const data = choices.data;
-  const party = bankLine.counterpartyName ?? t('fin.bank.unknownWho');
+  const party = bankLineName(bankLine) ?? t('fin.bank.unknownWho');
   const items = (data?.items ?? []).filter((i) => i.takenByDraft === null);
 
   const pick = (item: BankPayItemChoice) => {

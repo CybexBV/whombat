@@ -69,6 +69,7 @@ import {
   fixtureOverviewThresholds,
   fixtureThresholdsReport,
 } from './financeFixtureIcpKor';
+import { seedItemPayment } from './financeFixtureItemPayment';
 import { fixtureMailTrial } from './financeFixtureMailTrial';
 import {
   fixtureAnswerSameSupplier,
@@ -150,6 +151,21 @@ export function financeFixtureKind(option: FinanceFixtureKind | undefined): Fina
 /** The switch for “Which business?”'s groups in the seeded world: `localStorage['whombat:fixture-finance-groups']`. */
 export const FINANCE_GROUPS_FIXTURE_KEY = 'whombat:fixture-finance-groups';
 
+/** The switch for a booked invoice with its card payment under its row: `whombat:fixture-finance-item-payment`. */
+export const FINANCE_ITEM_PAYMENT_FIXTURE_KEY = 'whombat:fixture-finance-item-payment';
+
+function financeItemPaymentOn(option: boolean | undefined): boolean {
+  if (option !== undefined) return option;
+  try {
+    return (
+      typeof localStorage !== 'undefined' && localStorage.getItem(FINANCE_ITEM_PAYMENT_FIXTURE_KEY) === '1'
+    );
+  } catch {
+    // Storage may be shut: off.
+    return false;
+  }
+}
+
 /** `VITE_FIXTURE_FINANCE_GROUPS`, else the switch in localStorage, else off. */
 function financeGroupsSeeded(): boolean {
   if (import.meta.env.VITE_FIXTURE_FINANCE_GROUPS) return import.meta.env.VITE_FIXTURE_FINANCE_GROUPS === '1';
@@ -186,13 +202,20 @@ const FIXTURE_REGISTER: Record<string, { street: string; city: string }> = {
 };
 
 export function createFinanceFixtures(
-  options: { kind?: FinanceFixtureKind; now?: number; groups?: boolean; aiShared?: boolean } = {},
+  options: {
+    kind?: FinanceFixtureKind;
+    now?: number;
+    groups?: boolean;
+    aiShared?: boolean;
+    itemPayment?: boolean;
+  } = {},
 ) {
   const kind = financeFixtureKind(options.kind);
   const startedAt = options.now ?? Date.now();
   const world = seedWorld(startedAt, kind);
   if (kind === 'seeded' && (options.groups ?? financeGroupsSeeded())) seedWhichBusiness(world, startedAt);
   if (kind === 'seeded' && financeAiSharedOn(options.aiShared)) seedAiSharedExtras(world, startedAt);
+  if (kind === 'seeded' && financeItemPaymentOn(options.itemPayment)) seedItemPayment(world, startedAt);
   const deadlines = createFixtureDeadlines(world, startedAt);
   const links = seedBankLinks(world, startedAt, kind === 'seeded');
   const suppliers = seedSupplierCards(world.accounts, kind === 'seeded');
@@ -760,7 +783,13 @@ export function createFinanceFixtures(
       }
       // To do and the overview's figures, from the stand-in in financeFixtureTodo.ts.
       case f.todo.id: {
-        const page = todoAnswer(world, query, today(), deadlines, links, suppliers, setupDismissed);
+        // The invoices a group's card stands for, beside every business.
+        const grouped = new Set(
+          q('administrationId')
+            ? []
+            : fixtureBusinessGroups(world, () => null).flatMap((g) => g.dossiers.map((d) => d.id)),
+        );
+        const page = todoAnswer(world, query, today(), deadlines, links, suppliers, setupDismissed, grouped);
         // “Which business?” in groups, on the first page of everything or of that question's own list; not beside the
         // filter to a VAT period.
         const groupsShown =

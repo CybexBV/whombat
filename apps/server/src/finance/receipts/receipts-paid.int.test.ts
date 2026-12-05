@@ -214,7 +214,12 @@ describe('asking only when the bank didn’t pay', () => {
       { shop: 'Leverancier Voorbeeld', date: '2026-02-02', total: 2904 },
       '2026-02-09',
     );
-    const lineId = await seedBankLine(-2904, '2026-03-20');
+    // A payment to someone else of the same amount isn't its payment.
+    await seedBankLine(-2904, '2026-03-18');
+    expect((await askOf(invoice))?.paidBy).toBeNull();
+    const lineId = await seedBankLine(-2904, '2026-03-20', undefined, {
+      counterpartyName: 'Leverancier Voorbeeld',
+    });
     const ask = await askOf(invoice);
     expect(ask).toMatchObject({ documentKind: 'purchase_invoice', paidBy: { id: lineId } });
     const res = await answer(invoice, { answer: 'own_money' });

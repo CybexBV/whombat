@@ -97,6 +97,8 @@ export const EN_FINANCE_RECEIPTS = {
     'Fuel paid with your own money is often for a private car: its VAT ({vat}) stays out of your return unless you keep it. Your accountant can split off the business share.',
   'fin.item.paidByLine': 'The bank shows a payment of this amount on {date}. Add this receipt to it.',
   'fin.item.paidByInvoice': 'The bank shows a payment of this amount on {date}. Pay this invoice with it.',
+  'fin.item.paidByCardOn': 'Paid by card on {day}.',
+  'fin.item.paidOn': 'Paid on {day}.',
   'fin.item.blocked.form_unconfirmed':
     'For “paid with my own money”, first say whether this business is a BV or an eenmanszaak.',
   'fin.item.blocked.form_other': 'For own money in this kind of business, ask your accountant.',

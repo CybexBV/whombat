@@ -6,6 +6,7 @@ export const EN_FINANCE_SUPPLIER_CHOICE = {
   'fin.sup.title': 'Suppliers',
   'fin.sup.line': 'One choice books all of a supplier’s invoices',
   'fin.sup.count': { one: '1 invoice', other: '{n} invoices' },
+  'fin.sup.paymentsWait': { one: '1 payment waits for these', other: '{n} payments wait for these' },
   'fin.sup.ask': 'What is this for?',
   'fin.sup.c.software': 'Software',
   'fin.sup.c.hosting': 'Hosting',

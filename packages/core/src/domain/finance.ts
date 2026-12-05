@@ -1374,11 +1374,17 @@ export const FinanceTodoItem = z.object({
   waitsOn: z.enum(['arrival', 'arrival_lookup']).optional(),
   /** Why a `ready` dossier in To do has no draft booking yet (from FINANCE_NO_DRAFT_REASON_MINOR). */
   noDraftReason: FinanceNoDraftReason.optional(),
-  /** On a ready invoice draft or a payment: the pair `finance.bookPair` books in one tap (from FINANCE_PAYMENT_PAIRS_MINOR). */
+  /**
+   * On a ready invoice draft or a payment: the pair `finance.bookPair` books in one tap (from FINANCE_PAYMENT_PAIRS_MINOR);
+   * on kind `item`, its payment when the two fit each other only (from FINANCE_ONE_PAYMENT_ROW_MINOR).
+   */
   pair: FinanceTodoPair.optional(),
   /** `choose_administration`: the one payment of it, in a business's bank account (from FINANCE_PAYMENT_PAIRS_MINOR). */
   paidFrom: z.object({ administrationId: FinanceAdministrationId, bankLine: FinanceBankLine }).optional(),
-  /** An invoice's: its payments that wait in To do under this row instead of their own (from FINANCE_TODO_SETUP_MINOR). */
+  /**
+   * An invoice's: its payments that wait in To do under this row instead of their own (from FINANCE_TODO_SETUP_MINOR); on
+   * kind `item`, the payment `itemAsk.paidBy` names (from FINANCE_ONE_PAYMENT_ROW_MINOR).
+   */
   paymentsHere: z.number().int().min(1).optional(),
   /** One-tap rate suggestion on a waiting foreign receipt: linked bank line first, else stored ECB rate (minor 94). */
   suggestedRate: FinanceSuggestedRate.optional(),

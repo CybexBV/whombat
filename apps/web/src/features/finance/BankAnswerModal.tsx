@@ -15,7 +15,7 @@ import type {
   PayrollPartOption,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { formatFiscalYearLabel } from '@whombat/core/finance';
+import { bankLineName, formatFiscalYearLabel } from '@whombat/core/finance';
 import { FINANCE_EENMANSZAAK_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { useState } from 'react';
 import { cx } from '../../components/cx';
@@ -54,7 +54,7 @@ export function BankAnswerModal({
   const [payrollPart, setPayrollPart] = useState<PayrollPart | null>(null);
   const [payrollPeriod, setPayrollPeriod] = useState<string | null>(null);
 
-  const party = bankLine.counterpartyName ?? t('fin.bank.unknownWho');
+  const party = bankLineName(bankLine) ?? t('fin.bank.unknownWho');
   const currency = data?.currency ?? bankLine.currency;
   const suspenseName = data?.officialFiler === 'accountant' ? 'for_accountant' : 'decide_later';
 

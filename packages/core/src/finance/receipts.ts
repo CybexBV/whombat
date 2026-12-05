@@ -28,6 +28,7 @@ import type {
   VatFiling,
   VatSchemePeriod,
 } from '../domain/finance.js';
+import { DOCUMENT_FIT_BEFORE_DAYS } from './answers.js';
 import { evidencedCountry } from './booking.js';
 import { addDays, addMonths, daysInMonth } from './periods.js';
 import { vatFilingForScheme, vatSchemeOn } from './vat-scheme.js';
@@ -440,4 +441,73 @@ export function itemAsksNow(
   if (!coverage.unbounded && coverage.through < itemAskDay(item)) return false;
   if (!putOffUntil) return true;
   return coverage.through >= putOffUntil || (coverage.unbounded && today >= putOffUntil);
+}
+
+/** Days before its date an invoice may have been paid already: a purchase paid in advance (C1's document window). */
+export const INVOICE_PAID_BEFORE_DAYS = DOCUMENT_FIT_BEFORE_DAYS;
+
+/**
+ * The days a bank line may show an open item's payment, by the day the money went (a card payment by the card's own
+ * day): a receipt's own day to three days after; an invoice's from fourteen days before its date, as one paid in advance
+ * is, to the last day the statements cover (`covered`), so a payment made after the due date counts too.
+ */
+export function itemPaymentWindow(item: {
+  documentKind: 'receipt' | 'purchase_invoice';
+  documentDate: FinanceDate;
+  dueDate: FinanceDate | null;
+  covered: FinanceDate;
+}): { from: FinanceDate; to: FinanceDate } {
+  if (item.documentKind === 'receipt') return { from: item.documentDate, to: itemAskDay(item) };
+  return { from: addDays(item.documentDate, -INVOICE_PAID_BEFORE_DAYS), to: item.covered };
+}
+
+/** A bank line that could be an open item's payment, and how well: whether it names the item's party, how far apart. */
+export interface ItemPaymentFit {
+  item: string;
+  line: string;
+  /** The line names the item's party (its account, its name or a card's shop as `pairParties` reads them). */
+  agrees: boolean;
+  /** Days between the payment and the document's date. */
+  days: number;
+}
+
+/**
+ * Which line each open item points to as its payment, each line to one item at most: the best fits first (a line naming
+ * the item's party before one that doesn't, then the fewest days apart). Where an item or a line has two fits equally
+ * good, neither is guessed: all of them stay without a payment, also for worse fits after. Pure.
+ */
+export function itemPayments(fits: readonly ItemPaymentFit[]): Map<string, string> {
+  const rank = (f: ItemPaymentFit) => `${f.agrees ? 0 : 1}|${String(f.days).padStart(6, '0')}`;
+  const sorted = [...fits].sort((a, b) => (rank(a) < rank(b) ? -1 : rank(a) > rank(b) ? 1 : 0));
+  const out = new Map<string, string>();
+  const takenLines = new Set<string>();
+  const blockedItems = new Set<string>();
+  const blockedLines = new Set<string>();
+  const free = (f: ItemPaymentFit) =>
+    !out.has(f.item) && !blockedItems.has(f.item) && !takenLines.has(f.line) && !blockedLines.has(f.line);
+  for (let i = 0; i < sorted.length; ) {
+    const level = rank(sorted[i] as ItemPaymentFit);
+    let j = i;
+    while (j < sorted.length && rank(sorted[j] as ItemPaymentFit) === level) j += 1;
+    const open = sorted.slice(i, j).filter(free);
+    const byItem = new Map<string, number>();
+    const byLine = new Map<string, number>();
+    for (const f of open) {
+      byItem.set(f.item, (byItem.get(f.item) ?? 0) + 1);
+      byLine.set(f.line, (byLine.get(f.line) ?? 0) + 1);
+    }
+    for (const f of open) {
+      if ((byItem.get(f.item) ?? 0) > 1 || (byLine.get(f.line) ?? 0) > 1) {
+        blockedItems.add(f.item);
+        blockedLines.add(f.line);
+      }
+    }
+    for (const f of open) {
+      if (!free(f)) continue;
+      out.set(f.item, f.line);
+      takenLines.add(f.line);
+    }
+    i = j;
+  }
+  return out;
 }

@@ -34,6 +34,7 @@ import {
   VAT_ROLES,
   withReverseChargeVat,
 } from './booking-reverse-charge.js';
+import { bankLineName } from './card-payments.js';
 import { documentGross, normalizeIban, normalizeInvoiceNumber, normalizeName } from './fields.js';
 import {
   convertMinor,
@@ -1046,7 +1047,8 @@ interface PreparedBankLine {
 function prepareBankLine(line: BankLineFacts): PreparedBankLine {
   const haystack = words(`${line.description} ${line.endToEndId ?? ''}`);
   const wordSet = new Set(haystack.trim().split(' ').filter(Boolean));
-  const name = normalizeName(line.counterpartyName);
+  // A card payment comes without a name: the shop its words name stands in for it, as a match only.
+  const name = normalizeName(bankLineName(line));
   return {
     line,
     haystack,

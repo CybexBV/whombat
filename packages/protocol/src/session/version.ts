@@ -191,6 +191,10 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * Minor 97 (`FINANCE_SETUP_LATER_MINOR`) is *Later* on To do's setup list: `later` on `finance.setupDismiss` and the
  * day it asks again (`until`) in its answer, and `periodEnded` on a `statements_stop` fact; such a box also asks for a
  * year-end checklist in To do only once its year is over.
+ * Minor 99 (`FINANCE_ONE_PAYMENT_ROW_MINOR`) is one payment in one row of To do: the payment a booked invoice or receipt
+ * points to waits under that item's row (`paymentsHere`, and `pair` there when one press books it), the payments of
+ * invoices a supplier's card stands for wait under the card (`payments`), and a group of “Which business?” stands for its
+ * rows, which leave the list and the counts.
  *
  * Retired: minors 42, 46 to 51, 53, 55 to 60, 63, 64, 69 and 76 to 85 were Whombat House's, whose Beta trial ended. Its
  * ops, events and fields are gone and an app that asks for one gets `unknown_op`; the numbers stay used, so the major
@@ -217,7 +221,7 @@ export const HOSTED_PASSKEY_ENROLL_MINOR = 89;
 export const BOX_WEBPUSH_MINOR = 89;
 
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 97 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 99 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -526,6 +530,14 @@ export const FINANCE_ARRIVAL_LOOKUP_MINOR = 96;
  * which the web's checklist says while the year runs.
  */
 export const FINANCE_SETUP_LATER_MINOR = 97;
+ * Session protocol minor (major 5) for one payment in one row of To do: the payment a booked invoice or receipt points to
+ * waits under that item's row (`paymentsHere` on kind `item`, and `pair` there when the payment and the invoice fit each
+ * other only), the payments of invoices a supplier's card stands for wait under the card (`payments` on a supplier
+ * card), and the “Which business?” questions a group's card shows leave the list and the counts while no filter to one
+ * reason or a return's period narrows it. Below it every payment keeps its own row, no card counts payments and the
+ * grouped questions stay rows.
+ */
+export const FINANCE_ONE_PAYMENT_ROW_MINOR = 99;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

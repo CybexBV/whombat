@@ -41,6 +41,9 @@ describe('supplier cards in To do', () => {
     expect(choices).toContain('software');
     expect(choices.slice(-2)).toEqual(['other', 'for_accountant']);
     expect(cloud.textContent).toContain('24');
+    // The payments of its invoices wait under the card, counted there.
+    expect(cloud.textContent).toContain('3 payments wait for these');
+    expect(cardOf(`${TRADE}:fcp_fxtelecom`)?.textContent).not.toContain('wait for these');
     const apply = within(cloud).getByRole('button', { name: 'Use this' }) as HTMLButtonElement;
     expect(apply.disabled).toBe(true);
 

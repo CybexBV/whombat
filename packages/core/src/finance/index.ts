@@ -9,6 +9,7 @@ export * from './ai-reading.js';
 export * from './answers.js';
 export * from './banks.js';
 export * from './booking.js';
+export * from './card-payments.js';
 export * from './chart-template.js';
 export * from './csv.js';
 export * from './dated-settings.js';

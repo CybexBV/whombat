@@ -17,6 +17,7 @@ import type {
   QuestionReason,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
+import { bankLineName } from '@whombat/core/finance';
 import {
   Building2,
   Calculator,
@@ -211,7 +212,7 @@ function BankLineRow({
   return (
     <div className={fin.row} data-finance-question-line={line.id}>
       <div className={fin.tx}>
-        <b>{line.counterpartyName ?? t('fin.bank.unknownWho')}</b>
+        <b>{bankLineName(line) ?? t('fin.bank.unknownWho')}</b>
         {facts.length ? <small>{facts.join(' · ')}</small> : null}
       </div>
       <div className={fin.fg}>

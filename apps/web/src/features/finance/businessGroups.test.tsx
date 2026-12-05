@@ -8,12 +8,14 @@
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { FinanceBusinessGroup } from '@whombat/core';
 import { burrow } from '@whombat/fixtures';
 import { FINANCE_BUSINESS_GROUPS_MINOR } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { pinMockDate } from '../../test/clock';
 import { jsonAnswer, type RecordedCall, recordingWorld } from '../../test/recordingWorld';
 import { mockedServices, renderApp } from '../../test/renderApp';
+import { withBusinessGroups } from './BusinessGroups';
 import { buyerPointers, groupSuppliers, paidByBusiness } from './whichBusinessModel';
 
 pinMockDate();
@@ -110,6 +112,41 @@ describe('To do’s “Which business?” groups', () => {
     const sam = await cardOf(SAM);
     await user.click(sam.querySelector<HTMLElement>('[data-group-private]') as HTMLElement);
     await waitFor(() => expect(sam.querySelector('[data-group-error]')).not.toBeNull());
+  });
+
+  it('stands for its questions: they leave the list, and stay beside that question’s own filter', async () => {
+    const rowsText = () =>
+      [...document.querySelectorAll<HTMLElement>('[data-todo-row]')]
+        .map((r) => r.textContent ?? '')
+        .join('\n');
+    open('/finance/todo');
+    await cardOf(SAM);
+    await screen.findByRole('region', { name: /Your choice/ });
+    expect(rowsText()).not.toContain('VS-24017');
+  });
+
+  it('keeps its questions as rows beside that question’s own filter', async () => {
+    const rowsText = () =>
+      [...document.querySelectorAll<HTMLElement>('[data-todo-row]')]
+        .map((r) => r.textContent ?? '')
+        .join('\n');
+    open('/finance/todo?reason=choose_administration');
+    await cardOf(SAM);
+    await waitFor(() => expect(rowsText()).toContain('VS-24017'));
+  });
+
+  it('adds each card to To do’s choices, as the box leaves its questions out', () => {
+    const group = (): FinanceBusinessGroup => ({
+      by: 'supplier',
+      key: 'supplier:fcp_x',
+      name: 'Voorbeeld Stroom B.V.',
+      dossiers: [],
+      waiting: 2,
+    });
+    const counts = { ready: 1, choice: 2, look: 3, reading: 0 };
+    expect(withBusinessGroups(counts, [group(), group()])).toEqual({ ...counts, choice: 4 });
+    expect(withBusinessGroups(counts, [])).toBe(counts);
+    expect(withBusinessGroups(null, [group()])).toBeNull();
   });
 
   it('shows no card on an older box', async () => {

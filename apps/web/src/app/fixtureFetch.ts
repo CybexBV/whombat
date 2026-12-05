@@ -371,6 +371,11 @@ export interface WebFixtureOptions {
    */
   financeGroups?: boolean;
   /**
+   * Finance's booked invoice with its card payment under its row (`financeFixtureItemPayment.ts`). Default: the switch
+   * `whombat:fixture-finance-item-payment`, else off.
+   */
+  financeItemPayment?: boolean;
+  /**
    * What's protected (`protectedFixtures.ts`, Whombat backup-trust.md): `tested` starts with pve-02's restore tests on
    * and their results on the machines' pages. Default: `VITE_FIXTURE_PROTECTED` or `whombat:fixture-protected`, else
    * calm (tests off, the machines' pages as drawn).
@@ -1059,6 +1064,7 @@ export function createWebFixtureFetch(options: WebFixtureOptions = {}): typeof f
       ...(options.finance === undefined ? {} : { kind: options.finance }),
       ...(options.financeGroups === undefined ? {} : { groups: options.financeGroups }),
       ...(options.financeAiShared === undefined ? {} : { aiShared: options.financeAiShared }),
+      ...(options.financeItemPayment === undefined ? {} : { itemPayment: options.financeItemPayment }),
     });
     out = async (input, init) => {
       const req = input instanceof Request ? input : new Request(input, init);

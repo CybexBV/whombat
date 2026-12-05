@@ -16,7 +16,13 @@ import type {
   PeriodKey,
   SamePurchaseReason,
 } from '@whombat/core';
-import { administrationActiveOn, extractTaxPaymentReference, suspenseAnswerFor } from '@whombat/core/finance';
+import {
+  administrationActiveOn,
+  bankLineName,
+  extractTaxPaymentReference,
+  readCardPayment,
+  suspenseAnswerFor,
+} from '@whombat/core/finance';
 import { copyQuestion } from './copyModel';
 import { deadlinePeriodLabel } from './format';
 import {
@@ -267,7 +273,8 @@ const NOT_INVOICE_REASONS: ReadonlySet<string> = new Set([
 export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
   const { t } = ctx;
   const admin = (id: string | null | undefined) => ctx.admins.find((a) => a.id === id);
-  const party = (line: FinanceBankLine) => line.counterpartyName ?? t('fin.bank.unknownWho');
+  // A card payment the bank gave no name is named by the shop its words name.
+  const party = (line: FinanceBankLine) => bankLineName(line) ?? t('fin.bank.unknownWho');
   const lineTitle = (line: FinanceBankLine) =>
     t(line.amount < 0 ? 'fin.todo.paid' : 'fin.todo.from', { party: party(line) });
   const dossierTitle = (d: FinanceDossierSummary) =>
@@ -309,8 +316,10 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
       : [];
   const plural = (key: string, count: number, values?: Record<string, string | number>) =>
     ctx.tp ? ctx.tp(key, count, values) : t(key, { count, ...values });
-  // Payments that wait only for this invoice stay off To do until it is booked; its row says they are here.
-  const paymentsHere = item.paymentsHere ? plural('fin.todo.paymentsHere', item.paymentsHere) : null;
+  // Payments that wait only for this invoice stay off To do until it is booked; its row says they are here. A booked
+  // invoice's or receipt's row names its one payment in its own words.
+  const paymentsHere =
+    item.paymentsHere && item.kind !== 'item' ? plural('fin.todo.paymentsHere', item.paymentsHere) : null;
   const row = (line: string, actions: TodoAction[], withTypeReceipt = true): TodoRow => ({
     key: item.key,
     group: item.group,
@@ -388,7 +397,24 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
   }
 
   // An open receipt or invoice the bank shows no payment of: how was it paid? A line of its amount may be the payment.
-  if (item.kind === 'item' && asked && item.administrationId)
+  if (item.kind === 'item' && asked && item.administrationId) {
+    // The payment waits under this row and certainly pays it: booked in one press, first.
+    if (asked.paidBy && pairAction && pair?.item) {
+      const card = readCardPayment(asked.paidBy.description);
+      return row(
+        card && card.day <= asked.paidBy.bookingDate
+          ? t('fin.item.paidByCardOn', { day: day(card.day) })
+          : t('fin.item.paidOn', { day: day(asked.paidBy.bookingDate) }),
+        [
+          pairAction,
+          // Another invoice it pays instead is still chosen in the picker.
+          ...(asked.documentKind === 'purchase_invoice'
+            ? [{ kind: 'pays_item' as const, bankLine: asked.paidBy, itemRef: asked.itemRef }]
+            : []),
+          ...openAction,
+        ],
+      );
+    }
     return row(
       itemAskLine(asked, ctx),
       asked.paidBy
@@ -401,6 +427,7 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
           ]
         : [...itemAnswerActions(asked, item.administrationId), ...openAction],
     );
+  }
   // *Add receipt* sits beside *Pays an invoice* on money going out.
   const withReceipt = (pays: TodoAction | null): TodoAction[] =>
     pays?.kind === 'pays_item'

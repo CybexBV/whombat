@@ -3,15 +3,24 @@
  * under the write lock, by the answer (`items.ts`): a booked receipt or purchase invoice whose item is still open after
  * pending drafts, once the statements of every bank account it could have been paid from cover its days without a gap,
  * not put off, and with no unpaired money-out line of exactly its open amount in those days that could pay it (then the
- * row points to that line instead of asking: *Add receipt* for a receipt, *Pays an invoice* for an invoice). Docs:
- * docs/decisions/finance.md, receipts with their payment, and own money.
+ * row points to that line instead of asking: *Add receipt* for a receipt, *Pays an invoice* for an invoice). Each line
+ * is one item's at most, the best fit first (core's `itemPayments`): the same business, the exact amount, the day the
+ * money went (a card payment's own day) in the item's window, a line naming the item's party before one that doesn't,
+ * then the fewest days apart; two fits equally good leave both without a payment. An invoice never points to a line its
+ * party is known to differ from. One item is read (the answer's) the way all of its business's are, so it points where
+ * To do showed it pointing. Docs: docs/decisions/finance.md, receipts with their payment, and own money.
  */
 import type { FinanceItemAsk, FinanceItemPaidBy, FinanceReceiptFacts, FormKind } from '@whombat/core';
 import {
+  addDays,
+  bankLinePaidOn,
   type CoverAccount,
-  itemAskDay,
+  type ItemPaymentFit,
   itemAsksNow,
+  itemPayments,
+  itemPaymentWindow,
   openReceiptDay,
+  pairParties,
   statementsCover,
   type TodoPlace,
 } from '@whombat/core/finance';
@@ -149,7 +158,7 @@ async function unpairedLines(
   amounts: readonly number[],
   from: string,
   to: string,
-): Promise<(FinanceItemPaidBy & { heldBy: string | null })[]> {
+): Promise<UnpairedLine[]> {
   if (adminIds.length === 0 || amounts.length === 0) return [];
   const rows = await db
     .select({
@@ -202,22 +211,25 @@ async function unpairedLines(
       counterpartyName: l.counterpartyName,
       description: l.description ? l.description.slice(0, 500) : null,
       heldBy: holders.get(l.id)?.dossierId ?? null,
+      facts: {
+        counterpartyIban: l.counterpartyIban,
+        description: l.description ?? '',
+        endToEndId: l.endToEndId,
+      },
     }));
 }
 
-/**
- * The days a bank line may show an item's payment: a receipt's own day to three days after; an invoice's day to the
- * last day the statements cover, so a payment made after the due date counts too.
- */
-function paymentWindow(item: {
-  documentKind: 'receipt' | 'purchase_invoice';
-  documentDate: string;
-  dueDate: string | null;
-  covered: string;
-}): { from: string; to: string } {
-  const to = item.documentKind === 'receipt' ? itemAskDay(item) : item.covered;
-  return { from: item.documentDate, to };
-}
+/** A line that may pay an open item, with what weighing it needs beside what the row shows of it. */
+type UnpairedLine = FinanceItemPaidBy & {
+  heldBy: string | null;
+  facts: { counterpartyIban: string | null; description: string; endToEndId: string | null };
+};
+
+/** Days between two calendar days. */
+const daysApart = (a: string, b: string) => Math.round(Math.abs(Date.parse(a) - Date.parse(b)) / 86_400_000);
+
+/** Days after the card was used that the bank may book its payment: the lines are read that much past a window. */
+const CARD_BOOKING_DAYS = 7;
 
 /**
  * The VAT each fuel receipt's posted booking deducts now (its unreversed entry's lines on the VAT-to-claim account),
@@ -301,12 +313,8 @@ export async function loadItemAsks(db: Reader, burrowId: string, filter: AskFilt
   );
   const withStatements = admins.filter((a) => cover.has(a.id)).map((a) => a.id);
   if (withStatements.length === 0) return [];
-  const items = (
-    await openItems(db, withStatements, {
-      side: 'payable',
-      ...(filter.itemRef ? { itemRefs: [filter.itemRef] } : {}),
-    })
-  ).filter(
+  // Every asking item of the business, also for one item's answer: which line is whose is weighed among them all.
+  const items = (await openItems(db, withStatements, { side: 'payable' })).filter(
     (i) => i.dossierId !== null && i.documentKind !== null && ASKING_KINDS.has(i.documentKind) && i.open > 0,
   );
   if (items.length === 0) return [];
@@ -373,7 +381,7 @@ export async function loadItemAsks(db: Reader, burrowId: string, filter: AskFilt
   if (asking.length === 0) return [];
 
   const windows = asking.map((a) =>
-    paymentWindow({
+    itemPaymentWindow({
       documentKind: a.item.documentKind as 'receipt' | 'purchase_invoice',
       documentDate: a.documentDate,
       dueDate: a.item.dueDate,
@@ -387,7 +395,11 @@ export async function loadItemAsks(db: Reader, burrowId: string, filter: AskFilt
       [...new Set(asking.map((a) => a.item.administrationId))],
       [...new Set(asking.map((a) => a.open))],
       windows.reduce((min, w) => (w.from < min ? w.from : min), windows[0]?.from ?? ''),
-      windows.reduce((max, w) => (w.to > max ? w.to : max), windows[0]?.to ?? ''),
+      // A card payment is booked a few days after the card's day, which the window weighs.
+      addDays(
+        windows.reduce((max, w) => (w.to > max ? w.to : max), windows[0]?.to ?? ''),
+        CARD_BOOKING_DAYS,
+      ),
     ),
     postedFuelVat(
       db,
@@ -398,24 +410,68 @@ export async function loadItemAsks(db: Reader, burrowId: string, filter: AskFilt
     ),
   ]);
 
-  return asking.map(({ item, open, documentDate, covered, unbounded, until }, i) => {
+  // Which line may pay which item, and how well; each line then goes to one item at most.
+  const fits: ItemPaymentFit[] = [];
+  asking.forEach(({ item, open, documentDate }, i) => {
     const admin = adminOf.get(item.administrationId) as (typeof admins)[number];
     const window = windows[i] as { from: string; to: string };
+    for (const l of lines) {
+      const paidOn = bankLinePaidOn({ bookingDate: l.bookingDate, description: l.facts.description });
+      // A line another receipt holds isn't this item's to point to.
+      if (
+        l.administrationId !== item.administrationId ||
+        l.amount !== -open ||
+        l.currency.toUpperCase() !== admin.baseCurrency.toUpperCase() ||
+        paidOn < window.from ||
+        paidOn > window.to ||
+        (l.heldBy !== null && l.heldBy !== item.dossierId)
+      )
+        continue;
+      const parties = pairParties(
+        {
+          ...l.facts,
+          amount: l.amount,
+          currency: l.currency,
+          bookingDate: l.bookingDate,
+          counterpartyName: l.counterpartyName,
+        },
+        {
+          kind: item.documentKind as string,
+          totalGross: open,
+          currency: admin.baseCurrency,
+          date: documentDate,
+          counterpartyId: item.counterpartyId,
+          counterpartyName: item.counterpartyName,
+          counterpartyIbans: item.counterpartyIbans ?? [],
+          invoiceNumber: item.invoiceNumber,
+          paymentReference: item.paymentReference ?? null,
+        },
+      );
+      // An invoice's supplier is known by name: a payment to someone else isn't its. A shop's till name often differs
+      // from the one on its receipt, so a receipt weighs that only as a worse fit.
+      if (parties === 'different' && item.documentKind !== 'receipt') continue;
+      fits.push({
+        item: String(i),
+        line: l.id,
+        agrees: parties === 'same',
+        days: daysApart(paidOn, documentDate),
+      });
+    }
+  });
+  const paymentOf = itemPayments(fits);
+  const lineOf = new Map(lines.map((l) => [l.id, l]));
+
+  const found = asking.map(({ item, open, documentDate, covered, unbounded, until }, i): ItemAskFound => {
+    const admin = adminOf.get(item.administrationId) as (typeof admins)[number];
     const entryDate = memorialDay(documentDate, bounds.get(item.administrationId));
     const chart = accounts.filter((a) => a.adminId === item.administrationId);
     const own = ownMoneyAccount((admin.formKind as FormKind | null) ?? null, chart, entryDate);
     const cash = uniqueOpenRoleAccount(chart, 'cash', entryDate);
-    // A line another receipt holds isn't this item's to point to.
-    const line = lines.find(
-      (l) =>
-        l.administrationId === item.administrationId &&
-        l.amount === -open &&
-        l.currency.toUpperCase() === admin.baseCurrency.toUpperCase() &&
-        l.bookingDate >= window.from &&
-        l.bookingDate <= window.to &&
-        (l.heldBy === null || l.heldBy === item.dossierId),
-    );
-    const paidBy: FinanceItemPaidBy | null = line ? (({ heldBy: _, ...rest }) => rest)(line) : null;
+    const lineId = paymentOf.get(String(i));
+    const line = lineId ? lineOf.get(lineId) : undefined;
+    const paidBy: FinanceItemPaidBy | null = line
+      ? (({ heldBy: _, facts: __, ...rest }) => rest)(line)
+      : null;
     const ask: FinanceItemAsk = {
       itemRef: item.itemRef,
       dossierId: item.dossierId as string,
@@ -456,4 +512,5 @@ export async function loadItemAsks(db: Reader, burrowId: string, filter: AskFilt
       entryDate,
     };
   });
+  return filter.itemRef ? found.filter((f) => f.ask.itemRef === filter.itemRef) : found;
 }
