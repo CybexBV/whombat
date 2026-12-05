@@ -14,6 +14,7 @@ import type { ApplyContext } from '../../commit/types';
 import type { Tx } from '../../db/client';
 import {
   financeAccounts,
+  financeAdministrations,
   financeCounterparties,
   financeDossiers,
   financeProposals,
@@ -33,6 +34,17 @@ const SALE_SIDE_KINDS = ['sales_invoice', 'sales_credit_note'] as const;
 const ALL_DOCUMENT_DRAFT_KINDS = [...PURCHASE_SIDE_KINDS, ...SALE_SIDE_KINDS] as const;
 /** What a supplier card's choice drafts again: its purchase invoices and their credit notes, never its receipts. */
 const SUPPLIER_CHOICE_KINDS = ['purchase_invoice', 'purchase_credit_note'] as const;
+
+/**
+ * A document draft of a business that hasn't stopped, or dated on or before its stop day. Routing moves a later or
+ * undated document of a stopped business to another one, so what a supplier card covers and drafts again leaves it out.
+ */
+export const beforeBusinessStop = sql`not exists (
+  select 1 from ${financeAdministrations} stopped
+  where stopped.id = ${financeProposals.adminId}
+    and stopped.ended_on is not null
+    and (${financeDossiers.fields}->>'issueDate' is null or ${financeDossiers.fields}->>'issueDate' > stopped.ended_on::text)
+)`;
 
 /**
  * Whether a rule-made document draft's cost or revenue line is a suspense placeholder (not a real account, even if a
@@ -234,7 +246,8 @@ export async function redraftAllCreditNotes(
  * After the owner's choice on a supplier's card: makes again every untouched rule-made draft of that supplier's purchase
  * invoices and credit notes in that business, wherever it stands (on suspense, or on the account an earlier choice on
  * the card gave), so each follows the choice. Receipts, sales, edited drafts and drafts a person or the assistant made
- * stay as they are. Returns the drafts made, and how many of the supplier's drafts it read.
+ * stay as they are, and so do those a stopped business holds after its stop day (routing moves them). Returns the
+ * drafts made, and how many of the supplier's drafts it read.
  */
 export async function redraftForSupplierChoice(
   tx: Tx,
@@ -247,7 +260,7 @@ export async function redraftForSupplierChoice(
     tx,
     adminId,
     SUPPLIER_CHOICE_KINDS,
-    eq(financeDossiers.counterpartyId, counterpartyId),
+    and(eq(financeDossiers.counterpartyId, counterpartyId), beforeBusinessStop),
   );
   const made: ProposalRow[] = [];
   for (const item of items) {

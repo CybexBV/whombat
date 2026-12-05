@@ -56,7 +56,7 @@ import type { AccountRow } from '../views';
 import { CHOICE_KINDS } from './dossiers';
 import { bookingChart } from './facts';
 import { withProblems } from './proposals';
-import { isSuspensePlaceholderDraft, redraftForSupplierChoice } from './vat-redraft';
+import { beforeBusinessStop, isSuspensePlaceholderDraft, redraftForSupplierChoice } from './vat-redraft';
 
 type Reader = Db | Tx;
 
@@ -76,7 +76,9 @@ interface WaitingDraft {
 
 /**
  * The drafts a supplier's choice makes again, in scope: Whombat's own, unchanged, of a dossier still proposed and dated
- * on or after its business's first day (those from before it wait in To do to be set aside, not booked).
+ * on or after its business's first day (those from before it wait in To do to be set aside, not booked). In a business
+ * that stopped, only those dated on or before its stop day: routing moves a later or undated one to another business,
+ * so a choice here must neither teach this business from it nor draft it again.
  */
 async function waitingDrafts(
   db: Reader,
@@ -102,6 +104,7 @@ async function waitingDrafts(
         eq(financeProposals.status, 'draft'),
         eq(financeProposals.madeBy, 'rule'),
         sql`coalesce(${financeDossiers.fields}->>'issueDate' >= ${financeAdministrations.startDate}::text, true)`,
+        beforeBusinessStop,
         eq(financeProposals.edited, false),
         eq(financeDossiers.status, 'proposed'),
         inArray(financeDossiers.kind, [...CHOICE_KINDS]),
