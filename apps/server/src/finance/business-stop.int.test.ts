@@ -16,7 +16,7 @@
 import { type FinanceRouting, type InvoiceFields, newId } from '@whombat/core';
 import { emptyInvoiceFields } from '@whombat/core/finance';
 import { FINANCE_BUSINESS_STOP_MINOR } from '@whombat/protocol/session';
-import { eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   financeAdministrations,
@@ -26,12 +26,13 @@ import {
   financeProposals,
   financeQuestions,
 } from '../db/schema/index';
-import { TEST_BURROW_ID } from '../seed/test-world';
+import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { financeVatKit } from '../test/finance-vat';
 import { useTestServer } from '../test/harness';
+import { financeApproveProposal } from './commands/booking';
 import { routeWaitingAgain } from './documents/route-again';
 import { businessIdentity } from './imports/read';
-import { waitingLineGroups } from './inbox';
+import { questionGroups, waitingLineGroups } from './inbox';
 import { financeOverview } from './overview';
 import { financeTodo } from './todo';
 
@@ -432,6 +433,108 @@ describe('stopping a business from a date', () => {
     expect(reopenedIds).toContain(afterLine);
   });
 
+  it('keeps questions and drafts about bank lines after endedOn out of To do, the Inbox and status, and brings them back when cleared', async () => {
+    await setEndedOn(oldCoId, null);
+    const line = (bookingDate: string, description: string) =>
+      seedBankLine({ adminId: oldCoId, bankAccountId: oldBankId, bookingDate, amount: -42_00, description });
+    const ask = async (bankLineId: string, adminId: string) => {
+      const id = newId('financeQuestion');
+      await db().insert(financeQuestions).values({
+        id,
+        burrowId: TEST_BURROW_ID,
+        adminId,
+        dossierId: null,
+        bankLineId,
+        reason: 'paid_by_other',
+        status: 'open',
+        createdAt: new Date(),
+      });
+      return id;
+    };
+    const draft = async (bankLineId: string, entryDate: string) => {
+      const id = newId('financeProposal');
+      await db().insert(financeProposals).values({
+        id,
+        burrowId: TEST_BURROW_ID,
+        adminId: oldCoId,
+        kind: 'bank',
+        status: 'draft',
+        entryDate,
+        description: 'Voorbeeld',
+        bankLineId,
+        lines: [],
+        madeBy: 'person',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+      return id;
+    };
+    // An October payment another business's invoice asks about, an October draft, and a September question that stays.
+    const october = await line('2025-10-15', 'Paid for ActiveCo');
+    const afterQuestion = await ask(october, activeCoId);
+    const octoberDraft = await draft(await line('2025-10-20', 'Drafted after stop'), '2025-10-20');
+    const september = await line('2025-09-10', 'Paid before stop');
+    const beforeQuestion = await ask(september, activeCoId);
+
+    const read = async () => {
+      const [active, old, status, groups] = await Promise.all([
+        financeTodo(
+          db(),
+          TEST_BURROW_ID,
+          { administrationId: activeCoId, limit: 200 },
+          MINOR,
+          true,
+          '2026-12-05',
+        ),
+        financeTodo(
+          db(),
+          TEST_BURROW_ID,
+          { administrationId: oldCoId, limit: 200 },
+          MINOR,
+          true,
+          '2026-12-05',
+        ),
+        apiCall('finance.status', {}, MINOR),
+        questionGroups(db(), TEST_BURROW_ID),
+      ]);
+      const counts = (id: string) =>
+        status.administrations.find((a: { id: string }) => a.id === id).counts as {
+          openQuestions: number;
+          draftProposals: number;
+        };
+      return {
+        todo: JSON.stringify([active.items, old.items]),
+        questions: counts(activeCoId).openQuestions,
+        drafts: counts(oldCoId).draftProposals,
+        inbox: groups.find((g) => g.adminId === activeCoId && g.reason === 'paid_by_other')?.count ?? 0,
+      };
+    };
+    const open = await read();
+    expect(open.todo).toContain(afterQuestion);
+    expect(open.todo).toContain(octoberDraft);
+    expect(open.todo).toContain(beforeQuestion);
+
+    await setEndedOn(oldCoId, '2025-09-30');
+    const stopped = await read();
+    expect(stopped.todo).not.toContain(afterQuestion);
+    expect(stopped.todo).not.toContain(october);
+    expect(stopped.todo).not.toContain(octoberDraft);
+    expect(stopped.todo).toContain(beforeQuestion);
+    expect(stopped.questions).toBe(open.questions - 1);
+    expect(stopped.drafts).toBe(open.drafts - 1);
+    expect(stopped.inbox).toBe(open.inbox - 1);
+    // The records stay as they were.
+    const [kept] = await db().select().from(financeQuestions).where(eq(financeQuestions.id, afterQuestion));
+    expect(kept?.status).toBe('open');
+
+    // Clearing the stop day brings them back.
+    await setEndedOn(oldCoId, null);
+    const back = await read();
+    expect(back.todo).toContain(afterQuestion);
+    expect(back.todo).toContain(octoberDraft);
+    expect({ ...back, todo: null }).toEqual({ ...open, todo: null });
+  });
+
   it('keeps deadlines, VAT periods and year-end through the end period and stops later ones, keeping Overview calm', async () => {
     await setEndedOn(oldCoId, '2025-12-31');
 
@@ -530,5 +633,131 @@ describe('stopping a business from a date', () => {
     const id = await businessIdentity(db(), oldRow as typeof financeAdministrations.$inferSelect);
     // ActiveCo has vatId: null and vatTaxNumber: 'NL000088877B01' — must be recognized in othersVatIds.
     expect(id.othersVatIds).toContain('NL000088877B01');
+  });
+
+  it('refuses a rule draft that stopping the business will route again, and books the owner’s own', async () => {
+    await setEndedOn(oldCoId, null);
+    const routing: FinanceRouting = {
+      decision: 'assigned',
+      rule: 'buyer_vat_id',
+      evidence: [{ field: 'buyer.vatId', value: 'NL000099998B57' }],
+      candidates: [oldCoId],
+      reason: null,
+    };
+    const october = async (invoiceNumber: string) => {
+      const id = await seedDossier({
+        adminId: oldCoId,
+        counterpartyId: supplierId,
+        issueDate: '2025-10-15',
+        invoiceNumber,
+        net: 10000,
+        vat: 2100,
+        vatRate: '21',
+      });
+      await db()
+        .update(financeDossiers)
+        .set({
+          fields: purchaseFields('2025-10-15', { vatId: 'NL000099998B57', name: 'Oude Voorbeeld B.V.' }),
+          routing,
+        })
+        .where(eq(financeDossiers.id, id));
+      return draftForDossier(id);
+    };
+    const ruleDraft = await october('RACE-RULE');
+    const ownDraft = await october('RACE-OWN');
+    await db()
+      .update(financeProposals)
+      .set({ edited: true, version: 2 })
+      .where(eq(financeProposals.id, ownDraft.id));
+
+    // The stop is saved in another tab; routing again hasn't run yet.
+    await db()
+      .update(financeAdministrations)
+      .set({ endedOn: '2025-09-30' })
+      .where(eq(financeAdministrations.id, oldCoId));
+    const approve = (proposalId: string, expectedVersion: number) =>
+      t.commit(IDS.mara, financeApproveProposal, {
+        proposalId,
+        expectedVersion,
+        idempotencyKey: `race-${proposalId}`,
+      });
+    await expect(approve(ruleDraft.id, ruleDraft.version)).rejects.toMatchObject({
+      extra: { details: expect.objectContaining({ code: 'draft_outdated', reason: 'business_stopped' }) },
+    });
+    const [kept] = await db().select().from(financeProposals).where(eq(financeProposals.id, ruleDraft.id));
+    expect(kept?.status).toBe('draft');
+    // The owner's own draft is theirs to book.
+    const own = await approve(ownDraft.id, 2);
+    expect(own.status).toBe('ok');
+    await db()
+      .update(financeAdministrations)
+      .set({ endedOn: null })
+      .where(eq(financeAdministrations.id, oldCoId));
+  });
+
+  it('routes a stopped business’s documents first when more wait than one round takes', async () => {
+    // One invoice waits in staging, and the stopped business holds at least one untouched one from after its stop.
+    const staged = await seedDossier({
+      adminId: activeCoId,
+      issueDate: '2025-11-02',
+      invoiceNumber: 'STAGED-1',
+      net: 1000,
+      vat: 210,
+      vatRate: '21',
+    });
+    await db()
+      .update(financeDossiers)
+      .set({
+        adminId: null,
+        routing: { decision: 'ask', rule: null, evidence: [], candidates: [], reason: 'no_evidence' },
+      })
+      .where(eq(financeDossiers.id, staged));
+    const stopped = await seedDossier({
+      adminId: oldCoId,
+      counterpartyId: supplierId,
+      issueDate: '2025-10-20',
+      invoiceNumber: 'STOPPED-FIRST',
+      net: 10000,
+      vat: 2100,
+      vatRate: '21',
+    });
+    await db()
+      .update(financeDossiers)
+      .set({
+        fields: purchaseFields('2025-10-20', { vatId: 'NL000099998B57', name: 'Oude Voorbeeld B.V.' }),
+        routing: {
+          decision: 'assigned',
+          rule: 'buyer_vat_id',
+          evidence: [{ field: 'buyer.vatId', value: 'NL000099998B57' }],
+          candidates: [oldCoId],
+          reason: null,
+        },
+      })
+      .where(eq(financeDossiers.id, stopped));
+    await db()
+      .update(financeAdministrations)
+      .set({ endedOn: '2025-09-30' })
+      .where(eq(financeAdministrations.id, oldCoId));
+    const inStopped = async () =>
+      (
+        await db()
+          .select({ id: financeDossiers.id })
+          .from(financeDossiers)
+          .where(
+            and(
+              eq(financeDossiers.adminId, oldCoId),
+              sql`${financeDossiers.fields}->>'issueDate' > '2025-09-30'`,
+            ),
+          )
+      ).length;
+    const before = await inStopped();
+    // A round that takes one: the stopped business's oldest goes, not the staged invoice.
+    const round = await routeWaitingAgain(t.services, TEST_BURROW_ID, 1);
+    expect(round).toMatchObject({ looked: 1, changed: 1 });
+    expect(await inStopped()).toBe(before - 1);
+    await db()
+      .update(financeAdministrations)
+      .set({ endedOn: null })
+      .where(eq(financeAdministrations.id, oldCoId));
   });
 });

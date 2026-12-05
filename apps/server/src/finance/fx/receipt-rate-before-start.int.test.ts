@@ -50,7 +50,7 @@ import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
 import { useTestServer } from '../../test/harness';
 import { sessionFor } from '../../test/tokens';
 import { draftReadyDossiers, draftStrandedDossiers, listenForReadyDossiers } from '../booking/dossiers';
-import { financeCreateProposal } from '../commands/booking';
+import { financeApproveProposal, financeCreateProposal } from '../commands/booking';
 import { financeSigner } from '../principal';
 import { financeStoreFxRates, fxCurrenciesInUse } from './rates';
 import { listenForRatesWanted } from './refresh';
@@ -713,19 +713,42 @@ describe('invoices from before the books start', () => {
       number: 'PRE-EDITED',
       totalGross: 4200,
     });
-    const editedCommit = await t.commit(IDS.mara, financeCreateProposal, {
-      administrationId: holding,
-      dossierId: preEditedId,
-      kind: 'purchase',
-      entryDate: '2025-12-20',
-      description: 'Owner edited pre-start draft',
-      counterpartyId: supplier,
-      invoiceNumber: 'PRE-EDITED',
-      lines: sampleLines(preEditedId, 4200),
+    // The owner can't make one by hand any more; one made before that rule is still theirs.
+    await expect(
+      t.commit(IDS.mara, financeCreateProposal, {
+        administrationId: holding,
+        dossierId: preEditedId,
+        kind: 'purchase',
+        entryDate: '2025-12-20',
+        description: 'Owner edited pre-start draft',
+        counterpartyId: supplier,
+        invoiceNumber: 'PRE-EDITED',
+        lines: sampleLines(preEditedId, 4200),
+      }),
+    ).rejects.toMatchObject({
+      extra: { details: expect.objectContaining({ code: 'proposal_problems', reason: 'before_start' }) },
     });
-    expect(editedCommit.status).toBe('ok');
-    if (editedCommit.status !== 'ok') return;
-    const editedDraftId = editedCommit.result.id;
+    const editedDraftId = newId('financeProposal');
+    await db()
+      .insert(financeProposals)
+      .values({
+        id: editedDraftId,
+        burrowId: TEST_BURROW_ID,
+        adminId: holding,
+        kind: 'purchase',
+        status: 'draft',
+        version: 1,
+        entryDate: '2025-12-20',
+        description: 'Owner edited pre-start draft',
+        lines: sampleLines(preEditedId, 4200),
+        madeBy: 'person',
+        edited: false,
+        dossierId: preEditedId,
+        counterpartyId: supplier,
+        invoiceNumber: 'PRE-EDITED',
+        createdAt: now,
+        updatedAt: now,
+      });
 
     // 5. A second business (Trading, startDate 2026-04-01) has its own pre-start invoice (2026-02-15).
     const { dossierId: tradingPreId } = await seedDossier({
@@ -860,5 +883,102 @@ describe('invoices from before the books start', () => {
     expect(tradingDrafts).toHaveLength(1);
     expect(tradingDrafts[0]?.dossierId).toBe(tradingPreId);
     expect(tradingDrafts[0]?.madeBy).toBe('rule');
+  });
+
+  it('never books a document from before the books, whatever day its draft has', async () => {
+    // A December invoice that reached Holding in January, after its books began on 1 January.
+    const { dossierId } = await seedDossier({
+      adminId: holding,
+      status: 'proposed',
+      issueDate: '2025-12-28',
+      number: 'PRE-LATE',
+      totalGross: 2500,
+    });
+    const lines: ProposalLine[] = [
+      {
+        accountCode: '4200',
+        debit: 2500,
+        credit: 0,
+        description: 'Late pre-start cost',
+        vatCode: 'none',
+        vatRate: '0',
+        vatBase: 2500,
+        counterpartyId: supplier,
+        itemRef: null,
+        documentId: null,
+        bankLineId: null,
+        sourceCurrency: null,
+        sourceAmount: null,
+        fxRate: null,
+        fxSource: null,
+      },
+      {
+        accountCode: '1600',
+        debit: 0,
+        credit: 2500,
+        description: 'Late pre-start payable',
+        vatCode: null,
+        vatRate: null,
+        vatBase: null,
+        counterpartyId: supplier,
+        itemRef: `${supplier}:~${dossierId}`,
+        documentId: null,
+        bankLineId: null,
+        sourceCurrency: null,
+        sourceAmount: null,
+        fxRate: null,
+        fxSource: null,
+      },
+    ];
+    const draft = {
+      administrationId: holding,
+      dossierId,
+      kind: 'purchase' as const,
+      entryDate: '2026-01-05',
+      description: 'Owner draft for a late pre-start invoice',
+      counterpartyId: supplier,
+      invoiceNumber: 'PRE-LATE',
+      lines,
+    };
+    // Making it by hand is refused, as a day before the start is.
+    await expect(t.commit(IDS.mara, financeCreateProposal, draft)).rejects.toMatchObject({
+      extra: { details: expect.objectContaining({ code: 'proposal_problems', reason: 'before_start' }) },
+    });
+
+    // One the owner made before this rule waits in Needs a look with its reason, and approving it is refused.
+    const proposalId = newId('financeProposal');
+    const now = new Date('2026-11-10T10:00:00Z');
+    await db().insert(financeProposals).values({
+      id: proposalId,
+      burrowId: TEST_BURROW_ID,
+      adminId: holding,
+      kind: 'purchase',
+      status: 'draft',
+      version: 1,
+      entryDate: draft.entryDate,
+      description: draft.description,
+      lines,
+      madeBy: 'person',
+      edited: true,
+      dossierId,
+      counterpartyId: supplier,
+      invoiceNumber: 'PRE-LATE',
+      createdAt: now,
+      updatedAt: now,
+    });
+    const todo = await apiCall<FinanceTodoList>('finance.todo', { query: { administrationId: holding } });
+    const row = todo.items.find((i) => i.proposal?.id === proposalId);
+    expect(row).toMatchObject({ group: 'look', proposal: { problems: ['before_start'] } });
+    await expect(
+      t.commit(IDS.mara, financeApproveProposal, {
+        proposalId,
+        expectedVersion: 1,
+        idempotencyKey: `approve-${proposalId}`,
+      }),
+    ).rejects.toMatchObject({
+      extra: { details: expect.objectContaining({ code: 'proposal_problems', problems: ['before_start'] }) },
+    });
+    const [kept] = await db().select().from(financeProposals).where(eq(financeProposals.id, proposalId));
+    expect(kept?.status).toBe('draft');
   });
 });

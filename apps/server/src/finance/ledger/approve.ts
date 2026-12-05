@@ -30,6 +30,7 @@ import { isManualHandWork, ruleDated } from '../booking/drafts';
 import { checkDraftLookForApproval, type DraftLookResult, LookTimeoutError } from '../booking/look';
 import { korReasonsHoldingBook } from '../booking/look-kor';
 import { checkPurchasePair } from '../booking/pairs';
+import { untouchedInStoppedBusiness } from '../documents/stopped';
 import { liveTwins } from '../documents/twins';
 import { draftCreditItem } from '../fx/credit-check';
 import { financeError, publishFinanceChanged, staleError } from '../module';
@@ -306,6 +307,7 @@ export async function checkDraftFits(
   protocolMinor?: number,
 ): Promise<void> {
   await checkDossier(db, row, lock);
+  await checkStoppedBusiness(db, row);
   await checkArrival(db, row, protocolMinor);
   await checkDossierTwin(db, row);
   await checkCreditLink(db, row);
@@ -396,6 +398,26 @@ async function checkDossier(db: Reader, row: ProposalRow, lock: boolean): Promis
   if (problem === 'dossier_not_ready')
     throw financeError('not_ready', 'Answer this document’s questions first, then post its booking.');
 }
+
+/**
+ * A draft Whombat made for a document in a business that stopped before the document's day (or, undated, stopped at
+ * all) is about to go: stopping the business routes such a document again, and approving its draft first would book it
+ * in the stopped business. Whatever the owner answered, edited or made themselves stays bookable.
+ */
+async function checkStoppedBusiness(db: Reader, row: ProposalRow): Promise<void> {
+  if (!row.dossierId) return;
+  const [admin] = await db
+    .select({ id: financeAdministrations.id, endedOn: financeAdministrations.endedOn })
+    .from(financeAdministrations)
+    .where(eq(financeAdministrations.id, row.adminId));
+  if (!admin?.endedOn) return;
+  const [dossier] = await db.select().from(financeDossiers).where(eq(financeDossiers.id, row.dossierId));
+  if (dossier && (await untouchedInStoppedBusiness(db, dossier, [admin])).ok)
+    throw financeError('draft_outdated', STOPPED_BEFORE, { reason: 'business_stopped' });
+}
+
+const STOPPED_BEFORE =
+  'This business stopped before this invoice’s date. Whombat is checking which business it belongs to.';
 
 /**
  * A draft dated by the rule for a purchase books on the day its document arrived says (`vat-filing/arrival.ts`), also

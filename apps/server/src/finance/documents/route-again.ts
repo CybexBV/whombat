@@ -8,7 +8,7 @@
  * round does the same for every box, so an update whose routing places more reaches the invoices already waiting.
  */
 import { type DossierKind, FinanceDossierId, type FinanceRouting, type JsonObject } from '@whombat/core';
-import { administrationActiveOn, routedAdministration } from '@whombat/core/finance';
+import { routedAdministration } from '@whombat/core/finance';
 import { and, asc, eq, inArray, isNotNull, isNull, notInArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApplyContext } from '../../commit/types';
@@ -35,13 +35,11 @@ import { meantForDossier } from './intake';
 import { creditedInvoice, linkWaitingCreditNotes } from './plan';
 import { closeQuestions } from './questions';
 import { routed, saveDossier } from './save';
+import { SETTLED, untouchedInStoppedBusiness } from './stopped';
 import type { DossierRow } from './views';
 
 /** The most waiting dossiers one round looks at, oldest first. */
 export const ROUTE_AGAIN_MAX = 2000;
-
-/** Statuses that never wait for a business: booked, a copy of another, or no invoice. */
-const SETTLED = ['booked', 'duplicate', 'not_invoice'];
 
 type Reader = Pick<Db | Tx, 'select'>;
 
@@ -55,62 +53,6 @@ function waits(row: DossierRow): boolean {
     row.routing?.decision === 'ask' &&
     !Object.values(row.evidence).some((e) => e.source === 'assistant')
   );
-}
-
-/**
- * Whether a dossier is an untouched rule-routed document sitting in a stopped business on a day after its `endedOn`
- * (or without an issue date), so stopping that business routes it again. Anything answered, edited, typed, booked,
- * set aside or carrying an owner/assistant/edited draft stays as the owner left it.
- */
-async function untouchedInStoppedBusiness(
-  tx: Reader,
-  row: DossierRow,
-  admins: readonly RoutingAdministration[],
-): Promise<{ ok: true; ruleDraftIds: string[] } | { ok: false }> {
-  if (row.adminId === null) return { ok: false };
-  const admin = admins.find((a) => a.id === row.adminId);
-  if (!admin?.endedOn || administrationActiveOn(admin, row.fields.issueDate)) return { ok: false };
-  if (
-    SETTLED.includes(row.status) ||
-    row.setAsideAt !== null ||
-    row.privateAt !== null ||
-    row.receipt !== null ||
-    row.arrivedOn !== null ||
-    row.routing?.decision !== 'assigned' ||
-    row.routing.rule === null ||
-    row.routing.rule === 'person' ||
-    row.routing.rule === 'assistant' ||
-    Object.values(row.evidence).some((e) => e.source === 'person' || e.source === 'assistant')
-  ) {
-    return { ok: false };
-  }
-  const [answered, proposals] = await Promise.all([
-    tx
-      .select({ id: financeQuestions.id })
-      .from(financeQuestions)
-      .where(and(eq(financeQuestions.dossierId, row.id), eq(financeQuestions.status, 'answered')))
-      .limit(1),
-    tx
-      .select({
-        id: financeProposals.id,
-        status: financeProposals.status,
-        madeBy: financeProposals.madeBy,
-        edited: financeProposals.edited,
-        version: financeProposals.version,
-      })
-      .from(financeProposals)
-      .where(
-        and(
-          eq(financeProposals.dossierId, row.id),
-          inArray(financeProposals.status, ['draft', 'approved', 'posted', 'rejected']),
-        ),
-      ),
-  ]);
-  if (answered.length > 0) return { ok: false };
-  if (proposals.some((p) => p.status !== 'draft' || p.madeBy !== 'rule' || p.edited || p.version > 1)) {
-    return { ok: false };
-  }
-  return { ok: true, ruleDraftIds: proposals.map((p) => p.id) };
 }
 
 /**
@@ -215,12 +157,13 @@ export const financeRouteAgain = financeCommand({
 
 /**
  * Routes the burrow's waiting dossiers — and any untouched rule-routed dossiers sitting in a stopped business after
- * its `endedOn` (or without an issue date) — again (oldest first, at most `ROUTE_AGAIN_MAX`), each that routing now
- * sees otherwise by its own command; one that fails is logged and waits for the next change.
+ * its `endedOn` (or without an issue date) — again (the stopped business's first, then oldest first, at most `max`),
+ * each that routing now sees otherwise by its own command; one that fails is logged and waits for the next change.
  */
 export async function routeWaitingAgain(
   services: Services,
   burrowId: string,
+  max = ROUTE_AGAIN_MAX,
 ): Promise<{ looked: number; changed: number; moved: number }> {
   const done = { looked: 0, changed: 0, moved: 0 };
   if (!(await financeEnabled(services.db, burrowId))) return done;
@@ -242,7 +185,7 @@ export async function routeWaitingAgain(
         ),
       )
       .orderBy(asc(financeDossiers.createdAt), asc(financeDossiers.id))
-      .limit(ROUTE_AGAIN_MAX),
+      .limit(max),
     stoppedIds.length === 0
       ? []
       : services.db
@@ -266,10 +209,11 @@ export async function routeWaitingAgain(
             ),
           )
           .orderBy(asc(financeDossiers.createdAt), asc(financeDossiers.id))
-          .limit(ROUTE_AGAIN_MAX)
+          .limit(max)
           .then((list) => list.map((x) => x.dossier)),
   ]);
-  const rows = [...waitingRows, ...stoppedRows].slice(0, ROUTE_AGAIN_MAX);
+  // A stopped business's documents first: a box with thousands waiting in staging would otherwise never reach them.
+  const rows = [...stoppedRows, ...waitingRows].slice(0, max);
   done.looked = rows.length;
   if (rows.length === 0) return done;
   const actorId = await financePrincipal.ensure(services, burrowId);

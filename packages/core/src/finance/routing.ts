@@ -217,9 +217,11 @@ export function routeDossier(input: RoutingInput): FinanceRouting {
     return ask('several', ids(strongName), evidence);
   }
   // The address alone, where the owner let it decide; a name on the document that points elsewhere makes it a question.
+  // A business that stopped before the document still counts as elsewhere: it can't take the document, but its name on
+  // it says the document isn't the sister business's at the same address.
   if (role === 'buyer') {
     const byAddress = admins.filter((a) => a.matchByAddress && addressMatches(block.address, a.addresses));
-    const named = admins.filter((a) => nameOf(a) !== null);
+    const named = input.administrations.filter((a) => nameOf(a) !== null);
     if (byAddress.length === 1 && named.every((a) => a === byAddress[0])) {
       const a = byAddress[0] as RoutingAdministration;
       noteName(a);

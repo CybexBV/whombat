@@ -59,6 +59,11 @@ export interface ProblemFacts {
   invoiceLines?: (code: VatCode) => number;
   /** True when the entry date falls in a KOR/exempt period (or credits a no-input RC invoice): accepts due-only RC VAT. */
   noInputVat?: boolean;
+  /**
+   * The invoice date of the document the booking is drafted from, if any: a document from before the books' first day
+   * is never booked in them, whatever day its draft has.
+   */
+  documentDate?: string | null;
 }
 
 type CheckedLine = Pick<ProposalLine, 'accountCode' | 'debit' | 'credit' | 'vatCode' | 'placeholder'> &
@@ -143,7 +148,11 @@ export function proposalProblems(
   )
     found.add('unbalanced');
   if (facts.closed) found.add('closed_period');
-  if (facts.entryDate < facts.startDate) found.add('before_start');
+  if (
+    facts.entryDate < facts.startDate ||
+    (facts.documentDate != null && facts.documentDate < facts.startDate)
+  )
+    found.add('before_start');
   const order: readonly ProposalProblem[] = [
     'unbalanced',
     'too_few_lines',
@@ -261,5 +270,6 @@ export async function problemFacts(
     baseCurrency: administration.baseCurrency,
     invoiceLines: dossierId ? dossierLines.get(dossierId) : undefined,
     noInputVat,
+    documentDate: dossierRow[0]?.fields.issueDate ?? null,
   };
 }

@@ -242,7 +242,8 @@ A stale `expectedVersion` gets the object as it is now in `details.current`.
   (`import_unfinished`, with the `part`; see Imports). A base currency, like a bank account's, must be one whose
   decimals core knows (`KnownCurrencyCode`).
   Each administration also has a nullable stop date (`endedOn`, `finance_administrations.ended_on`, gated at
-  `FINANCE_BUSINESS_STOP_MINOR` 90 and omitted below it from administration reads, status summaries and change history):
+  `FINANCE_BUSINESS_STOP_MINOR` 90 and omitted below it from administration reads, status summaries, change history and
+  a refusal's details, `minor-details.ts`):
   the last day the business trades in Whombat, never hard-deleted. It may be earlier than `startDate` when a company
   stopped before Whombat's books began, is recorded in `finance_admin_changes`, triggers re-routing (`ROUTING_FIELDS`)
   and refreshes Inbox and Overview; clearing it or moving it later reopens eligible `new` bank lines in the reopened
@@ -561,7 +562,9 @@ the pages' text and works out the dossier:
    lists them in `source_ref.adminIds`; an upload allows all, and its `administrationId` only puts that business first
    among the choices. A stopped business (`endedOn`) is ignored whenever the document has no issue date or its issue
    date is after `endedOn` (`administrationActiveOn`), across names, former names, addresses, VAT ids, VAT tax numbers
-   and KVK numbers; documents dated on or before `endedOn` still route to it normally. “Which business?” offers it the
+   and KVK numbers, except that its name on the document still keeps a shared address from deciding for a sister
+   business that lets the address decide (`matchByAddress`), so that one asks; documents dated on or before `endedOn`
+   still route to it normally. “Which business?” offers it the
    same way: To do's row, a group's card and the document's page list only the businesses `administrationActiveOn`
    allows for the invoice's day (a group, for each of its invoices). Routing reads only our side of the document: the buyer on a purchase, the seller on a sale. A
    business's VAT tax number counts as its VAT id (a BV's is the same `NL…B01`, and owners often fill in only one). An
@@ -709,14 +712,16 @@ Each save goes through `documents/save.ts`, which plans the dossier first (`docu
 **Routed again** (`documents/route-again.ts`). When what routing reads changes (a business added; a business's names,
 legal form, ids, addresses, `matchByAddress` or `endedOn` changed; the businesses a mail folder reads for changed), the
 dossiers that wait for a business — and any untouched rule-routed dossiers in a stopped business dated after `endedOn`
-or without an issue date — are routed again after that change commits, on Finance's serial lane, oldest first and at
-most 2,000 a round: not set aside or private, not a duplicate or booked, not placed by a person or assistant, not a
-typed receipt and without an edited or non-rule draft. A document
+or without an issue date — are routed again after that change commits, on Finance's serial lane, the stopped
+business's first, then oldest first, at most 2,000 a round: not set aside or private, not a duplicate or booked, not
+placed by a person or assistant, not a typed receipt and without an edited or non-rule draft. A document
 that came by mail counts with the businesses its mail folder (`sourceRef.mailSourceId`) reads for today. Each one
 routing now sees otherwise is saved by one `finance_route_again` command, signed by Finance's signer and planned as the
 intake plans a new one (superseding any untouched version-1 rule draft and withdrawing stale `unknown_vat` questions
 when moving out of a stopped business), so it may become ready or ask “Which business?”; a round where nothing changed
-only reads. One whose fields the
+only reads. Until it has moved, approval refuses the untouched rule draft of such a document in a stopped business
+(`documents/stopped.ts`, `draft_outdated` with `business_stopped`), so a tab that still shows it can't book it there;
+the owner's own answers and drafts stay bookable. One whose fields the
 assistant changed stays: routing never moves a dossier on the assistant's word. The hourly round (first soon after a
 start) does the same for every box with Finance on, so an update whose routing places more reaches the invoices that
 already wait.
@@ -2544,7 +2549,9 @@ role, rejected draft, reversed booking, or waiting draft), and (from session min
 `FINANCE_RATES_BEFORE_START_MINOR`) `suggestedRate` on ready foreign receipts whose rate is suggested from a linked
 money-out bank line or stored ECB quote, so To do shows the real reason and its settling
 action. Documents dated before their business's `startDate` are never drafted (`before_start` refusal in
-`dossierDraft`); outside staging and reason filters at minor 92+, eligible waiting pre-start documents (including open
+`dossierDraft`) and never booked: a draft for one, whatever its own day, has the `before_start` problem
+(`problemFacts`' and `withProblems`' `documentDate`), so it waits in *Needs a look* and approval refuses it, and making
+one by hand is refused (`proposal_problems`, `before_start`); outside staging and reason filters at minor 92+, eligible waiting pre-start documents (including open
 questions and untouched rule-made drafts, excluding edited, person or assistant drafts) are grouped once per business
 under `beforeStart` (up to 100 summaries oldest first) with one-tap `finance.dossiersSetAsideBeforeStart`. A bank line and a document
 relate when the line doesn't name another of the business's own bank accounts and core's `scoreBankMatch` finds the exact
@@ -2681,8 +2688,10 @@ the box's day), and every older year the owner saved answers for (a stored check
 saved, `yearEndHasAnswers`, as in Settings), never before the books' first and never past the fiscal year holding
 `endedOn` (`yearEndAfterBusiness`, none when `endedOn < startDate`), at most the newest ten (`YEAR_END_OPEN_MAX`). The rows carry counts only, and the box's
 today comes from its clock in the burrow's time zone. Bank lines dated strictly after `endedOn` (`lineAfterBusinessEnd`)
-are skipped by matching, To do, status counts and 14-day waiting reminders, while ledger bookings on later days remain
-allowed so final VAT or corporate tax returns can still settle.
+are skipped by matching, To do, status counts and 14-day waiting reminders, and so are the questions and drafts about
+them in To do, the Inbox's groups and status counts (`notAboutLineAfterBusinessEnd`; the rows stay and come back when
+`endedOn` is cleared or moved past them), while ledger bookings on later days remain allowed so final VAT or corporate
+tax returns can still settle.
 
 **The overview** (`finance.overview`, `overview.ts`) gives each business's figures, by name, on the box's today:
 
@@ -2996,7 +3005,8 @@ pages, read on the day core's `VAT_FILING_FACTS_READ_ON` names.
   these books, and the accountant does it. A return already marked filed stays in view, with its payment and *Not
   filed after all*, whatever changed since, its scheme included; the view's `periods` (`vatPeriodsBack`) offer every
   period marked filed and every period the cadence of its days gives, which Reports' picker shows.
-- What waits (`blocks`): statements for every bank account and every day of the period (`coverage.ts`), documents not
+- What waits (`blocks`): statements for every bank account and every day of the period, up to `endedOn` for a business
+  that stopped within it (`statementDays`; `coverage.ts`), documents not
   booked yet whose booking day falls in the period (`documents.ts`: their draft's day, or the rule's when they have
   none or the draft waits on the day they arrived: the invoice date, the day a late purchase arrived, the arrival of
   one without an invoice date; not booked, a duplicate, not an invoice, set aside or private; one whose arrival the
@@ -3007,7 +3017,8 @@ pages, read on the day core's `VAT_FILING_FACTS_READ_ON` names.
   first's closing balance; days before the first are known when it opens at zero, after the last when the account was
   left at zero before the period. An account with no statement up to the period's end, none at all, or none from the
   period's start is `confirmable` (the words say so): the owner imports one or confirms it had no movement, which the
-  filing keeps (`quietAccounts`) up to the last day its statements cover, at most the period's own last day. The bank
+  filing keeps (`quietAccounts`) up to the last day its statements cover, at most the period's own last day (its stop
+  day, once stopped within it). The bank
   link's days count as an imported statement's (`linkSpans`, read by `facts.ts`'s `bankStatementSpans`): its stored
   statements hold the days with lines, and the days its account's last settled day (`through`) proves, from the day
   after the day it started from or from its last statement, count as days without movement; the days after it stay
