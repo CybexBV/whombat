@@ -159,6 +159,7 @@ themselves are listed under Dependencies.
 | `patches/@bsky.app__react-native-uitextview@2.7.1.patch` | react-native-uitextview 2.7.1 (the iPhone app’s message text) | MIT, Copyright (c) 2024-25 Bluesky PBC (the MIT License text under T3 Code above) |
 | `patches/expo-share-intent@8.0.1.patch` | expo-share-intent 8.0.1 (the mobile app’s Share to Whombat) | MIT, Copyright (c) 2023 Evan Bacon (the MIT License text under T3 Code above) |
 | `patches/react-native-screens@4.26.2.patch` | react-native-screens 4.26.2 (the iPhone app’s tab bar badges) | MIT, Copyright (c) 2018 Software Mansion <swmansion.com> (the MIT License text under T3 Code above) |
+| `patches/react-native-reanimated@4.5.1.patch` | react-native-reanimated 4.5.1 (animations that keep their final position) | MIT, Copyright (c) 2016 Software Mansion <swmansion.com> (the MIT License text under T3 Code above) |
 | `patches/postgres@3.4.9.patch` | postgres.js 3.4.9 (<https://github.com/porsager/postgres>) | Unlicense |
 | `patches/@xterm__xterm@6.0.0.patch` | xterm.js 6.0.0 (<https://github.com/xtermjs/xterm.js>) | MIT, below |
 

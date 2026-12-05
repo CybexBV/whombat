@@ -155,6 +155,12 @@ const PATCHES: { file: string; what: string; licence: string; text?: string }[] 
       'MIT, Copyright (c) 2018 Software Mansion <swmansion.com> (the MIT License text under T3 Code above)',
   },
   {
+    file: 'react-native-reanimated@4.5.1.patch',
+    what: 'react-native-reanimated 4.5.1 (animations that keep their final position)',
+    licence:
+      'MIT, Copyright (c) 2016 Software Mansion <swmansion.com> (the MIT License text under T3 Code above)',
+  },
+  {
     file: 'postgres@3.4.9.patch',
     what: 'postgres.js 3.4.9 (<https://github.com/porsager/postgres>)',
     licence: 'Unlicense',
