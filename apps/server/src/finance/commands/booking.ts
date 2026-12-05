@@ -49,6 +49,7 @@ import {
   updateProposal,
   withProblems,
 } from '../booking/proposals';
+import { financeBankAnswerSame, withSameWayOffer } from '../booking/same-way';
 import { financeSupplierChoice } from '../booking/supplier-choice';
 import { financeRedraftForVatSchemes } from '../booking/vat-update-redraft';
 import { reverseEntry } from '../ledger/approve';
@@ -322,6 +323,9 @@ export const financeBankAnswer = financeCommand({
   },
 });
 
+/** The quick answer with the offer for the party's other lines, for apps that read it. */
+export const financeBankAnswerOffering = withSameWayOffer(financeBankAnswer);
+
 export const FINANCE_BOOKING_COMMANDS = [
   financeCreateProposal,
   financeUpdateProposal,
@@ -333,6 +337,7 @@ export const FINANCE_BOOKING_COMMANDS = [
   financeBankPayItem,
   financeBookPair,
   financeBankAnswer,
+  financeBankAnswerSame,
   financeSupplierChoice,
   financeDraftDossiers,
   financeMatchBankLines,
