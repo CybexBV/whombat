@@ -16,7 +16,12 @@ import type { ApplyContext } from '../../commit/types';
 import type { Tx } from '../../db/client';
 import { financeDossiers, financeProposals } from '../../db/schema/index';
 import { publishHomeChanged } from '../../home/notify';
-import { dossierNeedsAutoAiRead, SKIP_STATUSES, stopAiReads } from '../ai-reading/consent';
+import {
+  dossierNeedsAutoAiRead,
+  handWaitingReadsTo,
+  SKIP_STATUSES,
+  stopAiReads,
+} from '../ai-reading/consent';
 import { dayIn } from '../dates';
 import { emitFinanceHook } from '../hooks';
 import { publishFinanceChanged } from '../module';
@@ -122,12 +127,15 @@ export async function saveDossier(
     updatedAt: ctx.now,
   };
   // An AI read going on stops when the dossier is made private, put aside or finished, moves to another business, or
-  // its receipt is typed: the owner agreed to send it for the business it was in, while it needed reading.
+  // its receipt is typed: the owner agreed to send it for the business it was in, while it needed reading. A document
+  // that waited for its business and goes to one that agreed to its read keeps it: that business consented already.
   if (!options.create && values.aiRead?.status === 'reading') {
     const stopAll =
       values.privateAt !== null ||
       SKIP_STATUSES.has(values.status as DossierStatus) ||
       values.receipt !== null;
+    if (!stopAll && values.adminId && before?.adminId === null)
+      await handWaitingReadsTo(tx, ctx.burrow.id, values.id, values.adminId);
     if (stopAll || values.adminId) {
       const stopped = await stopAiReads(
         tx,

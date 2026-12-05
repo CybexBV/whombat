@@ -4,6 +4,7 @@ import { emptyInvoiceFields } from './fields.js';
 import {
   addressMatches,
   administrationActiveOn,
+  administrationMayOwnOn,
   ourParty,
   type RoutingAdministration,
   routeDossier,
@@ -632,6 +633,11 @@ describe('stopped businesses (endedOn)', () => {
     expect(administrationActiveOn(STOPPED, '2025-12-31')).toBe(true);
     expect(administrationActiveOn(STOPPED, '2026-01-01')).toBe(false);
     expect(administrationActiveOn(STOPPED, null)).toBe(false);
+    // AI reading's consent keeps a stopped business for an undated document: it may be its last invoice.
+    expect(administrationMayOwnOn(HOLDING, null)).toBe(true);
+    expect(administrationMayOwnOn(STOPPED, null)).toBe(true);
+    expect(administrationMayOwnOn(STOPPED, '2025-12-31')).toBe(true);
+    expect(administrationMayOwnOn(STOPPED, '2026-01-01')).toBe(false);
 
     // On endedOn: still routes by VAT id, KvK, legal name and address.
     expect(

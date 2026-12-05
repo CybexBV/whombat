@@ -76,6 +76,20 @@ export function administrationActiveOn(
   return Boolean(date && date <= admin.endedOn);
 }
 
+/**
+ * Whether a document dated `date` may still be an administration's, as the owner's consent to AI reading counts it:
+ * always while active; once stopped, a document dated on or before `endedOn`, and an undated one too. Routing never
+ * offers a stopped business an undated document (`administrationActiveOn`), yet a scan whose day nobody could read may
+ * be its last invoice, so that business must have agreed before it goes to a model.
+ */
+export function administrationMayOwnOn(
+  admin: { endedOn?: FinanceDate | null },
+  date: FinanceDate | null | undefined,
+): boolean {
+  if (!admin.endedOn || !date) return true;
+  return date <= admin.endedOn;
+}
+
 export interface RoutingInput {
   kind: DossierKind;
   fields: InvoiceFields;

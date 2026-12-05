@@ -15,7 +15,7 @@ import {
   type JsonObject,
   sameAiRoute,
 } from '@whombat/core';
-import { administrationActiveOn, requiredMissing } from '@whombat/core/finance';
+import { administrationMayOwnOn, requiredMissing } from '@whombat/core/finance';
 import { and, asc, eq, inArray, ne } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
 import type { Db, Tx } from '../../db/client';
@@ -150,9 +150,10 @@ export function governingAdminIdsFromSources(
 /**
  * The businesses whose consent governs a dossier on the document's day (pure; the one rule for the document's page,
  * Settings' waiting count and every read): the routed business alone, or every business its sources serve
- * (`governingAdminIdsFromSources`) except one that stopped before the document's day (any stopped one, for an undated
- * document). A stopped business can't be the buyer, so its AI reading setting doesn't hold the document back; when every
- * business the source serves stopped by then, nobody can consent. A business `admins` doesn't know stays in, and counts
+ * (`governingAdminIdsFromSources`) except one that stopped before the document's known day. A business stopped by then
+ * can't be the buyer, so its AI reading setting doesn't hold the document back; when every business the source serves
+ * stopped by then, nobody can consent. An undated document keeps the stopped ones (`administrationMayOwnOn`): it may be
+ * a stopped business's last invoice whose day nobody could read. A business `admins` doesn't know stays in, and counts
  * as off.
  */
 export function governingAdminIdsOn(
@@ -164,7 +165,7 @@ export function governingAdminIdsOn(
   const day = row.fields.issueDate ?? null;
   return governingAdminIdsFromSources(null, sources).filter((id) => {
     const admin = admins.get(id);
-    return !admin || administrationActiveOn(admin, day);
+    return !admin || administrationMayOwnOn(admin, day);
   });
 }
 
@@ -415,6 +416,62 @@ export async function aiReadRefusal(
   if (!route) return 'provider_not_ready';
   if (!sameAiRoute(route, read.route)) return 'route_changed';
   return null;
+}
+
+/**
+ * Whether a business's AI reading setting still allows a read (pure): on, with the read's provider and model, and
+ * agreed to the place the read goes.
+ */
+export function settingAllowsRead(
+  setting: FinanceAiReadingSetting | null | undefined,
+  read: Pick<FinanceAiReadRow, 'provider' | 'model' | 'route'>,
+): boolean {
+  return (
+    setting?.enabled === true &&
+    setting.provider === read.provider &&
+    setting.model === read.model &&
+    read.route !== null &&
+    sameAiRoute(setting.where, read.route)
+  );
+}
+
+/**
+ * Hands the reads going on of a dossier that waited for its business to the business it now goes to, when that business
+ * was one whose consent the read went with and it still reads with the read's model and place: it agreed to this read
+ * already, so giving the document to it rather than to the business the read was recorded under doesn't stop the read.
+ * Called before the dossier is written, while it still waits, so its sources decide as they did for the read. A read
+ * the business can't take stays as it is, for the move to stop it. Returns the reads handed over.
+ */
+export async function handWaitingReadsTo(
+  tx: Tx,
+  burrowId: string,
+  dossierId: string,
+  adminId: string,
+): Promise<string[]> {
+  const reads = await tx
+    .select()
+    .from(financeAiReads)
+    .where(
+      and(
+        eq(financeAiReads.burrowId, burrowId),
+        eq(financeAiReads.dossierId, dossierId),
+        eq(financeAiReads.state, 'reading'),
+        ne(financeAiReads.adminId, adminId),
+      ),
+    );
+  if (reads.length === 0) return [];
+  const governing = await governingAdminIdsOf(tx, { id: dossierId, adminId: null });
+  if (!governing.includes(adminId)) return [];
+  const [admin] = await tx
+    .select({ aiReading: financeAdministrations.aiReading })
+    .from(financeAdministrations)
+    .where(and(eq(financeAdministrations.id, adminId), eq(financeAdministrations.burrowId, burrowId)));
+  const handed = reads
+    .filter((read) => governing.includes(read.adminId) && settingAllowsRead(admin?.aiReading, read))
+    .map((read) => read.id);
+  if (handed.length > 0)
+    await tx.update(financeAiReads).set({ adminId }).where(inArray(financeAiReads.id, handed));
+  return handed;
 }
 
 /**

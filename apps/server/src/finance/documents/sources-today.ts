@@ -12,34 +12,50 @@ import { meantForDossier } from './intake';
 type Reader = Pick<Db | Tx, 'select'>;
 type Source = { source: string; sourceRef: JsonObject };
 
-/** The mail folder a source came from, when it came by mail. */
-const folderIdOf = (s: Source): string | null =>
+/** A mail source as Finance reads it now: the connection and folder it reads, and the businesses it reads for. */
+export interface FolderToday {
+  connectionId: string;
+  folderId: string;
+  adminIds: readonly string[];
+}
+
+/** The mail source a source came from, when it came by mail. */
+const mailSourceIdOf = (s: Source): string | null =>
   s.source === 'mail' && typeof s.sourceRef.mailSourceId === 'string' ? s.sourceRef.mailSourceId : null;
 
 /**
  * Each mail source with its folder's businesses today (pure): the owner who adds a business to a folder means its waiting
- * mail too. A folder Finance no longer reads keeps the list the document came in with.
+ * mail too. Only while the mail source still reads the folder the document came from, through the same connection: a
+ * source the owner pointed at another folder keeps its id, and that folder's businesses say nothing about mail from the
+ * old one. A document from a folder Finance no longer reads keeps the list it came in with.
  */
 export function withFolderBusinesses<T extends Source>(
   rows: readonly T[],
-  folders: ReadonlyMap<string, readonly string[]>,
+  folders: ReadonlyMap<string, FolderToday>,
 ): T[] {
   return rows.map((r) => {
-    const id = folderIdOf(r);
-    const adminIds = id === null ? undefined : folders.get(id);
-    return adminIds ? { ...r, sourceRef: { ...r.sourceRef, adminIds: [...adminIds] } as JsonObject } : r;
+    const id = mailSourceIdOf(r);
+    const today = id === null ? undefined : folders.get(id);
+    if (!today || r.sourceRef.connectionId !== today.connectionId || r.sourceRef.folderId !== today.folderId)
+      return r;
+    return { ...r, sourceRef: { ...r.sourceRef, adminIds: [...today.adminIds] } as JsonObject };
   });
 }
 
 /** Sources with their mail folders' businesses today (`withFolderBusinesses`), in one query for any number of them. */
 export async function withBusinessesToday<T extends Source>(db: Reader, rows: readonly T[]): Promise<T[]> {
-  const folderIds = [...new Set(rows.flatMap((r) => folderIdOf(r) ?? []))];
-  if (folderIds.length === 0) return [...rows];
+  const sourceIds = [...new Set(rows.flatMap((r) => mailSourceIdOf(r) ?? []))];
+  if (sourceIds.length === 0) return [...rows];
   const folders = await db
-    .select({ id: financeMailSources.id, adminIds: financeMailSources.adminIds })
+    .select({
+      id: financeMailSources.id,
+      connectionId: financeMailSources.connectionId,
+      folderId: financeMailSources.folderId,
+      adminIds: financeMailSources.adminIds,
+    })
     .from(financeMailSources)
-    .where(inArray(financeMailSources.id, folderIds));
-  return withFolderBusinesses(rows, new Map(folders.map((f) => [f.id, f.adminIds])));
+    .where(inArray(financeMailSources.id, sourceIds));
+  return withFolderBusinesses(rows, new Map(folders.map((f) => [f.id, f])));
 }
 
 /** Where a dossier's documents came from that meant them for a dossier, with their folders' businesses today. */
