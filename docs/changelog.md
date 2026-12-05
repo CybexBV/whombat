@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 5 December 2026
 
+- The Beta trial of Whombat House, a Home Assistant replacement, has ended; Home Assistant stays one of your
+  connections.
 - Finance's To do also pairs bills of the same amount that come every month, such as a subscription, with their
   payments in date order, so each can be booked in one tap.
 - Suppliers in Finance now show the name their invoices give, so an invoice no longer shows its supplier's bank or
