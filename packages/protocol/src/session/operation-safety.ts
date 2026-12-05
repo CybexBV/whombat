@@ -996,6 +996,7 @@ const TABLE = {
   'finance.bankAct': NEVER,
   'finance.bankPayItems': READ,
   'finance.bankPayItem': NEVER,
+  'finance.bookPair': NEVER,
   'finance.bankAnswers': READ,
   'finance.bankAnswer': NEVER,
   'finance.receiptType': NEVER,

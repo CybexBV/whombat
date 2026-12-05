@@ -1301,6 +1301,20 @@ export const TodoKind = z.enum([
 ]);
 export type TodoKind = z.infer<typeof TodoKind>;
 
+/** A payment and the one invoice it pays, each fitting only the other (core's `paymentPairs`), as To do offers them. */
+export const FinanceTodoPair = z.object({
+  bankLine: FinanceBankLine,
+  /** The invoice's document; null for an invoice an import brought. */
+  dossier: FinanceDossierSummary.nullable(),
+  /** The invoice's draft while it isn't booked: the tap books it, then its payment. */
+  proposal: z.object({ id: FinanceProposalId, version: z.number().int().min(1) }).nullable(),
+  /** Once the invoice is booked: what is open on it, which the payment settles in full. */
+  item: z
+    .object({ itemRef: Text(140), side: z.enum(['receivable', 'payable']), open: MinorAmount })
+    .nullable(),
+});
+export type FinanceTodoPair = z.infer<typeof FinanceTodoPair>;
+
 export const FinanceTodoItem = z.object({
   /** Stable per subject (`q:<question>`, `d:<dossier>`, `b:<bank line>`, `p:<proposal>`, `f:<difference>`, `o:<overdue>`, `l:<deadline>`, `i:<dossier>`). */
   key: Text(80),
@@ -1348,6 +1362,10 @@ export const FinanceTodoItem = z.object({
   waitsOn: z.enum(['arrival']).optional(),
   /** Why a `ready` dossier in To do has no draft booking yet (from FINANCE_NO_DRAFT_REASON_MINOR). */
   noDraftReason: FinanceNoDraftReason.optional(),
+  /** On a ready invoice draft or a payment: the pair `finance.bookPair` books in one tap (from FINANCE_PAYMENT_PAIRS_MINOR). */
+  pair: FinanceTodoPair.optional(),
+  /** `choose_administration`: the one payment of it, in a business's bank account (from FINANCE_PAYMENT_PAIRS_MINOR). */
+  paidFrom: z.object({ administrationId: FinanceAdministrationId, bankLine: FinanceBankLine }).optional(),
 });
 export type FinanceTodoItem = z.infer<typeof FinanceTodoItem>;
 
