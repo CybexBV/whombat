@@ -11,12 +11,7 @@ const config = require('../../app.config.cjs') as {
     versionCode: number;
     intentFilters: { data: { path?: string; pathPrefix?: string; pathPattern?: string }[] }[];
   };
-  ios: {
-    buildNumber: string;
-    bundleIdentifier: string;
-    associatedDomains: string[];
-    entitlements?: Record<string, unknown>;
-  };
+  ios: { buildNumber: string; bundleIdentifier: string; associatedDomains: string[] };
 };
 const app = require('../../../web/package.json') as { version: string };
 const assetLinks = require('../../../web/public/.well-known/assetlinks.json') as {
@@ -33,12 +28,6 @@ describe('the Android version (AP-259)', () => {
     expect(config.android.versionCode).toBe(buildNumberOfVersion(app.version));
     expect(config.android.versionCode).toBeGreaterThan(1);
     expect(config.ios.buildNumber).toBe(String(config.android.versionCode));
-  });
-});
-
-describe('a fired house alarm on iPhone', () => {
-  it('may arrive as a time-sensitive notification', () => {
-    expect(config.ios.entitlements?.['com.apple.developer.usernotifications.time-sensitive']).toBe(true);
   });
 });
 
@@ -238,26 +227,16 @@ describe('the iPhone App Group flag for the Share Extension and home-screen widg
   });
 });
 
-describe('Home or Away from the phone (the house’s circle)', () => {
-  it('asks for location with its own words, in the background on both platforms, without a foreground service', () => {
-    const { plugins } = require('../../app.config.cjs') as { plugins: (string | [string, unknown])[] };
-    const words = require('../../locales/en.json').ios as Record<string, string>;
-    const location = plugins.find((p) => Array.isArray(p) && p[0] === 'expo-location');
-    expect(location?.[1]).toEqual({
-      locationWhenInUsePermission: words.NSLocationWhenInUseUsageDescription,
-      locationAlwaysAndWhenInUsePermission: words.NSLocationAlwaysAndWhenInUseUsageDescription,
-      locationAlwaysPermission: words.NSLocationAlwaysAndWhenInUseUsageDescription,
-      // Home or Away reads no motion, but Apple refuses the app without a motion text: ours says so.
-      motionUsagePermission: words.NSMotionUsageDescription,
-      isIosBackgroundLocationEnabled: true,
-      isAndroidBackgroundLocationEnabled: true,
-      isAndroidForegroundServiceEnabled: false,
-    });
-    // The renewal's task.
-    expect(plugins).toContain('expo-background-task');
-    // Apple refuses an iPhone build whose code could read motion without a motion text, even when nothing reads it.
-    const { ios } = require('../../app.config.cjs') as { ios: { infoPlist: Record<string, unknown> } };
-    expect(words.NSMotionUsageDescription).toMatch(/\S/);
-    expect(ios.infoPlist.NSMotionUsageDescription).toBe(words.NSMotionUsageDescription);
+describe('what the phone asks for', () => {
+  it('asks for no location or motion and runs no background location work', () => {
+    const { plugins, ios } = require('../../app.config.cjs') as {
+      plugins: (string | [string, unknown])[];
+      ios: { infoPlist: Record<string, unknown>; entitlements?: Record<string, unknown> };
+    };
+    const names = plugins.map((p) => (Array.isArray(p) ? p[0] : p));
+    for (const name of ['expo-location', 'expo-task-manager', 'expo-background-task'])
+      expect(names).not.toContain(name);
+    expect(Object.keys(ios.infoPlist).filter((k) => /^NS(Location|Motion)/.test(k))).toEqual([]);
+    expect(ios.entitlements?.['com.apple.developer.usernotifications.time-sensitive']).toBeUndefined();
   });
 });

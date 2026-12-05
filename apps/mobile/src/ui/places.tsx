@@ -10,7 +10,6 @@
 import { StackActions } from '@react-navigation/native';
 import { placeSpoken, type StatusLevel } from '@whombat/client';
 import { useHostsFleet, useHostsStatus } from '@whombat/client/hosts/react';
-import { useHouseStatus } from '@whombat/client/house/status';
 import { useChatRooms } from '@whombat/client/react';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, ScrollView, View } from 'react-native';
@@ -36,7 +35,6 @@ import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import {
   Folder,
-  House,
   Inbox,
   Lock,
   type LucideIcon,
@@ -62,7 +60,6 @@ export const PLACE_ICONS: Record<PlaceId, LucideIcon> = {
   chat: MessageCircle,
   feedback: MessageSquare,
   inbox: Inbox,
-  house: House,
   servers: Server,
   connections: Plug,
   automations: Zap,
@@ -284,13 +281,11 @@ function SheetRows({
 }) {
   const theme = useTheme();
   const { rawLocale } = useI18n();
-  const { slug } = useBurrowBase();
-  const house = useHouseStatus(slug).shown;
   const words = placeWords(rawLocale);
   const lists = usePlaceLists();
   return (
     <>
-      {sheetPlaces({ ...lists.shown, feedback, house }).map((place) => {
+      {sheetPlaces({ ...lists.shown, feedback }).map((place) => {
         const badge = counts[place];
         const count = badge?.count ?? 0;
         const Icon = PLACE_ICONS[place];
