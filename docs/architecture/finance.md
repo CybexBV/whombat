@@ -2718,7 +2718,9 @@ again and refuses as `stale` unless it shows the choice and account the app sent
 (`addTemplateAccount`, the next free code, no role); `other` on a chosen open cost or asset account without a role. The
 VAT follows where the supplier is (`supplierChoiceVat`): a Dutch one keeps the Dutch code most of its drafts show,
 Insurance `nl_exempt`, one in the EU reverse charge at 21% (`eu_services`, goods `eu_goods`), one outside it services
-only (`non_eu_services`), nothing for a supplier nothing places. The account, the code and the rate go where a booking
+only (`non_eu_services`), nothing for a supplier nothing places, for Insurance from abroad or for Travel from abroad (its
+rule is `local`: taxed where it happens, never reverse charged). An account picked with *Something else…* takes the
+rule of the plain choice it stands for (`choiceOfAccount`), else that of a service (goods for an asset). The account, the code and the rate go where a booking
 teaches them; *Let my accountant decide* teaches no account and takes back what an earlier choice on the card taught,
 and its drafts leave out an account learned from the party's sales and the VAT learned with it (`dossierDraft`), keeping
 the choice's own VAT. The card's record (`supplier_choice`) keeps the choice, account, VAT, rate and when. Then

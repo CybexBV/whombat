@@ -16,8 +16,12 @@ export interface SupplierChoiceAccount {
   readonly code: string;
   readonly name: string;
   readonly type: 'expense' | 'asset';
-  /** `invoice`: the VAT the invoice shows (reverse charged for a supplier abroad); `exempt`: VAT-free by law. */
-  readonly vat: 'invoice' | 'exempt';
+  /**
+   * `invoice`: the VAT the invoice shows (reverse charged for a supplier abroad); `exempt`: VAT-free by law; `local`:
+   * taxed where it happens (a trip, a hotel), so a supplier abroad charges its own country's VAT or none, never reverse
+   * charge.
+   */
+  readonly vat: SupplierChoiceVatRule['vat'];
   /** Goods rather than services: from elsewhere in the EU, reverse charged as an acquisition of goods. */
   readonly goods: boolean;
 }
@@ -35,6 +39,12 @@ const acc = (
     goods: options.goods ?? false,
   });
 
+/** How a choice's VAT follows the supplier: see `SupplierChoiceAccount.vat` and `goods`. */
+export interface SupplierChoiceVatRule {
+  vat: 'invoice' | 'exempt' | 'local';
+  goods: boolean;
+}
+
 /** Each plain choice's account in the chart template (names as the template has them). */
 export const SUPPLIER_CHOICE_ACCOUNTS: Readonly<Record<PlainSupplierChoice, SupplierChoiceAccount>> =
   Object.freeze({
@@ -45,7 +55,7 @@ export const SUPPLIER_CHOICE_ACCOUNTS: Readonly<Record<PlainSupplierChoice, Supp
     energy: acc('4110', 'Gas, water en elektra'),
     office: acc('4200', 'Kantoorbenodigdheden', { goods: true }),
     equipment: acc('0200', 'Computers en software', { type: 'asset', goods: true }),
-    travel: acc('4400', 'Reis- en verblijfkosten'),
+    travel: acc('4400', 'Reis- en verblijfkosten', { vat: 'local' }),
     insurance: acc('4700', 'Verzekeringen', { vat: 'exempt' }),
   });
 
@@ -110,13 +120,21 @@ export function choiceOfAccount(account: { code: string; name: string }): PlainS
   );
 }
 
-/** The VAT rule a choice carries: a plain choice's own, an account the owner picked by its kind, suspense's the invoice's. */
+/**
+ * The VAT rule a choice carries: a plain choice's own; an account the owner picked, that of the plain choice it stands
+ * for (the travel account picked with *Something else…* is still travel), else by its kind; suspense's the invoice's.
+ */
 export function supplierChoiceRule(
   choice: SupplierChoiceKey,
-  picked?: { type: AccountType } | null,
-): { vat: 'invoice' | 'exempt'; goods: boolean } {
-  if (isPlainSupplierChoice(choice)) {
-    const t = SUPPLIER_CHOICE_ACCOUNTS[choice];
+  picked?: { type: AccountType; code?: string; name?: string } | null,
+): SupplierChoiceVatRule {
+  const plain = isPlainSupplierChoice(choice)
+    ? choice
+    : choice === 'other' && picked?.code !== undefined && picked.name !== undefined
+      ? choiceOfAccount({ code: picked.code, name: picked.name })
+      : null;
+  if (plain) {
+    const t = SUPPLIER_CHOICE_ACCOUNTS[plain];
     return { vat: t.vat, goods: t.goods };
   }
   return { vat: 'invoice', goods: choice === 'other' && picked?.type === 'asset' };
@@ -135,11 +153,12 @@ const DUTCH_STATED: ReadonlySet<VatCode> = new Set(['nl_high', 'nl_low', 'nl_zer
  * one most of its waiting invoices name (none when they name none, so each keeps its own), or `nl_exempt` for what is
  * VAT-free by law. A supplier elsewhere in the EU charges no VAT and the business charges itself Dutch VAT at 21%
  * (`eu_services`, `eu_goods`); one outside the EU likewise for services (goods pay their VAT at customs, which an
- * invoice doesn't show). Where nothing says where the supplier is, or for VAT-free costs from abroad, nothing is
- * learned and its invoices keep asking about their VAT.
+ * invoice doesn't show). Where nothing says where the supplier is, for VAT-free costs from abroad, and for travel from
+ * abroad (a flight or a hotel is taxed where it happens, never reverse charged), nothing is learned and its invoices
+ * keep asking about their VAT.
  */
 export function supplierChoiceVat(input: {
-  rule: { vat: 'invoice' | 'exempt'; goods: boolean };
+  rule: SupplierChoiceVatRule;
   /** Where the supplier is from (an ISO country code), null when nothing says. */
   country: string | null;
   /** The Dutch code most of its waiting invoices name by their own rate, if any. */
@@ -155,7 +174,7 @@ export function supplierChoiceVat(input: {
       reverseChargeRate: null,
     };
   }
-  if (rule.vat === 'exempt') return none;
+  if (rule.vat !== 'invoice') return none;
   if (EU_COUNTRIES.has(country))
     return { vatCode: rule.goods ? 'eu_goods' : 'eu_services', reverseChargeRate: '21' };
   return rule.goods ? none : { vatCode: 'non_eu_services', reverseChargeRate: '21' };
