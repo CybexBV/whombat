@@ -520,6 +520,37 @@ describe('cancel and go ahead', () => {
   });
 });
 
+describe('a lead whose start T3 Code didn’t confirm before Cancel', () => {
+  it('is found again and told to stop before another lead starts', async () => {
+    const { projectId, planId, stepId } = await aProject({ stages: ['backend'] });
+    t3.knobs.loseLaunchAnswers = 1;
+    await projectsPass(t.services);
+    const [sent] = await db()
+      .select()
+      .from(projectLaunches)
+      .where(and(eq(projectLaunches.projectId, projectId), eq(projectLaunches.kind, 'lead')));
+    expect(sent).toMatchObject({ state: 'sent', threadId: null });
+    expect((await t.commit(IDS.mara, updatePlanStep, { planId, stepId, state: 'cancelled' })).status).toBe(
+      'ok',
+    );
+    await t.services.background.settle();
+    expect((await t.commit(IDS.mara, startPlanStep, { planId, stepId })).status).toBe('ok');
+    await projectsPass(t.services);
+    const leads = await db()
+      .select()
+      .from(projectLaunches)
+      .where(and(eq(projectLaunches.projectId, projectId), eq(projectLaunches.kind, 'lead')));
+    // The thread T3 Code started is found under the same id and told to stop; no second lead beside it.
+    expect(leads).toHaveLength(1);
+    const old = leads[0]?.threadId as string;
+    expect(old).toBeTruthy();
+    expect(sends(old).length).toBeGreaterThanOrEqual(1);
+    t3.finish(old, 'Stopped.');
+    await projectsPass(t.services);
+    expect(await thread(projectId, 'lead')).not.toBe(old);
+  });
+});
+
 describe('councils', () => {
   /** A turn of Dusty the project started (its own wake) in Mara's thread. */
   async function wakeTurn() {

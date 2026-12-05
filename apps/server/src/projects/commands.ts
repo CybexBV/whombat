@@ -244,7 +244,38 @@ export const launchAnswered = defineCommand({
         .where(eq(projectLaunches.requestId, row.requestId));
       return { state: 'stop' };
     }
+    // Ended, and T3 Code says it started nothing for it: there is nothing to stop.
+    if (row.state === 'ended' && !input.threadId && !row.answeredAt) {
+      await tx
+        .update(projectLaunches)
+        .set({ answeredAt: ctx.now })
+        .where(eq(projectLaunches.requestId, row.requestId));
+      return { state: 'ended' };
+    }
     if (row.state !== 'sent') return { state: row.state };
+    // Sent before Cancel, its answer lost and found again: a launch that isn't the milestone's current one any more is
+    // kept, to stop its thread, and never counts as at work.
+    if (input.threadId) {
+      const [project] = await tx.select().from(projects).where(eq(projects.id, row.projectId)).for('update');
+      const m = project ? milestoneOf(project, row.milestoneId) : null;
+      const current =
+        !!project &&
+        !isEnded(project) &&
+        roadmapApproved(project) &&
+        m?.state === 'running' &&
+        (m.stage ?? m.stages[0]) === row.stage &&
+        row.attempt ===
+          (row.kind === 'lead'
+            ? Math.max(1, attemptOf(m))
+            : Number(m.handoffs[stageKey(row.stage, 'Round')] ?? 1));
+      if (!current) {
+        await tx
+          .update(projectLaunches)
+          .set({ state: 'ended', threadId: input.threadId, answeredAt: ctx.now, endedAt: ctx.now })
+          .where(eq(projectLaunches.requestId, row.requestId));
+        return { state: 'stop' };
+      }
+    }
     const state = input.threadId ? 'started' : 'refused';
     await tx
       .update(projectLaunches)
@@ -646,7 +677,9 @@ export const draftRoadmap = defineCommand({
           councils: (m.councils ?? []).map((c) => ({
             title: c.title,
             question: c.question,
-            councilId: kept?.councils.find((k) => k.title === c.title)?.councilId ?? null,
+            // A council already sat keeps counting only for the question it was asked.
+            councilId:
+              kept?.councils.find((k) => k.title === c.title && k.question === c.question)?.councilId ?? null,
           })),
         }),
       );
@@ -824,12 +857,15 @@ const clearStage = (m: ProjectMilestone, s: ProjectStage): ProjectMilestone['han
  */
 export function restarted(m: ProjectMilestone): ProjectMilestone {
   const open = m.stages.find((s) => !stageDone(m, s)) ?? m.stages.at(-1) ?? null;
+  const round = open ? stageKey(open, 'Round') : null;
   return {
     ...m,
     state: 'queued',
     approvedCommit: null,
     handoffs: {
       ...(open ? clearStage(m, open) : m.handoffs),
+      // A review sent before Cancel is never this one's.
+      ...(round ? { [round]: Number(m.handoffs[round] ?? 1) + 1 } : {}),
       attempt: attemptOf(m) + 1,
       ready: null,
       landTold: null,
@@ -1146,6 +1182,8 @@ export const gateDecided = defineCommand({
     early: z.boolean().default(false),
     /** The default branch's newest commit as the gate read it: what a landing may merge in. */
     mainSeen: Commit.optional(),
+    /** The roadmap the gate read its sensitive files from: one changed since is read again. */
+    fingerprint: z.string().max(64).nullable().optional(),
   }),
   async apply(tx, ctx, input): Promise<{ next: 'stale' | 'retry' | 'stopped' | 'ask' | 'land' }> {
     asWhombat(ctx);
@@ -1156,7 +1194,8 @@ export const gateDecided = defineCommand({
       m?.state !== 'gate' ||
       m.handoffs.ready !== commit ||
       project.state !== 'running' ||
-      !roadmapApproved(project)
+      !roadmapApproved(project) ||
+      (input.fingerprint !== undefined && input.fingerprint !== project.fingerprint)
     )
       return { next: 'stale' };
     if (input.unknown) return { next: await failTry(tx, ctx, project, m) };

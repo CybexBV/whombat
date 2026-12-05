@@ -13,7 +13,16 @@ import { affectsRuntime, isOwnRepository } from '../t3code/finish';
 import { callT3 } from '../things/kinds/business/t3code';
 import { gateDecided, landedChecked, landingNoted } from './commands';
 import { projectCommit } from './launch';
-import { isSensitivePath, LANDED_MARK, onlyLandingFiles, sendRequestId, sensitiveOf } from './record';
+import {
+  isSensitivePath,
+  LANDED_MARK,
+  loadProject,
+  milestoneOf,
+  onlyLandingFiles,
+  sendRequestId,
+  sensitiveOf,
+} from './record';
+import { roadmapApproved } from './roadmap';
 
 const contains = (status: string) => status === 'ahead' || status === 'identical';
 /** The same commit, also when one side is the short form a lead may report. */
@@ -84,6 +93,7 @@ export async function runGate(
         sensitive,
         early,
         ...(head ? { mainSeen: head.sha } : {}),
+        fingerprint: project.fingerprint,
       },
       projectCommit(project),
     );
@@ -100,6 +110,17 @@ export async function tellLand(
   stepId: string,
   commit: string,
 ): Promise<void> {
+  // Read again just before it goes out: a pause, a Cancel or a new roadmap since the pass began stops the order.
+  const now = await loadProject(services.db, project.burrowId, project.id);
+  const m = now ? milestoneOf(now, stepId) : null;
+  if (
+    now?.state !== 'running' ||
+    !roadmapApproved(now) ||
+    m?.state !== 'landing' ||
+    m.approvedCommit !== commit ||
+    m.handoffs.landTold === commit
+  )
+    return;
   const threadId = await leadThread(services, project, stepId);
   if (!threadId) return;
   await callT3(
@@ -162,16 +183,13 @@ export async function followLanding(
     const accepted = m.handoffs.landingOk === landed;
     if (accepted && !onMain) return;
     // What landed is read from the default branch, not taken from the lead's line: a line naming the approved commit
-    // itself would otherwise skip whatever the landing added on top of it.
-    const checked =
-      onMain && sameSha(landed, approved)
-        ? ((await landingOnMain(gh.adapter, gh.repo, approved, head.sha, mainSeen)) ?? landed)
-        : landed;
-    const before = onMain ? await landedAsApproved(gh.adapter, gh.repo, checked, approved, mainSeen) : null;
+    // or a commit of its branch would otherwise skip whatever the landing merge added. Unread, nothing is confirmed.
+    const checked = onMain ? await landingOnMain(gh.adapter, gh.repo, approved, head.sha, mainSeen) : null;
+    const before = checked ? await landedAsApproved(gh.adapter, gh.repo, checked, approved, mainSeen) : null;
     // Work the person let go on after it reached the default branch early: it was there before the gate already, so
     // there is no landing of its own to check, and what it changed is unknown (it must reach Beta).
     const earlyAccepted =
-      onMain &&
+      checked !== null &&
       typeof m.handoffs.earlyOk === 'string' &&
       sameSha(m.handoffs.earlyOk, approved) &&
       mainSeen !== null &&
@@ -187,8 +205,8 @@ export async function followLanding(
         projectId: project.id,
         stepId: m.stepId,
         landed,
-        checked,
-        ok: before !== null || accepted || earlyAccepted,
+        ...(checked ? { checked } : {}),
+        ok: before !== null || (checked !== null && (accepted || earlyAccepted)),
         runtime,
       },
       projectCommit(project),
@@ -200,9 +218,10 @@ export async function followLanding(
 const LANDING_DEPTH = 50;
 
 /**
- * The commit that brought `approved` to the default branch: from its newest commit back along first parents, the
- * oldest that holds both it and what Whombat last saw there (the landing merge, or the pushed branch's tip). Null when
- * the default branch doesn't hold it, or it is further back than a landing goes.
+ * The commit that brought `approved` to the default branch: from its newest commit back along first parents, past the
+ * merges of other landings on top (their first parent holds it and what Whombat last saw there), to the first commit
+ * that isn't one (the landing merge, or the pushed branch's tip). Null when the default branch doesn't hold it, or it is
+ * further back than a landing goes: then nothing is confirmed.
  */
 export async function landingOnMain(
   adapter: GitHubAdapter,
@@ -215,11 +234,13 @@ export async function landingOnMain(
     sameSha(base, sha) || contains(await adapter.compareStatus(repo, base, sha));
   const both = async (sha: string) =>
     (await holds(approved, sha)) && (!mainSeen || (await holds(mainSeen, sha)));
-  if (!(await both(head))) return null;
+  if (!(await holds(approved, head))) return null;
   let at = head;
   for (let n = 0; n < LANDING_DEPTH; n++) {
-    const first = (await adapter.commitParents(repo, at))?.[0];
-    if (!first || !(await both(first))) return at;
+    const parents = await adapter.commitParents(repo, at);
+    if (!parents) return null;
+    const first = parents[0];
+    if (parents.length < 2 || !first || !(await both(first))) return at;
     at = first;
   }
   return null;

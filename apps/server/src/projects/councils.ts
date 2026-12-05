@@ -6,14 +6,32 @@
  */
 import { projectsOn } from '@whombat/core';
 import { eq, inArray, isNull } from 'drizzle-orm';
-import { z } from 'zod';
-import { type ApplyContext, defineCommand } from '../commit/types';
+import type { ApplyContext } from '../commit/types';
 import type { Db, Tx } from '../db/client';
 import { burrows, councils, type ProjectMilestone, projects } from '../db/schema/index';
 import { forbidden, notFound } from '../lib/errors';
 import { AT_WORK, DAY_CAPS, dayOf, milestoneOf, spendDay } from './record';
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/**
+ * The milestone's councils still to sit: not started yet, or started but ended before its lead ever ran (it decided
+ * nothing, so it may start again).
+ */
+async function stillToSit(
+  db: Db | Tx,
+  m: Pick<ProjectMilestone, 'councils'>,
+): Promise<ProjectMilestone['councils']> {
+  const ids = m.councils.flatMap((c) => (c.councilId ? [c.councilId] : []));
+  const rows = ids.length
+    ? await db
+        .select({ id: councils.id, state: councils.state, lead: councils.builderThreadId })
+        .from(councils)
+        .where(inArray(councils.id, ids))
+    : [];
+  const unsat = new Set(rows.filter((r) => r.state !== 'active' && !r.lead).map((r) => r.id));
+  return m.councils.filter((c) => !c.councilId || unsat.has(c.councilId));
+}
 
 /** The roadmap-named council a project's wake may start now, or why not. */
 export async function projectCouncilFor(
@@ -32,7 +50,7 @@ export async function projectCouncilFor(
   if (!project || project.burrowId !== input.burrowId || project.state !== 'running' || !projectsOn(burrow))
     return { ok: false, message: 'A project’s wake starts a council only while its project runs.' };
   const m = project.milestones.find((x) => AT_WORK.includes(x.state));
-  const named = m?.councils.filter((c) => !c.councilId) ?? [];
+  const named = m ? await stillToSit(db, m) : [];
   const entry = named.find((c) => same(c.title, input.title));
   if (!m || !entry)
     return {
@@ -46,20 +64,6 @@ export async function projectCouncilFor(
   return { ok: true, projectId: project.id, stepId: m.stepId, question: entry.question };
 }
 
-/** Links a council that started to the roadmap's entry it is, and counts it in the day's two. */
-export const councilLinked = defineCommand({
-  name: 'project.council_linked',
-  schema: z.object({
-    projectId: z.string().min(1).max(64),
-    stepId: z.string().min(1).max(64),
-    title: z.string().min(1).max(200),
-    councilId: z.string().min(1).max(64),
-  }),
-  async apply(tx, ctx, input): Promise<{ linked: boolean }> {
-    return { linked: await linkCouncil(tx, ctx, input) };
-  },
-});
-
 /**
  * Links a council to the roadmap's entry it is and counts it in the day's two, in the commit that starts it: false
  * when the project doesn't run now, projects are off, the entry was taken or the day's two were sat.
@@ -67,14 +71,18 @@ export const councilLinked = defineCommand({
 export async function linkCouncil(
   tx: Tx,
   ctx: ApplyContext,
-  input: { projectId: string; stepId: string; title: string; councilId: string },
+  input: { projectId: string; stepId: string; title: string; question: string; councilId: string },
 ): Promise<boolean> {
   if (ctx.actor.kind !== 'agent') throw forbidden('Only Whombat runs a project.');
   const [project] = await tx.select().from(projects).where(eq(projects.id, input.projectId)).for('update');
   if (!project || project.burrowId !== ctx.burrow.id) throw notFound('Project');
   if (project.state !== 'running' || !projectsOn(ctx.burrow)) return false;
   const m = milestoneOf(project, input.stepId);
-  const at = m?.councils.findIndex((c) => !c.councilId && same(c.title, input.title)) ?? -1;
+  const free = m ? await stillToSit(tx, m) : [];
+  const at =
+    m?.councils.findIndex(
+      (c) => free.includes(c) && same(c.title, input.title) && same(c.question, input.question),
+    ) ?? -1;
   const day = spendDay(project, ctx.at, 'councils');
   if (!m || at < 0 || !day) return false;
   const councils = m.councils.map((c, i) => (i === at ? { ...c, councilId: input.councilId } : c));
@@ -99,7 +107,7 @@ export async function projectCouncilIds(db: Db): Promise<string[]> {
  * land before the decision it asked for is made.
  */
 export async function councilsPending(db: Db, m: Pick<ProjectMilestone, 'councils'>): Promise<boolean> {
-  if (m.councils.some((c) => !c.councilId)) return true;
+  if ((await stillToSit(db, m)).length) return true;
   const ids = m.councils.flatMap((c) => (c.councilId ? [c.councilId] : []));
   if (!ids.length) return false;
   const rows = await db.select({ state: councils.state }).from(councils).where(inArray(councils.id, ids));
