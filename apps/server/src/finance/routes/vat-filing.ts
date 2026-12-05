@@ -52,13 +52,13 @@ export const financeVatFilingRoutes: RouteDef[] = [
 
   financeRoute(F.taxAssessmentSet, async (ctx) => commitAs(ctx, financeTaxAssessmentSet, ctx.body)),
 
-  financeRoute(F.dossierArrival, async ({ access, services, query }) => {
+  financeRoute(F.dossierArrival, async ({ access, services, query, protocolMinor }) => {
     const [dossier] = await services.db
       .select()
       .from(financeDossiers)
       .where(and(eq(financeDossiers.id, query.dossierId), eq(financeDossiers.burrowId, access.burrow.id)));
     if (!dossier) throw notFound('Document');
-    return dossierArrivalOf(services.db, dossier, access.burrow.timeZone);
+    return dossierArrivalOf(services.db, dossier, access.burrow.timeZone, protocolMinor);
   }),
 
   financeRoute(F.dossierArrivalSet, async (ctx) => commitAs(ctx, financeDossierArrivalSet, ctx.body)),

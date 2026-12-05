@@ -1,0 +1,402 @@
+/**
+ * The day stored mail came in, looked up again in the mailbox (docs/architecture/finance.md, "Mail intake"): mail
+ * Finance stored before it kept each message's date waits for the round, which asks the fake Gmail, stores the day
+ * through the commit pipeline and dates Whombat's own drafts again; until then nothing asks the owner or suggests the
+ * day it was stored. A message gone from its folder falls back to asking, copies under one Message-ID take one day, a
+ * paused source is left alone and a busy mailbox waits for the next round. Needs Postgres: the round reads source rows
+ * by their mail source and connection, and every answer is a commit.
+ */
+import { googleScopesFor, newId } from '@whombat/core';
+import { FINANCE_ARRIVAL_LOOKUP_MINOR } from '@whombat/protocol/session';
+import { and, eq, sql } from 'drizzle-orm';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { storeGoogleConnection } from '../../connectors/store';
+import { GoogleApiError } from '../../connectors/types';
+import type { FakeGoogleWorkspace } from '../../connectors/workspace-fake';
+import {
+  events,
+  financeDocumentSources,
+  financeDocuments,
+  financeDossierDocuments,
+  financeMailSources,
+  financeProposals,
+  principals,
+} from '../../db/schema/index';
+import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
+import { draftDossier, line, MINOR, vat, vatFilingKit } from '../../test/finance-vat-filing';
+import { useTestServer } from '../../test/harness';
+import { FAKE_ACCESS_TOKEN, FAKE_REFRESH_TOKEN } from '../../test/personal';
+import { financeApproveProposal, financeUpdateProposal } from '../commands/booking';
+import { financeSetEnabled } from '../commands/settings';
+import { dateStoredMail } from './received-days';
+
+const t = useTestServer({ seed: true });
+const kit = vatFilingKit(t);
+const { db, apiCall, covered, purchaseDossier, balance } = kit;
+const LOOKUP = FINANCE_ARRIVAL_LOOKUP_MINOR;
+/** The day Finance stored the mail, before it kept each message's date. */
+const STORED = new Date('2025-12-03T09:00:00Z');
+
+let fake: FakeGoogleWorkspace;
+let connectionId = '';
+let label = '';
+let sourceId = '';
+let seq = 0;
+
+beforeAll(async () => {
+  await kit.init();
+  const [mara] = await db().select().from(principals).where(eq(principals.id, IDS.mara));
+  const conn = await storeGoogleConnection(t.services, {
+    accountId: mara?.accountId ?? '',
+    requested: ['mail'],
+    tokens: {
+      accessToken: FAKE_ACCESS_TOKEN,
+      refreshToken: FAKE_REFRESH_TOKEN,
+      expiresAt: new Date(Date.now() + 3_600_000),
+      scopes: googleScopesFor(['mail']),
+    },
+    user: { sub: 'sub-mara', email: 'you@example.com', name: 'You' },
+  });
+  connectionId = conn.id;
+  fake = t.services.google.workspace as FakeGoogleWorkspace;
+  label = fake.addUserLabel(FAKE_ACCESS_TOKEN, 'Invoices');
+  sourceId = await mailSource(label, true);
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+/** A mail source of the owner's mailbox, as the owner adds one. */
+async function mailSource(folderId: string, enabled: boolean): Promise<string> {
+  const id = newId('financeMailSource');
+  await db().insert(financeMailSources).values({
+    id,
+    burrowId: TEST_BURROW_ID,
+    connectionId,
+    provider: 'google',
+    folderId,
+    folderName: folderId,
+    adminIds: [],
+    activeFrom: '2025-01-01',
+    enabled,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  });
+  return id;
+}
+
+/** A message in the owner's mailbox, delivered on `date`. */
+function deliver(id: string, date: string, labelIds = [label]): void {
+  fake.deliverMail(FAKE_ACCESS_TOKEN, {
+    id,
+    from: 'Voorbeeld Leverancier <billing@example.com>',
+    to: ['you@example.com'],
+    subject: `Invoice ${id}`,
+    body: 'Attached.',
+    date: new Date(date),
+    labelIds,
+    messageId: `<${id}@example.com>`,
+    attachments: [],
+  });
+}
+
+/**
+ * A purchase invoice Finance stored from mail on `STORED`, before it kept the mail's date: its document came by mail,
+ * and its source names the message but not the day.
+ */
+async function storedMail(
+  admin: string,
+  issueDate: string,
+  message: string,
+  more: { rfc?: string; source?: string; receivedAt?: string } = {},
+) {
+  const dossierId = await purchaseDossier(admin, issueDate, STORED);
+  const [link] = await db()
+    .select({ documentId: financeDossierDocuments.documentId })
+    .from(financeDossierDocuments)
+    .where(eq(financeDossierDocuments.dossierId, dossierId));
+  if (!link) throw new Error('no document');
+  await db()
+    .update(financeDocuments)
+    .set({ firstSource: 'mail' })
+    .where(eq(financeDocuments.id, link.documentId));
+  await db()
+    .update(financeDocumentSources)
+    .set({
+      source: 'mail',
+      sourceRef: {
+        mailSourceId: more.source ?? sourceId,
+        connectionId,
+        provider: 'google',
+        folderId: label,
+        messageId: message,
+        rfcMessageId: more.rfc ?? `<${message}@example.com>`,
+        sender: 'billing@example.com',
+        attachmentId: `att-${++seq}`,
+        ...(more.receivedAt ? { receivedAt: more.receivedAt } : {}),
+      },
+    })
+    .where(eq(financeDocumentSources.documentId, link.documentId));
+  return { dossierId, documentId: link.documentId };
+}
+
+/** The source row's reference of a stored document. */
+async function refOf(documentId: string) {
+  const [row] = await db()
+    .select({ ref: financeDocumentSources.sourceRef })
+    .from(financeDocumentSources)
+    .where(eq(financeDocumentSources.documentId, documentId));
+  return row?.ref as Record<string, unknown>;
+}
+
+/** Drafts a dossier as intake does, with lines a rule could place. */
+async function drafted(dossierId: string): Promise<string> {
+  const out = await t.commit(IDS.mara, draftDossier, { dossierId });
+  if (out.status !== 'ok' || !out.result) throw new Error(JSON.stringify(out));
+  await placeLines(out.result.id);
+  return out.result.id;
+}
+
+async function placeLines(proposalId: string) {
+  await db()
+    .update(financeProposals)
+    .set({
+      lines: [
+        line('4200', 100_000, 0, vat('nl_high', 100_000)),
+        line('1520', 21_000, 0, vat('nl_high', 100_000)),
+        line('1600', 0, 121_000),
+      ],
+    })
+    .where(eq(financeProposals.id, proposalId));
+}
+
+async function rowOf(proposalId: string) {
+  const [row] = await db().select().from(financeProposals).where(eq(financeProposals.id, proposalId));
+  return row;
+}
+
+/** The dossier's live draft. */
+async function liveDraft(dossierId: string) {
+  const [row] = await db()
+    .select()
+    .from(financeProposals)
+    .where(and(eq(financeProposals.dossierId, dossierId), eq(financeProposals.status, 'draft')));
+  if (!row) throw new Error('no live draft');
+  return row;
+}
+
+async function todoRow(admin: string, proposalId: string, minor = LOOKUP) {
+  const todo = await apiCall('finance.todo', { query: { administrationId: admin } }, minor);
+  return todo.items.find((i: { proposal: { id: string } | null }) => i.proposal?.id === proposalId);
+}
+
+const arrival = (dossierId: string, minor = LOOKUP) =>
+  apiCall('finance.dossierArrival', { query: { dossierId } }, minor);
+
+async function approveAt(proposalId: string, minor = LOOKUP) {
+  const [p] = await db().select().from(financeProposals).where(eq(financeProposals.id, proposalId));
+  return t.commit(IDS.mara, financeApproveProposal, {
+    proposalId,
+    expectedVersion: p?.version ?? 0,
+    idempotencyKey: `approve-${proposalId}-${p?.version}-${minor}`,
+    protocolMinor: minor,
+  });
+}
+
+const refusedFor = (reason: string) => ({
+  extra: { details: expect.objectContaining({ code: 'not_ready', reason }) },
+});
+
+/** One round, without waiting on a busy mailbox. */
+const round = () => dateStoredMail(t.services, undefined, { busyWaitsMs: [], sleep: async () => {} });
+
+describe('the day stored mail came in', () => {
+  it('waits for the mailbox, then dates a Q1 invoice the earlier runtime put in Q4 back in Q1', async () => {
+    const { admin } = await covered('Mailbox Q1 BV');
+    deliver('q1', '2025-02-12T10:00:00Z');
+    const { dossierId, documentId } = await storedMail(admin, '2025-02-10', 'q1');
+    const draftId = await drafted(dossierId);
+    // As the runtime before this one drafted it: on the day the mail was stored, in Q4.
+    await db()
+      .update(financeProposals)
+      .set({ entryDate: '2025-12-03' })
+      .where(eq(financeProposals.id, draftId));
+
+    // Until the mailbox says, nothing asks the owner or offers the day it was stored, and it doesn't book.
+    expect(await arrival(dossierId)).toMatchObject({ state: 'looking_up', suggested: null, arrivedOn: null });
+    expect(await todoRow(admin, draftId)).toMatchObject({ group: 'look', waitsOn: 'arrival_lookup' });
+    const older = await todoRow(admin, draftId, MINOR);
+    expect(older).toMatchObject({ group: 'look' });
+    expect(older).not.toHaveProperty('waitsOn');
+    expect(await arrival(dossierId, MINOR)).toMatchObject({ state: 'unknown' });
+    await expect(approveAt(draftId)).rejects.toMatchObject(refusedFor('arrival_lookup'));
+    await expect(approveAt(draftId, MINOR)).rejects.toMatchObject(refusedFor('arrival_lookup'));
+    const listed = await apiCall('finance.proposalsList', {
+      query: { administrationId: admin, status: 'draft' },
+    });
+    expect(listed.proposals.find((p: { id: string }) => p.id === draftId)).toMatchObject({ refuses: true });
+
+    expect(await round()).toMatchObject({ dated: 1, missing: 0, redrafted: 1, failed: 0 });
+    expect(await refOf(documentId)).toMatchObject({ receivedAt: '2025-02-12T10:00:00.000Z' });
+    expect(await arrival(dossierId)).toMatchObject({ state: 'on_time', arrivedOn: '2025-02-12' });
+    const live = await liveDraft(dossierId);
+    expect(live.entryDate).toBe('2025-02-10');
+    await placeLines(live.id);
+    expect(await todoRow(admin, live.id)).toMatchObject({ group: 'ready' });
+    expect((await approveAt(live.id)).status).toBe('ok');
+    expect(await balance(admin, '1520')).toBe(21_000);
+    const [event] = await db()
+      .select({ payload: events.payload })
+      .from(events)
+      .where(eq(events.type, 'finance.mail_dated'))
+      .orderBy(sql`${events.seq} desc`)
+      .limit(1);
+    expect(event?.payload).toMatchObject({ dated: 1, missing: 0, redrafted: 1 });
+
+    // Asked once: the next round has nothing to look up.
+    expect(await round()).toMatchObject({ dated: 0, missing: 0, failed: 0 });
+  });
+
+  it('dates a late invoice by the mailbox’s day, so its draft no longer waits', async () => {
+    const { admin } = await covered('Mailbox late BV');
+    deliver('late', '2025-04-05T08:00:00Z');
+    const { dossierId } = await storedMail(admin, '2025-03-28', 'late');
+    const draftId = await drafted(dossierId);
+    // Nothing says it came later than its invoice date yet, so the draft stays there.
+    expect((await liveDraft(dossierId)).entryDate).toBe('2025-03-28');
+
+    expect(await round()).toMatchObject({ dated: 1, redrafted: 1 });
+    expect(await arrival(dossierId)).toMatchObject({ state: 'late', arrivedOn: '2025-04-05' });
+    const live = await liveDraft(dossierId);
+    expect(live.entryDate).toBe('2025-04-05');
+    await placeLines(live.id);
+    expect(await todoRow(admin, live.id)).toMatchObject({ group: 'ready' });
+    expect(await todoRow(admin, live.id)).not.toHaveProperty('waitsOn');
+    expect((await approveAt(live.id)).status).toBe('ok');
+    if (live.id !== draftId) expect((await rowOf(draftId))?.status).not.toBe('draft');
+  });
+
+  it('keeps a day someone picked for the draft, and keeps their words on the rule’s day', async () => {
+    const { admin } = await covered('Mailbox picked BV');
+    deliver('picked', '2025-04-05T08:00:00Z');
+    deliver('worded', '2025-04-06T08:00:00Z');
+    const picked = await storedMail(admin, '2025-03-28', 'picked');
+    const worded = await storedMail(admin, '2025-03-27', 'worded');
+    const pickedDraft = await drafted(picked.dossierId);
+    const wordedDraft = await drafted(worded.dossierId);
+    const before = await rowOf(pickedDraft);
+    const dated = await t.commit(IDS.mara, financeUpdateProposal, {
+      proposalId: pickedDraft,
+      expectedVersion: before?.version ?? 0,
+      entryDate: '2025-03-31',
+    });
+    expect(dated.status).toBe('ok');
+    const row = await rowOf(wordedDraft);
+    if (!row) throw new Error('missing draft');
+    const reworded = await t.commit(IDS.mara, financeUpdateProposal, {
+      proposalId: wordedDraft,
+      expectedVersion: row.version,
+      description: 'Office chairs',
+      lines: row.lines.map((l, i) => (i === 0 ? { ...l, description: 'Chairs' } : l)),
+    });
+    expect(reworded.status).toBe('ok');
+
+    expect(await round()).toMatchObject({ dated: 2, redrafted: 1 });
+    expect(await liveDraft(picked.dossierId)).toMatchObject({ id: pickedDraft, entryDate: '2025-03-31' });
+    expect(await liveDraft(worded.dossierId)).toMatchObject({
+      id: wordedDraft,
+      entryDate: '2025-04-06',
+      description: 'Office chairs',
+    });
+  });
+
+  it('falls back to asking the owner when the message left its folder, without offering the day it was stored', async () => {
+    const { admin } = await covered('Mailbox gone BV');
+    deliver('moved', '2025-02-12T10:00:00Z', ['INBOX']);
+    const { dossierId, documentId } = await storedMail(admin, '2025-02-10', 'moved');
+    const { dossierId: goneId, documentId: goneDoc } = await storedMail(
+      admin,
+      '2025-02-11',
+      'never-delivered',
+    );
+    await drafted(dossierId);
+
+    expect(await round()).toMatchObject({ dated: 0, missing: 2 });
+    expect(await refOf(documentId)).toMatchObject({ receivedAtMissing: true });
+    expect(await refOf(documentId)).not.toHaveProperty('receivedAt');
+    expect(await refOf(goneDoc)).toMatchObject({ receivedAtMissing: true });
+
+    // As before: the page asks, now without a day it can't stand behind; an app from before offers the stored day.
+    expect(await arrival(dossierId)).toMatchObject({ state: 'ask', suggested: null });
+    expect(await arrival(goneId)).toMatchObject({ state: 'ask', suggested: null });
+    expect(await arrival(dossierId, MINOR)).toMatchObject({ state: 'ask', suggested: '2025-12-03' });
+    const live = await liveDraft(dossierId);
+    expect(live.entryDate).toBe('2025-02-10');
+    await placeLines(live.id);
+    expect(await todoRow(admin, live.id)).toMatchObject({ group: 'look', waitsOn: 'arrival' });
+    await expect(approveAt(live.id)).rejects.toMatchObject(refusedFor('arrival'));
+
+    // The owner says when it came: dated on that day, and it books.
+    await apiCall('finance.dossierArrivalSet', { body: { dossierId, arrivedOn: '2025-02-12' } }, LOOKUP);
+    const answered = await liveDraft(dossierId);
+    expect(answered.entryDate).toBe('2025-02-10');
+    await placeLines(answered.id);
+    expect((await approveAt(answered.id)).status).toBe('ok');
+    // Asked once.
+    expect(await round()).toMatchObject({ dated: 0, missing: 0 });
+  });
+
+  it('gives every copy under one Message-ID the same day, asking the mailbox once', async () => {
+    const { admin } = await covered('Mailbox copies BV');
+    deliver('copy-a', '2025-05-02T07:00:00Z');
+    const a = await storedMail(admin, '2025-05-01', 'copy-a', { rfc: '<same@example.com>' });
+    const b = await storedMail(admin, '2025-05-01', 'copy-b', { rfc: '<same@example.com>' });
+    // A copy stored after Finance kept the date has it: its twin takes that day without asking.
+    await storedMail(admin, '2025-05-03', 'known-1', {
+      rfc: '<known@example.com>',
+      receivedAt: '2025-05-04T12:00:00.000Z',
+    });
+    const twin = await storedMail(admin, '2025-05-03', 'known-2', { rfc: '<known@example.com>' });
+    const asks = vi.spyOn(fake, 'folderMessage');
+
+    // Counted by stored copy: three documents took a day.
+    expect(await round()).toMatchObject({ dated: 3, missing: 0 });
+    expect(asks).toHaveBeenCalledTimes(1);
+    expect(await refOf(a.documentId)).toMatchObject({ receivedAt: '2025-05-02T07:00:00.000Z' });
+    expect(await refOf(b.documentId)).toMatchObject({ receivedAt: '2025-05-02T07:00:00.000Z' });
+    expect(await refOf(twin.documentId)).toMatchObject({ receivedAt: '2025-05-04T12:00:00.000Z' });
+  });
+
+  it('leaves a paused source as it is, waits for a busy mailbox, and stops while Finance is off', async () => {
+    const { admin } = await covered('Mailbox busy BV');
+    const paused = await mailSource('Label_paused', false);
+    deliver('busy', '2025-07-08T09:00:00Z');
+    deliver('paused', '2025-07-08T09:00:00Z');
+    const busy = await storedMail(admin, '2025-07-07', 'busy');
+    const held = await storedMail(admin, '2025-07-07', 'paused', { source: paused });
+
+    // A paused source can't be looked up: the owner is asked, as before.
+    expect(await arrival(held.dossierId)).toMatchObject({ state: 'ask', suggested: null });
+    expect(await arrival(busy.dossierId)).toMatchObject({ state: 'looking_up' });
+
+    vi.spyOn(fake, 'folderMessage').mockRejectedValueOnce(
+      new GoogleApiError(429, 'Too many requests', 'rate_limited'),
+    );
+    expect(await round()).toMatchObject({ dated: 0, failed: 1 });
+    expect(await refOf(busy.documentId)).not.toHaveProperty('receivedAt');
+    expect(await arrival(busy.dossierId)).toMatchObject({ state: 'looking_up' });
+
+    await t.commit(IDS.mara, financeSetEnabled, { enabled: false });
+    try {
+      expect(await round()).toMatchObject({ dated: 0, missing: 0, failed: 0 });
+    } finally {
+      await t.commit(IDS.mara, financeSetEnabled, { enabled: true });
+    }
+
+    expect(await round()).toMatchObject({ dated: 1, failed: 0 });
+    expect(await refOf(busy.documentId)).toMatchObject({ receivedAt: '2025-07-08T09:00:00.000Z' });
+    expect(await refOf(held.documentId)).not.toHaveProperty('receivedAt');
+    expect(await refOf(held.documentId)).not.toHaveProperty('receivedAtMissing');
+  });
+});

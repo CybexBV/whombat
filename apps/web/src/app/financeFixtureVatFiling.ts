@@ -3,7 +3,8 @@
  * waits on nothing and drafts its settlement from the mock's 5a and 5b; Trading's waits on one document. A return
  * marked filed is kept until it is taken back; assessments are kept as entered, and their years stay listed. Nothing
  * posts: the settlement stays a draft, unpaid. Each business's first purchase invoice arrived after its quarter: its page
- * asks the day it arrived until the owner says it.
+ * asks the day it arrived until the owner says it. Holding's energy bill came by mail before Finance kept the mailbox's
+ * date, which it still looks up; its possible copy's mail is gone from the mailbox, so its page asks with no day filled in.
  */
 import type {
   FinanceDossierArrival,
@@ -25,6 +26,11 @@ import {
   VAT_NL_RUBRIC_COVERAGE,
 } from '@whombat/core/finance';
 import { RUBRIC_ROWS, TRADE, type World } from './financeFixtureWorld';
+
+/** Holding's energy bill, whose mail's own date Finance still looks up. */
+const LOOKING_UP = 'fds_fxenergy';
+/** Holding's possible copy, whose mail is gone from the mailbox. */
+const MAIL_GONE = 'fds_fxdup';
 
 const roleCode = (world: World, adminId: string, role: string) =>
   world.accounts.find((a) => a.administrationId === adminId && a.role === role);
@@ -219,8 +225,32 @@ export function createVatFilingFixture(world: World) {
     const periodEnd = periodRange(
       `${issueDate.slice(0, 4)}-Q${Math.ceil(Number(issueDate.slice(5, 7)) / 3)}`,
     ).to;
-    const stored = late?.id === dossierId ? addDays(periodEnd, 9) : issueDate;
     const said = arrived.get(dossierId) ?? null;
+    // The energy bill's mail: Finance still looks up when it came in, and asks nothing meanwhile.
+    if (dossierId === LOOKING_UP && said === null)
+      return {
+        dossierId,
+        applies: true,
+        state: 'looking_up',
+        arrivedOn: null,
+        suggested: null,
+        byOwner: false,
+        periodEnd,
+        bookingDay: null,
+      };
+    // The possible copy's mail left the mailbox: asked, with nothing that says the day.
+    if (dossierId === MAIL_GONE && said === null)
+      return {
+        dossierId,
+        applies: true,
+        state: 'ask',
+        arrivedOn: null,
+        suggested: null,
+        byOwner: false,
+        periodEnd,
+        bookingDay: null,
+      };
+    const stored = late?.id === dossierId ? addDays(periodEnd, 9) : issueDate;
     const day = said ?? (late?.id === dossierId ? null : stored);
     const state = day === null ? 'ask' : day > periodEnd ? 'late' : 'on_time';
     return {

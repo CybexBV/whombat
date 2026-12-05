@@ -104,7 +104,7 @@ async function untouchedDocumentDrafts(
   }));
 }
 
-interface UntouchedDraft {
+export interface UntouchedDraft {
   id: string;
   version: number;
   lines: ProposalLine[];
@@ -114,11 +114,11 @@ interface UntouchedDraft {
 }
 
 /**
- * Makes one draft again at the rate it has; true when its lines came out different and the new draft replaced it. It
- * replaces only the very draft it read, still untouched (`replaceUntouchedDraft`): one approved or edited meanwhile
- * stays as it is, and nothing new is stored beside it.
+ * Makes one draft again at the rate it has; true when its day or lines came out different and the new draft replaced
+ * it. It replaces only the very draft it read, still untouched (`replaceUntouchedDraft`): one approved or edited
+ * meanwhile stays as it is, and nothing new is stored beside it.
  */
-async function redraft(
+export async function redraftUntouched(
   tx: Tx,
   ctx: Pick<ApplyContext, 'burrow' | 'now'>,
   item: { proposal: UntouchedDraft; dossier: DossierRow },
@@ -170,7 +170,7 @@ export async function redraftForSchemeChange(
     if (days.every((day) => noReturnsOn(before, day) === noReturnsOn(after, day))) continue;
     const dossier = await receiptForSchemeChange(tx, ctx, item.dossier, after);
     if (dossier !== item.dossier) receipts.push(dossier.id);
-    if (await redraft(tx, ctx, { ...item, dossier })) {
+    if (await redraftUntouched(tx, ctx, { ...item, dossier })) {
       made++;
       redrafted.push(dossier.id);
     }
@@ -205,7 +205,7 @@ export async function redraftCreditNotesOf(
         ? item.dossier.relatedDossierId === invoice.id
         : (await creditedInvoiceCandidates(tx, item.dossier)).includes(invoice.id);
     if (!credits) continue;
-    if (await redraft(tx, ctx, item)) made++;
+    if (await redraftUntouched(tx, ctx, item)) made++;
   }
   if (made > 0) publishFinanceChanged(ctx, ownerId, invoice.adminId, ['proposals']);
   return made;
@@ -223,7 +223,7 @@ export async function redraftAllCreditNotes(
 ): Promise<number> {
   let made = 0;
   for (const item of await untouchedDocumentDrafts(tx, adminId, ['purchase_credit_note']))
-    if (await redraft(tx, ctx, item)) made++;
+    if (await redraftUntouched(tx, ctx, item)) made++;
   if (made > 0) publishFinanceChanged(ctx, ownerId, adminId, ['proposals']);
   return made;
 }

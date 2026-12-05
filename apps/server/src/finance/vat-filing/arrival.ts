@@ -4,7 +4,10 @@
  * before, whether or not the earlier return is marked filed yet. What says when it came in: the day the owner gave on
  * the document's page, the mailbox's own date for a mail (backfilled mail too), and otherwise the day Whombat stored it,
  * which the business may have had earlier: an upload or photo stored only after its period ended asks the owner. Until
- * they say, it is drafted on the day it was stored, and that draft waits for the answer (`arrivalWait`). A till receipt
+ * they say, it is drafted on the day it was stored, and that draft waits for the answer (`arrivalWait`). A mail stored
+ * before Finance kept the mailbox's date has it looked up again (`../mail/received-days.ts`): until then nobody is asked,
+ * its draft is dated on its invoice date and waits, and once the mailbox couldn't say, the owner is asked with no day
+ * filled in, as the day a mail was stored says nothing of when it came. A till receipt
  * is received at the till, on its own date (or the next open month's first day, as it is drafted); one typed only after
  * the return of that day was marked filed reached the books the day it was typed (`arrived_on`, `receiptArrival`), and
  * is booked as a late purchase. One that arrived in a later fiscal year keeps its invoice date, so its cost
@@ -23,20 +26,23 @@ import {
   periodRange,
   vatSchemeOn,
 } from '@whombat/core/finance';
-import { and, eq, inArray, isNotNull, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, or, type SQL, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import {
+  connections,
   financeAdministrations,
   financeDocumentSources,
   financeDocuments,
   financeDossierDocuments,
   financeDossiers,
   financeEntries,
+  financeMailSources,
   financeProposals,
 } from '../../db/schema/index';
 import { type RuleDating, ruleDated } from '../booking/drafts';
 import { dayIn } from '../dates';
 import { loadAdminVatSchemes } from '../vat-schemes';
+import { readsFinanceArrivalLookup } from '../views';
 import { closedMonths, REVERSED_SQL } from './facts';
 import { type CadenceOn, periodOn, vatCadence } from './movement';
 
@@ -62,6 +68,32 @@ export interface ArrivalFacts {
   ownerDay: FinanceDate | null;
   mailDays: FinanceDate[];
   storedDays: FinanceDate[];
+  /** The days its documents were stored from a mail whose own date isn't known. */
+  mailStoredDays: FinanceDate[];
+  /** Whether a mail it came in still has its own date looked up in the mailbox. */
+  lookingUp: boolean;
+}
+
+/**
+ * A mail's source row whose own date Finance looks up again: stored without it, not yet found missing, and still read
+ * from a mail source that is on, through the same connection, signed in. One whose source or connection went, or is
+ * paused or signed out, is left as it is: nothing can say its day now.
+ */
+export function mailDayToLookUp(): SQL {
+  const ref = financeDocumentSources.sourceRef;
+  return sql`(${financeDocumentSources.source} = 'mail'
+    and ${ref}->>'receivedAt' is null
+    and ${ref}->>'receivedAtMissing' is null
+    and exists (
+      select 1 from ${financeMailSources}
+      inner join ${connections} on ${connections.id} = ${financeMailSources.connectionId}
+      where ${financeMailSources.id} = ${ref}->>'mailSourceId'
+        and ${financeMailSources.burrowId} = ${financeDocumentSources.burrowId}
+        and ${financeMailSources.connectionId} = ${ref}->>'connectionId'
+        and ${financeMailSources.enabled}
+        and ${connections.status} = 'active'
+        and 'mail' = any(${connections.services})
+    ))`;
 }
 
 /** What says when each dossier came in (see the header), by dossier id. */
@@ -71,13 +103,20 @@ export async function arrivalFacts(
   timeZone: string,
 ): Promise<Map<string, ArrivalFacts>> {
   const out = new Map<string, ArrivalFacts>(
-    dossiers.map((d) => [d.id, { ownerDay: d.arrivedOn, mailDays: [], storedDays: [] }]),
+    dossiers.map((d) => [
+      d.id,
+      { ownerDay: d.arrivedOn, mailDays: [], storedDays: [], mailStoredDays: [], lookingUp: false },
+    ]),
   );
   if (dossiers.length === 0) return out;
   const ids = dossiers.map((d) => d.id);
-  const [stored, mail] = await Promise.all([
+  const [stored, mail, lookingUp] = await Promise.all([
     db
-      .select({ dossierId: financeDossierDocuments.dossierId, at: financeDocuments.receivedAt })
+      .select({
+        dossierId: financeDossierDocuments.dossierId,
+        at: financeDocuments.receivedAt,
+        first: financeDocuments.firstSource,
+      })
       .from(financeDossierDocuments)
       .innerJoin(financeDocuments, eq(financeDocuments.id, financeDossierDocuments.documentId))
       .where(inArray(financeDossierDocuments.dossierId, ids)),
@@ -98,11 +137,28 @@ export async function arrivalFacts(
           sql`${financeDocumentSources.sourceRef}->>'receivedAt' is not null`,
         ),
       ),
+    db
+      .selectDistinct({ dossierId: financeDossierDocuments.dossierId })
+      .from(financeDossierDocuments)
+      .innerJoin(
+        financeDocumentSources,
+        eq(financeDocumentSources.documentId, financeDossierDocuments.documentId),
+      )
+      .where(and(inArray(financeDossierDocuments.dossierId, ids), mailDayToLookUp())),
   ]);
-  for (const r of stored) out.get(r.dossierId)?.storedDays.push(dayIn(r.at, timeZone));
+  for (const r of stored) {
+    const facts = out.get(r.dossierId);
+    // The day a mail was stored says only that it had come in by then; an upload's says when the business had it.
+    if (r.first === 'mail') facts?.mailStoredDays.push(dayIn(r.at, timeZone));
+    else facts?.storedDays.push(dayIn(r.at, timeZone));
+  }
   for (const r of mail) {
     const at = r.at ? Date.parse(r.at) : Number.NaN;
     if (Number.isFinite(at)) out.get(r.dossierId)?.mailDays.push(dayIn(new Date(at), timeZone));
+  }
+  for (const r of lookingUp) {
+    const facts = out.get(r.dossierId);
+    if (facts) facts.lookingUp = true;
   }
   return out;
 }
@@ -156,26 +212,43 @@ export async function datingRules(
 }
 
 /**
- * When a document is booked: `day`, or `ask` while the owner still gives the day a late purchase arrived: it can fall
- * anywhere from its invoice date to the day Whombat stored it (within its fiscal year), and is drafted on `draftDay`
- * meanwhile, the day the rule gives for the day it was stored. Null when nothing dates it yet.
+ * When a document is booked: `day`, or `ask` while the day a late purchase arrived is still to be given or looked up:
+ * it can fall anywhere from its invoice date to the day Whombat first had it (within its fiscal year), and is drafted
+ * on `draftDay` meanwhile: the day the rule gives for the day an upload was stored, else its invoice date (a mail's
+ * stored day says nothing of when it came). Null when nothing dates it yet.
  */
 export type BookingDay =
   | { kind: 'day'; day: FinanceDate; arrival: DocumentArrival | null }
-  | { kind: 'ask'; from: FinanceDate; to: FinanceDate; draftDay: FinanceDate; arrival: DocumentArrival }
+  | {
+      kind: 'ask';
+      from: FinanceDate;
+      to: FinanceDate;
+      draftDay: FinanceDate;
+      arrival: Extract<DocumentArrival, { kind: 'ask' | 'looking_up' }>;
+    }
   | null;
+
+const NO_FACTS: ArrivalFacts = {
+  ownerDay: null,
+  mailDays: [],
+  storedDays: [],
+  mailStoredDays: [],
+  lookingUp: false,
+};
 
 export function bookingDayOf(
   dossier: DossierDating,
   facts: ArrivalFacts | undefined,
   rules: DatingRules,
 ): BookingDay {
-  const known = facts ?? { ownerDay: null, mailDays: [], storedDays: [] };
+  const known = facts ?? NO_FACTS;
   const receipt = dossier.kind === 'receipt';
   if (dossier.issueDate === null) {
     // Without an invoice date a document is dated by its arrival, as Finance does elsewhere.
     const arrival = documentArrival({ ...known, periodEnd: null });
-    return arrival && arrival.kind !== 'ask' ? { kind: 'day', day: arrival.day, arrival } : null;
+    return arrival?.kind === 'on_time' || arrival?.kind === 'late'
+      ? { kind: 'day', day: arrival.day, arrival }
+      : null;
   }
   // A till receipt's own day is the one it is drafted on: its date, or the next open month's first day.
   const issue = receipt ? lateInvoiceDay(dossier.issueDate, rules.closed) : dossier.issueDate;
@@ -190,7 +263,7 @@ export function bookingDayOf(
   const periodEnd = periodEndOn(issue, rules.cadenceOn);
   // A receipt's arrival is only the day it was typed: the day it was stored says nothing of the till.
   const arrival = documentArrival({
-    ...(receipt ? { ownerDay: known.ownerDay, mailDays: [], storedDays: [] } : known),
+    ...(receipt ? { ...NO_FACTS, ownerDay: known.ownerDay } : known),
     periodEnd,
   });
   if (arrival === null || arrival.kind === 'on_time') return { kind: 'day', day: issue, arrival };
@@ -202,11 +275,13 @@ export function bookingDayOf(
   if (arrival.kind === 'late') return { kind: 'day', day: dayFor(arrival.day), arrival };
   // Its period ends with the year: whatever day it came, it is booked on its invoice date.
   if (periodEnd >= yearEnd) return { kind: 'day', day: issue, arrival };
+  const suggested = arrival.kind === 'ask' ? arrival.suggested : null;
   return {
     kind: 'ask',
     from: issue,
-    to: arrival.suggested < yearEnd ? arrival.suggested : yearEnd,
-    draftDay: dayFor(arrival.suggested),
+    to: arrival.latest < yearEnd ? arrival.latest : yearEnd,
+    // Never a later return than the evidence gives: without a day that says when they had it, its own period's.
+    draftDay: suggested !== null ? dayFor(suggested) : issue,
     arrival,
   };
 }
@@ -225,17 +300,21 @@ export function arrivedNextYear(day: BookingDay, issueDate: FinanceDate, rules: 
 }
 
 /** Why a draft the rule made for a purchase waits on the day it arrived (`arrivalWait`). */
-export type ArrivalWait = 'ask' | 'stale';
+export type ArrivalWait = 'ask' | 'stale' | 'lookup';
 
 /**
  * Whether a draft dated by the rule for a purchase waits on the day it arrived: `ask` while the owner is still asked (it
- * is drafted on the day the rule gives for the day it was stored), `stale` when it arrived late and the draft's day
- * isn't the one the rule gives now (a draft made before this rule, or before its month was closed). Null when it books
- * as drafted. New words or lines leave the rule's day in charge; a day the owner or the assistant picked is theirs.
+ * is drafted on the rule's `draftDay`), `lookup` while Finance still looks up in the mailbox when its mail came in,
+ * `stale` when the draft's day isn't the one the rule gives now (a draft made before this rule, before its month was
+ * closed, or before the day was known). Null when it books as drafted. New words or lines leave the rule's day in
+ * charge; a day the owner or the assistant picked is theirs.
  */
 export function arrivalWait(draft: RuleDating, day: BookingDay): ArrivalWait | null {
   if (day === null || !ruleDated(draft)) return null;
-  if (day.kind === 'ask') return draft.entryDate === day.draftDay ? 'ask' : 'stale';
+  if (day.kind === 'ask') {
+    if (day.arrival.kind === 'looking_up') return 'lookup';
+    return draft.entryDate === day.draftDay ? 'ask' : 'stale';
+  }
   return day.arrival?.kind !== 'on_time' && day.arrival !== null && draft.entryDate !== day.day
     ? 'stale'
     : null;
@@ -252,7 +331,9 @@ export function booksIn(day: BookingDay, from: FinanceDate, to: FinanceDate): bo
  * `finance.dossierArrival`: the day a purchase document arrived as Whombat knows it, and the day it is (or would be)
  * booked on. `ask` when only the day it was stored says when it came in, after its invoice's period ended, and when
  * the rule's draft waits on a day already known (made before this rule, or before its month was closed): the answer
- * dates the draft again. Once booked nothing asks: a day nobody gave stays unknown.
+ * dates the draft again. `looking_up` while Finance still looks up in the mailbox when its mail came in. Once booked
+ * nothing asks: a day nobody gave stays unknown. An app below the lookup minor reads `looking_up` as `unknown` and is
+ * offered the day Whombat stored it, as before.
  */
 export async function dossierArrivalOf(
   db: Reader,
@@ -264,6 +345,7 @@ export async function dossierArrivalOf(
     fields: { issueDate?: string | null };
   },
   timeZone: string,
+  protocolMinor?: number,
 ): Promise<FinanceDossierArrival> {
   const issueDate = dossier.fields.issueDate ?? null;
   const none: FinanceDossierArrival = {
@@ -320,15 +402,25 @@ export async function dossierArrivalOf(
   const stale =
     arrival?.kind === 'late' &&
     proposals.some((p) => p.status === 'draft' && arrivalWait(p, day) === 'stale');
-  const known = arrival !== null && arrival.kind !== 'ask' ? arrival.day : null;
+  const known = arrival?.kind === 'on_time' || arrival?.kind === 'late' ? arrival.day : null;
+  const unsure = arrival?.kind === 'ask' || arrival?.kind === 'looking_up';
+  const lookup = readsFinanceArrivalLookup(protocolMinor);
   const state: FinanceDossierArrival['state'] =
-    arrival === null || (posted && arrival.kind === 'ask') ? 'unknown' : stale ? 'ask' : arrival.kind;
+    arrival === null || (posted && unsure)
+      ? 'unknown'
+      : stale
+        ? 'ask'
+        : arrival.kind === 'looking_up' && !lookup
+          ? 'unknown'
+          : arrival.kind;
+  // An app from before is offered the day Whombat first had it when nothing says more, as it always was.
+  const offered = arrival?.kind === 'ask' ? (arrival.suggested ?? (lookup ? null : arrival.latest)) : known;
   return {
     dossierId: dossier.id,
     applies: true,
     state,
     arrivedOn: state === 'late' || state === 'on_time' ? known : null,
-    suggested: state !== 'ask' ? null : arrival?.kind === 'ask' ? arrival.suggested : known,
+    suggested: state === 'ask' ? offered : null,
     byOwner: dossier.arrivedOn !== null,
     periodEnd: periodEndOn(issueDate, rules.cadenceOn),
     bookingDay: posted?.postedOn ?? drafted?.entryDate ?? (day?.kind === 'day' ? day.day : null),

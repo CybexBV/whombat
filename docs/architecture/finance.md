@@ -908,6 +908,16 @@ It never sends, marks, moves or labels anything.
   source as it is now.
 - Removing a source drops its message records. The documents and their source rows stay, so reading the folder again
   later stores nothing twice.
+- **The day stored mail came in** (`mail/received-days.ts`). The intake keeps each message's own date with the
+  documents it stores (`source_ref.receivedAt`); mail stored before it did has none. A round at the start and with
+  Finance's hourly rounds, on each box with Finance on, takes up to 1,000 such source rows a box whose mail source is
+  still there and on, on an active connection with mail (`mailDayToLookUp`; any other is left as it is), asks the
+  mailbox for each message's header (`folderMessage`) signed by Finance's mail signer, and stores the dates 25 messages
+  a command (`finance_mail_dated`, event `finance.mail_dated` with counts only). Copies under one Message-ID take one
+  day, from a copy that has one already without asking. A message that went, left its folder or has no date is marked
+  `receivedAtMissing` and isn't asked again. The mailbox is waited for as the intake does; a rate limit, a sign-in that
+  went or three failures in a row end the round for that mailbox, and the next round goes on. The same command dates
+  Whombat's own drafts of those documents again, as the owner's answer does (`draftFollowsArrival`).
 
 Looks ahead leaves out mail Finance takes when it sweeps the inbox, before any triage list, matter or check is made
 (`mail/exclusion.ts`). Mail in a Finance source's own label or folder is left out whole. With the inbox or all
@@ -2411,7 +2421,8 @@ order:
   checks passed, a `new` bank line on or after the first day in an open month with no draft and nothing to link it to;
 - `look`: other questions, a dossier with failing checks, a problem or an error, a ready dossier without a draft, a
   draft with problems, a refusal or any live `look` reason, a purchase's draft that waits on the day its document
-  arrived (from minor 72 with `waitsOn: 'arrival'`, `vat-filing/late.ts`'s `arrivalWaits`), a `new` bank line before
+  arrived (from minor 72 with `waitsOn: 'arrival'`, `vat-filing/late.ts`'s `arrivalWaits`; from minor 94
+  `waitsOn: 'arrival_lookup'` while Finance still looks up a mail's own date), a `new` bank line before
   the business's first day or in a closed month, a bank line that a document fits, a difference (dated at its period's
   end), and (from `FINANCE_DEADLINES_MINOR`) unpaid sales invoices past their payment term (`kind: 'overdue_invoice'`,
   dated at due date, keyed by their dossier or else a digest of the business and the full item reference,
@@ -2900,7 +2911,14 @@ pages, read on the day core's `VAT_FILING_FACTS_READ_ON` names.
   the owner (`finance.dossierArrival`'s `ask`, the stored day filled in) and is drafted on the day the rule gives for
   that day (`bookingDayOf`'s `draftDay`). That draft waits (`arrivalWait`): from minor 72 To do holds it in `look`
   with `waitsOn: 'arrival'` (“Say when it arrived”, opening the document) and approval refuses it (`not_ready`,
-  `arrival`) until the owner answers, which drafts it again; below minor 72 it books on that day. A draft the rule made
+  `arrival`) until the owner answers, which drafts it again; below minor 72 it books on that day. A mail stored without
+  its own date waits for the mailbox's (“Mail intake”, the day stored mail came in): until the round asked, its page
+  says Finance is still looking it up and asks nothing (`looking_up` from minor 94, `unknown` below), its draft is on its
+  invoice date and waits (`lookup`): To do says so with `waitsOn: 'arrival_lookup'` from minor 94 (held in `look`
+  below) and approval refuses it at any minor (`not_ready`, `arrival_lookup`). When the mailbox couldn't say, it asks
+  as an upload does, but with no day filled in (an app below minor 94 is offered the stored day, as before) and drafted
+  on its invoice date: a later day, which moves its VAT to a later return, comes only from the mailbox's date, an
+  upload's stored day or the owner. A draft the rule made
   on a day the rule no longer gives (made before this rule, or before its month was closed) is refused at any minor
   (`arrival_day`), and its page asks the day (`ask`, filled in with the day known) until the owner says it, which dates
   the draft again, or dates it themselves. New words or lines leave the rule's day in charge (`rule_day`, `ruleDated`);
@@ -3484,8 +3502,10 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   rejection or a reversal, or an invoice in another currency than the books'). From minor 72 a purchase invoice or
   credit note that came in after its VAT period says when it arrived and the day it is booked on (its invoice date
   when it came in the next fiscal year), with *Change* while it isn't booked; when only the day it was stored says so,
-  it asks the day first (`DossierArrival.tsx`, mounted afresh per document), and To do's line for its draft says
-  “Say when it arrived” and opens the page. *Same as another…*, under ⋯, lists the business's
+  it asks the day first (`DossierArrival.tsx`, mounted afresh per document; empty, with a line saying so, when nothing
+  says the day), and To do's line for its draft says “Say when it arrived” and opens the page. From minor 94, while
+  Finance still looks up when a mail came in, the page says so and asks nothing, and To do's line says it. Either way
+  the draft's *Approve and book* isn't offered while approval would refuse it (`refuses`). *Same as another…*, under ⋯, lists the business's
   documents (every business's while it waits in staging), searched on the box and read a page at a time. While its copy
   question is open the page says what it shares with the other document, as To do does, with a link to that one;
   *Not a duplicate* under ⋯ shows only where the box takes it (not for one kind with one number). For such an

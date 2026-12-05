@@ -91,10 +91,12 @@ import {
   type TodoPairs,
   toPairDossier,
 } from './todo-pairs';
-import { arrivalWaits } from './vat-filing/late';
+import type { ArrivalWait } from './vat-filing/arrival';
+import { arrivalRefuses, arrivalWaits } from './vat-filing/late';
 import { hasPostedPurchaseDocument } from './vat-schemes';
 import {
   readsFinanceAnswers,
+  readsFinanceArrivalLookup,
   readsFinanceDeadlines,
   readsFinanceForms,
   readsFinanceGuards,
@@ -696,19 +698,30 @@ export async function financeTodo(
             ownTransfers,
           })
         : undefined;
+    // A purchase's draft that waits on the day its document arrived is held, as approval holds it: one dated on a day
+    // the rule no longer gives, or whose mail's own date is still looked up, always; one still asked only for an app
+    // that can ask it (`ledger/approve.ts`).
+    const waits =
+      gathered.draftRows.length > 0
+        ? await arrivalWaits(snapshot, gathered.draftRows)
+        : new Map<string, ArrivalWait>();
     const drafts =
       gathered.draftRows.length > 0
-        ? await withProblems(snapshot, gathered.draftRows, protocolMinor, { lookSnapshot: lookSnap })
+        ? await withProblems(snapshot, gathered.draftRows, protocolMinor, {
+            lookSnapshot: lookSnap,
+            arrivalWaits: waits,
+          })
         : [];
-
-    // A purchase's draft that waits on the day its document arrived is held, as approval holds it: one dated on a day
-    // the rule no longer gives always, one still asked only for an app that can ask it (`ledger/approve.ts`).
-    const vatFiled = readsFinanceVatFiled(protocolMinor);
-    const waits =
-      gathered.draftRows.length > 0 ? await arrivalWaits(snapshot, gathered.draftRows) : new Map();
-    const waitsOnArrival = new Set(
-      [...waits].flatMap(([id, wait]) => (wait === 'stale' || vatFiled ? [id] : [])),
+    const held = new Set(
+      [...waits].flatMap(([id, wait]) => (arrivalRefuses(wait, protocolMinor) ? [id] : [])),
     );
+    // What To do says it waits on: the day asked on its page, or the mailbox's answer for an app that reads that.
+    const waitsOn = new Map<string, 'arrival' | 'arrival_lookup'>();
+    for (const id of held) {
+      if (waits.get(id) !== 'lookup') {
+        if (readsFinanceVatFiled(protocolMinor)) waitsOn.set(id, 'arrival');
+      } else if (readsFinanceArrivalLookup(protocolMinor)) waitsOn.set(id, 'arrival_lookup');
+    }
 
     // Placement always uses live `look` reasons and refusals even when an older app omits those fields on the wire.
     const draftFacts: TodoDraftFacts[] = drafts.map((d, idx) => {
@@ -719,7 +732,7 @@ export async function financeTodo(
         ...d,
         origin: row.origin,
         lookReasons: look.reasons,
-        refuses: look.refuses || waitsOnArrival.has(d.id),
+        refuses: look.refuses || held.has(d.id),
       };
     });
 
@@ -824,7 +837,7 @@ export async function financeTodo(
         lookSnap,
         protocolMinor,
         guards,
-        waitsOnArrival: vatFiled ? waitsOnArrival : new Set(),
+        waitsOn,
         deadlinesOn,
         overdueByKey,
         deadlineByKey,
@@ -875,8 +888,8 @@ async function fill(
     lookSnap: Awaited<ReturnType<typeof loadLookSnapshot>> | undefined;
     protocolMinor: number | undefined;
     guards: boolean;
-    /** Drafts whose line asks the owner when their document arrived (from the VAT return minor). */
-    waitsOnArrival: ReadonlySet<string>;
+    /** What a held draft waits on, by proposal id, as the app reads it. */
+    waitsOn: ReadonlyMap<string, 'arrival' | 'arrival_lookup'>;
     deadlinesOn: boolean;
     overdueByKey: ReadonlyMap<string, FinanceOverdueInvoice>;
     deadlineByKey: ReadonlyMap<string, FinanceDeadlineReminder>;
@@ -1089,8 +1102,8 @@ async function fill(
           : null,
       duplicateOf: summary(duplicateOf(place)),
       related: related && (related.dossier || related.bankLine) ? related : null,
-      ...(place.proposalId !== null && ctx.waitsOnArrival.has(place.proposalId)
-        ? { waitsOn: 'arrival' as const }
+      ...(place.proposalId !== null && ctx.waitsOn.has(place.proposalId)
+        ? { waitsOn: ctx.waitsOn.get(place.proposalId) }
         : {}),
       ...(guards
         ? {

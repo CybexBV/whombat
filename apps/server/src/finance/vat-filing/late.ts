@@ -13,6 +13,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import { burrows, financeAdministrations, financeDossiers } from '../../db/schema/index';
 import { type RuleDating, ruleDated } from '../booking/drafts';
+import { readsFinanceVatFiled } from '../views';
 import {
   type ArrivalWait,
   arrivalFacts,
@@ -138,4 +139,13 @@ export async function arrivalWaits(
     if (wait) out.set(d.id, wait);
   }
   return out;
+}
+
+/**
+ * Whether approval refuses a draft that waits this way, from an app at `protocolMinor`: one on a day the rule no longer
+ * gives, and one whose mail's own date is still looked up, from any app; one still asked only from an app that can ask
+ * it (an older one books it on the day the rule gives meanwhile).
+ */
+export function arrivalRefuses(wait: ArrivalWait | undefined, protocolMinor: number | undefined): boolean {
+  return wait === 'stale' || wait === 'lookup' || (wait === 'ask' && readsFinanceVatFiled(protocolMinor));
 }

@@ -117,7 +117,7 @@ export interface LateDocumentRow {
   counterpartyName: string | null;
   invoiceNumber: string | null;
   issueDate: string;
-  /** The day it arrived, or while the owner is still asked, the day Whombat stored it. */
+  /** The day it arrived, or while the owner is still asked, the day Whombat stored it (an upload's first). */
   arrivedOn: string;
   /** Whether the owner is still asked which day it arrived. */
   asked: boolean;
@@ -175,11 +175,14 @@ export async function lateDocuments(
     const issueDate = r.fields.issueDate;
     if (!issueDate) return [];
     const day = bookingDayOf({ kind: r.kind, issueDate }, facts.get(r.id), dating.rules);
-    if (day === null || day.arrival === null || day.arrival.kind === 'on_time') return [];
+    // Until the mailbox says when its mail came in, it isn't known to be late.
+    if (day === null || day.arrival === null) return [];
+    const arrival = day.arrival;
+    if (arrival.kind === 'on_time' || arrival.kind === 'looking_up') return [];
     dayOf.set(r.id, day);
-    const asked = day.arrival.kind === 'ask';
+    const asked = arrival.kind === 'ask';
     if (asked && r.status === 'booked') return [];
-    const arrivedOn = day.arrival.kind === 'ask' ? day.arrival.suggested : day.arrival.day;
+    const arrivedOn = arrival.kind === 'ask' ? (arrival.suggested ?? arrival.latest) : arrival.day;
     if (range.arrived && (arrivedOn < range.arrived.from || arrivedOn > range.arrived.to)) return [];
     return [
       {

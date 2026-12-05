@@ -113,6 +113,8 @@ export const NL_FINANCE = {
   'fin.err.not_built': 'Dit deel van Financiën staat nog niet op deze Whombat. Het komt met een update.',
   'fin.err.arrival':
     'Zeg eerst op de pagina van deze factuur wanneer hij bij je binnenkwam: de btw hoort in de aangifte van die dag.',
+  'fin.err.arrival_lookup':
+    'Financiën zoekt in je mailbox nog op wanneer deze factuur bij je binnenkwam. Probeer het over een paar minuten opnieuw.',
   'fin.err.arrival_day':
     'Deze factuur hoort in de btw-aangifte van de dag waarop hij binnenkwam, en de boeking heeft een andere dag. Zeg op de pagina wanneer hij binnenkwam, of pas zelf de datum van de boeking aan.',
   'fin.err.vat_settlement_codes':
@@ -1128,6 +1130,7 @@ export const NL_FINANCE = {
   'fin.todo.noDraft.aiUnconfirmed': 'Controleer en bevestig wat AI heeft gelezen voordat je boekt.',
   'fin.todo.noDraft.drafting': 'Wacht op het boekingsconcept.',
   'fin.todo.arrival': 'Zeg wanneer hij binnenkwam: de btw hoort in de aangifte van die dag.',
+  'fin.todo.arrivalLookup': 'Financiën zoekt in je mailbox nog op wanneer hij binnenkwam.',
   'fin.todo.unread': 'Whombat kon het niet lezen. Open het om het in te vullen.',
   'fin.todo.differs': '{period} wijkt af van die van je accountant',
   'fin.todo.diffLine': '{what}: {difference}',

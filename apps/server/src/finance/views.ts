@@ -29,6 +29,7 @@ import {
   FINANCE_ADDRESS_MATCH_MINOR,
   FINANCE_AI_READING_MINOR,
   FINANCE_ANSWERS_MINOR,
+  FINANCE_ARRIVAL_LOOKUP_MINOR,
   FINANCE_COST_ANSWERS_MINOR,
   FINANCE_DEADLINES_MINOR,
   FINANCE_ECB_RATES_MINOR,
@@ -142,6 +143,13 @@ export const readsFinanceNoDraftReason = (minor: number | undefined): boolean =>
 /** Whether the caller reads To do's payment pairs (`pair`, `paidFrom`) and may book one (`finance.bookPair`). */
 export const readsFinancePaymentPairs = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_PAYMENT_PAIRS_MINOR;
+
+/**
+ * Whether the caller reads a purchase whose mail's own date Finance still looks up (`looking_up`, To do's
+ * `arrival_lookup`) and an arrival question with no day filled in.
+ */
+export const readsFinanceArrivalLookup = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_ARRIVAL_LOOKUP_MINOR;
 
 const RELEASE_B_LOOK_REASONS: ReadonlySet<DraftLookReasonCode> = new Set([
   'vat_unconfirmed',
