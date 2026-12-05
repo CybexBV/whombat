@@ -125,7 +125,11 @@ export type UpdatesChannelOutput = z.infer<typeof UpdatesChannelOutput>;
  * the same when the device is removed.
  */
 export const PushTokenSetInput = z.strictObject({ token: NativePushToken });
-export const PushTokenSetOutput = z.object({ registered: z.boolean() });
+export const PushTokenSetOutput = z.object({
+  registered: z.boolean(),
+  /** The box's Control device id when known, so direct browsers can match Web Push `from` codes without a Link session. */
+  device: z.string().min(1).max(64).optional(),
+});
 export type PushTokenSetOutput = z.infer<typeof PushTokenSetOutput>;
 export const PushTokenClearInput = z.strictObject({});
 
