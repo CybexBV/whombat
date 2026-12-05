@@ -125,6 +125,15 @@ export function holdBackupKey(device: string, input: BackupKeyInput): void {
   held.set(device, input);
 }
 
+/** Moves a held sign-in key when a local direct device key reconciles to control's device id. */
+export function moveHeldBackupKey(fromDevice: string, toDevice: string): void {
+  if (fromDevice === toDevice) return;
+  const input = held.get(fromDevice);
+  if (!input) return;
+  held.delete(fromDevice);
+  held.set(toDevice, input);
+}
+
 /** Hands the Whombat the key a sign-in held for it, once; quiet when there is none or it is refused. */
 export async function deliverBackupKey(
   session: ApplianceSession,

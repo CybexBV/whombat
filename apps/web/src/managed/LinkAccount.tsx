@@ -58,6 +58,7 @@ import { Icon } from '../components/Icon';
 import { Input } from '../components/Input';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { StatusDot } from '../components/StatusDot';
+import { WhyMultipleWhombats } from '../features/unified/PurposePicker';
 import { ADD_TEXT, BOX_SETUP_TEXT, OWN_NAME_TEXT, WHOMBAT_LINK_TEXT as T } from '../i18n/clientWords';
 import { currentLocale } from '../i18n/provider';
 import styles from './managed.module.css';
@@ -428,6 +429,7 @@ export function LinkCodeScreen(props: LinkCodeScreenProps) {
           </Button>
         </div>
       </form>
+      <WhyMultipleWhombats />
     </AuthLayout>
   );
 }

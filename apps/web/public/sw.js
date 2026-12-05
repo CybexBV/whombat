@@ -53,9 +53,10 @@ function linesFor(language) {
 /** Control's text when the appliance sent no preview (control `GENERIC_ALERT`). */
 const CONTROL_GENERIC = { title: 'Whombat', body: 'Whombat needs you' };
 
-/** Where the worker keeps the page's language between starts. */
+/** Where the worker keeps the page's language and Whombat labels between starts. */
 const LOCALE_CACHE = 'whombat-sw-locale';
 const LOCALE_ENTRY = '/__whombat-locale';
+const WHOMBATS_ENTRY = '/__whombat-whombats';
 
 function cleanLanguage(value) {
   if (typeof value !== 'string') return null;
@@ -73,6 +74,53 @@ function scriptLanguage() {
 }
 
 let knownLanguage = null;
+let knownWhombats = null;
+
+const MAX_WHOMBAT_LABELS = 64;
+const MAX_WHOMBAT_LABEL_LEN = 120;
+const FROM_CODE_RE = /^[A-Za-z0-9_-]{16,43}$/;
+
+function cleanWhombats(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return {};
+  const out = {};
+  let count = 0;
+  for (const [key, label] of Object.entries(value)) {
+    if (count >= MAX_WHOMBAT_LABELS) break;
+    if (!FROM_CODE_RE.test(key) || typeof label !== 'string') continue;
+    const trimmed = label.trim().slice(0, MAX_WHOMBAT_LABEL_LEN);
+    if (!trimmed) continue;
+    out[key] = trimmed;
+    count++;
+  }
+  return out;
+}
+
+async function storedWhombats() {
+  if (knownWhombats) return knownWhombats;
+  try {
+    if (typeof caches === 'undefined') return {};
+    const cache = await caches.open(LOCALE_CACHE);
+    const hit = await cache.match(WHOMBATS_ENTRY);
+    if (!hit) return {};
+    knownWhombats = cleanWhombats(await hit.json());
+    return knownWhombats;
+  } catch {
+    return {};
+  }
+}
+
+async function rememberWhombats(names) {
+  knownWhombats = cleanWhombats(names);
+  try {
+    if (typeof caches === 'undefined') return;
+    const cache = await caches.open(LOCALE_CACHE);
+    await cache.put(WHOMBATS_ENTRY, new Response(JSON.stringify(knownWhombats)));
+  } catch {
+    // Non-fatal: notifications still route via `from`.
+  }
+}
 
 async function storedLanguage() {
   try {
@@ -127,11 +175,24 @@ async function showManaged(payload) {
   }
   const kind = Object.hasOwn(GENERIC_TEXT, payload.kind) ? payload.kind : 'generic';
   const text = managedText(payload, kind, await currentLanguage());
-  await self.registration.showNotification(text.title, {
+  const from =
+    typeof payload.from === 'string' && /^[A-Za-z0-9_-]{16,43}$/.test(payload.from) ? payload.from : null;
+  let title = text.title;
+  const rawTitle = typeof payload.title === 'string' ? payload.title : '';
+  const rawBody = typeof payload.body === 'string' ? payload.body : '';
+  if (from && !withoutPreview(payload, rawTitle, rawBody)) {
+    const names = await storedWhombats();
+    const boxName = typeof names[from] === 'string' ? names[from].trim() : '';
+    if (boxName && !title.startsWith(`${boxName} · `)) {
+      title = `${boxName} · ${title}`;
+    }
+  }
+  const query = `push=${encodeURIComponent(kind)}&ref=${encodeURIComponent(payload.ref)}${from ? `&from=${encodeURIComponent(from)}` : ''}`;
+  await self.registration.showNotification(title, {
     body: text.body,
     tag,
     renotify: false,
-    data: { path: `/?push=${encodeURIComponent(kind)}&ref=${encodeURIComponent(payload.ref)}` },
+    data: { path: `/?${query}` },
     icon: '/icon-192.png',
     badge: '/badge-96.png',
   });
@@ -187,11 +248,17 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('message', (event) => {
   const data = event.data;
-  if (data?.type !== 'locale') return;
-  const language = cleanLanguage(data.lang);
-  if (!language) return;
-  const done = rememberLanguage(language);
-  if (typeof event.waitUntil === 'function') event.waitUntil(done);
+  if (data?.type === 'locale') {
+    const language = cleanLanguage(data.lang);
+    if (!language) return;
+    const done = rememberLanguage(language);
+    if (typeof event.waitUntil === 'function') event.waitUntil(done);
+    return;
+  }
+  if (data?.type === 'whombats' && data.names && typeof data.names === 'object') {
+    const done = rememberWhombats(data.names);
+    if (typeof event.waitUntil === 'function') event.waitUntil(done);
+  }
 });
 
 self.addEventListener('notificationclick', (event) => {

@@ -75,6 +75,7 @@ import {
   SESSION_PROTOCOL,
   SOFTWARE_PAGE_MINOR,
   T3_REVIEW_MORE_ROUNDS_MINOR,
+  UNIFIED_APP_MINOR,
   VERSION_REFUSAL_COPY,
   VIEWING_MINOR,
   WINDOWS_MINOR,
@@ -142,7 +143,8 @@ describe('session codec', () => {
 
 describe('version negotiation', () => {
   it('speaks one major: the box’s, at the lower minor, or nothing (CT-1260, CT-1432, CT-1540, report trackers)', () => {
-    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: SCREENS_IN_APP_MINOR });
+    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: UNIFIED_APP_MINOR });
+    expect(UNIFIED_APP_MINOR).toBe(88);
     expect(SCREENS_IN_APP_MINOR).toBe(87);
     // 76 to 85 were Whombat House's, retired with it.
     expect(FINANCE_PAYMENT_PAIRS_MINOR).toBe(86);

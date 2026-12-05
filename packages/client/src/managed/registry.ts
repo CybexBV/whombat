@@ -15,6 +15,7 @@
  * next write that works merges the changes into storage. Nothing unsaved pretends to be stored: a reload reads storage.
  */
 
+import type { BurrowAccent, BurrowPurpose } from '@whombat/core';
 import type { DirectAddresses } from '@whombat/protocol/session';
 import type { PinSource } from './pin';
 
@@ -44,6 +45,10 @@ export interface KnownAppliance {
    * box's status: the phone tries it first. Kept apart from `direct`, which each `welcome` replaces.
    */
   ownAddress?: string | null;
+  /** The Whombat's chosen purpose (home, homelab, helpdesk, software, finance, general), remembered for instant rail badges. */
+  purpose?: BurrowPurpose | null;
+  /** Accent colour for this Whombat in the rail and unified inbox/chat pills. */
+  accent?: BurrowAccent | null;
 }
 
 /** A write that would change a pinned identity (AP-63): refused, nothing is stored. */

@@ -272,7 +272,7 @@ export class GuideService {
         if (any) return null;
         // Named here, so not again when the scan finishes; told already (or put away): the welcome without them.
         const told = found.finds.length > 0 && (await claimFoundTold(ctx.tx, burrowId, now));
-        return welcomeSteps(told ? found : { ...found, finds: [] });
+        return welcomeSteps(told ? found : { ...found, finds: [] }, ctx.burrow.purpose);
       },
       // The DM's unread badge says it; a push right after signing up would be noise.
       { notify: false },

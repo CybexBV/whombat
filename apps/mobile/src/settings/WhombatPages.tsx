@@ -29,6 +29,7 @@ import { DeskUnlockCard } from '../managed/DeskUnlockCard';
 import { DevicesScreen } from '../managed/DevicesScreen';
 import { HardwareSection } from '../managed/HardwareSection';
 import { HostStatusView } from '../managed/HostStatus';
+import { MobilePurposeSection } from '../managed/MobileUnifiedHost';
 import { NetworkSection } from '../managed/NetworkSection';
 import { RemoteHelpSection } from '../managed/RemoteHelpSection';
 import { TailscaleSection } from '../managed/TailscaleSection';
@@ -224,7 +225,16 @@ export function SettingsHelpScreen() {
   useDemoStates();
   const managed = useManaged();
   return (
-    <SettingsPage title={usePageWords().help.title}>{managed ? <ManagedHelp /> : <DemoHelp />}</SettingsPage>
+    <SettingsPage title={usePageWords().help.title}>
+      {managed ? (
+        <>
+          <MobilePurposeSection />
+          <ManagedHelp />
+        </>
+      ) : (
+        <DemoHelp />
+      )}
+    </SettingsPage>
   );
 }
 

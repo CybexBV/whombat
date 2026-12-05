@@ -651,6 +651,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Projects switch (docs/decisions/projects.md): burrows.projects (boolean, not null, default false), whether Whombat may run projects through T3 Code, and projects.ask (jsonb, nullable), the one step that waits for the person's Go ahead. The release before it reads and writes past them, and its burrow inserts take the default (off). Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0107_burrow_purpose": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat purpose and identity accent (docs/decisions/unified-app.md): two nullable text columns on burrows (purpose, accent). Older releases read and write past them, leaving them null, and this release falls back to general/slate when null. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

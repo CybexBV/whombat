@@ -11,6 +11,7 @@
  * The finds' buttons are links: a guide card locks at its first answer, and every find must stay one tap away.
  */
 import {
+  type BurrowPurpose,
   type CatalogEntry,
   catalogEntry,
   connectAskHref,
@@ -262,8 +263,14 @@ export const mailStep: Step = (f, id) => {
   };
 };
 
+const PURPOSE_WELCOME_KEY: Partial<Record<BurrowPurpose, ServerMessageKey>> = {
+  helpdesk: 'guides.welcomePurpose.helpdesk',
+  software: 'guides.welcomePurpose.software',
+  finance: 'guides.welcomePurpose.finance',
+};
+
 /** The welcome: the finds (or what it can do), then mail, which `postSteps` puts in the first one's thread. */
-export function welcomeSteps(found: FoundNow): Step[] {
+export function welcomeSteps(found: FoundNow, purpose?: BurrowPurpose | null): Step[] {
   const { finds } = found;
   if (finds.length > 0)
     return [
@@ -280,17 +287,20 @@ export function welcomeSteps(found: FoundNow): Step[] {
         )(f, id),
       mailStep,
     ];
+  const purposeKey = purpose ? PURPOSE_WELCOME_KEY[purpose] : undefined;
   const hello: Step = (f, id) => ({
     id,
-    text: isEnglish(f.locale)
-      ? found.looking
-        ? copy.welcomeLookingText(f.personName, f.agentName)
-        : copy.welcomeQuietText(f.personName, f.agentName)
-      : tServer(f.locale, found.looking ? 'guides.welcomeLooking' : 'guides.welcomeQuiet', {
-          person: f.personName,
-          agent: f.agentName,
-          canDo: tServer(f.locale, 'guides.canDo'),
-        }),
+    text: purposeKey
+      ? tServer(f.locale, purposeKey, { person: f.personName, agent: f.agentName })
+      : isEnglish(f.locale)
+        ? found.looking
+          ? copy.welcomeLookingText(f.personName, f.agentName)
+          : copy.welcomeQuietText(f.personName, f.agentName)
+        : tServer(f.locale, found.looking ? 'guides.welcomeLooking' : 'guides.welcomeQuiet', {
+            person: f.personName,
+            agent: f.agentName,
+            canDo: tServer(f.locale, 'guides.canDo'),
+          }),
     card: null,
   });
   return [hello, mailStep];

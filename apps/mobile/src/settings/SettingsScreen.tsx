@@ -284,6 +284,7 @@ export function SettingsScreen() {
           whombats={managed.whombats}
           waiting={elsewhere.of}
           onAll={() => managed.switchAppliance()}
+          {...(managed.openUnified && { onUnified: () => managed.openUnified?.() })}
           onClose={() => setSwitching(false)}
         />
       ) : null}

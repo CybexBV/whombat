@@ -31,6 +31,8 @@ import {
   type PasskeysList,
   sessionOps,
 } from '@whombat/client/session';
+import { unifiedWords } from '@whombat/client/unified';
+import { HOSTED_APP_RP_ID, protocolAtLeast, UNIFIED_APP_MINOR } from '@whombat/protocol/session';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, View } from 'react-native';
 import { useIsOwner } from '../data/role';
@@ -112,6 +114,7 @@ export function usePhonePersonalSetup(input: {
         endpoint,
         name: phoneLabel(rawLocale),
         armBackups,
+        rpId: HOSTED_APP_RP_ID,
         list: PERSONAL_LIST.get(),
         way,
         onPrompt: (step) => setPrompt(promptText(step, rawLocale)),
@@ -239,6 +242,7 @@ function useLinkEverywhere(input: {
         platform: PASSKEYS,
         endpoint,
         name: phoneLabel(rawLocale),
+        rpId: HOSTED_APP_RP_ID,
         list: PERSONAL_LIST.get(),
         onPrompt: (step) => setPrompt(promptText(step, rawLocale)),
       });
@@ -292,9 +296,13 @@ export function YourPasskeyRows({
   const W = personalPasskeyWords(rawLocale);
   const P = yourPasskeyText(rawLocale);
   const C = passkeyCopy(rawLocale);
+  const signInWords = unifiedWords(rawLocale).signIn;
   const [note, setNote] = useState<string | null>(null);
   const me = accountOf(connection);
   const mine = myPersonalPasskeys(list, me);
+  const protocol = connection.status === 'open' ? connection.info.protocol : undefined;
+  const supportsHostedRp = protocolAtLeast(protocol, UNIFIED_APP_MINOR);
+  const hasHostedPasskey = mine.some((p) => p.rpId === HOSTED_APP_RP_ID);
   const setup = usePhonePersonalSetup({
     session,
     appliance: appliancePeerId,
@@ -333,31 +341,60 @@ export function YourPasskeyRows({
       },
     ]);
   if (!list) return null;
+  const make = setup.way === 'make';
+  const setupRow =
+    PASSKEYS && supportsHostedRp && !hasHostedPasskey ? (
+      <Row
+        first={first && mine.length === 0}
+        dot="mut"
+        dotLabel={mine.length > 0 ? W.settings.setUp : W.settings.none}
+        title={mine.length > 0 ? W.settings.setUp : W.settings.none}
+        body={make ? W.here.noneText : W.settings.noneMeta}
+      >
+        <RowNote text={setup.problem ?? setup.prompt ?? note} />
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, paddingTop: 6 }}>
+          <Button
+            label={make ? W.here.make : W.settings.setUp}
+            variant={make ? 'primary' : 'secondary'}
+            busy={setup.busy}
+            onPress={() => void setup.run()}
+          />
+          {make ? (
+            <Button label={W.setup.again} variant="quiet" disabled={setup.busy} onPress={setup.again} />
+          ) : null}
+        </View>
+      </Row>
+    ) : null;
   if (mine.length > 0)
     return (
       <>
-        {mine.map((p, i) => (
-          <Row
-            key={p.id}
-            first={first && i === 0}
-            dot="ok"
-            dotLabel={W.settings.title}
-            title={W.settings.title}
-            meta={`${W.settings.meta} · ${passkeyMeta(p, ago, rawLocale)}`}
-            action={
-              <Button
-                label={C.remove}
-                variant="secondary"
-                accessibilityHint={mobileTranslator(rawLocale).t('managed2.removesHint', {
-                  name: W.settings.title,
-                })}
-                onPress={() => remove(p.id)}
-              />
-            }
-          >
-            <RowNote text={note} />
-          </Row>
-        ))}
+        {mine.map((p, i) => {
+          const isEarlier = Boolean(supportsHostedRp && p.rpId && p.rpId !== HOSTED_APP_RP_ID);
+          const title = isEarlier ? signInWords.earlierPasskey : W.settings.title;
+          return (
+            <Row
+              key={p.id}
+              first={first && i === 0}
+              dot="ok"
+              dotLabel={title}
+              title={title}
+              meta={`${W.settings.meta} · ${passkeyMeta(p, ago, rawLocale)}`}
+              action={
+                <Button
+                  label={C.remove}
+                  variant="secondary"
+                  accessibilityHint={mobileTranslator(rawLocale).t('managed2.removesHint', {
+                    name: title,
+                  })}
+                  onPress={() => remove(p.id)}
+                />
+              }
+            >
+              <RowNote text={note} />
+            </Row>
+          );
+        })}
+        {setupRow}
         {everywhere.missing.length > 0 ? (
           <Row
             first={false}
@@ -382,7 +419,6 @@ export function YourPasskeyRows({
       </>
     );
   if (!PASSKEYS) return null;
-  const make = setup.way === 'make';
   return (
     <Row
       first={first}

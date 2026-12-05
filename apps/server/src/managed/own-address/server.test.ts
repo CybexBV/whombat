@@ -578,11 +578,15 @@ describe('the WebSocket on the own address', () => {
     });
   });
 
-  it('opens for a native app (no Origin), and refuses the hosted app’s page and other pages', async () => {
+  it('opens for a native app (no Origin) and the configured hosted app, and refuses other pages', async () => {
     const native = await open(null);
     expect('ws' in native).toBe(true);
     if ('ws' in native) native.ws.close();
-    expect(await open('https://app.whombat.test')).toMatchObject({ closed: 4403 });
+    const hosted = await open('https://app.whombat.test');
+    expect('ws' in hosted).toBe(true);
+    if ('ws' in hosted) hosted.ws.close();
+    expect(await open('https://other-box.dev.whombat.app')).toMatchObject({ closed: 4403 });
+    expect(await open('https://evil.example')).toMatchObject({ closed: 4403 });
     expect(await open(`https://${HOST}:8443`)).toMatchObject({ closed: 4403 });
   });
 

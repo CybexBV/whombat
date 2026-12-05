@@ -7,6 +7,7 @@
  */
 
 import { readFileSync } from 'node:fs';
+import { HOSTED_APP_ORIGIN } from '@whombat/protocol/session';
 import { z } from 'zod';
 import { recordRuntimeRelease } from '../automations/release-gate';
 import { startKeepPlaceRight } from '../backup-places/keep-right';
@@ -82,6 +83,26 @@ export interface ManagedBoot {
   endpoint: SessionEndpoint;
   admin: AdminSocket;
   close(): Promise<void>;
+}
+
+/** Allowed browser origins on the direct LAN/Tailscale listener: closed to hosted app on local-only boxes. */
+export function directAllowedOrigins(input: {
+  local: boolean;
+  linkKnown: boolean;
+  configuredAppOrigin: string | null;
+}): string[] {
+  if (input.local && !input.linkKnown) return [];
+  const origin = input.configuredAppOrigin ?? (input.linkKnown ? HOSTED_APP_ORIGIN : null);
+  return origin ? [origin] : [];
+}
+
+/** Allowed browser origins on the own-address door listener (only while Link is active/known). */
+export function ownAddressAllowedOrigins(input: {
+  linkKnown: boolean;
+  configuredAppOrigin: string | null;
+}): string[] {
+  if (!input.linkKnown) return [];
+  return [input.configuredAppOrigin ?? HOSTED_APP_ORIGIN];
 }
 
 export async function startManaged(
@@ -241,12 +262,18 @@ export async function startManaged(
       { dir: webDistDir(config) },
       'direct listener: no web build here, so no page for browsers',
     );
+  const configuredAppOrigin = config.WHOMBAT_APP_URL ? new URL(config.WHOMBAT_APP_URL).origin : null;
   const endpoint = new SessionEndpoint(runtime, responder, manager, {
-    // The own address's page (own-address.md): the box build, as on the local network. It serves while Link runs.
+    // The own address's page and door: accepts its own page and the hosted app (https://app.whombat.com) while Link runs.
     ...(runtime.ownAddress
       ? {
           ownAddress: {
             web: web ?? directWeb(webDistDir(config)),
+            origins: () =>
+              ownAddressAllowedOrigins({
+                linkKnown: runtime.link.known(),
+                configuredAppOrigin,
+              }),
             ...(config.WHOMBAT_MANAGER_ACME_SOCKET ? { acmeSocket: config.WHOMBAT_MANAGER_ACME_SOCKET } : {}),
           },
         }
@@ -256,17 +283,18 @@ export async function startManaged(
           direct: {
             ...direct,
             hostnames: () => [...direct.hostnames, ...tailscale.hostnames()],
-            // The hosted web app tries the box's Tailscale route first (DC-04): only on a box control registered, whose
-            // page that is. A box claimed on its own pages, or one that started with its own address only (A3,
-            // own-address.md), is opened by no page Cybex serves.
+            // The hosted web app tries the box's Tailscale route first on boxes with Whombat Link or control registration.
+            // Purely local boxes without Link stay closed to the hosted app.
             origins: () =>
-              local || !config.WHOMBAT_APP_URL || runtime.ownAddress?.sharedRouteOff
-                ? []
-                : [new URL(config.WHOMBAT_APP_URL).origin],
-            // Pages only over HTTPS (LNK-10, DC-19): a plain-HTTP visitor is told these.
+              directAllowedOrigins({
+                local,
+                linkKnown: runtime.link.known(),
+                configuredAppOrigin,
+              }),
+            // Pages only over HTTPS: a plain-HTTP visitor is told these.
             httpsAddresses: () => httpsAddresses(runtime),
             web,
-            // A council's builder sends its pictures here (council.md CNL-31).
+            // A council's builder sends its pictures here.
             posts: shotUploads(services),
             tls: (name) => tailscale.certificate(name),
           },

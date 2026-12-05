@@ -1,0 +1,708 @@
+import {
+  type ApplianceRegistry,
+  type ControlSession,
+  createRegistry,
+  deleteAccountErrorKey,
+  type GoneReason,
+  type KnownAppliance,
+  linkCodeOf,
+  linkPagePath,
+  type ManagedWhombats,
+  moveHeldBackupKey,
+} from '@whombat/client/managed';
+import { unifiedWords } from '@whombat/client/unified';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { AccountMobilePage } from '../features/mobile';
+import { UnifiedApp } from '../features/unified/UnifiedApp';
+import { COPY } from '../i18n/managed';
+import { useWebI18n } from '../i18n/provider';
+import type { DirectEnvironment, ManagedEnvironment } from './connect';
+import { AccountFlow, HomeFlow } from './Home';
+import {
+  AccountFreeEntryScreen,
+  findEnrolledForIntent,
+  HostedDirectEnroll,
+  type HostedOpenIntent,
+  parseHostedOpenIntent,
+} from './HostedDirectEnroll';
+import { forgetHeld } from './held';
+import type { EndpointKey } from './keys';
+import { LinkCodeFlow } from './LinkAccount';
+import { PERSONAL_LIST } from './personalPasskey';
+import { DeleteAccountScreen } from './screens';
+import { clearPushWhombatNames } from './webPush';
+
+const ACCOUNT_PATHS = new Set([
+  '/account',
+  '/account/delete',
+  '/billing',
+  '/add',
+  '/link',
+  '/login',
+  '/mobile',
+  '/signup',
+  '/waitlist',
+  '/whombats',
+  '/auth/verify',
+]);
+
+export function isAccountOnlyPath(path: string): boolean {
+  return ACCOUNT_PATHS.has(path);
+}
+
+/**
+ * Carries over any Whombats enrolled in account-free (`direct`) mode when the user signs in to a Link or
+ * hosted account, preserving existing pins and avoiding duplicates by PeerId. Returns true if any entry moved.
+ */
+export function mergeDirectIntoAccountRegistry(accountId: string): boolean {
+  const direct = createRegistry('direct');
+  const directBoxes = direct.list().filter((a) => a.enrolled);
+  if (directBoxes.length === 0) return false;
+  const account = createRegistry(accountId);
+  let changed = false;
+  for (const box of directBoxes) {
+    if (account.list().some((a) => a.peerId === box.peerId)) {
+      direct.remove(box.device);
+      changed = true;
+      continue;
+    }
+    const existingByDevice = account.get(box.device);
+    if (existingByDevice && existingByDevice.peerId !== box.peerId) {
+      continue;
+    }
+    try {
+      account.put(box);
+      direct.remove(box.device);
+      changed = true;
+    } catch {
+      // Pin conflict: leave the direct record untouched.
+    }
+  }
+  return changed;
+}
+
+function normalizedHostOf(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    return new URL(url).hostname.toLowerCase();
+  } catch {
+    return (
+      url
+        .trim()
+        .replace(/^https?:\/\//i, '')
+        .replace(/\/.*$/, '')
+        .toLowerCase() || null
+    );
+  }
+}
+
+/**
+ * Account-free / invited-member entry when this browser has enrolled direct/Link Whombats or an active
+ * `?open=` / invite / device-link handoff without a Link billing account.
+ */
+export function DirectUnifiedEntry({
+  env,
+  keyPair,
+  path,
+  search,
+  hash,
+  pendingIntent,
+  onClearIntent,
+  onRegistryChanged,
+  navigate,
+  rekey,
+}: {
+  env: ManagedEnvironment;
+  keyPair: EndpointKey;
+  path: string;
+  search: string;
+  hash: string;
+  pendingIntent: HostedOpenIntent | null;
+  onClearIntent: () => void;
+  onRegistryChanged: () => void;
+  navigate: (to: string) => void;
+  rekey: () => Promise<void>;
+}) {
+  const { locale } = useWebI18n();
+  const [rev, setRev] = useState(0);
+  const [addingDirect, setAddingDirect] = useState(false);
+  const [localIntent, setLocalIntent] = useState<HostedOpenIntent | null>(null);
+  const notifyChanged = useCallback(() => {
+    setRev((n) => n + 1);
+    onRegistryChanged();
+  }, [onRegistryChanged]);
+  const registry = useMemo(() => createRegistry('direct'), []);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `rev` re-reads localStorage registry after mutations.
+  const enrolled = useMemo(() => registry.list().filter((a) => a.enrolled), [registry, rev]);
+  const urlIntent = useMemo(() => parseHostedOpenIntent(path, search, hash), [path, search, hash]);
+  const intent = localIntent ?? pendingIntent ?? urlIntent;
+
+  // Without a Link account, omit `control` so ApplianceApp uses box-direct Web Push instead of unauthenticated Control calls.
+  const directEnv = useMemo<DirectEnvironment>(
+    () => ({
+      connector: env.connector,
+      ...(env.fake !== undefined && { fake: env.fake }),
+      ...(env.fakePage && { fakePage: env.fakePage }),
+      ...(env.billingRedirectOrigins && { billingRedirectOrigins: env.billingRedirectOrigins }),
+    }),
+    [env],
+  );
+
+  if (addingDirect) {
+    return (
+      <AccountFreeEntryScreen
+        onIntent={(next) => {
+          setAddingDirect(false);
+          setLocalIntent(next);
+        }}
+        onSignIn={() => {
+          setAddingDirect(false);
+          navigate('/login');
+        }}
+        onBack={() => setAddingDirect(false)}
+      />
+    );
+  }
+
+  if (intent) {
+    const matched = findEnrolledForIntent(enrolled, intent);
+    if (!matched) {
+      return (
+        <HostedDirectEnroll
+          env={directEnv}
+          keyPair={keyPair}
+          registry={registry}
+          intent={intent}
+          onEnrolled={() => {
+            setLocalIntent(null);
+            onClearIntent();
+            notifyChanged();
+          }}
+          onBack={() => {
+            setLocalIntent(null);
+            onClearIntent();
+            window.history.replaceState(null, '', '/');
+            navigate('/');
+          }}
+        />
+      );
+    }
+  }
+
+  if (isAccountOnlyPath(path) || enrolled.length === 0) return null;
+
+  const matchedOpen = intent ? findEnrolledForIntent(enrolled, intent) : null;
+  return (
+    <UnifiedApp
+      env={directEnv}
+      registry={registry}
+      appliances={enrolled}
+      keyPair={keyPair}
+      orgId=""
+      orgName={null}
+      accountScope="direct"
+      {...(matchedOpen && { initialSelection: { kind: 'box' as const, device: matchedOpen.device } })}
+      onAddWhombat={() => setAddingDirect(true)}
+      onAccount={() => navigate('/login')}
+      onSignOut={() => {
+        if (!window.confirm(unifiedWords(locale).signIn.signOutConfirm)) return;
+        registry.clear();
+        PERSONAL_LIST.clear();
+        clearPushWhombatNames();
+        setLocalIntent(null);
+        onClearIntent();
+        void rekey().finally(() => {
+          notifyChanged();
+          navigate('/');
+        });
+      }}
+      onSwitchToList={() => navigate('/')}
+      onNotEnrolled={(device) => {
+        const cur = registry.get(device);
+        if (cur) registry.put({ ...cur, enrolled: false });
+        notifyChanged();
+      }}
+      onForget={(device) => {
+        registry.remove(device);
+        notifyChanged();
+        navigate('/');
+      }}
+      onGone={(device) => {
+        registry.remove(device);
+        notifyChanged();
+        navigate('/');
+      }}
+      onSetUpAgain={async () => {
+        await rekey();
+      }}
+    />
+  );
+}
+
+/** Unified workspace for a Whombat Link account with enrolled direct Whombats. */
+export function LinkUnifiedEntry({
+  env,
+  accountId,
+  keyPair,
+  path,
+  search,
+  hash,
+  onRegistryChanged,
+  navigate,
+  signOut,
+  rekey,
+}: {
+  env: ManagedEnvironment;
+  accountId: string;
+  keyPair: EndpointKey;
+  path: string;
+  search: string;
+  hash: string;
+  onRegistryChanged: () => void;
+  navigate: (to: string) => void;
+  signOut: () => void;
+  rekey: () => Promise<void>;
+}) {
+  const [rev, setRev] = useState(0);
+  const notifyChanged = useCallback(() => {
+    setRev((n) => n + 1);
+    onRegistryChanged();
+  }, [onRegistryChanged]);
+  const registry = useMemo(() => createRegistry(accountId), [accountId]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `rev` re-reads localStorage registry after mutations.
+  const enrolled = useMemo(() => registry.list().filter((a) => a.enrolled), [registry, rev]);
+  const intent = useMemo(() => parseHostedOpenIntent(path, search, hash), [path, search, hash]);
+
+  // Reconcile local direct-enrolled device keys (where device === peerId) to Control's real device ID
+  // so Control Web Push `from` codes match for SW box-name prefixing and notification click routing.
+  useEffect(() => {
+    const loadLink = env.control.linkAccount;
+    if (!loadLink) return;
+    const needsId = enrolled.filter((a) => a.device === a.peerId && a.ownAddress);
+    if (needsId.length === 0) return;
+    let live = true;
+    void loadLink()
+      .then((account) => {
+        if (!live) return;
+        let migrated = false;
+        const lastUsed = registry.lastUsed();
+        for (const box of needsId) {
+          const boxHost = normalizedHostOf(box.ownAddress);
+          if (!boxHost) continue;
+          const hit = account.boxes.find((b) => normalizedHostOf(b.host) === boxHost);
+          if (!hit?.device || hit.device === box.device) continue;
+          const existing = registry.get(hit.device);
+          if (existing && existing.peerId !== box.peerId) continue;
+          try {
+            registry.put({ ...box, device: hit.device });
+            registry.remove(box.device);
+            moveHeldBackupKey(box.device, hit.device);
+            if (lastUsed === box.device) registry.setLastUsed(hit.device);
+            migrated = true;
+          } catch {
+            // Pin conflict: keep existing key untouched.
+          }
+        }
+        if (migrated) notifyChanged();
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [env.control, enrolled, registry, notifyChanged]);
+
+  if (intent) {
+    const matched = findEnrolledForIntent(enrolled, intent);
+    if (!matched) {
+      return (
+        <HostedDirectEnroll
+          env={env}
+          keyPair={keyPair}
+          registry={registry}
+          intent={intent}
+          onEnrolled={() => {
+            notifyChanged();
+          }}
+          onBack={() => {
+            window.history.replaceState(null, '', '/');
+            navigate('/');
+          }}
+        />
+      );
+    }
+  }
+
+  if (isAccountOnlyPath(path) || enrolled.length === 0) return null;
+
+  const matchedOpen = intent ? findEnrolledForIntent(enrolled, intent) : null;
+  return (
+    <UnifiedApp
+      env={env}
+      registry={registry}
+      appliances={enrolled}
+      keyPair={keyPair}
+      orgId=""
+      orgName={null}
+      accountScope={accountId}
+      {...(matchedOpen && { initialSelection: { kind: 'box' as const, device: matchedOpen.device } })}
+      onAddWhombat={() => navigate('/add')}
+      onAccount={() => navigate('/account')}
+      onSignOut={signOut}
+      onSwitchToList={() => navigate('/whombats')}
+      onNotEnrolled={(device) => {
+        const cur = registry.get(device);
+        if (cur) registry.put({ ...cur, enrolled: false });
+        notifyChanged();
+        navigate('/');
+      }}
+      onForget={(device) => {
+        registry.remove(device);
+        notifyChanged();
+        navigate('/');
+      }}
+      onGone={(device) => {
+        registry.remove(device);
+        notifyChanged();
+        navigate('/');
+      }}
+      onSetUpAgain={async () => {
+        await rekey();
+      }}
+    />
+  );
+}
+
+/** Unified multi-Whombat wrapper for hosted-org accounts with multiple enrolled Whombats or on `/all`. */
+export function OrgUnifiedEntry({
+  env,
+  registry,
+  appliances,
+  activeDevice,
+  keyPair,
+  orgId,
+  orgName,
+  accountScope,
+  path,
+  navigate,
+  signOut,
+  bump,
+  onKit,
+  onBringBack,
+  onForget,
+  onGone,
+  whombats,
+  onSetUpAgain,
+}: {
+  env: ManagedEnvironment;
+  registry: ApplianceRegistry;
+  appliances: readonly KnownAppliance[];
+  activeDevice: string;
+  keyPair: EndpointKey;
+  orgId: string;
+  orgName: string | null;
+  accountScope: string;
+  path: string;
+  navigate: (to: string) => void;
+  signOut: () => void;
+  bump: () => void;
+  onKit: (device: string) => void;
+  onBringBack: (device: string, later: boolean) => void;
+  onForget: (device: string) => void;
+  onGone: (device: string, reason: GoneReason, name: string | null) => void;
+  whombats: ManagedWhombats;
+  onSetUpAgain: (device: string, then: 'pair' | 'recover') => Promise<void>;
+}) {
+  return (
+    <UnifiedApp
+      env={env}
+      registry={registry}
+      appliances={appliances}
+      keyPair={keyPair}
+      orgId={orgId}
+      orgName={orgName}
+      accountScope={accountScope}
+      initialSelection={
+        path === '/all' ? { kind: 'all', tab: 'inbox' } : { kind: 'box', device: activeDevice }
+      }
+      onAddWhombat={() => navigate('/add')}
+      onAccount={() => navigate('/account')}
+      onSignOut={signOut}
+      onSwitchToList={() => navigate('/appliances')}
+      onNotEnrolled={(device) => {
+        const cur = registry.get(device);
+        if (cur) registry.put({ ...cur, enrolled: false });
+        bump();
+      }}
+      onKit={onKit}
+      onBringBack={onBringBack}
+      onForget={onForget}
+      onGone={onGone}
+      whombats={whombats}
+      onSetUpAgain={onSetUpAgain}
+    />
+  );
+}
+
+function RedirectTo({ navigate, to }: { navigate: (to: string) => void; to: string }) {
+  useEffect(() => {
+    navigate(to);
+  }, [navigate, to]);
+  return null;
+}
+
+/** The account (`/account`, `/billing`) and adding a Whombat (`/add`, `/link`); null elsewhere. */
+export function accountRoute({
+  env,
+  cloud,
+  path,
+  search,
+  navigate,
+  signOut,
+  onWhombats,
+}: {
+  env: ManagedEnvironment;
+  cloud: ControlSession;
+  path: string;
+  search: string;
+  navigate: (to: string) => void;
+  signOut: () => void;
+  onWhombats?: () => void;
+}): React.ReactElement | null {
+  if (path === '/account' || path === '/billing')
+    return (
+      <AccountFlow
+        control={env.control}
+        session={cloud}
+        {...(env.billingRedirectOrigins && { billingRedirectOrigins: env.billingRedirectOrigins })}
+        onHome={() => navigate('/')}
+        onPhone={() => navigate('/mobile')}
+        onSignOut={signOut}
+        onDeleteAccount={() => navigate('/account/delete')}
+        {...(onWhombats && { onWhombats })}
+      />
+    );
+  if (path === '/add' || path === '/link')
+    return (
+      <LinkCodeFlow
+        key={search}
+        control={env.control}
+        session={cloud}
+        initialCode={linkCodeOf(search)}
+        {...(env.billingRedirectOrigins && { billingRedirectOrigins: env.billingRedirectOrigins })}
+        onAccount={() => navigate('/')}
+      />
+    );
+  return null;
+}
+
+/**
+ * Signed in without an organization this site opens Whombats of (Whombat Link): handles hosted direct-door
+ * enrollment (`?open=`, invite/device links), unified workspace when enrolled Whombats exist on this browser,
+ * else HomeFlow, account management, adding a Whombat, mobile QR, and account deletion.
+ */
+export function SignedInDirectEnroll({
+  env,
+  keyPair,
+  registry,
+  intent,
+  onDone,
+  navigate,
+}: {
+  env: ManagedEnvironment;
+  keyPair: EndpointKey;
+  registry: ApplianceRegistry;
+  intent: HostedOpenIntent;
+  onDone: (device: string) => void;
+  navigate: (to: string) => void;
+}) {
+  return (
+    <HostedDirectEnroll
+      env={env}
+      keyPair={keyPair}
+      registry={registry}
+      intent={intent}
+      onEnrolled={(device) => {
+        registry.setLastUsed(device);
+        onDone(device);
+        navigate('/');
+      }}
+      onBack={() => {
+        window.history.replaceState(null, '', '/');
+        navigate('/');
+      }}
+    />
+  );
+}
+
+/**
+ * Signed-out direct-door entry gate for `ManagedRoot`: returns the direct unified workspace or
+ * account-free paste screen when active, or `null` to fall through to `SignInScreen`.
+ */
+export function signedOutDirectGate({
+  env,
+  keyPair,
+  path,
+  search,
+  hash,
+  directEntry,
+  setDirectEntry,
+  pendingIntent,
+  setPendingIntent,
+  directRev,
+  bumpDirectRev,
+  navigate,
+  rekey,
+}: {
+  env: ManagedEnvironment;
+  keyPair: EndpointKey;
+  path: string;
+  search: string;
+  hash: string;
+  directEntry: boolean;
+  setDirectEntry: (open: boolean) => void;
+  pendingIntent: HostedOpenIntent | null;
+  setPendingIntent: (intent: HostedOpenIntent | null) => void;
+  directRev: number;
+  bumpDirectRev: () => void;
+  navigate: (to: string) => void;
+  rekey: () => Promise<void>;
+}) {
+  const hasDirectWork =
+    !isAccountOnlyPath(path) &&
+    (pendingIntent !== null ||
+      parseHostedOpenIntent(path, search, hash) !== null ||
+      (directRev >= 0 &&
+        createRegistry('direct')
+          .list()
+          .some((a) => a.enrolled)));
+  if (hasDirectWork) {
+    return (
+      <DirectUnifiedEntry
+        env={env}
+        keyPair={keyPair}
+        path={path}
+        search={search}
+        hash={hash}
+        pendingIntent={pendingIntent}
+        onClearIntent={() => setPendingIntent(null)}
+        onRegistryChanged={bumpDirectRev}
+        navigate={navigate}
+        rekey={rekey}
+      />
+    );
+  }
+  if (directEntry) {
+    return (
+      <AccountFreeEntryScreen
+        onIntent={(intent) => {
+          setDirectEntry(false);
+          setPendingIntent(intent);
+          if (isAccountOnlyPath(path)) navigate('/');
+        }}
+        onBack={() => setDirectEntry(false)}
+      />
+    );
+  }
+  return null;
+}
+
+export function AccountOnly({
+  env,
+  cloud,
+  keyPair,
+  path,
+  search,
+  hash,
+  navigate,
+  signOut,
+  rekey,
+}: {
+  env: ManagedEnvironment;
+  cloud: ControlSession;
+  keyPair: EndpointKey;
+  path: string;
+  search: string;
+  hash: string;
+  navigate: (to: string) => void;
+  signOut: () => void;
+  rekey: () => Promise<void>;
+}) {
+  const [registryRev, setRegistryRev] = useState(0);
+  const registry = useMemo(() => createRegistry(cloud.account.accountId), [cloud.account.accountId]);
+  useEffect(() => {
+    if (mergeDirectIntoAccountRegistry(cloud.account.accountId)) {
+      setRegistryRev((n) => n + 1);
+    }
+  }, [cloud.account.accountId]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `registryRev` re-reads after forget/unenroll/enroll.
+  const hasEnrolled = useMemo(() => registry.list().some((a) => a.enrolled), [registry, registryRev]);
+  const account = accountRoute({
+    env,
+    cloud,
+    path,
+    search,
+    navigate,
+    signOut,
+    ...(hasEnrolled && { onWhombats: () => navigate('/whombats') }),
+  });
+  if (account) return account;
+  if (path === '/whombats')
+    return (
+      <HomeFlow
+        control={env.control}
+        session={cloud}
+        onHome={() => navigate('/')}
+        onAdd={(code) => navigate(linkPagePath(code ?? null))}
+        onAccount={() => navigate('/account')}
+        onPhone={() => navigate('/mobile')}
+        onSignOut={signOut}
+      />
+    );
+  if (path === '/mobile') return <AccountMobilePage control={env.control} onBack={() => navigate('/')} />;
+  if (path === '/account/delete')
+    return (
+      <DeleteAccountScreen
+        email={cloud.account.email}
+        onBack={() => navigate('/account')}
+        onDelete={async (typed) => {
+          try {
+            await env.control.deleteAccount(typed);
+          } catch (e) {
+            return COPY.account.errors[deleteAccountErrorKey(e)];
+          }
+          forgetHeld();
+          signOut();
+          return null;
+        }}
+      />
+    );
+  const hasIntent = parseHostedOpenIntent(path, search, hash) !== null;
+  if (hasEnrolled || hasIntent) {
+    return (
+      <LinkUnifiedEntry
+        env={env}
+        accountId={cloud.account.accountId}
+        keyPair={keyPair}
+        path={path}
+        search={search}
+        hash={hash}
+        onRegistryChanged={() => setRegistryRev((n) => n + 1)}
+        navigate={navigate}
+        signOut={signOut}
+        rekey={rekey}
+      />
+    );
+  }
+  if (path === '/')
+    return (
+      <HomeFlow
+        control={env.control}
+        session={cloud}
+        onAdd={(code) => navigate(linkPagePath(code ?? null))}
+        onAccount={() => navigate('/account')}
+        onPhone={() => navigate('/mobile')}
+        onSignOut={signOut}
+      />
+    );
+  return <RedirectTo navigate={navigate} to="/" />;
+}

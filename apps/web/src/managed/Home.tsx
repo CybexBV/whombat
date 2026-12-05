@@ -193,6 +193,7 @@ export interface HomeScreenProps extends Omit<AccountFrameProps, 'children' | 'o
   /** An older organization's Whombats (this site opens them), when the account has one; null while loading. */
   hosted?: readonly ApplianceSummary[] | null;
   lastOpened: string | null;
+  onHome?: () => void;
   onRetry: () => void;
   /** A Whombat is being opened (at its own address, or here for an older organization's). */
   onOpen: (row: HomeRow) => void;
@@ -204,9 +205,9 @@ export interface HomeScreenProps extends Omit<AccountFrameProps, 'children' | 'o
 }
 
 export function HomeScreen(props: HomeScreenProps) {
-  const { account, hosted, lastOpened, onRetry, onAdd, onAccount, now } = props;
+  const { account, hosted, lastOpened, onHome, onRetry, onAdd, onAccount, now } = props;
   const frame = (children: ReactNode) => (
-    <AccountFrame {...props} onHome={() => {}}>
+    <AccountFrame {...props} onHome={onHome ?? (() => {})}>
       {children}
     </AccountFrame>
   );
@@ -542,6 +543,7 @@ export function HomeFlow({
   control,
   session,
   hosted,
+  onHome,
   onOpenHere,
   onAdd,
   onAccount,
@@ -552,6 +554,7 @@ export function HomeFlow({
   session: ControlSession;
   /** An older organization's Whombats, loaded by the caller; undefined when the account has none. */
   hosted?: readonly ApplianceSummary[] | null;
+  onHome?: () => void;
   /** Opens an older organization's Whombat on this site. */
   onOpenHere?: (appliance: ApplianceSummary) => void;
   onAdd: (code?: string) => void;
@@ -594,6 +597,7 @@ export function HomeFlow({
       session={session}
       account={account}
       {...(hosted !== undefined && { hosted })}
+      {...(onHome && { onHome })}
       lastOpened={lastOpened}
       onRetry={() => {
         setAccount(null);
@@ -630,6 +634,7 @@ export interface AccountScreenProps extends Omit<AccountFrameProps, 'children'> 
   onRetry: () => void;
   onPlan: (choice: LinkPlanChoice) => Promise<void>;
   openPage?: LinkInterval | null;
+  onWhombats?: () => void;
   onDeleteAccount: () => void;
 }
 
@@ -715,6 +720,21 @@ export function AccountScreen(props: AccountScreenProps) {
               <span className={cx(m.rowMeta, styles.host)}>{session.account.email}</span>
             </div>
           </li>
+          {props.onWhombats && (
+            <li className={m.row}>
+              <div className={m.rowMain}>
+                <span className={m.rowTitle}>{HOME_TEXT.title(2)}</span>
+              </div>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={props.onWhombats}
+                iconEnd={<Icon icon={ArrowRight} size={15} />}
+              >
+                {HOME_TEXT.open}
+              </Button>
+            </li>
+          )}
           <li className={m.row}>
             <div className={m.rowMain}>
               <span className={m.rowTitle}>{ACCOUNT_TEXT.phone}</span>
@@ -766,6 +786,7 @@ export function AccountFlow({
   onHome,
   onPhone,
   onSignOut,
+  onWhombats,
   onDeleteAccount,
 }: {
   control: ControlApi;
@@ -774,6 +795,7 @@ export function AccountFlow({
   onHome: () => void;
   onPhone: () => void;
   onSignOut: () => void;
+  onWhombats?: () => void;
   onDeleteAccount: () => void;
 }) {
   const [account, setAccount] = useState<LinkAccount | null | 'error'>(null);
@@ -834,6 +856,7 @@ export function AccountFlow({
       onAccount={() => {}}
       onPhone={onPhone}
       onSignOut={onSignOut}
+      {...(onWhombats && { onWhombats })}
       onDeleteAccount={onDeleteAccount}
     />
   );

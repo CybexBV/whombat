@@ -97,7 +97,8 @@ import { LEGAL_PAGES, LegalPage } from '../legal/LegalPage';
 import { ApplianceApp } from './ApplianceApp';
 import { BringBackFlow } from './BringBack';
 import { type ConnectTarget, type ManagedEnvironment, WEB_CLIENT } from './connect';
-import { AccountFlow, HomeFlow } from './Home';
+import { HomeFlow } from './Home';
+import { findEnrolledForIntent, type HostedOpenIntent, parseHostedOpenIntent } from './HostedDirectEnroll';
 import { forgetHeld, forgetHeldFor, held } from './held';
 import {
   browserLabel,
@@ -107,10 +108,11 @@ import {
   endpointKeysSupportedCheck,
   loadOrCreateEndpointKey,
 } from './keys';
-import { LinkCodeFlow, LinkSignedOutScreen } from './LinkAccount';
+import { LinkSignedOutScreen } from './LinkAccount';
 import { LinkWhombatScreen } from './LinkWhombat';
 import { PASSKEY_NUDGE, PASSKEYS, webAuthnExists } from './passkeyEnv';
 import { signInFailure } from './passkeys';
+import { PERSONAL_LIST } from './personalPasskey';
 import { createOpening, prepareOpening } from './prepareOpening';
 import {
   AppliancesScreen,
@@ -135,7 +137,15 @@ import {
   SignInScreen,
   VerifyScreen,
 } from './screens';
-import { localPushStore } from './webPush';
+import {
+  AccountOnly,
+  accountRoute,
+  mergeDirectIntoAccountRegistry,
+  OrgUnifiedEntry,
+  SignedInDirectEnroll,
+  signedOutDirectGate,
+} from './UnifiedEntry';
+import { clearPushWhombatNames, localPushStore } from './webPush';
 
 /** `location.pathname` that follows pushState and popstate. */
 function useLocation(): [string, (path: string) => void] {
@@ -185,6 +195,14 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
   const [verifyError, setVerifyError] = useState<string | null>(null);
   // “Look around without a Whombat” from the sign-in page (docs/app/decisions/look-around.md); Leave comes back.
   const [lookAround, setLookAround] = useState(false);
+  const [directEntry, setDirectEntry] = useState(false);
+  const [directRev, setDirectRev] = useState(0);
+  const [pendingDirectIntent, setPendingDirectIntent] = useState<HostedOpenIntent | null>(null);
+  const [initialHash, setInitialHash] = useState(() => window.location.hash);
+  const initialPath = useRef(window.location.pathname + window.location.search);
+  useEffect(() => {
+    if (initialHash && path !== initialPath.current) setInitialHash('');
+  }, [path, initialHash]);
 
   useEffect(() => {
     env.control.session().then(setCloud, () => setCloud(null));
@@ -380,6 +398,8 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
     await env.control.signOut().catch(() => {});
     // Held links, cards and invite codes are this browser's user's, not the next one's (AP-161, AP-591).
     forgetHeld();
+    PERSONAL_LIST.clear();
+    clearPushWhombatNames();
     setCloud(null);
     navigate('/');
   }, [env, navigate]);
@@ -459,6 +479,22 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
       />
     );
   if (!cloud) {
+    const directGate = signedOutDirectGate({
+      env,
+      keyPair: key,
+      path: url.pathname,
+      search: url.search,
+      hash: window.location.hash || initialHash,
+      directEntry,
+      setDirectEntry,
+      pendingIntent: pendingDirectIntent,
+      setPendingIntent: setPendingDirectIntent,
+      directRev,
+      bumpDirectRev: () => setDirectRev((n) => n + 1),
+      navigate,
+      rekey,
+    });
+    if (directGate) return directGate;
     // The demo world: its own chunks, loaded only now.
     if (lookAround)
       return (
@@ -468,7 +504,7 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
       );
     // Back to where this page was after signing in (an app path; the control client sends it only when it passes
     // the contract's `isSafeNext`, CT-48). From the start page: the home, the person's Whombats.
-    const next = ['/', '/auth/verify', '/signup', '/waitlist'].includes(url.pathname)
+    const next = ['/', '/login', '/auth/verify', '/signup', '/waitlist'].includes(url.pathname)
       ? undefined
       : url.pathname + url.search;
     return (
@@ -488,10 +524,13 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
       <AccountOnly
         env={env}
         cloud={cloud}
+        keyPair={key}
         path={url.pathname}
         search={url.search}
+        hash={window.location.hash || initialHash}
         navigate={navigate}
         signOut={() => void signOut()}
+        rekey={rekey}
       />
     );
   if (url.pathname === '/signup' || url.pathname === '/waitlist')
@@ -507,6 +546,7 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
       keyPair={key}
       path={url.pathname}
       search={url.search}
+      hash={window.location.hash || initialHash}
       navigate={navigate}
       signOut={() => void signOut()}
       rekey={rekey}
@@ -517,103 +557,6 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
   );
 }
 
-/**
- * Signed in without an organization this site opens Whombats of (Whombat Link, LNK-35): the home with the person's
- * Whombats, the account, adding a Whombat, the phone's QR code, and deleting the account.
- */
-function AccountOnly({
-  env,
-  cloud,
-  path,
-  search,
-  navigate,
-  signOut,
-}: {
-  env: ManagedEnvironment;
-  cloud: ControlSession;
-  path: string;
-  search: string;
-  navigate: (to: string) => void;
-  signOut: () => void;
-}) {
-  if (path === '/')
-    return (
-      <HomeFlow
-        control={env.control}
-        session={cloud}
-        onAdd={(code) => navigate(linkPagePath(code ?? null))}
-        onAccount={() => navigate('/account')}
-        onPhone={() => navigate('/mobile')}
-        onSignOut={signOut}
-      />
-    );
-  const account = accountRoute({ env, cloud, path, search, navigate, signOut });
-  if (account) return account;
-  if (path === '/mobile') return <AccountMobilePage control={env.control} onBack={() => navigate('/')} />;
-  if (path === '/account/delete')
-    return (
-      <DeleteAccountScreen
-        email={cloud.account.email}
-        onBack={() => navigate('/account')}
-        onDelete={async (typed) => {
-          try {
-            await env.control.deleteAccount(typed);
-          } catch (e) {
-            return COPY.account.errors[deleteAccountErrorKey(e)];
-          }
-          forgetHeld();
-          signOut();
-          return null;
-        }}
-      />
-    );
-  return <GoTo navigate={navigate} to="/" />;
-}
-
-/** The account (`/account`, and `/billing` where Stripe sends the browser back) and adding a Whombat; null elsewhere. */
-function accountRoute({
-  env,
-  cloud,
-  path,
-  search,
-  navigate,
-  signOut,
-}: {
-  env: ManagedEnvironment;
-  cloud: ControlSession;
-  path: string;
-  search: string;
-  navigate: (to: string) => void;
-  signOut: () => void;
-}): React.ReactElement | null {
-  if (path === '/account' || path === '/billing')
-    return (
-      <AccountFlow
-        control={env.control}
-        session={cloud}
-        {...(env.billingRedirectOrigins && { billingRedirectOrigins: env.billingRedirectOrigins })}
-        onHome={() => navigate('/')}
-        onPhone={() => navigate('/mobile')}
-        onSignOut={signOut}
-        onDeleteAccount={() => navigate('/account/delete')}
-      />
-    );
-  // `/link` is what the box's screen shows; the page is the same.
-  if (path === '/add' || path === '/link')
-    return (
-      <LinkCodeFlow
-        // A new code in the address starts the page afresh.
-        key={search}
-        control={env.control}
-        session={cloud}
-        initialCode={linkCodeOf(search)}
-        {...(env.billingRedirectOrigins && { billingRedirectOrigins: env.billingRedirectOrigins })}
-        onAccount={() => navigate('/')}
-      />
-    );
-  return null;
-}
-
 function SignedIn({
   env,
   cloud,
@@ -621,6 +564,7 @@ function SignedIn({
   keyPair,
   path,
   search,
+  hash,
   navigate,
   signOut: leaveAccount,
   rekey,
@@ -634,6 +578,7 @@ function SignedIn({
   keyPair: EndpointKey;
   path: string;
   search: string;
+  hash: string;
   navigate: (to: string) => void;
   signOut: () => void;
   rekey: () => Promise<void>;
@@ -645,6 +590,9 @@ function SignedIn({
   onPasskey?: () => Promise<void>;
 }) {
   const registry = useMemo(() => createRegistry(cloud.account.accountId), [cloud.account.accountId]);
+  useEffect(() => {
+    if (mergeDirectIntoAccountRegistry(cloud.account.accountId)) bump((n) => n + 1);
+  }, [cloud.account.accountId]);
   const preparing = useMemo(
     () =>
       prepareOpening((appliance) =>
@@ -1149,8 +1097,23 @@ function SignedIn({
       />
     );
 
-  const last = registry.lastUsed();
+  const directIntent = parseHostedOpenIntent(path, search, hash);
+  const matchedDirect = directIntent ? findEnrolledForIntent(registry.list(), directIntent) : null;
+  if (directIntent && !matchedDirect)
+    return (
+      <SignedInDirectEnroll
+        env={env}
+        keyPair={keyPair}
+        registry={registry}
+        intent={directIntent}
+        onDone={() => bump((n) => n + 1)}
+        navigate={navigate}
+      />
+    );
+
+  const last = matchedDirect?.device ?? registry.lastUsed();
   const active = last ? registry.get(last) : undefined;
+  const enrolledAll = registry.list().filter((a) => a.enrolled);
   // “Mobile app” without a Whombat open (AP-521): the QR code signs the phone in to the account only.
   if (path === '/mobile' && !active)
     return <AccountMobilePage control={env.control} onBack={() => navigate('/')} />;
@@ -1168,14 +1131,76 @@ function SignedIn({
         onSignOut={signOut}
       />
     );
-  if (!active) return <GoTo navigate={navigate} to="/" />;
-  if (!active.enrolled)
+  // Step 1 quiet rollout: keep existing signed-in Production org accounts on their familiar single-Whombat flow unless
+  // they explicitly open `/all` or have added a direct-door Link Whombat (`orgId === ''`).
+  const hasDirectEnrolled = enrolledAll.some((a) => !a.orgId);
+  const canOpenUnified =
+    enrolledAll.length > 0 && (path === '/all' || (enrolledAll.length > 1 && hasDirectEnrolled));
+  if (!active && !canOpenUnified) return <GoTo navigate={navigate} to="/" />;
+  if (active && !active.enrolled)
     return <GoTo navigate={navigate} to={`/appliances/${encodeURIComponent(active.device)}/pair`} />;
+  const whombatsApi = {
+    list: () => env.control.appliances(orgId),
+    known: (device: string) => registry.get(device),
+    connect: (device: string) => {
+      const known = registry.get(device);
+      if (!known?.enrolled) return null;
+      return createSecureSession({
+        connector: env.connector({
+          orgId: known.orgId,
+          device,
+          peerId: known.peerId,
+          channel: 'app',
+          key: keyPair,
+          direct: () => registry.get(device)?.direct,
+          ownAddress: () => registry.get(device)?.ownAddress,
+        }),
+        client: WEB_CLIENT,
+        expect: 'app',
+      });
+    },
+    // Already at `/`, opening sets the last used without a new path: render again to open it.
+    open: (a: ApplianceSummary) => {
+      open(a);
+      bump((n) => n + 1);
+    },
+    claim: () => navigate('/appliances/claim'),
+  };
+  if (canOpenUnified) {
+    return (
+      <OrgUnifiedEntry
+        env={env}
+        registry={registry}
+        appliances={enrolledAll}
+        activeDevice={active?.device ?? enrolledAll[0]?.device ?? ''}
+        keyPair={keyPair}
+        orgId={orgId}
+        orgName={org?.name ?? null}
+        accountScope={cloud.account.accountId}
+        path={path}
+        navigate={navigate}
+        signOut={signOut}
+        bump={() => bump((n) => n + 1)}
+        onKit={(device) => navigate(`/appliances/${encodeURIComponent(device)}/recovery-kit`)}
+        onBringBack={(device, later) => navigate(at(device, later ? 'bring-back/later' : 'bring-back'))}
+        onForget={(device) => forget(device)}
+        onGone={(device, reason, name) => leave(device, reason, name)}
+        whombats={whombatsApi}
+        onSetUpAgain={async (device, then) => {
+          await freshKey();
+          navigate(
+            then === 'recover' ? recoverPath(device) : `/appliances/${encodeURIComponent(device)}/pair`,
+          );
+        }}
+      />
+    );
+  }
+  if (!active) return <GoTo navigate={navigate} to="/" />;
   return (
     <ApplianceApp
       key={`${active.device}|${keyPair.peerId}`}
       env={env}
-      orgId={orgId}
+      orgId={active.orgId}
       orgName={org?.name ?? null}
       appliance={active}
       keyPair={keyPair}
@@ -1193,32 +1218,7 @@ function SignedIn({
       onForget={() => forget(active.device)}
       onGone={(reason) => leave(active.device, reason, active.name)}
       hasOthers={registry.list().some((a) => a.device !== active.device)}
-      whombats={{
-        list: () => env.control.appliances(orgId),
-        known: (device) => registry.get(device),
-        connect: (device) => {
-          const known = registry.get(device);
-          if (!known?.enrolled) return null;
-          return createSecureSession({
-            connector: env.connector({
-              orgId: known.orgId,
-              device,
-              peerId: known.peerId,
-              channel: 'app',
-              key: keyPair,
-              direct: () => registry.get(device)?.direct,
-            }),
-            client: WEB_CLIENT,
-            expect: 'app',
-          });
-        },
-        // Already at `/`, opening sets the last used without a new path: render again to open it (AP-3082).
-        open: (a) => {
-          open(a);
-          bump((n) => n + 1);
-        },
-        claim: () => navigate('/appliances/claim'),
-      }}
+      whombats={whombatsApi}
       onAccount={(accountId) => {
         const k = registry.get(active.device);
         if (k && k.accountId !== accountId) registry.put({ ...k, accountId });

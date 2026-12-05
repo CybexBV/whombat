@@ -77,6 +77,8 @@ const TABLE = {
   'burrows.update': RECEIPT,
   // 0.44 (RA-41): opening or closing the LAN to the agent's commands; the next command follows it.
   'burrows.setAgentsReachLan': RECEIPT,
+  // Whombat purpose and accent colour (docs/decisions/unified-app.md): reversible, receipt-covered.
+  'burrows.setPurpose': RECEIPT,
   // 0.76 (AIG-05): a switch of the AI gateway; turns that start afterwards follow it.
   'burrows.setAiGateway': RECEIPT,
   // Switch for starting new private chats on Digger; reversible and covered by its commit receipt.

@@ -17,6 +17,7 @@ import {
   PASSKEY_REGISTER_BEGIN_TTL_S,
   PASSKEYS_PER_ACCOUNT_MAX,
   type PasskeySummary,
+  PERSONAL_PASSKEY_RP_ID,
   parsePasskeyUserHandle,
   passkeyEnrollChallengeBase64url,
   passkeyLinkChallenge,
@@ -27,7 +28,7 @@ import {
   type WebAuthnRegistrationResponse,
   type WebAuthnRequestOptions,
 } from '@whombat/protocol/session';
-import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, isNull, or, sql } from 'drizzle-orm';
 import type { Tx } from '../db/client';
 import { accounts, appliancePasskeys, applianceState } from '../db/schema/index';
 import type { EndpointPlatform } from '../db/schema/managed';
@@ -38,6 +39,7 @@ import { appendApplianceEvent } from './audit';
 import { removeBackupKeysOf, removeBackupKeysOfAccount } from './backup-key-store';
 import type { SessionScope } from './claim';
 import { loadConsoleBurrows } from './console-burrows';
+import type { SessionTransport } from './direct/transport';
 import { isPersonalPasskey, PersonalPasskeyRefused } from './personal-passkeys';
 import { COMMUNITY_TEXT } from './policy';
 import { SECURITY_NOTICES } from './security-push';
@@ -330,6 +332,7 @@ export class PasskeyService {
       response: WebAuthnAuthenticationResponse;
       endpoint: { label: string; platform: EndpointPlatform };
     },
+    transport?: SessionTransport,
   ) {
     if (this.recentFailures(identity.peerId).length >= PASSKEY_ENROLL_FAILURES_PER_HOUR)
       throw new ApiError(
@@ -340,11 +343,12 @@ export class PasskeyService {
     const { response } = input;
     let verified: { row: PasskeyRow; newCounter: number; synced: boolean };
     try {
-      // Your passkey too (one-passkey.md): the apps let a device in at every Whombat it opens with one touch.
+      // Your passkey too (one-passkey.md): native apps let a device in at every Whombat it opens with one touch.
+      // Browser pages must enroll via `boxPasskey.enroll`, which enforces `joinsAllowed` and `servesHost`.
       verified = await this.verifyAssertion(
         response,
         () => passkeyEnrollChallengeBase64url({ nonce: input.nonce, endpoint: identity.peerId }),
-        { personal: true },
+        { personal: true, isEnroll: true, transport },
       );
     } catch (err) {
       if (!(err instanceof PasskeyRefused)) throw err;
@@ -388,31 +392,41 @@ export class PasskeyService {
   }
 
   /**
-   * Every PK-05 check before the write; any failure is a `PasskeyRefused` (one answer, counted). `challenge` is what the
-   * ceremony was for (enrollment: the session's PeerId, PK-03; a step-up: the exact choice, remote-help-server.md
-   * RH-S04), made inside the check so a malformed input is a refusal too. With `personal`, your passkey is checked
-   * against its own RP ID and this box's origins (the apps' sign-in); a step-up in the apps takes only hosted ones.
+   * Every check before the write; any failure is a `PasskeyRefused` (one answer, counted). `challenge` is what the
+   * ceremony was for (enrollment: the session's PeerId; a step-up: the exact choice), made inside the check so a
+   * malformed input is a refusal too. With `personal`, personal passkeys (`app.whombat.com` and `whombat.app`) are
+   * verified against their own RP ID and strictly matching origins: native app enrollment rejects browser-page
+   * transports so pages cannot bypass `boxPasskey.enroll`'s join checks, while step-up (`confirm`) allows hosted
+   * `app.whombat.com` and native app assertions.
    */
   private async verifyAssertion(
     response: WebAuthnAuthenticationResponse,
     challenge: () => string,
-    options: { personal?: boolean } = {},
+    options: { personal?: boolean; isEnroll?: boolean; transport?: SessionTransport } = {},
   ): Promise<{ row: PasskeyRow; newCounter: number; synced: boolean }> {
     if (response.id !== response.rawId) throw new PasskeyRefused('id and rawId differ');
     const handle = response.response.userHandle;
     if (!handle) throw new PasskeyRefused('no user handle');
     const [row] = await this.db.select().from(appliancePasskeys).where(eq(appliancePasskeys.id, response.id));
     if (!row || row.removedAt) throw new PasskeyRefused('unknown or removed credential');
-    if (options.personal && isPersonalPasskey(row))
+    if (options.personal && isPersonalPasskey(row)) {
+      if (options.isEnroll && options.transport?.via === 'direct' && options.transport.page !== null) {
+        throw new PasskeyRefused('browser page must use boxPasskey.enroll');
+      }
+      if (options.isEnroll && this.trust.ownAddress && !this.trust.ownAddress.joinsAllowed()) {
+        throw new PasskeyRefused('own-address joins paused');
+      }
       try {
-        // A phone's join: the apps' origins only, so a page's touch never gets round the page's own join checks.
+        const isNativeEnroll = options.isEnroll === true;
         return await this.trust.personalPasskeys.verifyAssertion(row, response, challenge, {
-          appsOnly: true,
+          appsOnly: isNativeEnroll || row.rpId === PERSONAL_PASSKEY_RP_ID,
+          allowHostedAppOrigin: isNativeEnroll,
         });
       } catch (err) {
         if (err instanceof PersonalPasskeyRefused) throw new PasskeyRefused(`your passkey: ${err.message}`);
         throw err;
       }
+    }
     // A box passkey is checked against the box's own RP only (`boxPasskey.*`, own-address.md).
     if (row.rpId) throw new PasskeyRefused('a box passkey');
     if (
@@ -470,19 +484,32 @@ export class PasskeyService {
 
   /* Step-up: confirming a choice with a passkey (remote-help.md RH-04; remote-help-server.md RH-S04) ------------ */
 
-  /** Whether the account has a live passkey on this Whombat (then a step-up needs one). */
+  /** Whether the account has a live passkey on this Whombat for the hosted RP (then a step-up needs one). */
   async hasPasskey(accountId: string): Promise<boolean> {
-    // Under the hosted RP only, as `stepUpOptions` offers: a box passkey can't confirm there.
+    const rpId = this.trust.relyingParty()?.rpId;
+    const rpMatch = rpId
+      ? or(isNull(appliancePasskeys.rpId), eq(appliancePasskeys.rpId, rpId))
+      : isNull(appliancePasskeys.rpId);
     const [row] = await this.db
       .select({ id: appliancePasskeys.id })
       .from(appliancePasskeys)
-      .where(
-        and(
-          eq(appliancePasskeys.accountId, accountId),
-          isNull(appliancePasskeys.removedAt),
-          isNull(appliancePasskeys.rpId),
-        ),
-      )
+      .where(and(eq(appliancePasskeys.accountId, accountId), isNull(appliancePasskeys.removedAt), rpMatch))
+      .limit(1);
+    return row !== undefined;
+  }
+
+  /**
+   * Whether the account protects this Whombat with another live passkey that cannot run on this browser origin,
+   * preventing a silent dialog-only step-up downgrade on a browser page (such as `app.whombat.com` or Tailscale).
+   * Non-page sessions (phone apps over the relay) stay on the dialog confirmation path when they hold no Control RP
+   * passkey, so a phone whose owner only registered a `whombat.app` personal passkey is not locked out of remote help.
+   */
+  async hasOtherPasskey(accountId: string, onBrowserPage = false): Promise<boolean> {
+    if (!onBrowserPage) return false;
+    const [row] = await this.db
+      .select({ id: appliancePasskeys.id })
+      .from(appliancePasskeys)
+      .where(and(eq(appliancePasskeys.accountId, accountId), isNull(appliancePasskeys.removedAt)))
       .limit(1);
     return row !== undefined;
   }
@@ -492,6 +519,7 @@ export class PasskeyService {
    * it has none. The same RP ID the Whombat verifies against; user verification required.
    */
   async stepUpOptions(accountId: string, challenge: string): Promise<WebAuthnRequestOptions | null> {
+    const rpId = this.rp().rpId;
     const rows = await this.db
       .select({ id: appliancePasskeys.id, transports: appliancePasskeys.transports })
       .from(appliancePasskeys)
@@ -499,8 +527,7 @@ export class PasskeyService {
         and(
           eq(appliancePasskeys.accountId, accountId),
           isNull(appliancePasskeys.removedAt),
-          // The hosted RP's step-up: a box passkey belongs to another RP ID.
-          isNull(appliancePasskeys.rpId),
+          or(isNull(appliancePasskeys.rpId), eq(appliancePasskeys.rpId, rpId)),
         ),
       )
       .orderBy(desc(appliancePasskeys.createdAt))
@@ -508,7 +535,7 @@ export class PasskeyService {
     if (!rows.length) return null;
     return {
       challenge,
-      rpId: this.rp().rpId,
+      rpId,
       allowCredentials: rows.map((r) => ({
         type: 'public-key' as const,
         id: r.id,
@@ -532,7 +559,7 @@ export class PasskeyService {
   ): Promise<boolean> {
     let verified: { row: PasskeyRow; newCounter: number; synced: boolean };
     try {
-      verified = await this.verifyAssertion(response, challenge);
+      verified = await this.verifyAssertion(response, challenge, { personal: true });
       if (verified.row.accountId !== accountId) throw new PasskeyRefused('another account’s passkey');
       if (verified.synced && (await this.deviceBoundOnly()))
         throw new PasskeyRefused('synced under the policy');

@@ -21,9 +21,10 @@ describe('stepUpPasskeysHere', () => {
     expect(stepUpPasskeysHere(undefined, HOSTED, [HOST])).toBe('hosted');
   });
 
-  it('uses the box’s own passkeys on a page at its own address, the one it is leaving too', () => {
+  it('uses the box’s own passkeys on a page at its own address, the one it is leaving too, and on app.whombat.com', () => {
     expect(stepUpPasskeysHere(page(`https://${HOST}`), HOSTED, [HOST])).toBe('box');
     expect(stepUpPasskeysHere(page(`https://${OLD}`), HOSTED, [HOST, OLD])).toBe('box');
+    expect(stepUpPasskeysHere(page('https://app.whombat.com'), null, [HOST])).toBe('box');
     expect(stepUpPasskeysHere(page(`https://${OLD}`), HOSTED, [HOST])).toBeNull();
   });
 

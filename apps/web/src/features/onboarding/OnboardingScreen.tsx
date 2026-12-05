@@ -2,12 +2,14 @@ import { WhombatAvatar } from '@whombat/avatars/react';
 import { WhombatLogo } from '@whombat/brand/react';
 import { AGENT_FACE_BACKGROUND, ApiError, InvalidRequestError } from '@whombat/client';
 import { boxClaimSteps, defaultWhombatName } from '@whombat/client/managed';
-import { useApiMutation, useOnboarding, useSlugCheck } from '@whombat/client/react';
+import { useApiMutation, useOnboarding, useSessionProtocol, useSlugCheck } from '@whombat/client/react';
 import { clientUsable } from '@whombat/client/signins';
 import { api } from '@whombat/core/contracts';
 import {
   AGENT_NAME_MAX,
   type AgentProvider,
+  type BurrowAccent,
+  type BurrowPurpose,
   DEFAULT_AGENT_NAME,
   LIVE_PROVIDERS,
   type LiveProvider,
@@ -23,6 +25,7 @@ import {
   slugify,
   welcomeToast,
 } from '@whombat/core/text';
+import { protocolAtLeast, UNIFIED_APP_MINOR } from '@whombat/protocol/session';
 import { useEffect, useRef, useState } from 'react';
 import { useAppServices } from '../../app/providers';
 import { Button } from '../../components/Button';
@@ -33,6 +36,7 @@ import { liveT } from '../../i18n/live';
 import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { agentNameProblem } from '../agent/settings/ProfileTab';
 import { AiSetup, useClientsStatus, useSignInsStatus } from '../ai';
+import { PurposePicker } from '../unified/PurposePicker';
 import styles from './OnboardingScreen.module.css';
 import { AI_STEP_TEXT, ONBOARDING_STEPS } from './onboardingCopy';
 
@@ -79,6 +83,8 @@ export function OnboardingScreen({
   const { t } = useWebI18n();
   const toast = useToast();
   const { fixtures, managed } = useAppServices();
+  const protocol = useSessionProtocol();
+  const purposeSupported = !managed || protocolAtLeast(protocol, UNIFIED_APP_MINOR);
   // On the box's own page this setup carries on the claim's count, and only Set up your AI is asked: the Whombat
   // gets the person's name (“Mara’s Whombat”) and the agent stays Dusty, both changed later in Settings.
   const boxPage = managed?.page?.kind === 'box' ? managed.page : null;
@@ -88,6 +94,8 @@ export function OnboardingScreen({
   // On a Whombat, a new burrow starts with the organization's name (AP-75); most keep it.
   const suggestedName = managed?.orgName?.trim() || (short ? defaultWhombatName(personName) : '');
   const [burrowName, setBurrowName] = useState(suggestedName);
+  const [purpose, setPurpose] = useState<BurrowPurpose | null>(null);
+  const [accent, setAccent] = useState<BurrowAccent | null>(null);
   /** The server's `app.whombat.com/{slug}` for the created (or resumed) burrow. */
   const [burrowHostname, setBurrowHostname] = useState<string | null>(null);
   const [debouncedName, setDebouncedName] = useState(suggestedName);
@@ -177,7 +185,12 @@ export function OnboardingScreen({
 
   async function handleCreateBurrow() {
     if (!nameTrimmed || createBurrow.isPending) return;
-    const result = await createBurrow.mutateAsync({ body: { name: nameTrimmed } });
+    const result = await createBurrow.mutateAsync({
+      body: {
+        name: nameTrimmed,
+        ...(purposeSupported && purpose ? { purpose, ...(accent ? { accent } : {}) } : {}),
+      },
+    });
     if (result.status === 'ok') {
       const { burrow, onboarding } = result.data;
       setBurrowSlug(burrow.slug);
@@ -414,6 +427,16 @@ export function OnboardingScreen({
                     </Button>
                   </span>
                 )
+              )}
+              {purposeSupported && (
+                <PurposePicker
+                  value={purpose}
+                  accent={accent}
+                  onChange={(next) => {
+                    setPurpose(next.purpose);
+                    setAccent(next.accent);
+                  }}
+                />
               )}
             </div>
           )}

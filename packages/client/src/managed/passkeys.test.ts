@@ -315,6 +315,20 @@ describe('passkey sign-in (PK-04)', () => {
     expect(w.opened).toEqual([]);
   });
 
+  it('never forgets an owner personal passkey handle when control answers gone (it belongs to app.whombat.com boxes)', async () => {
+    const owner = newPasskeyOwner();
+    const rawAssertion = assertion(null);
+    rawAssertion.response.userHandle = owner.userHandle;
+    const w = world({
+      verify: async () => {
+        throw new ControlError('passkey_invalid', 'Unknown.', {}, 'passkey_unknown');
+      },
+    });
+    w.deps.platform.get = async () => rawAssertion;
+    await expect(passkeySignIn(w.deps)).rejects.toMatchObject({ code: 'gone' });
+    expect(w.forgot).toEqual([]);
+  });
+
   it('a passkey that merely didn’t verify (an expired challenge) is never forgotten', async () => {
     const w = world({
       verify: async () => {

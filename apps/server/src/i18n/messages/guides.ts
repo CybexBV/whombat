@@ -28,6 +28,18 @@ export const GUIDES = splitPairs({
     'Hi {person}, I’m {agent}. {canDo} Tell me what you’d like me to look after.',
     'Hoi {person}, ik ben {agent}. {canDo} Vertel me wat ik voor je in de gaten moet houden.',
   ],
+  'guides.welcomePurpose.helpdesk': [
+    'Hi {person}, I’m {agent}. This Whombat is set up for your helpdesk, kept separate from your local network. Connect Freshdesk, Freshservice, email or Website feedback, and invite teammates in Settings → People.',
+    'Hoi {person}, ik ben {agent}. Deze Whombat staat klaar voor je helpdesk, gescheiden van je lokale netwerk. Koppel Freshdesk, Freshservice, e-mail of Website-feedback en nodig collega’s uit onder Instellingen → Mensen.',
+  ],
+  'guides.welcomePurpose.software': [
+    'Hi {person}, I’m {agent}. This Whombat is set up for software development. Connect GitHub, T3 Code or an AI gateway under Connections, or tell me what project we’re working on.',
+    'Hoi {person}, ik ben {agent}. Deze Whombat staat klaar voor softwareontwikkeling. Koppel GitHub, T3 Code of een AI-gateway onder Koppelingen, of vertel me aan welk project we werken.',
+  ],
+  'guides.welcomePurpose.finance': [
+    'Hi {person}, I’m {agent}. This Whombat is set up for Finance, kept separate and owner-only. Open Finance in the sidebar to set up your business and connect your archive email.',
+    'Hoi {person}, ik ben {agent}. Deze Whombat staat klaar voor Financiën, apart gehouden en alleen voor jou. Open Financiën in de zijbalk om je administratie in te stellen en je e-mail te koppelen.',
+  ],
   'guides.foundLater': [
     {
       one: 'I looked around your network and found {found}. Want me to look after it?',

@@ -105,7 +105,7 @@ Your own keys and approvals are theirs: `settings_open` `agent.may` and say what
 - `connections` Settings → Connections: your accounts (Google, Microsoft, mail), apps and services, and what needs you there
 - `overview` Servers and Connections: every server and service with its own page: how it is doing, what Whombat watches, its settings
 
-### This Whombat (the box), and its news and weather — `references/this-whombat.md` (134 settings)
+### This Whombat (the box), and its news and weather — `references/this-whombat.md` (135 settings)
 - `appliance.overview` Settings → How it’s doing: how the box is doing, what needs you there, and what the assistant keeps running
 - `appliance.network` Settings → Network and access: the cable and Wi-Fi, Whombat Link, this Whombat’s own address, Tailscale and the mail server
 - `appliance.hardware` Settings → Voice and devices: voice typing and its models, Bluetooth devices, and the machine’s parts
