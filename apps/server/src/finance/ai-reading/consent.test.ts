@@ -15,6 +15,7 @@ import {
   dossierNeedsWaitingAiRead,
   evaluateAiConsent,
   governingAdminIdsFromSources,
+  governingAdminIdsOn,
   waitingCategoryOf,
 } from './consent';
 
@@ -305,6 +306,37 @@ describe('governingAdminIdsFromSources', () => {
       ]),
     ).toEqual([]);
     expect(governingAdminIdsFromSources(null, [{ source: 'upload', sourceRef: {} }])).toEqual([]);
+  });
+});
+
+describe('governingAdminIdsOn', () => {
+  const A = 'fad_0000000000000000000000000a';
+  const B = 'fad_0000000000000000000000000b';
+  const HOLDING = 'fad_00000000000000000000000hd';
+  const shared = [{ source: 'mail', sourceRef: { adminIds: [A, B, HOLDING] } }];
+  const admins = new Map([
+    [A, { endedOn: null }],
+    [B, { endedOn: null }],
+    [HOLDING, { endedOn: '2025-06-30' }],
+  ]);
+  const unrouted = (issueDate: string | null) => ({ adminId: null, fields: { issueDate } });
+
+  it('leaves out a business that stopped before the document’s day, and any stopped one for an undated document', () => {
+    expect(governingAdminIdsOn(unrouted('2026-02-10'), shared, admins)).toEqual([A, B]);
+    expect(governingAdminIdsOn(unrouted(null), shared, admins)).toEqual([A, B]);
+    expect(governingAdminIdsOn(unrouted('2025-06-30'), shared, admins)).toEqual([A, B, HOLDING].sort());
+  });
+
+  it('keeps the routed business alone, a business it doesn’t know, and nobody when all stopped', () => {
+    expect(governingAdminIdsOn({ adminId: HOLDING, fields: { issueDate: null } }, shared, admins)).toEqual([
+      HOLDING,
+    ]);
+    expect(governingAdminIdsOn(unrouted(null), shared, new Map([[HOLDING, { endedOn: '2025-06-30' }]]))).toEqual(
+      [A, B],
+    );
+    expect(
+      governingAdminIdsOn(unrouted(null), [{ source: 'mail', sourceRef: { adminIds: [HOLDING] } }], admins),
+    ).toEqual([]);
   });
 });
 

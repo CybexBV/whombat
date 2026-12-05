@@ -11,6 +11,7 @@ import {
   type FinanceAiModelWhere,
   type FinanceAiReadingSetting,
   type FinanceAiReadProblem,
+  type FinanceDate,
   type JsonObject,
   sameAiRoute,
 } from '@whombat/core';
@@ -125,7 +126,28 @@ export function governingAdminIdsFromSources(
   return [...mailAdmins].sort();
 }
 
-/** Resolves every governing business id for a dossier (one once routed, or all businesses its source serves). */
+/**
+ * The businesses whose consent governs a dossier on the document's day (pure; the one rule for the document's page,
+ * Settings' waiting count and every read): the routed business alone, or every business its sources serve
+ * (`governingAdminIdsFromSources`) except one that stopped before the document's day (any stopped one, for an undated
+ * document). A stopped business can't be the buyer, so its AI reading setting doesn't hold the document back; when every
+ * business the source serves stopped by then, nobody can consent. A business `admins` doesn't know stays in, and counts
+ * as off.
+ */
+export function governingAdminIdsOn(
+  row: { adminId: string | null; fields: { issueDate: FinanceDate | null } },
+  sources: readonly { source: string; sourceRef: JsonObject }[],
+  admins: ReadonlyMap<string, { endedOn: FinanceDate | null }>,
+): string[] {
+  if (row.adminId) return [row.adminId];
+  const day = row.fields.issueDate ?? null;
+  return governingAdminIdsFromSources(null, sources).filter((id) => {
+    const admin = admins.get(id);
+    return !admin || administrationActiveOn(admin, day);
+  });
+}
+
+/** Resolves every governing business id for a dossier (`governingAdminIdsOn`), as stored right now. */
 export async function governingAdminIdsOf(
   tx: Db | Tx,
   row: Pick<DossierRow, 'id' | 'adminId'>,
@@ -139,21 +161,20 @@ export async function governingAdminIdsOf(
       eq(financeDocumentSources.documentId, financeDossierDocuments.documentId),
     )
     .where(eq(financeDossierDocuments.dossierId, row.id));
-  const ids = governingAdminIdsFromSources(null, sources);
-  if (ids.length === 0) return ids;
-  // A business that stopped before the document's day can't be its buyer, so its AI reading setting doesn't hold the
-  // document back; when every business the source serves stopped by then, nobody can consent.
-  const [dossier] = await tx
-    .select({ fields: financeDossiers.fields })
-    .from(financeDossiers)
-    .where(eq(financeDossiers.id, row.id));
-  const admins = await tx
-    .select({ id: financeAdministrations.id, endedOn: financeAdministrations.endedOn })
-    .from(financeAdministrations)
-    .where(inArray(financeAdministrations.id, ids));
-  const day = dossier?.fields.issueDate ?? null;
-  const stopped = new Set(admins.filter((a) => !administrationActiveOn(a, day)).map((a) => a.id));
-  return ids.filter((id) => !stopped.has(id));
+  const served = governingAdminIdsFromSources(null, sources);
+  if (served.length === 0) return served;
+  const [[dossier], admins] = await Promise.all([
+    tx.select({ fields: financeDossiers.fields }).from(financeDossiers).where(eq(financeDossiers.id, row.id)),
+    tx
+      .select({ id: financeAdministrations.id, endedOn: financeAdministrations.endedOn })
+      .from(financeAdministrations)
+      .where(inArray(financeAdministrations.id, served)),
+  ]);
+  return governingAdminIdsOn(
+    { adminId: null, fields: { issueDate: dossier?.fields.issueDate ?? null } },
+    sources,
+    new Map(admins.map((a) => [a.id, a])),
+  );
 }
 
 /** Resolves the unambiguous single business id governing a dossier, or null when unrouted with zero or several. */
