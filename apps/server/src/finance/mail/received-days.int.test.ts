@@ -584,7 +584,7 @@ describe('the day stored mail came in', () => {
     const ask = fake.folderMessage.bind(fake);
     const failing = vi
       .spyOn(fake, 'folderMessage')
-      .mockRejectedValue(new GoogleApiError(500, 'Backend error', 'backend_error'));
+      .mockRejectedValue(new GoogleApiError(500, 'Backend error', 'other'));
 
     expect(await round()).toMatchObject({ dated: 0, missing: 0, failed: 1 });
     expect(await arrival(dossierId)).toMatchObject({ state: 'looking_up' });
