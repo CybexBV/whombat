@@ -9,35 +9,11 @@ import { interpolate } from '@whombat/core/i18n';
 import { clientTree } from '../i18n/catalog';
 import { UNIFIED_WORDS } from '../i18n/messages/unified';
 
-/** Localized unified app, rail, inbox, chat, purpose, nudge, handoff, and sign-in copy. */
+/** Localized words of several Whombats in one app: the name's menu, purposes, nudges, the handoff and sign-in. */
 export function unifiedWords(locale?: string | null) {
   const w = clientTree(locale, UNIFIED_WORDS);
   return {
     ...w,
-    rail: {
-      ...w.rail,
-      waiting: (count: number) =>
-        count === 1 ? w.rail.waitingOne : interpolate(w.rail.waitingMany, { count }),
-    },
-    inbox: {
-      ...w.inbox,
-      emptyFiltered: (name: string) => interpolate(w.inbox.emptyFiltered, { name }),
-      offlineBanner: (names: readonly string[]) => {
-        if (names.length === 0) return null;
-        if (names.length === 1) return interpolate(w.inbox.offlineOne, { names: names[0] as string });
-        return interpolate(w.inbox.offlineMany, { names: names.join(', ') });
-      },
-      productionHint: (name: string) => interpolate(w.inbox.productionHint, { name }),
-    },
-    chat: {
-      ...w.chat,
-      emptyFiltered: (name: string) => interpolate(w.chat.emptyFiltered, { name }),
-      replyPlaceholder: (whombat: string, room: string, agent?: string | null) =>
-        agent
-          ? interpolate(w.chat.replyPlaceholder, { agent, whombat, room })
-          : interpolate(w.chat.replyDirectPlaceholder, { whombat, room }),
-      openInWhombat: (name: string) => interpolate(w.chat.openInWhombat, { name }),
-    },
     switcher: {
       ...w.switcher,
       allLine: (count: number) =>

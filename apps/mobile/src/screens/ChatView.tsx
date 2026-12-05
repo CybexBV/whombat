@@ -190,7 +190,7 @@ import {
 } from './MessageRow';
 import { usePromptsInChat } from './PromptPicker';
 import { QuestionCard, useOpenQuestion } from './questionCard';
-import { scrollToRow } from './scrollToRow';
+import { canScrollToEnd, scrollToRow } from './scrollToRow';
 
 /** The settled cards open in a row, as the row takes them (its own id and those of the cards inside its run, AP-901). */
 function openIn(open: ReadonlySet<string>, item: ChatItem): string {
@@ -216,11 +216,6 @@ const VIEWABILITY = { itemVisiblePercentThreshold: 1 };
 /** A thread's earlier pages as one value that changes only when a page does (MX-09). */
 function earlierPagesOf(results: readonly { data?: ThreadView; isPending: boolean }[]) {
   return { pages: results.map((r) => r.data), loading: results.some((r) => r.isPending) };
-}
-
-/** The native ScrollView behind a FlatList (its ref type is a View | ScrollView union). */
-function canScrollToEnd(ref: unknown): ref is { scrollToEnd: (options: { animated: boolean }) => void } {
-  return typeof ref === 'object' && ref !== null && typeof Reflect.get(ref, 'scrollToEnd') === 'function';
 }
 
 export interface ChatViewProps {
@@ -275,6 +270,8 @@ export interface ChatViewProps {
   chatRoom?: ChatRoom | null;
   /** Under the reply box, quietly (a settled thread's “A reply opens it again.”, AP-6154). */
   composerNote?: string | null;
+  /** Just over the reply box (All Whombats' who answers); `typed` reads the box now, for a choice that takes it along. */
+  composerTop?: ((typed: () => string) => ReactNode) | null;
   /**
    * A new chat (AP-6301): none of the conversation's messages, only `renderEmpty` and what is sent from here until
    * `threaded.onThreadStarted` opens its thread; it marks nothing read.
@@ -308,6 +305,7 @@ export function ChatView({
   threaded = null,
   chatRoom = null,
   composerNote = null,
+  composerTop = null,
   fresh = false,
   focusKey = 0,
   onRootInView,
@@ -1590,6 +1588,7 @@ export function ChatView({
           disabled={send.isPending}
         />
       ) : null}
+      {inbox && !threadRootId ? null : composerTop ? composerTop(() => typed.current) : null}
       {inbox && !threadRootId ? null : (
         <Composer
           placeholder={placeholder}

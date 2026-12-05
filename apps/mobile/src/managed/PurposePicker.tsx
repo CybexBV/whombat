@@ -1,22 +1,10 @@
 /**
- * Native multi-Whombat session pool host (`MobileUnifiedHost`) and reusable native purpose & accent picker
- * (`MobilePurposePicker`, `MobilePurposeSection`) shared by onboarding, Settings → Help & about, and All Whombats.
+ * The purpose and colour picker (`MobilePurposePicker`), shared by the first start and Settings → Help & about
+ * (`MobilePurposeSection`): what a Whombat is for, and the colour its mark and dot have in the switcher and All
+ * Whombats.
  */
-import type { ApplianceRegistry, KnownAppliance } from '@whombat/client/managed';
 import { useMyRole, useSessionProtocol, useSetBurrowPurpose } from '@whombat/client/react';
-import {
-  type ApplianceSession,
-  createSecureSession,
-  createSessionPool,
-  type SessionPool,
-} from '@whombat/client/session';
-import {
-  purposeCards,
-  type UnifiedChatRow,
-  type UnifiedInboxRow,
-  unifiedWords,
-  type WhombatPoolSnapshot,
-} from '@whombat/client/unified';
+import { purposeCards, unifiedWords } from '@whombat/client/unified';
 import {
   BURROW_ACCENTS,
   type BurrowAccent,
@@ -25,214 +13,17 @@ import {
   purposePreset,
 } from '@whombat/core';
 import { protocolAtLeast, UNIFIED_APP_MINOR } from '@whombat/protocol/session';
-import { type ReactNode, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useState } from 'react';
 import { View } from 'react-native';
-import { WhombatLive } from '../../modules/whombat-live';
 import { useBurrow } from '../data/BurrowProvider';
 import { useI18n } from '../i18n';
-import { switchActiveAppliance } from '../live/statusWidget';
-import { UnifiedScreen } from '../screens/UnifiedScreen';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
-import { FullScreenModal } from '../ui/fullScreen';
 import { Button, SectionLabel } from '../ui/primitives';
 import { Touchable } from '../ui/Touchable';
 import { whombatAccentColor } from '../ui/whombatButton';
-import { APP_BUILD } from './config';
-import { type createLinkBus, sendLink, useManaged } from './context';
-import { type EndpointKey, type ManagedEnvironment, phoneClient } from './env';
+import { useManaged } from './context';
 import { Card } from './ui';
-
-const EMPTY_SNAPSHOTS: readonly WhombatPoolSnapshot[] = [];
-
-function chatTargetPath(row: UnifiedChatRow): string | undefined {
-  const slug = row.whombat.burrowSlug;
-  if (!slug) return undefined;
-  if (row.conversation.kind === 'channel') {
-    return `/${encodeURIComponent(slug)}/channels/${encodeURIComponent(row.conversation.id)}`;
-  }
-  const link = row.conversation.link;
-  if (link.type === 'chat') return `/${encodeURIComponent(slug)}/chats/${encodeURIComponent(link.id)}`;
-  if (link.type === 'pr') {
-    const repo = link.repo ? `?repo=${encodeURIComponent(link.repo)}` : '';
-    return `/${encodeURIComponent(slug)}/pr/${link.number}${repo}`;
-  }
-  if (link.type === 'dm' && link.room === 'feedback') return `/${encodeURIComponent(slug)}/feedback`;
-  return `/${encodeURIComponent(slug)}/chat`;
-}
-
-export function MobileUnifiedHost({
-  visible,
-  appliances,
-  registry,
-  createSession,
-  onOpenWhombat,
-  onClose,
-}: {
-  visible: boolean;
-  appliances: readonly KnownAppliance[];
-  registry: ApplianceRegistry;
-  createSession: (appliance: KnownAppliance) => ApplianceSession;
-  onOpenWhombat: (device: string, targetPath?: string) => void;
-  onClose: () => void;
-}) {
-  const [pool, setPool] = useState<SessionPool | null>(null);
-  const appliancesRef = useRef(appliances);
-  appliancesRef.current = appliances;
-  const registryRef = useRef(registry);
-  registryRef.current = registry;
-  const createSessionRef = useRef(createSession);
-  createSessionRef.current = createSession;
-
-  useEffect(() => {
-    if (!visible) return;
-    const instance = createSessionPool({
-      connectBackground: true,
-      createSession: ({ appliance }) => createSessionRef.current(appliance),
-      onMetadata: ({ device, name, purpose, accent }) => {
-        const cur = registryRef.current.get(device);
-        if (!cur) return;
-        if (cur.name !== name || cur.purpose !== purpose || cur.accent !== accent) {
-          registryRef.current.put({ ...cur, name, purpose, accent });
-        }
-      },
-    });
-    instance.sync(appliancesRef.current);
-    setPool(instance);
-    return () => {
-      instance.close();
-      setPool((cur) => (cur === instance ? null : cur));
-    };
-  }, [visible]);
-
-  useEffect(() => {
-    if (visible) pool?.sync(appliances);
-  }, [visible, pool, appliances]);
-
-  const snapshots = useSyncExternalStore(
-    useCallback((cb) => (pool ? pool.subscribe(cb) : () => {}), [pool]),
-    () => (pool ? pool.snapshots() : EMPTY_SNAPSHOTS),
-    () => EMPTY_SNAPSHOTS,
-  );
-
-  const decide = useCallback(
-    async (row: UnifiedInboxRow, decision: 'approve' | 'decline') => {
-      if (!pool) return;
-      const handle = pool.ensureHandle(row.whombat.device);
-      const burrow = row.whombat.burrowSlug;
-      const number = row.item.approvalNumber;
-      if (!handle || !burrow || number === undefined) return;
-      await handle.client.approvals.decide({
-        params: { burrow, number },
-        body: { decision },
-      });
-      await pool.refresh(row.whombat.device);
-    },
-    [pool],
-  );
-
-  if (!visible) return null;
-
-  return (
-    <FullScreenModal visible={visible} animationType="slide" onClose={onClose}>
-      <UnifiedScreen
-        boxes={snapshots}
-        onClose={onClose}
-        onOpenWhombat={(device, targetPath) => {
-          onClose();
-          onOpenWhombat(device, targetPath);
-        }}
-        onDecideApproval={decide}
-        onOpenChat={(row) => {
-          onClose();
-          onOpenWhombat(row.whombat.device, chatTargetPath(row));
-        }}
-      />
-    </FullScreenModal>
-  );
-}
-
-/** Opens an interactive app-channel session to a known managed Whombat using the device's registry routes. */
-export function connectManagedAppliance(
-  env: ManagedEnvironment,
-  registry: ApplianceRegistry,
-  keyPair: EndpointKey,
-  appliance: KnownAppliance,
-): ApplianceSession {
-  return createSecureSession({
-    connector: env.connector({
-      orgId: appliance.orgId,
-      device: appliance.device,
-      peerId: appliance.peerId,
-      channel: 'app',
-      key: keyPair,
-      direct: () => registry.get(appliance.device)?.direct ?? appliance.direct,
-      own: () => registry.get(appliance.device)?.ownAddress ?? appliance.ownAddress,
-    }),
-    client: phoneClient(APP_BUILD),
-    expect: 'app',
-  });
-}
-
-/** Ready-wired unified wrapper for `ManagedApp`: owns modal state, purpose sync, and Whombat navigation. */
-export function WithManagedUnified({
-  registry,
-  activeDevice,
-  env,
-  keyPair,
-  links,
-  onSelectWhombat,
-  onPurposeUpdated,
-  children,
-}: {
-  registry: ApplianceRegistry;
-  activeDevice: string;
-  env: ManagedEnvironment;
-  keyPair: EndpointKey;
-  links: ReturnType<typeof createLinkBus>;
-  onSelectWhombat: (known: KnownAppliance) => void;
-  onPurposeUpdated: () => void;
-  children: (props: {
-    onUnified?: () => void;
-    onPurpose: (u: { purpose: BurrowPurpose | null; accent: BurrowAccent | null }) => void;
-  }) => ReactNode;
-}) {
-  const [open, setOpen] = useState(false);
-  const enrolledBoxes = registry.list().filter((a) => a.enrolled);
-  const onPurpose = useCallback(
-    (u: { purpose: BurrowPurpose | null; accent: BurrowAccent | null }) => {
-      const k = registry.get(activeDevice);
-      if (k && (k.purpose !== u.purpose || k.accent !== u.accent)) {
-        registry.put({ ...k, purpose: u.purpose, accent: u.accent });
-        onPurposeUpdated();
-      }
-    },
-    [registry, activeDevice, onPurposeUpdated],
-  );
-  return (
-    <>
-      {children({
-        ...(enrolledBoxes.length > 1 && { onUnified: () => setOpen(true) }),
-        onPurpose,
-      })}
-      <MobileUnifiedHost
-        visible={open}
-        appliances={enrolledBoxes}
-        registry={registry}
-        createSession={(appliance) => connectManagedAppliance(env, registry, keyPair, appliance)}
-        onOpenWhombat={(device, targetPath) => {
-          const known = registry.get(device);
-          if (!known) return;
-          const showing = registry.lastUsed();
-          switchActiveAppliance(registry, WhombatLive, known.device);
-          if (targetPath) sendLink(links, targetPath, showing, known.device);
-          onSelectWhombat(known);
-        }}
-        onClose={() => setOpen(false)}
-      />
-    </>
-  );
-}
 
 /** Native compact purpose and accent picker used in onboarding and Settings → Help & about. */
 export function MobilePurposePicker({
