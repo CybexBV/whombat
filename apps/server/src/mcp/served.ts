@@ -27,6 +27,7 @@ import {
   PAGE_PREVIEW_TOOL,
   PERSONAL_ACTION_TYPES,
   type PersonalActionType,
+  PROJECT_TOOL_NAMES,
   SHOW_PAGES_TOOL,
   UPDATE_NOTE_TOOL_NAMES,
   VAULT_SELF_SERVE_TOOL_NAMES,
@@ -648,6 +649,10 @@ export interface ServedSelection {
    * delegation's (delegate.md), whose tasks do. Absent: no.
    */
   council?: boolean;
+  /**
+   * Projects are switched on and a T3 Code connection manages (projects.md): the project's tools. Absent: no.
+   */
+  projects?: boolean;
   /** The burrow has a Custom connection (an MCP server or API set up by hand): `connection_look`. Absent: no. */
   customConnections?: boolean;
   /**
@@ -751,6 +756,12 @@ function listedOwnTool(name: McpToolName, sel: ServedSelection): boolean {
   if (
     ([...COUNCIL_TOOL_NAMES, ...DELEGATE_TOOL_NAMES] as readonly string[]).includes(name) &&
     (!sel.council || sel.automationStep)
+  )
+    return false;
+  // A project is the person's: while projects are on, never from an automation's step or a member's ask (projects.md).
+  if (
+    (PROJECT_TOOL_NAMES as readonly string[]).includes(name) &&
+    (!sel.projects || sel.automationStep || sel.memberAsked)
   )
     return false;
   // A Custom connection's logo and page, when there is one: never from an automation's step.

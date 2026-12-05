@@ -1,0 +1,247 @@
+/**
+ * The agent's tools for a project (Whombat docs/decisions/projects.md): starting one in the person's thread, writing
+ * down what the interview found, drafting the roadmap and reading where the project stands. Spread into `MCP_TOOLS`
+ * (`./mcp`); `personal: true`, and served only while projects are switched on and a T3 Code connection manages. The
+ * roadmap's approval is never a tool: only the person's Go ahead on the plan card gives it.
+ */
+import { z } from 'zod';
+import { PlanId, ProjectId } from '../ids.js';
+import type { McpTool } from './mcp.js';
+
+/** The stages a milestone may run, always in this order. */
+export const ProjectStage = z.enum(['design', 'contract', 'backend', 'frontend', 'optimisation']);
+export type ProjectStage = z.infer<typeof ProjectStage>;
+
+/** The brief's fields the interview must fill before the roadmap can be offered. */
+export const PROJECT_BRIEF_FIELDS = [
+  'goal',
+  'audience',
+  'outOfScope',
+  'constraints',
+  'design',
+  'success',
+] as const;
+export type ProjectBriefField = (typeof PROJECT_BRIEF_FIELDS)[number];
+
+/** Longest brief field, milestone text and summary a turn is given. */
+export const PROJECT_FIELD_MAX = 2000;
+export const PROJECT_SUMMARY_MAX = 1500;
+/** Most milestones a roadmap has: a plan's steps. */
+export const PROJECT_MILESTONES_MAX = 30;
+
+const Refused = z.object({
+  status: z.literal('refused'),
+  reason: z.enum(['off', 'no_t3', 'not_found', 'missing', 'busy', 'not_now']),
+  message: z.string(),
+});
+
+const Text = z.string().trim().min(1).max(PROJECT_FIELD_MAX);
+
+/** What a turn is told of the project it works for (the project's thread, or the project's own wake). */
+export const ProjectTurnContext = z.object({
+  projectId: ProjectId,
+  /** `interview`, `roadmap`, `running`, `paused`, `finished`, `withdrawn`. */
+  state: z.string(),
+  /** Where it stands in a few lines, made by Whombat and cut at `PROJECT_SUMMARY_MAX`. */
+  summary: z.string().max(PROJECT_SUMMARY_MAX),
+  /** In the project's own wake: what woke the agent (a step landed or failed, a stall), in a line. */
+  event: z.string().max(300).nullable().optional(),
+});
+export type ProjectTurnContext = z.infer<typeof ProjectTurnContext>;
+
+export const ProjectStartInput = z.object({
+  /** What it is, in the person's words (“Invoice export redesign”). */
+  title: z.string().trim().min(1).max(160),
+});
+export const ProjectStartOutput = z.discriminatedUnion('status', [
+  z.object({
+    status: z.literal('started'),
+    projectId: ProjectId,
+    missing: z.array(z.string()),
+    message: z.string(),
+  }),
+  Refused,
+]);
+export type ProjectStartOutput = z.infer<typeof ProjectStartOutput>;
+
+export const ProjectBriefInput = z.object({
+  projectId: ProjectId,
+  goal: Text.optional(),
+  audience: Text.optional(),
+  outOfScope: Text.optional(),
+  constraints: Text.optional(),
+  design: Text.optional(),
+  success: Text.optional(),
+  /** The T3 Code project the work happens in: its title, folder or id. */
+  project: z.string().trim().min(1).max(300).optional(),
+});
+export const ProjectBriefOutput = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('ok'), missing: z.array(z.string()), message: z.string() }),
+  Refused,
+]);
+export type ProjectBriefOutput = z.infer<typeof ProjectBriefOutput>;
+
+export const ProjectMilestoneInput = z.object({
+  title: z.string().trim().min(1).max(160),
+  /** The stages it runs, in any order: they run design, contract, backend, frontend, optimisation. */
+  stages: z.array(ProjectStage).min(1).max(5),
+  /** What “done” means for it, checked before it counts as finished. */
+  doneCheck: Text,
+  /** What it uses of the milestone before it (the link kept with it); null for the first. */
+  uses: Text.nullable().optional(),
+  /** Paths beyond the project's list that are sensitive for this milestone. */
+  sensitive: z.array(z.string().trim().min(1).max(300)).max(50).optional(),
+  /** For an optimisation stage: the named check whose summary prints the number and the target to meet. */
+  check: z
+    .object({
+      name: z.string().trim().min(1).max(200),
+      target: z.number(),
+      better: z.enum(['lower', 'higher']),
+    })
+    .optional(),
+  /** Big technical decisions this milestone puts to a council, named here so approving the roadmap asks for them. */
+  councils: z
+    .array(z.object({ title: z.string().trim().min(1).max(160), question: Text }))
+    .max(5)
+    .optional(),
+});
+export type ProjectMilestoneInput = z.infer<typeof ProjectMilestoneInput>;
+
+export const ProjectRoadmapInput = z.object({
+  projectId: ProjectId,
+  milestones: z.array(ProjectMilestoneInput).min(1).max(PROJECT_MILESTONES_MAX),
+  /** Paths to add to the project's sensitive list (it never shrinks without the person). */
+  sensitive: z.array(z.string().trim().min(1).max(300)).max(50).optional(),
+});
+export const ProjectRoadmapOutput = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('drafted'), planId: PlanId, message: z.string() }),
+  Refused,
+]);
+export type ProjectRoadmapOutput = z.infer<typeof ProjectRoadmapOutput>;
+
+export const ProjectReadInput = z.object({ projectId: ProjectId.optional() });
+export const ProjectReadOutput = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('ok'), project: ProjectTurnContext }),
+  Refused,
+]);
+export type ProjectReadOutput = z.infer<typeof ProjectReadOutput>;
+
+export const ProjectDecideInput = z.object({
+  projectId: ProjectId,
+  /** `small`: yours to take, logged with its reason. `council`: the outcome of a council the roadmap named. */
+  level: z.enum(['small', 'council']),
+  title: z.string().trim().min(1).max(160),
+  choice: Text,
+  why: Text,
+});
+export const ProjectDecideOutput = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('logged'), decisionId: z.string(), message: z.string() }),
+  Refused,
+]);
+export type ProjectDecideOutput = z.infer<typeof ProjectDecideOutput>;
+
+export const ProjectAskInput = z.object({
+  projectId: ProjectId,
+  /** A product choice only the person makes, in one plain sentence. */
+  question: z.string().trim().min(1).max(500),
+  /** What you recommend, and why, in a line. */
+  recommendation: z.string().trim().min(1).max(500),
+});
+export const ProjectAskOutput = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('queued'), questionId: z.string(), message: z.string() }),
+  Refused,
+]);
+export type ProjectAskOutput = z.infer<typeof ProjectAskOutput>;
+
+export const ProjectAnswerInput = z.object({
+  projectId: ProjectId,
+  questionId: z.string().min(1).max(64),
+  /** The person's answer, in their words or as the choice they took. */
+  answer: z.string().trim().min(1).max(1000),
+});
+export const ProjectAnswerOutput = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('ok'), open: z.number().int(), message: z.string() }),
+  Refused,
+]);
+export type ProjectAnswerOutput = z.infer<typeof ProjectAnswerOutput>;
+
+export const PROJECT_MCP_TOOLS = {
+  project_start: {
+    name: 'project_start',
+    title: 'Start a project',
+    description:
+      'Starts a project in this thread when the person asks for one: a large piece of work Whombat runs through T3 Code from an interview to Beta. Interview first: a few questions at a time, each with a suggested answer, until the brief has every field; then the roadmap.',
+    input: ProjectStartInput,
+    output: ProjectStartOutput,
+    requiredKey: null,
+    readOnly: false,
+    personal: true,
+  } satisfies McpTool<typeof ProjectStartInput, typeof ProjectStartOutput> & { personal: true },
+  project_brief: {
+    name: 'project_brief',
+    title: 'Write down the project’s brief',
+    description:
+      'Keeps what the interview found: the goal, who it is for, what is out of scope, constraints, the design direction, how success is measured, and the T3 Code project. Say only what you learned; it answers what is still missing.',
+    input: ProjectBriefInput,
+    output: ProjectBriefOutput,
+    requiredKey: null,
+    readOnly: false,
+    personal: true,
+  } satisfies McpTool<typeof ProjectBriefInput, typeof ProjectBriefOutput> & { personal: true },
+  project_roadmap: {
+    name: 'project_roadmap',
+    title: 'Draft the project’s roadmap',
+    description:
+      'Drafts or redrafts the roadmap as the project’s plan, one milestone per step, once the brief is complete. Ground it in a read-only look at the repository first. The person approves it with Go ahead on the plan card; a change after that needs their Go ahead again.',
+    input: ProjectRoadmapInput,
+    output: ProjectRoadmapOutput,
+    requiredKey: null,
+    readOnly: false,
+    personal: true,
+  } satisfies McpTool<typeof ProjectRoadmapInput, typeof ProjectRoadmapOutput> & { personal: true },
+  project_decide: {
+    name: 'project_decide',
+    title: 'Log a project decision',
+    description:
+      'Logs a decision the project took, with its reason: a small one that is yours to take, or the outcome of a council the roadmap named. A product choice is the person’s: queue it with project_ask instead.',
+    input: ProjectDecideInput,
+    output: ProjectDecideOutput,
+    requiredKey: null,
+    readOnly: false,
+    personal: true,
+  } satisfies McpTool<typeof ProjectDecideInput, typeof ProjectDecideOutput> & { personal: true },
+  project_ask: {
+    name: 'project_ask',
+    title: 'Ask the person a product choice',
+    description:
+      'Queues a product choice for the person with your recommendation. Whombat sends the waiting ones together, at most once a day; don’t ask them in the chat yourself.',
+    input: ProjectAskInput,
+    output: ProjectAskOutput,
+    requiredKey: null,
+    readOnly: false,
+    personal: true,
+  } satisfies McpTool<typeof ProjectAskInput, typeof ProjectAskOutput> & { personal: true },
+  project_answer: {
+    name: 'project_answer',
+    title: 'Keep the person’s answer',
+    description:
+      'Keeps the person’s answer to a question Whombat sent them, as a decision of theirs. Only in their own turn, from what they said.',
+    input: ProjectAnswerInput,
+    output: ProjectAnswerOutput,
+    requiredKey: null,
+    readOnly: false,
+    personal: true,
+  } satisfies McpTool<typeof ProjectAnswerInput, typeof ProjectAnswerOutput> & { personal: true },
+  project_read: {
+    name: 'project_read',
+    title: 'Read a project',
+    description: 'Where a project stands: this thread’s, or the one named.',
+    input: ProjectReadInput,
+    output: ProjectReadOutput,
+    requiredKey: null,
+    readOnly: true,
+    personal: true,
+  } satisfies McpTool<typeof ProjectReadInput, typeof ProjectReadOutput> & { personal: true },
+};
+
+export const PROJECT_TOOL_NAMES = Object.keys(PROJECT_MCP_TOOLS) as (keyof typeof PROJECT_MCP_TOOLS)[];

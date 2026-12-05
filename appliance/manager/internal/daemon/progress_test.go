@@ -258,13 +258,20 @@ func TestReportsSurviveABurst(t *testing.T) {
 	h.waitFor("rt-2 healthy while control hangs", func(st *update.State) bool {
 		return st.Phase == update.Healthy && st.Current.ReleaseID == testworld.RuntimeGood
 	})
-	pend, _ := h.d.Outbox.Pending()
-	if !pendingState(t, h.d, testworld.RuntimeGood, update.Healthy) || len(pend) > outbox.MaxEntries {
+	// The journal has the state just before the outbox has its report (the engine writes one, then hands it over).
+	outboxHolds := func() string {
+		pend, _ := h.d.Outbox.Pending()
 		var s []string
 		for _, e := range pend {
 			s = append(s, e.Key+"/"+string(e.Report.State))
 		}
-		t.Fatalf("rt-2's Healthy is not in the outbox: %s", strings.Join(s, " "))
+		return strings.Join(s, " ")
+	}
+	h.eventually("rt-2's Healthy in the outbox", func() bool {
+		return pendingState(t, h.d, testworld.RuntimeGood, update.Healthy)
+	}, outboxHolds)
+	if pend, _ := h.d.Outbox.Pending(); len(pend) > outbox.MaxEntries {
+		t.Fatalf("the outbox holds %d reports, more than %d: %s", len(pend), outbox.MaxEntries, outboxHolds())
 	}
 	for id, final := range finals {
 		if !pendingState(t, h.d, id, final) {

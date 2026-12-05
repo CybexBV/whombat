@@ -16,12 +16,14 @@ import {
   newId,
   ONBOARDING_PROVIDER_STEP,
   OnboardingStep,
+  projectsOn,
   RepoId,
   SetAgentsReachLanBody,
   SetAiGatewayBody,
   SetDiggerAllTurnsBody,
   SetDiggerNewChatsBody,
   SetLocalModelBody,
+  SetProjectsBody,
   slugify,
   TestLocalModelBody,
   toneFor,
@@ -431,6 +433,42 @@ export const setDiggerAllTurns = defineCommand({
         : 'Stopped running every supported turn on Digger',
       where: burrowWhere(ctx.services, ctx.burrow.slug),
       payload: { diggerAllTurns: input.diggerAllTurns },
+    });
+    if (row) {
+      ctx.burrow = row;
+      await publishBurrow(ctx, row, event.id);
+    }
+    return { burrowId: ctx.burrow.id, eventId: event.id };
+  },
+});
+
+const PROJECTS_BETA_ONLY_TEXT =
+  'Projects can only be switched on while this Whombat gets Beta updates (Settings → This Whombat → About → Updates).';
+
+/**
+ * Whether Whombat may run projects (projects.md). On only on a box that follows Beta, as Digger; off always, and off
+ * pauses every project at once: nothing starts, wakes or lands while it is off, and everything is kept.
+ */
+export const setProjects = defineCommand({
+  name: 'set_projects',
+  schema: SetProjectsBody,
+  requiredKey: () => manage('change whether Whombat may run projects'),
+  async apply(tx, ctx, input) {
+    if (input.projects === projectsOn(ctx.burrow))
+      return { burrowId: ctx.burrow.id, eventId: null as string | null };
+    if (input.projects && !betaOnlyAllowed(await updateChannelOf(ctx.services), ctx.services.config.NODE_ENV))
+      throw new ApiError('conflict', PROJECTS_BETA_ONLY_TEXT, { details: { code: 'beta_only' } });
+    const [row] = await tx
+      .update(burrows)
+      .set({ projects: input.projects })
+      .where(eq(burrows.id, ctx.burrow.id))
+      .returning();
+    const event = await ctx.emit({
+      type: 'burrow.projects_changed',
+      kind: 'System',
+      text: input.projects ? 'Let Whombat run projects' : 'Stopped Whombat running projects',
+      where: burrowWhere(ctx.services, ctx.burrow.slug),
+      payload: { projects: input.projects },
     });
     if (row) {
       ctx.burrow = row;

@@ -144,6 +144,7 @@ import {
   PAGE_PREVIEW_MAX_WIDTH,
   PAGE_PREVIEW_MIN_WIDTH,
 } from './mcp-preview.js';
+import { ProjectTurnContext } from './mcp-project.js';
 import {
   GatewayDispatchContext,
   GatewayFallbackContext,
@@ -1064,6 +1065,11 @@ export const DispatchContext = z.object({
   t3PersonWords: z.boolean().optional(),
   /** The council whose members answered or whose builder finished (trigger `council`; Whombat council.md). */
   council: CouncilDispatchContext.nullable().optional(),
+  /**
+   * The project this turn works for (Whombat projects.md): a turn in the project's thread or the project's own wake,
+   * never an outsiders' turn. Null or absent otherwise.
+   */
+  project: ProjectTurnContext.nullable().optional(),
   /**
    * The delegation whose tasks ended (trigger `delegation`), or the one in the thread the person wrote in, still open or
    * ended lately (Whombat delegate.md). Null or absent otherwise.

@@ -1,5 +1,5 @@
 {
-  "id": "b8848304-82c5-40f0-af9e-975b35042809",
+  "id": "349278e5-9aec-43a1-9d27-3c75c73d065c",
   "prevId": "1960444a-2528-4f44-9df5-68f7b057aedf",
   "version": "7",
   "dialect": "postgresql",
@@ -15261,20 +15261,6 @@
         },
         "default_vat_code": {
           "name": "default_vat_code",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::jsonb"
-        },
-        "default_vat_rate": {
-          "name": "default_vat_rate",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::jsonb"
-        },
-        "supplier_choice": {
-          "name": "supplier_choice",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true,
@@ -33407,6 +33393,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "ask": {
+          "name": "ask",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "sensitive": {
           "name": "sensitive",
           "type": "jsonb",
@@ -37293,6 +37285,13 @@
         },
         "digger_all_turns": {
           "name": "digger_all_turns",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "projects": {
+          "name": "projects",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,

@@ -62,6 +62,8 @@ export interface ProjectMilestone {
   /** Paths beyond the project's own list that are sensitive here. */
   sensitive: string[];
   check: MilestoneCheck | null;
+  /** Big technical decisions the roadmap puts to a council here (approving the roadmap asks for them). */
+  councils: { title: string; question: string; councilId: string | null }[];
   state: MilestoneState;
   /** The stage at work, or the last one that ran. */
   stage: ProjectStage | null;
@@ -114,6 +116,18 @@ export interface ProjectDay {
   wakes: number;
 }
 
+/**
+ * What waits for the person's Go ahead on the plan card: the roadmap (as drafted, by its fingerprint), a milestone's
+ * design or contract commit, or a sensitive change before it lands.
+ */
+export interface ProjectAsk {
+  kind: 'roadmap' | 'design' | 'contract' | 'sensitive';
+  stepId: string;
+  fingerprint: string | null;
+  commit: string | null;
+  at: string;
+}
+
 /** The person's approval of the roadmap, as it was when they gave it. */
 export interface ProjectApproval {
   fingerprint: string;
@@ -155,6 +169,8 @@ export const projects = pgTable(
     /** The roadmap as drafted now (`projects/roadmap.ts`), and the person's approval of one. */
     fingerprint: text('fingerprint'),
     approval: jsonb('approval').$type<ProjectApproval>(),
+    /** What waits for the person's Go ahead now; null: nothing. */
+    ask: jsonb('ask').$type<ProjectAsk>(),
     /** Paths that never land without the person's yes (never shrunk without it). */
     sensitive: jsonb('sensitive').$type<string[]>().notNull().default([]),
     milestones: jsonb('milestones').$type<ProjectMilestone[]>().notNull().default([]),
