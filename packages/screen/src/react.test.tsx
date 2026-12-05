@@ -622,7 +622,16 @@ describe('the Software page', () => {
       ...FIXTURE_FLOWS_VIEW_OLDER,
       threads: FIXTURE_FLOWS_VIEW_OLDER.threads.filter((t) => t.who !== 'openai'),
     });
-    expect(ribbons(away, 'openai')).toEqual(['whombat']);
+    expect(ribbons(away, 'openai')).toEqual([]);
+    // Elsewhere tokens show their quiet pill without falsely streaming into or lighting up the Whombat card.
+    const onlyElsewhere = page({
+      ...FIXTURE_FLOWS_VIEW,
+      whombat: undefined,
+      sinks: { whombat: [], elsewhere: [{ from: 'openai', rate: 49.5 }] },
+    });
+    expect(ribbons(onlyElsewhere, 'openai')).toEqual(['row:th_notes']);
+    expect(onlyElsewhere).toContain('data-sink="elsewhere"');
+    expect(onlyElsewhere).not.toMatch(/data-whombat=""[^>]*data-fed=/);
   });
 
   it('draws a maker’s subscriptions as one bar of what is left of them all this week', () => {
@@ -714,5 +723,24 @@ describe('the Software page', () => {
     const html = draw(FIXTURE_SOFTWARE_GRID, { width: 1280, height: 800 });
     expect(html).toContain('data-widget="w_software"');
     expect(html).toContain('Finance books receipts from mail');
+  });
+
+  it('turns each server card into a button when the host handles onServer, and leaves it plain while editing', () => {
+    const interactive = draw(FIXTURE_SOFTWARE_GRID, {
+      width: 1280,
+      height: 800,
+      onServer: () => {},
+    });
+    expect(interactive).toContain('aria-label="the-falcon"');
+    expect(interactive).toContain('aria-label="thetitan"');
+    const editing = draw(FIXTURE_SOFTWARE_GRID, {
+      width: 1280,
+      height: 800,
+      editing: true,
+      onServer: () => {},
+    });
+    expect(editing).not.toContain('aria-label="the-falcon"');
+    const plain = draw(FIXTURE_SOFTWARE_GRID, { width: 1280, height: 800 });
+    expect(plain).not.toContain('aria-label="the-falcon"');
   });
 });

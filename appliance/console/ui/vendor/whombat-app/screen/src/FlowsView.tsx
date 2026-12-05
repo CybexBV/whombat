@@ -86,37 +86,9 @@ export const FlowsView = memo(function FlowsView({
   const fw = words.flows;
 
   const [spotlight, setSpotlight] = useState<Spotlight>(null);
-  const [tick, setTick] = useState<{ at: string | undefined; s: number }>({ at: v.at, s: 0 });
   const [canvasReady, setCanvasReady] = useState(false);
 
-  const hasLiveEta = useMemo(() => {
-    const ship = v.ship;
-    const shipEta =
-      !!ship &&
-      (ship.tests.some((j) => j.state === 'running' && j.etaS !== undefined) ||
-        (ship.land.now?.state === 'running' && ship.land.now.etaS !== undefined) ||
-        ship.ci.some((j) => j.state === 'running' && j.etaS !== undefined) ||
-        (ship.release.candidate?.state === 'running' && ship.release.candidate.etaS !== undefined) ||
-        ship.apps.some((a) => a.job.state === 'running' && a.job.etaS !== undefined));
-    const machineEta =
-      v.machines?.some((m) => m.work?.some((w) => w.state === 'running' && w.etaS !== undefined)) ?? false;
-    return shipEta || machineEta;
-  }, [v.ship, v.machines]);
-
-  const tickS = tick.at === v.at ? tick.s : 0;
-  const baseNow = Number.isFinite(parse(v.at)) ? parse(v.at) : Date.now();
-  const now = baseNow + tickS * 1000;
-
-  // Tick every second only when an active build job has a live ETA countdown; otherwise zero timers run between polls.
-  useEffect(() => {
-    setTick({ at: v.at, s: 0 });
-    if (env.editing || prefersReducedMotion() || !hasLiveEta) return;
-    const timer = setInterval(
-      () => setTick((prev) => ({ at: v.at, s: prev.at === v.at ? Math.min(59, prev.s + 1) : 1 })),
-      1000,
-    );
-    return () => clearInterval(timer);
-  }, [v.at, env.editing, hasLiveEta]);
+  const now = Number.isFinite(parse(v.at)) ? parse(v.at) : Date.now();
 
   // Clear stale spotlight if the highlighted target disappears on refresh.
   useEffect(() => {
@@ -163,9 +135,10 @@ export const FlowsView = memo(function FlowsView({
             if (!v.council) return undefined;
             return { at: 'council', kind: 'council', y: mid.council.y + mid.council.h * 0.52 };
           }
-          if (flow.to === 'whombat' || flow.to === 'elsewhere') {
+          if (flow.to === 'whombat') {
             return { at: 'whombat', kind: 'whombat', y: mid.whombat.y + mid.whombat.h / 2 };
           }
+          if (flow.to === 'elsewhere') return undefined;
           const row = threadRowMap.get(flow.to.slice(4));
           return row ? { at: flow.to, kind: 'thread', y: row.y + row.h / 2 } : undefined;
         },
@@ -390,14 +363,15 @@ export const FlowsView = memo(function FlowsView({
             ship={v.ship}
             words={words}
             now={now}
-            tickS={tickS}
+            at={v.at}
+            still={env.editing}
             locale={env.locale}
             timeZone={env.timeZone}
           />
         )}
 
         {/* 5. Full-width bottom band: The Dragon & The Beast */}
-        <Machines v={v} words={words} tickS={tickS} still={env.editing} locale={env.locale} />
+        <Machines v={v} words={words} still={env.editing} locale={env.locale} />
 
         {/* 6. Flow River: static SVG fallback (SSR & reduced-motion) + 60 fps HiDPI GPU `<canvas>` */}
         <svg
@@ -744,7 +718,7 @@ function WhombatCard({
   const elsewhereMeasured = elsewhereIn.some((x) => x.rate !== undefined);
   const hasWhombatFlow = whombatIn.length > 0;
   const hasElsewhereFlow = elsewhereIn.length > 0;
-  const primary = whombatIn[0]?.who ?? elsewhereIn[0]?.who;
+  const primary = whombatIn[0]?.who;
   const active = hasWhombatFlow || !!v.whombat?.active;
 
   const sub = v.whombat?.what ? v.whombat.what : active ? words.whombat.line : words.whombat.idle;

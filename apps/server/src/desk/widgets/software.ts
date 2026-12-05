@@ -1021,6 +1021,7 @@ export function codeParts(
   code: CodeRead,
   whombat: WhombatCouncil | null,
   locale?: string | null,
+  nowMs?: number,
 ): {
   threads: DeskFlowThread[];
   more: number;
@@ -1140,8 +1141,15 @@ export function codeParts(
   }
   council?.seats.forEach((seat, i) => {
     const thread = seatThreads[i];
-    if (seat.who !== 'other' && seat.pose === 'thinking')
-      shares.push({ to: COUNCIL, who: seat.who, movedAt: thread ? moved(thread) : 0 });
+    if (seat.who !== 'other' && seat.pose === 'thinking') {
+      const seen = thread ? moved(thread) : 0;
+      // A thinking council seat is actively running even during long silent reasoning turns before its next item.
+      shares.push({
+        to: COUNCIL,
+        who: seat.who,
+        movedAt: nowMs !== undefined ? Math.max(seen, nowMs) : seen,
+      });
+    }
   });
   return { threads, more: Math.max(0, top.length - threads.length), council, leads, shares };
 }
@@ -1203,6 +1211,12 @@ export function attribute(
       if (active.length) for (const s of active) add(s.to, who, split.code / active.length);
       else elsewhere += split.code;
       answering[who] = active.length;
+    } else if (split.other >= FLOWING && active.length) {
+      // Coding tokens arriving via a machine API key without a recognized client_app still feed this maker's active
+      // threads or thinking council seats rather than leaking into Elsewhere.
+      for (const s of active) add(s.to, who, split.other / active.length);
+      elsewhere = 0;
+      answering[who] = active.length;
     }
     if (split.whombat >= FLOWING) sinks.whombat.push({ from: who, rate: round1(split.whombat) });
     if (elsewhere >= FLOWING) sinks.elsewhere.push({ from: who, rate: round1(elsewhere) });
@@ -1231,17 +1245,16 @@ const round1 = (n: number) => Math.round(n * 10) / 10;
 
 /** The page's view from one read. */
 export function softwareView(id: string, p: SoftwareParts): Resolved {
-  const code = p.code ? codeParts(p.code, p.whombatCouncil, p.locale) : null;
+  const nowMs = p.now.getTime();
+  const code = p.code ? codeParts(p.code, p.whombatCouncil, p.locale, nowMs) : null;
   const sat = code ? code.council : (p.whombatCouncil?.council ?? null);
   // Without T3 Code nothing says whether Whombat's own council's seats move: a thinking seat takes its share.
   const shares =
     code?.shares ??
     (sat?.seats ?? []).flatMap((s): Share[] =>
-      s.who !== 'other' && s.pose === 'thinking'
-        ? [{ to: COUNCIL, who: s.who, movedAt: p.now.getTime() }]
-        : [],
+      s.who !== 'other' && s.pose === 'thinking' ? [{ to: COUNCIL, who: s.who, movedAt: nowMs }] : [],
     );
-  const flow = attribute(shares, p.models, p.now.getTime());
+  const flow = attribute(shares, p.models, nowMs);
   const councilIn = flow.inflow.get(COUNCIL);
   const council = sat && councilIn?.length ? { ...sat, inflow: councilIn } : sat;
   const threads = (code?.threads ?? []).map((t) => {

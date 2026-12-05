@@ -5,9 +5,10 @@
  */
 
 import type { ReactNode } from 'react';
+import { LiveEta } from './FlowsParts';
 import f from './flows.module.css';
 import { LABEL_Y, SHIP_W, SHIP_X, UPPER_H, UPPER_Y } from './flowsLayout';
-import { branch, elapsed, etaText, type FlowWords, jobEtaS, parse, type Words } from './flowsText';
+import { branch, elapsed, type FlowWords, jobEtaS, parse, type Words } from './flowsText';
 import { cx, Mark } from './parts';
 import fs from './ship.module.css';
 import type { DeskFlowJob, DeskFlowShip, DeskFlowsView } from './types';
@@ -85,15 +86,16 @@ function jobRight(
   job: DeskFlowJob,
   words: Words,
   now: number,
-  tickS: number,
+  at: string | undefined,
+  still: boolean,
   timeZone: string | undefined,
   locale?: string,
 ): ReactNode {
   const fw = words.flows;
   switch (job.state) {
     case 'running': {
-      const eta = etaText(jobEtaS(job, now, tickS), fw);
-      if (eta) return eta;
+      const etaS = jobEtaS(job, now, 0);
+      if (etaS !== undefined) return <LiveEta baseS={etaS} at={at} still={still} words={fw} />;
       if (job.progress !== undefined) return `${job.progress}\u00a0%`;
       return elapsed(job.at, now, words, locale) ?? fw.job.running;
     }
@@ -145,14 +147,16 @@ export function Ship({
   ship,
   words,
   now,
-  tickS,
+  at,
+  still,
   locale,
   timeZone,
 }: {
   ship: DeskFlowShip | undefined;
   words: Words;
   now: number;
-  tickS: number;
+  at: string | undefined;
+  still: boolean;
   locale: string | undefined;
   timeZone: string | undefined;
 }) {
@@ -176,7 +180,8 @@ export function Ship({
     return parts.length ? parts.join(' · ') : job.label;
   };
 
-  const t1Eta = t1?.state === 'running' ? etaText(jobEtaS(t1, now, tickS), fw) : undefined;
+  const t1EtaS = t1?.state === 'running' ? jobEtaS(t1, now, 0) : undefined;
+  const c0EtaS = c0?.state === 'running' ? jobEtaS(c0, now, 0) : undefined;
   const candState = stationState([cand, c0?.state === 'running' || c0?.state === 'failed' ? c0 : undefined]);
 
   return (
@@ -193,9 +198,9 @@ export function Ship({
           {t0?.label && <span className={fs.machineTag}>{t0.label}</span>}
           <span className={fs.eta}>
             {t0
-              ? runningTests > 1 && !jobEtaS(t0, now, tickS)
+              ? runningTests > 1 && jobEtaS(t0, now, 0) === undefined
                 ? fillWords(fw.running, { n: runningTests })
-                : jobRight(t0, words, now, tickS, timeZone, locale)
+                : jobRight(t0, words, now, at, still, timeZone, locale)
               : fw.job.idle}
           </span>
         </div>
@@ -212,7 +217,13 @@ export function Ship({
               <span className={fs.secTag}>{t1.label}</span>
               <span className={fs.secMain}>{t1.what ? branch(t1.what) : (t1.step ?? fw.job[t1.state])}</span>
               <span className={fs.secRight}>
-                {moreTests > 0 ? fillWords(fw.moreRuns, { n: moreTests }) : (t1Eta ?? fw.job[t1.state])}
+                {moreTests > 0 ? (
+                  fillWords(fw.moreRuns, { n: moreTests })
+                ) : t1EtaS !== undefined ? (
+                  <LiveEta baseS={t1EtaS} at={at} still={still} words={fw} />
+                ) : (
+                  fw.job[t1.state]
+                )}
               </span>
             </>
           ) : (
@@ -236,7 +247,7 @@ export function Ship({
             <span className={fs.machineTag}>{land.now.label}</span>
           )}
           <span className={fs.eta}>
-            {land.now ? jobRight(land.now, words, now, tickS, timeZone, locale) : fw.job.idle}
+            {land.now ? jobRight(land.now, words, now, at, still, timeZone, locale) : fw.job.idle}
           </span>
         </div>
         <div className={fs.pipeLine}>
@@ -276,7 +287,7 @@ export function Ship({
           <i className={fs.dot} />
           <b className={fs.pipeName}>{fw.candidate}</b>
           <span className={fs.eta}>
-            {cand ? jobRight(cand, words, now, tickS, timeZone, locale) : fw.job.idle}
+            {cand ? jobRight(cand, words, now, at, still, timeZone, locale) : fw.job.idle}
           </span>
         </div>
         <div className={fs.pipeLine}>
@@ -298,9 +309,15 @@ export function Ship({
                 {[c0.label, c0.what ? branch(c0.what) : undefined, c0.step].filter(Boolean).join(' · ')}
               </span>
               <span className={fs.secRight}>
-                {c0.state === 'running'
-                  ? (etaText(jobEtaS(c0, now, tickS), fw) ?? fw.job.running)
-                  : fw.job[c0.state]}
+                {c0.state === 'running' ? (
+                  c0EtaS !== undefined ? (
+                    <LiveEta baseS={c0EtaS} at={at} still={still} words={fw} />
+                  ) : (
+                    fw.job.running
+                  )
+                ) : (
+                  fw.job[c0.state]
+                )}
               </span>
             </>
           ) : (
@@ -352,7 +369,7 @@ export function Ship({
           const right = !app
             ? fw.job.idle
             : running
-              ? jobRight(app.job, words, now, tickS, timeZone, locale)
+              ? jobRight(app.job, words, now, at, still, timeZone, locale)
               : app.job.state === 'passed'
                 ? fw.shipped
                 : fw.job[app.job.state];

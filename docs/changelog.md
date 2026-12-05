@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 5 December 2026
 
+- On the Software page, tapping a server card opens its detail screen, token streams fade smoothly in and out, thinking
+  council seats draw straight into the council card instead of Whombat, and screens that support it enable adaptive
+  sync automatically.
 - Whombat's operating system moves to NixOS 26.11, with a newer Linux kernel, newer graphics drivers and a newer browser
   for the screen. This update is a bigger download than usual.
 - Backups made since 4 December can be restored again.
