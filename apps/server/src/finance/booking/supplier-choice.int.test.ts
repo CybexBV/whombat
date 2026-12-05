@@ -14,6 +14,8 @@
  *   suggests none from another business either;
  * - a reverse-charge booking teaches its rate, so the supplier's next invoice drafts complete;
  * - a choice that learned EU reverse charge from most invoices leaves a Swiss one's VAT to the owner;
+ * - a choice that taught no VAT leaves each invoice asking about it, whatever the account's own default says, until a
+ *   booking teaches a code; a supplier without a choice still takes the account's default;
  * - a stopped business's card leaves out what it holds after its stop day (routing moves it), and the choice too.
  * Needs Postgres: the choice runs `learnDefaults`'s store, the redraft and To do's snapshot together in one
  * transaction, and the card reads what was booked since through the journal.
@@ -610,6 +612,71 @@ describe('a choice for a supplier invoicing from more than one country', () => {
     // The Swiss one is no EU service (4a, not 4b): its account is chosen, its VAT is the owner's to decide.
     expect(brief((await pendingDraftOf(swiss))?.lines ?? [])[0]).toEqual(['4220', 'review']);
     expect(await problemsOf(swiss)).toContain('vat_review');
+  });
+});
+
+describe('a choice that teaches no VAT', () => {
+  it('keeps each invoice asking about its VAT until a booking teaches a code', async () => {
+    const admin = await business('ChoiceVatOpen');
+    // The chart's software account says VAT-free by default, as an imported chart may.
+    await db()
+      .update(financeAccounts)
+      .set({ defaultVatCode: 'none' })
+      .where(and(eq(financeAccounts.adminId, admin), eq(financeAccounts.code, '4220')));
+    // Nothing says where either supplier is: no VAT id, no country.
+    const nowhere = async (name: string, accountCode?: string) => {
+      const id = await seedParty(admin, name, accountCode ? { accountCode } : {});
+      await db().update(financeCounterparties).set({ country: null }).where(eq(financeCounterparties.id, id));
+      return id;
+    };
+    const unplaced = await nowhere('Example Tools');
+    const invoice = (counterpartyId: string, supplierName: string, n: number) =>
+      seedDossier({
+        adminId: admin,
+        counterpartyId,
+        issueDate: `2026-05-1${n}`,
+        invoiceNumber: `${supplierName.slice(-5)}-${n}`,
+        net: 10000,
+        vat: 0,
+        vatRate: '0',
+        supplierName,
+        supplierVatId: null,
+      });
+    const d1 = await invoice(unplaced, 'Example Tools', 1);
+    await draftForDossier(d1);
+
+    const done = await choose(admin, unplaced, 'software', null);
+    if (done.status !== 'ok') throw new Error(`choice failed: ${JSON.stringify(done)}`);
+    expect((await partyRow(unplaced)).defaultVatCode[admin]).toBeUndefined();
+    // The account is chosen; the 0% from a supplier nothing places is still the owner's to decide.
+    expect(done.result).toMatchObject({ redrafted: 1, ready: 0 });
+    expect(brief((await pendingDraftOf(d1))?.lines ?? [])[0]).toEqual(['4220', 'review']);
+    expect(await problemsOf(d1)).toContain('vat_review');
+
+    // A supplier that learned the same account from a booking, not a card, still drafts at the account's default.
+    const learned = await nowhere('Example Parts', '4220');
+    const other = await invoice(learned, 'Example Parts', 2);
+    expect(brief((await draftForDossier(other)).lines)[0]).toEqual(['4220', 'none']);
+
+    // The owner settles the VAT on one invoice and books it: the next one drafts complete.
+    const open = await pendingDraftOf(d1);
+    if (!open) throw new Error('no draft');
+    const moved = await t.commit(IDS.mara, financeUpdateProposal, {
+      proposalId: open.id,
+      expectedVersion: open.version,
+      lines: open.lines.map((l) => (l.accountCode === '4220' ? { ...l, vatCode: 'none' as const } : l)),
+    });
+    if (moved.status !== 'ok') throw new Error(`edit failed: ${JSON.stringify(moved)}`);
+    const booked = await t.commit(IDS.mara, financeApproveProposal, {
+      proposalId: open.id,
+      expectedVersion: moved.result.version,
+      idempotencyKey: key(),
+    });
+    expect(booked.status).toBe('ok');
+    expect((await partyRow(unplaced)).defaultVatCode[admin]).toBe('none');
+    const d3 = await invoice(unplaced, 'Example Tools', 3);
+    expect(brief((await draftForDossier(d3)).lines)[0]).toEqual(['4220', 'none']);
+    expect(await problemsOf(d3)).toEqual([]);
   });
 });
 

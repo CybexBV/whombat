@@ -124,7 +124,17 @@ export async function bookingCounterparty(
   // A default that no longer names an account of the chart is no default.
   const account = code ? (chart.byCode.get(code) ?? null) : null;
   const learnedVat = row.defaultVatCode[adminId] ?? null;
-  const vat: VatCode | null = learnedVat ?? account?.defaultVatCode ?? null;
+  // A supplier card's choice that taught no VAT (nothing placed the supplier, or its invoices showed no Dutch rate)
+  // left the VAT question open on purpose: the chosen account's own default doesn't answer it. Until a booking teaches a
+  // code, or teaches another account, each invoice keeps asking about its VAT.
+  const choice = row.supplierChoice[adminId] ?? null;
+  const vatLeftOpen =
+    !!choice &&
+    choice.choice !== 'for_accountant' &&
+    choice.vatCode === null &&
+    choice.accountCode !== null &&
+    choice.accountCode === code;
+  const vat: VatCode | null = learnedVat ?? (vatLeftOpen ? null : (account?.defaultVatCode ?? null));
   // The reverse-charge rate counts only beside the reverse-charge code it was learned with.
   const rate =
     learnedVat && isReverseCharge(learnedVat) ? reverseChargeRateOf(row.defaultVatRate[adminId]) : null;
@@ -137,7 +147,7 @@ export async function bookingCounterparty(
     vatId: row.vatId,
     country: row.country,
     ibans: row.ibans,
-    supplierChoice: row.supplierChoice[adminId] ?? null,
+    supplierChoice: choice,
   };
 }
 

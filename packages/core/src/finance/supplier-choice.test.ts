@@ -150,6 +150,29 @@ describe('the VAT a choice teaches', () => {
     expect(supplierChoiceVat({ rule: exempt, country: 'IE', statedCode: null }).vatCode).toBeNull();
   });
 
+  it('teaches travel from abroad no VAT, as a trip or a hotel there is never reverse charged', () => {
+    const travel = supplierChoiceRule('travel');
+    for (const country of ['IE', 'DE', 'US', 'CH'])
+      expect(supplierChoiceVat({ rule: travel, country, statedCode: null }), country).toEqual({
+        vatCode: null,
+        reverseChargeRate: null,
+      });
+    // A Dutch supplier's travel keeps the rate its invoices show, as any Dutch supplier's.
+    expect(supplierChoiceVat({ rule: travel, country: 'NL', statedCode: 'nl_low' }).vatCode).toBe('nl_low');
+    expect(supplierChoiceVat({ rule: travel, country: 'NL', statedCode: null }).vatCode).toBeNull();
+  });
+
+  it('takes the rule of the plain choice an account picked with *Something else…* stands for', () => {
+    const travel = supplierChoiceRule('other', {
+      type: 'expense',
+      code: '4400',
+      name: 'Reis- en verblijfkosten',
+    });
+    expect(supplierChoiceVat({ rule: travel, country: 'IE', statedCode: null }).vatCode).toBeNull();
+    const own = supplierChoiceRule('other', { type: 'expense', code: '4999', name: 'Something of my own' });
+    expect(supplierChoiceVat({ rule: own, country: 'IE', statedCode: null }).vatCode).toBe('eu_services');
+  });
+
   it('takes an account the owner picked as goods when it is an asset', () => {
     expect(supplierChoiceRule('other', { type: 'asset' }).goods).toBe(true);
     expect(supplierChoiceRule('other', { type: 'expense' }).goods).toBe(false);
@@ -202,6 +225,16 @@ describe('a supplier’s invoice after its choice', () => {
     expect(proposalProblems({ lines: built.lines, entryDate: built.entryDate, accounts: TEMPLATE })).toEqual(
       [],
     );
+  });
+
+  it('leaves an Irish airline’s 0% flight asking about its VAT, never reverse charged', () => {
+    const built = afterChoice('travel', 'IE', invoice({ name: 'Example Air Ltd', vatId: 'IE0000000AB' }));
+    if (!built.ok) throw new Error('not built');
+    expect(brief(built.lines)).toEqual([
+      ['4400', 'review'],
+      ['1600', null],
+    ]);
+    expect(built.lines.some((l) => l.vatCode === 'eu_services')).toBe(false);
   });
 
   it('books a Dutch insurer’s invoice VAT-free', () => {
