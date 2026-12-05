@@ -156,7 +156,7 @@ decision gets a row in the section it belongs to.
 | FIN-2220…FIN-2229 | To do groups “Which business?” by addressee or supplier for one answer; *Private* and *Not an invoice* work on Whombat's untouched draft. (`finance.md`) |
 | FIN-2200…FIN-2214 | One plain choice per supplier in To do teaches its account and VAT at once and drafts its waiting invoices again. (`finance.md`) |
 | FIN-2215 | An invoice's own Dutch rate beats a learned Dutch rate; against a learned VAT-free or reverse-charge code it still asks. (`finance.md`) |
-| FIN-2290…FIN-2294 | Shared-source AI reading needs every served business on one model and route; waiting documents read only on tap, and not once filled in meanwhile; To do hints calmly. (`finance.md`) |
+| FIN-2290…FIN-2294 | Shared-mail AI reading needs every business its folder serves now on one model and route; waiting reads start on tap, not once filled in unless the owner asked; calm To do hint. (`finance.md`) |
 | FIN-2240 | A business stops trading on `endedOn` (never deleted), recorded in settings history and gated at minor 91; clearing it undoes it. (`finance.md`) |
 | FIN-2241 | Routing ignores a stopped business for undated or post-end documents and re-routes untouched rule-routed ones while keeping owner answers. (`finance.md`) |
 | FIN-2242 | Bank-line matching, To do, deadlines, VAT periods and year-end stop after the stop period while keeping the final return, final year-end and later settlements. (`finance.md`) |

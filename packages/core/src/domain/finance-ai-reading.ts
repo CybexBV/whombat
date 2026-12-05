@@ -231,6 +231,11 @@ export const FinanceAiReadState = z.object({
     .optional(),
   /** Whombat can't tell how much of the document the model saw (a PDF it couldn't open, on a route without its pages). */
   coverageUnknown: z.boolean().optional(),
+  /**
+   * The owner asked for this read themselves (*Read with AI*): it goes on when the document changes while it waits
+   * (omitted below `FINANCE_AI_SHARED_MAIL_MINOR`, and for a read Finance asked for).
+   */
+  askedByOwner: z.boolean().optional(),
 });
 export type FinanceAiReadState = z.infer<typeof FinanceAiReadState>;
 

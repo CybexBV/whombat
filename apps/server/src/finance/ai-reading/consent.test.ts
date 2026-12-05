@@ -17,6 +17,8 @@ import {
   evaluateAiConsent,
   governingAdminIdsFromSources,
   governingAdminIdsOn,
+  readAskedByOwner,
+  readStillWanted,
   waitingCategoryOf,
 } from './consent';
 
@@ -377,6 +379,59 @@ describe('governing businesses of a shared mail folder today', () => {
       upload,
       noFolder,
     ]);
+  });
+});
+
+describe('readStillWanted', () => {
+  const startedAt = new Date('2026-04-02T10:00:00Z');
+  const read = { startedAt };
+  const reading: FinanceAiReadState = {
+    status: 'reading',
+    provider: 'local',
+    model: 'qwen2.5-vl-7b',
+    modelLabel: 'Qwen',
+    where: { kind: 'local', label: 'Studio', host: 'http://10.100.0.12:11434/v1' },
+    startedAt: startedAt.toISOString(),
+    finishedAt: null,
+    problem: null,
+    totalsCheck: null,
+    unconfirmedFields: [],
+    receipt: null,
+  };
+  const later = new Date('2026-04-02T10:05:00Z');
+
+  it('goes on while the dossier is unchanged or still waits, and stops a read Finance asked for once filled in', () => {
+    const missing = completeFields({ invoiceNumber: null });
+    expect(readStillWanted(read, dossier({ aiRead: reading, updatedAt: startedAt }))).toBe(true);
+    expect(readStillWanted(read, dossier({ aiRead: reading, fields: missing, updatedAt: later }))).toBe(true);
+    expect(readStillWanted(read, dossier({ aiRead: reading, updatedAt: later }))).toBe(false);
+  });
+
+  it('keeps the owner’s own ask whatever changed on the document meanwhile', () => {
+    const owners = { ...reading, askedByOwner: true };
+    expect(readAskedByOwner(read, dossier({ aiRead: owners }))).toBe(true);
+    expect(readStillWanted(read, dossier({ aiRead: owners, updatedAt: later }))).toBe(true);
+    // Routed and with a credit note linked, as the owner filled it in: still theirs to have read.
+    expect(
+      readStillWanted(
+        read,
+        dossier({
+          aiRead: owners,
+          adminId: 'fad_0000000000000000000000000b',
+          relatedDossierId: 'fds_00000000000000000000000009',
+          evidence: {
+            invoiceNumber: { source: 'person', documentId: null, page: null, path: null, text: null },
+          },
+          updatedAt: later,
+        }),
+      ),
+    ).toBe(true);
+  });
+
+  it('holds only the read the owner asked for, not a later one Finance asked for', () => {
+    const earlier = { ...reading, askedByOwner: true, startedAt: '2026-04-02T09:00:00.000Z' };
+    expect(readAskedByOwner(read, dossier({ aiRead: earlier }))).toBe(false);
+    expect(readStillWanted(read, dossier({ aiRead: earlier, updatedAt: later }))).toBe(false);
   });
 });
 

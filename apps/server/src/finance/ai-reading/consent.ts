@@ -77,13 +77,23 @@ export function dossierNeedsWaitingAiRead(row: DossierRow): boolean {
   return dossierNeedsAutoAiRead(row);
 }
 
+/** Whether the owner asked for this read themselves (*Read with AI*), as the dossier's own read state says (pure). */
+export function readAskedByOwner(
+  read: Pick<FinanceAiReadRow, 'startedAt'>,
+  dossier: Pick<DossierRow, 'aiRead'>,
+): boolean {
+  return dossier.aiRead?.askedByOwner === true && dossier.aiRead.startedAt === read.startedAt.toISOString();
+}
+
 /**
- * Whether a read asked for earlier may still take its document to the model now (pure): the dossier is as it was when
- * the read was asked for, or it still waits for reading the way Finance reads one by itself (its own read left aside).
- * A document the owner filled in meanwhile, or that a UBL copy or reading it again completed, waits for nothing any more:
- * it isn't sent.
+ * Whether a read asked for earlier may still take its document to the model now (pure): the owner asked for it
+ * themselves, the dossier is as it was when the read was asked for, or it still waits for reading the way Finance reads
+ * one by itself (its own read left aside). A read Finance asked for of a document the owner filled in meanwhile, or that
+ * a UBL copy or reading it again completed, waits for nothing any more: it isn't sent. The owner's own ask stands
+ * whatever changed (routing it, linking a credit note, their own edits): they asked for it with the document as it is.
  */
 export function readStillWanted(read: Pick<FinanceAiReadRow, 'startedAt'>, dossier: DossierRow): boolean {
+  if (readAskedByOwner(read, dossier)) return true;
   if (dossier.updatedAt.getTime() <= read.startedAt.getTime()) return true;
   return dossierNeedsAutoAiRead({ ...dossier, aiRead: null });
 }
