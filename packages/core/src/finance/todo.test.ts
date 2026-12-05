@@ -212,7 +212,13 @@ describe('placeTodo', () => {
         dossier('dBooked', { status: 'booked' }),
       ],
       drafts: [draft('pInvoice', { dossierId: 'dDrafted' })],
-      bankLines: [line('toAsked'), line('toChecked'), line('toChecked2'), line('toDrafted'), line('toBooked')],
+      bankLines: [
+        line('toAsked'),
+        line('toChecked'),
+        line('toChecked2'),
+        line('toDrafted'),
+        line('toBooked'),
+      ],
       relatedDossierOf: new Map([
         ['toAsked', 'dAsked'],
         ['toChecked', 'dChecked'],

@@ -55,7 +55,7 @@ describe('the period filter', () => {
     expect(q4(place({ kind: 'deadline', date: '2026-11-01' }))).toBe(false);
   });
 
-  it('counts a business’s documents and bank lines in its return’s period', () => {
+  it('counts a business’s documents, bank lines and other items in its return’s period', () => {
     const places = [
       place({ dossierId: 'late' }),
       place({ dossierId: 'asked' }),
@@ -66,8 +66,8 @@ describe('the period filter', () => {
       place({ kind: 'bank_line', bankLineId: 'l4', date: '2026-11-11', administrationId: B }),
       place({ kind: 'difference', date: '2026-12-31' }),
     ];
-    expect(vatLineCounts(places, A, '2026-Q4', days)).toEqual({ documents: 3, bankLines: 2 });
-    expect(vatLineCounts(places, B, '2026-Q4', days)).toEqual({ documents: 0, bankLines: 1 });
+    expect(vatLineCounts(places, A, '2026-Q4', days)).toEqual({ documents: 3, bankLines: 2, others: 1 });
+    expect(vatLineCounts(places, B, '2026-Q4', days)).toEqual({ documents: 0, bankLines: 1, others: 0 });
   });
 });
 
@@ -91,7 +91,9 @@ describe('nextVatReturn', () => {
     expect(
       nextVatReturn([vat('2026-Q4', '2027-01-31', '2027-01-05T10:00:00Z')], new Set(), '2027-01-10'),
     ).toBeNull();
-    expect(nextVatReturn([{ ...vat('2026', '2027-03-31'), kind: 'vpb' }], new Set(), '2026-12-05')).toBeNull();
+    expect(
+      nextVatReturn([{ ...vat('2026', '2027-03-31'), kind: 'vpb' }], new Set(), '2026-12-05'),
+    ).toBeNull();
     expect(nextVatReturn([vat('2026-Q4', null)], new Set(), '2026-12-05')).toBeNull();
   });
 });
@@ -120,7 +122,11 @@ describe('setupFacts', () => {
     });
     const facts = setupFacts(b, '2026-12-05');
     expect(facts.map((f) => f.key)).toEqual(['no_statements:fbk_none', 'statements_stop:fbk_short:2026-Q4']);
-    expect(facts[1]).toMatchObject({ kind: 'statements_stop', lastDay: '2026-12-04', periodEnd: '2026-12-31' });
+    expect(facts[1]).toMatchObject({
+      kind: 'statements_stop',
+      lastDay: '2026-12-04',
+      periodEnd: '2026-12-31',
+    });
     // Statements up to today leave nothing to import yet; without a return there is no period to reach.
     expect(keys(b, '2026-12-04')).toEqual(['no_statements:fbk_none']);
     expect(keys({ ...b, returnPeriod: null })).toEqual(['no_statements:fbk_none']);
@@ -154,8 +160,8 @@ describe('setupFacts', () => {
     const facts = setupFacts(b, '2026-12-05');
     expect(facts.map((f) => f.key)).toEqual(['earlier_returns:2026-Q3']);
     expect(facts[0]).toMatchObject({ first: '2026-Q3', count: 1 });
-    expect(setupFacts({ ...b, dismissed: new Set([...b.dismissed, 'earlier_returns:2026-Q3']) }, '2026-12-05')).toEqual(
-      [],
-    );
+    expect(
+      setupFacts({ ...b, dismissed: new Set([...b.dismissed, 'earlier_returns:2026-Q3']) }, '2026-12-05'),
+    ).toEqual([]);
   });
 });

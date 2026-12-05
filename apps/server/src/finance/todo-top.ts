@@ -69,7 +69,8 @@ export async function dossierBookingDays(
   for (const d of dossiers) {
     const draft = draftOf.get(d.id);
     if (draft && !waits.has(draft.id)) out.set(d.id, { from: draft.entryDate, to: draft.entryDate });
-    else if (d.administrationId === null) out.set(d.id, d.issueDate ? { from: d.issueDate, to: d.issueDate } : null);
+    else if (d.administrationId === null)
+      out.set(d.id, d.issueDate ? { from: d.issueDate, to: d.issueDate } : null);
     else owned.push(d);
   }
   if (owned.length === 0) return out;
@@ -80,7 +81,9 @@ export async function dossierBookingDays(
     db.select(DATING_ADMIN).from(financeAdministrations).where(inArray(financeAdministrations.id, adminIds)),
     needFacts.length > 0 ? arrivalFacts(db, needFacts, timeZone) : new Map<string, ArrivalFacts>(),
   ]);
-  const rules = new Map(await Promise.all(admins.map(async (a) => [a.id, await datingRules(db, a)] as const)));
+  const rules = new Map(
+    await Promise.all(admins.map(async (a) => [a.id, await datingRules(db, a)] as const)),
+  );
   for (const d of owned) {
     const r = rules.get(d.administrationId as string);
     if (!r) {
@@ -234,7 +237,8 @@ export async function setupList(
   const hasOpening = new Set(openings.map((o) => o.adminId));
   const given = new Set(references.map((r) => `${r.adminId}|${r.period}`));
   const dismissedOf = new Map<string, Set<string>>();
-  for (const d of dismissals) dismissedOf.set(d.adminId, (dismissedOf.get(d.adminId) ?? new Set()).add(d.key));
+  for (const d of dismissals)
+    dismissedOf.set(d.adminId, (dismissedOf.get(d.adminId) ?? new Set()).add(d.key));
   const returnPeriodsOf = new Map(loaded.businesses.map((b) => [b.administrationId, b.vatPeriods ?? []]));
 
   return loaded.admins.flatMap((admin) => {

@@ -179,24 +179,26 @@ beforeAll(async () => {
   holding = created.json().administration.id;
   const addBank = async (name: string, iban: string) => {
     // Both on the chart's one bank account, as two accounts at one bank may be.
-    const bank = await call('PUT', `/administrations/${holding}/bank-accounts`, { iban, name, accountCode: '1100' });
+    const bank = await call('PUT', `/administrations/${holding}/bank-accounts`, {
+      iban,
+      name,
+      accountCode: '1100',
+    });
     expect(bank.statusCode, bank.body).toBe(200);
     return bank.json().bankAccount.id as string;
   };
   mainBank = await addBank('Zakelijke rekening', 'NL91ABNA0417164300');
   savingsBank = await addBank('Spaarrekening', 'NL20INGB0001234567');
   acme = newId('financeCounterparty');
-  await db()
-    .insert(financeCounterparties)
-    .values({
-      id: acme,
-      burrowId: TEST_BURROW_ID,
-      name: 'Acme Supplies B.V.',
-      nameNorm: 'acme supplies',
-      country: 'NL',
-      createdAt: now(),
-      updatedAt: now(),
-    });
+  await db().insert(financeCounterparties).values({
+    id: acme,
+    burrowId: TEST_BURROW_ID,
+    name: 'Acme Supplies B.V.',
+    nameNorm: 'acme supplies',
+    country: 'NL',
+    createdAt: now(),
+    updatedAt: now(),
+  });
   statement = await seedStatement();
 
   ids.inQ4 = await seedDossier({ invoiceNumber: 'Q4-1', issueDate: '2026-11-03', totalGross: 4_840 });
@@ -210,7 +212,11 @@ beforeAll(async () => {
     { kind: 'sales_invoice' },
   );
   // An invoice and the one payment of it: the payment waits under the invoice's row.
-  ids.invoice = await seedDossier({ invoiceNumber: '2026-0412', issueDate: '2026-11-20', totalGross: 12_100 });
+  ids.invoice = await seedDossier({
+    invoiceNumber: '2026-0412',
+    issueDate: '2026-11-20',
+    totalGross: 12_100,
+  });
   ids.payment = await seedLine(-12_100, '2026-11-25', 'Factuur 2026-0412');
   ids.lineQ4 = await seedLine(-4_500, '2026-11-10', 'Huur november');
   ids.lineQ3 = await seedLine(-4_500, '2026-08-10', 'Huur augustus');
@@ -231,7 +237,14 @@ describe('the next return and its period', () => {
     const list = await todo();
     expect(list.vatLines).toEqual([
       // Q4-1, the late Q3 invoice and the invoice its payment waits under; one rent line.
-      { administrationId: holding, period: '2026-Q4', due: '2027-01-31', documents: 3, bankLines: 1 },
+      {
+        administrationId: holding,
+        period: '2026-Q4',
+        due: '2027-01-31',
+        documents: 3,
+        bankLines: 1,
+        others: 0,
+      },
     ]);
   });
 
@@ -261,6 +274,9 @@ describe('a payment that only waits for its invoice', () => {
     const bank = await call('GET', `/bank/lines?administrationId=${holding}&open=true`);
     expect(bank.statusCode, bank.body).toBe(200);
     expect(bank.json().lines.map((l: { id: string }) => l.id)).toContain(ids.payment);
+    // The bank lines' own list keeps it in a row, with the invoice it probably pays (the Bank tab's hint).
+    const lines = await todo({ only: 'bank' });
+    expect(lines.items.find((i) => i.key === `b:${ids.payment}`)?.related?.dossier?.id).toBe(ids.invoice);
   });
 
   it('comes back once the invoice is set aside or booked', async () => {
@@ -271,7 +287,10 @@ describe('a payment that only waits for its invoice', () => {
       .set({ setAsideAt: null, status: 'booked' })
       .where(eq(financeDossiers.id, ids.invoice));
     expect((await todo()).items.map((i) => i.key)).toContain(`b:${ids.payment}`);
-    await db().update(financeDossiers).set({ status: 'needs_review' }).where(eq(financeDossiers.id, ids.invoice));
+    await db()
+      .update(financeDossiers)
+      .set({ status: 'needs_review' })
+      .where(eq(financeDossiers.id, ids.invoice));
     expect((await todo()).items.map((i) => i.key)).not.toContain(`b:${ids.payment}`);
   });
 });

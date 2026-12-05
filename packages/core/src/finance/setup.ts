@@ -59,21 +59,26 @@ export function booksInPeriod(
   return span.from <= to && span.to >= from;
 }
 
-/** How many of a business's items book in `period`: those about a document, and those about a bank line alone. */
+/**
+ * How many of a business's items book in `period`: those about a document, those about a bank line alone, and the
+ * others. Together, what the filter to that period shows of the business.
+ */
 export function vatLineCounts(
   places: readonly TodoDatedPlace[],
   administrationId: string,
   period: PeriodKey,
   dossierDays: ReadonlyMap<string, DaySpan | null>,
-): Pick<FinanceTodoVatLine, 'documents' | 'bankLines'> {
+): Pick<FinanceTodoVatLine, 'documents' | 'bankLines' | 'others'> {
   let documents = 0;
   let bankLines = 0;
+  let others = 0;
   for (const place of places) {
     if (place.administrationId !== administrationId || !booksInPeriod(place, period, dossierDays)) continue;
     if (place.dossierId) documents += 1;
     else if (place.bankLineId) bankLines += 1;
+    else others += 1;
   }
-  return { documents, bankLines };
+  return { documents, bankLines, others };
 }
 
 /** A VAT return's date as the deadlines resolve it (a `FinanceDeadlineItem` fits). */
@@ -190,7 +195,12 @@ export function setupFacts(business: SetupBusiness, today: FinanceDate): Finance
     }
   }
   if (!business.hasOpening)
-    keep({ kind: 'opening_balance', administrationId, key: 'opening_balance', startDate: business.startDate });
+    keep({
+      kind: 'opening_balance',
+      administrationId,
+      key: 'opening_balance',
+      startDate: business.startDate,
+    });
   const saidUpTo = lastDismissedReturn(dismissed);
   const open = business.earlierReturns.filter(
     (r) =>

@@ -69,8 +69,9 @@ export const FINANCE_SETUP_MAX = 200;
 
 /**
  * The next VAT return a business files: the earliest period begun by today whose return is due today or later and
- * isn't marked filed or done, its due day, and how many To do items about a document or about a bank line book in its
- * days (the VAT return's own booking-day rules).
+ * isn't marked filed or done, its due day, and how many To do items book in its days (the VAT return's own booking-day
+ * rules): those about a document, those about a bank line alone, and the others (a difference with the accountant's
+ * figures). Together they are what To do shows with its filter to that period.
  */
 export const FinanceTodoVatLine = z.object({
   administrationId: FinanceAdministrationId,
@@ -78,9 +79,13 @@ export const FinanceTodoVatLine = z.object({
   due: FinanceDate.nullable(),
   documents: z.number().int().min(0),
   bankLines: z.number().int().min(0),
+  others: z.number().int().min(0),
 });
 export type FinanceTodoVatLine = z.infer<typeof FinanceTodoVatLine>;
 
 /** What `finance.setupDismiss` answers: the fact left out for good. */
-export const FinanceSetupDismissed = z.object({ administrationId: FinanceAdministrationId, key: FinanceSetupKey });
+export const FinanceSetupDismissed = z.object({
+  administrationId: FinanceAdministrationId,
+  key: FinanceSetupKey,
+});
 export type FinanceSetupDismissed = z.infer<typeof FinanceSetupDismissed>;

@@ -8,6 +8,7 @@
 import { randomBytes } from 'node:crypto';
 import { type InvoiceFields, newId } from '@whombat/core';
 import { emptyInvoiceFields, itemRefFor } from '@whombat/core/finance';
+import { FINANCE_TODO_SETUP_MINOR } from '@whombat/protocol/session';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { addTestMember } from '../channels/testing';
 import {
@@ -20,7 +21,6 @@ import {
   financePeriods,
   financeQuestions,
 } from '../db/schema/index';
-import { FINANCE_TODO_SETUP_MINOR } from '@whombat/protocol/session';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
 import { sessionFor } from '../test/tokens';

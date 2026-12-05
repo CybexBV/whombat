@@ -25,7 +25,7 @@ import type {
   QuestionReason,
   TodoGroup,
 } from '@whombat/core';
-import { FINANCE_SETUP_MAX, FINANCE_ADMINISTRATIONS_MAX } from '@whombat/core';
+import { FINANCE_ADMINISTRATIONS_MAX, FINANCE_SETUP_MAX } from '@whombat/core';
 import type { FinanceTodoList } from '@whombat/core/contracts';
 import {
   activeDeadlineReminders,
@@ -785,7 +785,8 @@ export async function financeTodo(
         : {}),
       relatedDossierOf,
       blockedBankLineIds,
-      paymentsUnderInvoice: setupOn,
+      // The bank lines' own list (an Inbox reminder's, the Bank tab's hints) keeps every line in its row.
+      paymentsUnderInvoice: setupOn && query.only !== 'bank',
     });
     const inScope = (adminId: string | null) =>
       query.staging ? adminId === null : query.administrationId ? adminId === query.administrationId : true;
@@ -846,7 +847,8 @@ export async function financeTodo(
           : [],
       ),
     );
-    const returns = topWanted && loadedDeadlines ? await nextReturns(snapshot, loadedDeadlines, todayDay) : null;
+    const returns =
+      topWanted && loadedDeadlines ? await nextReturns(snapshot, loadedDeadlines, todayDay) : null;
     const [items, strips, yearEnd, setup] = await Promise.all([
       fill(snapshot, burrowId, page.items, {
         gathered,
