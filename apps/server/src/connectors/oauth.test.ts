@@ -1,9 +1,9 @@
 import { GOOGLE_SCOPES, googleScopesFor } from '@whombat/core';
 import { describe, expect, it, vi } from 'vitest';
-import { checkGoogleServices, fakeGoogleChecks, GOOGLE_CHECK_URLS } from './checks';
+import { checkGoogleServices, GOOGLE_CHECK_URLS } from './checks';
 import { currentReturnPath, withParam } from './connect';
 import { consoleLink, type FetchLike, googleApiError, googleFetch } from './google-http';
-import { codeChallengeS256, FakeGoogleOAuth, newCodeVerifier, RealGoogleOAuth } from './oauth';
+import { codeChallengeS256, newCodeVerifier, RealGoogleOAuth } from './oauth';
 import { authorizedDomainOf } from './setup';
 import { invalidGrantReason } from './tokens';
 import { GoogleOAuthError } from './types';
@@ -299,38 +299,6 @@ describe('service checks', () => {
     const [check] = await checkGoogleServices('t', ['mail'], all, down);
     expect(check).toMatchObject({ service: 'mail', state: 'error' });
     expect(check?.message).toContain('Couldn’t reach Google');
-  });
-
-  it('the fake checks scopes only', () => {
-    expect(fakeGoogleChecks(['mail', 'files'], googleScopesFor(['mail']))).toEqual([
-      { service: 'mail', state: 'ok' },
-      { service: 'files', state: 'no_scope' },
-    ]);
-  });
-});
-
-describe('FakeGoogleOAuth', () => {
-  it('skips Google: the consent URL is the callback, and the code grants what was asked for', async () => {
-    const fake = new FakeGoogleOAuth();
-    const url = new URL(
-      fake.authorizeUrl({
-        app,
-        redirectUri: 'http://localhost:5180/api/v1/connectors/google/callback',
-        scopes: googleScopesFor(['mail']),
-        state: 'oas_x',
-        codeChallenge: 'c',
-      }),
-    );
-    expect(url.pathname).toBe('/api/v1/connectors/google/callback');
-    expect(url.searchParams.get('state')).toBe('oas_x');
-    const tokens = await fake.exchangeCode({ code: url.searchParams.get('code') ?? '' });
-    expect(tokens.scopes).toEqual(googleScopesFor(['mail']));
-    expect(tokens.refreshToken).toMatch(/^fake-refresh-/);
-    expect(await fake.userinfo()).toEqual({ sub: 'fake-google-you', email: 'you@example.com', name: 'You' });
-    await fake.revoke(tokens.refreshToken ?? '');
-    await expect(fake.refresh({ refreshToken: tokens.refreshToken ?? '' })).rejects.toMatchObject({
-      code: 'invalid_grant',
-    });
   });
 });
 

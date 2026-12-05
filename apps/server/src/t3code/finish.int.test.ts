@@ -14,13 +14,11 @@ import { currentUpdateFacts, registerUpdateOwnerSource } from '../managed/update
 import { buildDispatchContext } from '../runtime/context';
 import { IDS, useAutomationWorld } from '../test/automations';
 import {
-  BETA_STOP_MS,
   FINISH_CHECK_EVERY_MS,
   finishAtEnd,
   followFinishLines,
   NOT_LANDED_STOP_MS,
   OWN_REPOSITORY,
-  RELEASE_LATE_MS,
   resetFinishBootForTests,
   useFinishOverridesForTests,
 } from './finish';
@@ -44,7 +42,6 @@ beforeAll(async () => {
     baseUrl: 'http://t3.invalid',
   });
   await fake().addRepo({ fullName: OWN_REPOSITORY, defaultBranch: 'main' });
-  await fake().addRepo({ fullName: 'acme/other', defaultBranch: 'main' });
 });
 
 afterEach(async () => {
@@ -259,7 +256,7 @@ describe('finish-line follower and wakes', () => {
     expect(await finishWakes()).toHaveLength(1);
   });
 
-  it('handles pr line, 24h not_landed stop, non-runtime landed_only, update window waits, release_late, non-waking watches and goAheadSince', async () => {
+  it('handles pr line, 24h not_landed stop, non-runtime landed_only, update window waits, non-waking watches and goAheadSince', async () => {
     let facts: UpdateFacts | null = null;
     useFinishOverridesForTests(w.services, {
       buildSha: () => OLD_BUILD,
@@ -332,12 +329,12 @@ describe('finish-line follower and wakes', () => {
     expect((await watchOf('mcp:auto-no-wake'))?.finish?.told).toBeUndefined();
     expect((await watchOf('mcp:go-ahead'))?.finish).toBeNull();
 
-    // Clear queued wakes before testing window / late / 24h stop.
+    // Clear queued wakes before testing the window and the 24h stop.
     for (const d of await finishWakes()) await markDone(d.id);
 
-    // 5. Window wait -> release_late -> 7-day quiet stop.
+    // 5. A staged update waiting for its window -> release_waits, with the window's end.
     await seedEndedWatch({
-      threadId: 'mcp:window-then-late',
+      threadId: 'mcp:window',
       finishLine: 'beta',
       branch: 't3/window-job',
     });
@@ -359,28 +356,15 @@ describe('finish-line follower and wakes', () => {
       waiting: { reason: 'window', since: w.now().toISOString(), blockers: [], until },
     };
     await followFinishLines(w.services);
-    expect((await watchOf('mcp:window-then-late'))?.finish).toMatchObject({
+    expect((await watchOf('mcp:window'))?.finish).toMatchObject({
       state: 'release_waits',
       until,
       told: 'release_waits',
     });
     for (const d of await finishWakes()) await markDone(d.id);
-
-    // Window clears, 3 hours pass -> release_late.
+    // Its later states are the unit tests'; out of the way, it can't wake anyone during the 24 hours below.
     facts = null;
-    w.advance(RELEASE_LATE_MS);
-    await followFinishLines(w.services);
-    expect((await watchOf('mcp:window-then-late'))?.finish).toMatchObject({
-      state: 'release_late',
-      told: 'release_late',
-    });
-    const countAfterLate = (await finishWakes()).length;
-    for (const d of await finishWakes()) await markDone(d.id);
-
-    // 7 days pass -> stops quietly with no new wake.
-    w.advance(BETA_STOP_MS);
-    await followFinishLines(w.services);
-    expect(await finishWakes()).toHaveLength(countAfterLate);
+    await w.services.db.delete(t3Watches).where(eq(t3Watches.threadId, 'mcp:window'));
 
     // 6. Never lands -> wakes once at 24h stop and stops.
     await seedEndedWatch({
@@ -454,7 +438,7 @@ describe('finish-line follower and wakes', () => {
     }
   });
 
-  it('reads update facts via update-inbox, channel via update-channel, handles merged PRs, unlinked PRs, other repos and timeouts', async () => {
+  it('reads update facts via update-inbox, channel via update-channel, finds unlinked PRs, skips an earlier job’s PR and times out', async () => {
     // Wire real update-inbox and update-channel sources (no test overrides for facts or channel).
     let liveFacts: UpdateFacts | null = null;
     registerUpdateOwnerSource(() => liveFacts);
@@ -522,21 +506,7 @@ describe('finish-line follower and wakes', () => {
     registerUpdateOwnerSource(() => null);
     for (const d of await finishWakes()) await markDone(d.id);
 
-    // 2. Other repo on beta line -> landed_only.
-    await seedEndedWatch({
-      threadId: 'mcp:other-repo',
-      finishLine: 'beta',
-      repo: 'acme/other',
-      branch: 't3/other-work',
-    });
-    await fake().simulateCommitOn({
-      repo: 'acme/other',
-      branch: 'main',
-      message: "Merge branch 't3/other-work': done",
-      at: w.now().toISOString(),
-    });
-
-    // 3. Unlinked PR found by branch on pr line -> pr_ready, and merged PR on pr line -> landed.
+    // 2. Unlinked PR found by branch on pr line -> pr_ready.
     await fake().simulateOpenPullRequest({
       repo: OWN_REPOSITORY,
       head: 't3/unlinked-open',
@@ -549,46 +519,13 @@ describe('finish-line follower and wakes', () => {
       branch: 't3/unlinked-open',
     });
 
-    const mergedPrNum = await fake().simulateOpenPullRequest({
-      repo: OWN_REPOSITORY,
-      head: 't3/merged-pr',
-      title: 'Merged PR',
-      login: 'mara',
-    });
-    await fake().simulateClose({
-      repo: OWN_REPOSITORY,
-      number: mergedPrNum,
-      login: 'mara',
-      merged: true,
-      at: w.now().toISOString(),
-    });
-    await seedEndedWatch({
-      threadId: 'mcp:pr-merged',
-      finishLine: 'pr',
-      branch: 't3/merged-pr',
-      pr: {
-        number: mergedPrNum,
-        repo: OWN_REPOSITORY,
-        url: `https://github.com/${OWN_REPOSITORY}/pull/${mergedPrNum}`,
-        state: 'open',
-      },
-    });
-
     await followFinishLines(w.services);
-    expect((await watchOf('mcp:other-repo'))?.finish).toMatchObject({
-      state: 'landed_only',
-      told: 'landed_only',
-    });
     expect((await watchOf('mcp:unlinked-pr'))?.finish).toMatchObject({
       state: 'pr_ready',
       told: 'pr_ready',
     });
-    expect((await watchOf('mcp:pr-merged'))?.finish).toMatchObject({
-      state: 'landed',
-      told: 'landed',
-    });
 
-    // 3b. The thread's linked pull request merged for an earlier job, before this one was handed over: not this job's
+    // 3. The thread's linked pull request merged for an earlier job, before this one was handed over: not this job's
     // landing.
     const earlierPrNum = await fake().simulateOpenPullRequest({
       repo: OWN_REPOSITORY,

@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import {
   figureCharts,
   itemWhen,
-  keepHereQuestion,
   parseThingTab,
   placePanels,
   runsOnChoices,
@@ -52,12 +51,6 @@ describe('thing pages (CP-05)', () => {
     expect(parseThingTab({ tabs, settings: false }, 'logs')).toBe('logs');
     expect(parseThingTab({ tabs, settings: false }, 'settings')).toBe('overview');
     expect(parseThingTab({ tabs, settings: false }, undefined)).toBe('overview');
-  });
-
-  it('words a chip’s question', () => {
-    expect(keepHereQuestion('Cost this month', 'Hetzner Cloud')).toBe(
-      'Keep “Cost this month” on the Hetzner Cloud page.',
-    );
   });
 });
 
@@ -186,8 +179,6 @@ describe('placePanels (DS-04, AP-2003)', () => {
 
   it('maps series colours to the chart tokens, in order without one', () => {
     expect(thingSeriesToken('violet')).toBe('chart4');
-    expect(thingSeriesToken('amber')).toBe('warn');
-    expect(thingSeriesToken('grey')).toBe('mut');
     expect([0, 1, 2, 3, 4].map((i) => thingSeriesToken(undefined, i))).toEqual([
       'chart1',
       'chart2',

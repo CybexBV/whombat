@@ -232,7 +232,8 @@ func TestSpiceSession(t *testing.T) {
 	first, _, _, _ := dial(context.Background())
 	s := &spiceSession{dial: dial, first: first, firstPW: "secret", firstIn: true}
 
-	lc := &frameRouter{in: make(chan wire.Frame, 64), chans: map[uint16]*io.PipeWriter{}, opened: map[uint16]chan bool{}, status: make(chan string, 8)}
+	lc := &frameRouter{in: make(chan wire.Frame, 64), chans: map[uint16]*io.PipeWriter{}, opened: map[uint16]chan bool{}, status: make(chan string, 8),
+		errs: make(chan string, 8)}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
@@ -284,6 +285,14 @@ ok:
 		b, _ := json.Marshal(wire.ConsoleControl{Type: "open", Channel: uint16(100 + i)})
 		lc.in <- wire.Frame{Kind: wire.FrameControl, Payload: b}
 	}
+	select {
+	case code := <-lc.errs:
+		if code != "too_many_channels" {
+			t.Fatalf("error %q, want too_many_channels", code)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("extra channels were not refused")
+	}
 	close(lc.in)
 	select {
 	case <-done:
@@ -299,6 +308,7 @@ type frameRouter struct {
 	chans  map[uint16]*io.PipeWriter
 	opened map[uint16]chan bool
 	status chan string
+	errs   chan string // error codes the session sent
 }
 
 func (r *frameRouter) out(f wire.Frame) error {
@@ -324,6 +334,11 @@ func (r *frameRouter) out(f wire.Frame) error {
 	case "status":
 		select {
 		case r.status <- cc.Resolution:
+		default:
+		}
+	case "error":
+		select {
+		case r.errs <- cc.Code:
 		default:
 		}
 	}

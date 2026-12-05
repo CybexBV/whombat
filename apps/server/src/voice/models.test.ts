@@ -1,7 +1,6 @@
 /**
  * The speech models' fetcher as the runtime sees it: the socket client against the fake on a
- * unix socket (both ways validated, its refusals as codes), the fake's downloads one at a time with progress, a failure,
- * a removal, and which fetcher the config gives.
+ * unix socket (both ways validated, its refusals as codes), and which fetcher the config gives.
  */
 import { VOICE_MODEL_MAX_BYTES, VOICE_MODELS_PATHS, VoiceModelState } from '@whombat/control-contracts/local';
 import { VoiceModelProblem, VoiceSttModel } from '@whombat/core/domain';
@@ -13,63 +12,6 @@ import { VoiceModelsCallError, VoiceModelsSocketClient, voiceModelsFor } from '.
 import { FakeVoiceModels, type FakeVoiceModelsServer, startFakeVoiceModels } from './testing/fake-models';
 
 const quick = () => new FakeVoiceModels({ downloadMs: 40, stepMs: 10 });
-
-describe('the fake fetcher', () => {
-  it('downloads one model at a time with progress, the other waiting its turn', async () => {
-    const fake = quick();
-    const seen: string[] = [];
-    fake.onChange(() => {
-      void fake.state().then((s) => {
-        for (const m of s.models) if (m.state === 'downloading' && m.received > 0) seen.push(m.id);
-      });
-    });
-    await fake.fetch('parakeet');
-    const both = await fake.fetch('whisper');
-    expect(both.models.map((m) => [m.id, m.state])).toEqual([
-      ['parakeet', 'downloading'],
-      ['whisper', 'waiting'],
-      ['supertonic', 'absent'],
-    ]);
-    // Asked again while on its way: one download.
-    await fake.fetch('parakeet');
-    await fake.until((models) =>
-      models.filter((m) => m.id !== 'supertonic').every((m) => m.state === 'ready'),
-    );
-    expect(fake.ready()).toEqual(['parakeet', 'whisper']);
-    expect(seen).toContain('parakeet');
-    expect(fake.calls).toEqual([
-      { kind: 'fetch', model: 'parakeet' },
-      { kind: 'fetch', model: 'whisper' },
-      { kind: 'fetch', model: 'parakeet' },
-    ]);
-  });
-
-  it('fails a download when told, starts it again when asked, and removes a model', async () => {
-    const fake = quick();
-    fake.failNext.whisper = 'no_room';
-    await fake.fetch('whisper');
-    await fake.until((models) => models.some((m) => m.id === 'whisper' && m.state === 'failed'));
-    expect((await fake.state()).models.find((m) => m.id === 'whisper')).toMatchObject({ problem: 'no_room' });
-    await fake.fetch('whisper');
-    await fake.until((models) => models.some((m) => m.id === 'whisper' && m.state === 'ready'));
-    await fake.remove('whisper');
-    expect(fake.ready()).toEqual([]);
-  });
-
-  it('stops a download it is told to remove and goes on with the next', async () => {
-    const fake = quick();
-    await fake.fetch('parakeet');
-    await fake.fetch('whisper');
-    const after = await fake.remove('parakeet');
-    expect(after.models.map((m) => [m.id, m.state])).toEqual([
-      ['parakeet', 'absent'],
-      ['whisper', 'downloading'],
-      ['supertonic', 'absent'],
-    ]);
-    await fake.until((models) => models.some((m) => m.id === 'whisper' && m.state === 'ready'));
-    expect(fake.ready()).toEqual(['whisper']);
-  });
-});
 
 describe('the socket client', () => {
   let server: FakeVoiceModelsServer | null = null;

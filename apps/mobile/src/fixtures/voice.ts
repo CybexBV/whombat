@@ -16,8 +16,8 @@ import {
 export interface DemoVoice {
   /** The service the demo box answers with now. */
   current(): FakeVoice;
-  /** Starts over as `world`. */
-  reset(world: FakeVoiceWorld): void;
+  /** Starts over as `world`; a test may shorten how long the box takes to hear a recording. */
+  reset(world: FakeVoiceWorld, options?: { transcribeMs?: number }): void;
   /** After every change (the runtime's `voice.changed`). */
   onChange(listener: () => void): () => void;
 }
@@ -33,10 +33,10 @@ export function createDemoVoice(world: FakeVoiceWorld = 'ready'): DemoVoice {
   };
   let voice!: FakeVoice;
   let off = () => {};
-  const reset = (next: FakeVoiceWorld) => {
+  const reset = (next: FakeVoiceWorld, options: { transcribeMs?: number } = {}) => {
     off();
     voice?.dispose();
-    voice = createFakeVoice({ initial: fakeVoiceSeed(next) });
+    voice = createFakeVoice({ initial: fakeVoiceSeed(next), ...options });
     off = voice.onChange(emit);
     emit();
   };

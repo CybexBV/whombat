@@ -212,27 +212,6 @@ describe('Notion’s page', () => {
     expect(view.status).toEqual({ status: 'ok', badge: '2 pages changed today' });
     expect(view.open?.url).toBe('https://www.notion.so/');
   });
-
-  it('shows what was opened lately when the sign-in can’t tell what changed', () => {
-    const opened = mcpSearch(fixture('mcp-search.json')).items.slice(0, 2);
-    const view = notionView(
-      input({
-        via: 'mcp',
-        recent: null,
-        opened,
-        pages: null,
-        databases: null,
-        people: null,
-        names: new Map(),
-      }),
-    );
-    expect(slotProblems(view)).toEqual([]);
-    expect(view.panels.map((p) => p.id)).toEqual(['recent']);
-    const recent = panel(view, 'recent');
-    if (recent?.kind !== 'list') throw new Error('no list');
-    expect(recent.title).toBe('Opened lately');
-    expect(recent.items.map((i) => i.title)).toEqual(['Launch plan', 'Tasks']);
-  });
 });
 
 describe('Notion’s MCP tools', () => {
@@ -374,6 +353,8 @@ describe('Reading Notion', () => {
     io.mcpAnswers.set(RECENT_TOOL, fixture('mcp-recent.json'));
     const row = rowOf('notion', { id: 'con_notion_free', signIn: 'mcp_oauth' });
     const view = await notionPage(ctx(row));
+    expect(slotProblems(view)).toEqual([]);
+    expect(view.panels.map((p) => p.id)).toEqual(['recent']);
     const recent = panel(view, 'recent');
     if (recent?.kind !== 'list') throw new Error('no list');
     expect(recent.title).toBe('Opened lately');

@@ -6,15 +6,8 @@ import { agentNameProblem, canSaveName, updateRefusalText } from './agentName';
 import { chatsCopy } from './chats';
 
 describe('what the agent is called (AP-4966)', () => {
-  it('says its name in the phone’s boxes, else “your agent”, never “Whombat”', () => {
-    const named = agentWords('Neo');
-    expect([named.askShort, named.reply, chatsCopy().newChatField(named)]).toEqual([
-      'Ask Neo…',
-      'Reply to Neo…',
-      'Ask Neo',
-    ]);
-    expect(agentWords(null).name).toBe('your agent');
-    expect(named.talkLine).toContain('Neo');
+  it('names the new chat field after it; the shared words say the rest', () => {
+    expect(chatsCopy().newChatField(agentWords('Neo'))).toBe('Ask Neo');
   });
 });
 

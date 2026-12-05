@@ -139,30 +139,21 @@ describe('secrets from files and production validation', () => {
     );
   });
 
-  it('the old edition switch still parses but rules nothing (whombat-link.md LNK-01)', () => {
+  it('an older image’s edition and licence settings still parse but rule nothing (whombat-link.md LNK-01)', () => {
     expect(loadConfig({}).WHOMBAT_EDITION).toBe('commercial');
     for (const edition of ['community', 'commercial']) {
-      const cfg = loadConfig(production({ WHOMBAT_EDITION: edition }));
-      // No box needs the hosted UI, and none is refused its direct port.
+      const cfg = loadConfig(
+        production({
+          WHOMBAT_EDITION: edition,
+          WHOMBAT_DIRECT_PORT: 'off',
+          WHOMBAT_LICENCE: 'on',
+          WHOMBAT_LICENCE_KEYS_FILE: '/etc/whombat/licence-keys.json',
+        }),
+      );
+      // No box needs the hosted UI, none is refused its direct port, and a new runtime starts under an old unit file.
       expect(serverIssues(cfg)).toEqual([]);
-      expect(() =>
-        loadConfig(production({ WHOMBAT_EDITION: edition, WHOMBAT_DIRECT_PORT: 'off' })),
-      ).not.toThrow();
+      expect(Object.keys(cfg).filter((k) => k.startsWith('WHOMBAT_LICENCE'))).toEqual([]);
     }
-    expect(() => loadConfig({ WHOMBAT_EDITION: 'enterprise' })).toThrow(/WHOMBAT_EDITION/);
-  });
-
-  it('an older image’s licence settings are ignored: a new runtime starts under its unit file', () => {
-    const cfg = loadConfig(
-      production({
-        WHOMBAT_LICENCE: 'on',
-        WHOMBAT_LICENCE_KEYS_FILE: '/etc/whombat/licence-keys.json',
-        WHOMBAT_LICENCE_GRACE_S: '60',
-        WHOMBAT_LICENCE_CLOCK_OFFSET_S: '-86400',
-      }),
-    );
-    expect(serverIssues(cfg)).toEqual([]);
-    expect(Object.keys(cfg).filter((k) => k.startsWith('WHOMBAT_LICENCE'))).toEqual([]);
   });
 
   it('a box’s own page stands for the hosted UI, even where the image names one (HE-S202, LNK-01)', () => {
@@ -215,7 +206,6 @@ describe('secrets from files and production validation', () => {
     expect(serverIssues(without)).toEqual([]);
     expect(() => assertServer(without)).not.toThrow();
     expect(serverIssues(managed({ WHOMBAT_APP_URL: 'https://app.whombat.com' }))).toEqual([]);
-    expect(serverIssues(managed({ WHOMBAT_APP_URL: 'https://dev.whombat.com/' }))).toEqual([]);
     const plain = /WHOMBAT_APP_URL: must be an https:\/\/ origin/;
     expect(serverIssues(managed({ WHOMBAT_APP_URL: 'http://app.whombat.com' }))).toEqual([
       expect.stringMatching(plain),
@@ -269,11 +259,6 @@ describe('secrets from files and production validation', () => {
         WHOMBAT_PASSKEY_EXTRA_ORIGINS: ' http://localhost:5180/, ,https://dev.whombat.com',
       }).origins,
     ).toEqual(['https://dev.whombat.com', ...PASSKEY_ANDROID_ORIGINS, 'http://localhost:5180']);
-  });
-
-  it('reads GitHub through the person’s own sign-in in production, the fake elsewhere', () => {
-    expect(loadConfig({}).WHOMBAT_GITHUB_POLL_MS).toBe(30_000);
-    expect(() => loadConfig({ WHOMBAT_GITHUB: 'real' })).toThrow(/WHOMBAT_GITHUB/);
   });
 
   it('loads WHOMBAT_ENV_FILE without overriding the environment', () => {

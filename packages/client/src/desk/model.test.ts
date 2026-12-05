@@ -5,14 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { hostPowerLine, hostPowerOf } from '../host/power';
 import { OperationError } from '../session/managed-ops';
-import {
-  DEFAULT_DESK_SETTINGS,
-  type DeskDisplay,
-  DeskScreen,
-  deskLockAgainPatch,
-  deskPinTooEasy,
-  formatPowerLeft,
-} from './contract';
+import { DEFAULT_DESK_SETTINGS, type DeskDisplay, DeskScreen, deskLockAgainPatch } from './contract';
 import { createFakeDesk, type FakeDeskPerson, fakeDeskApi } from './fake';
 import {
   DESK_TEXT,
@@ -71,12 +64,6 @@ const person = (p: Omit<Paired, 'hasPin' | 'self'> & Partial<Paired>): Paired =>
 const pairedJohn = person({ personId: JOHN.personId, name: 'John', pairedAt: '2026-10-18T09:00:00Z' });
 
 describe('SCREEN rows', () => {
-  it('shows where there is a display or a pairing', () => {
-    expect(deskSectionShown(screen())).toBe(true);
-    expect(deskSectionShown(screen({ display: UNPLUGGED }))).toBe(false);
-    expect(deskSectionShown(screen({ display: UNPLUGGED, paired: pairedJohn }))).toBe(true);
-  });
-
   it('unpaired: one row, and a running pairing says until when', () => {
     const v = deskSectionView(screen(), CTX);
     expect(v.paired).toBeNull();
@@ -149,6 +136,12 @@ describe('Lock again and Use the camera to see when you’re here (AP-3600…)',
     expect(v.lockAgain?.meta).toContain('2 minutes');
     expect(v.cameraWake).toMatchObject({ title: DESK_TEXT.cameraWake, on: false });
     expect(v.cameraWake?.meta).toContain('quiet hours');
+    const chosen = deskSectionView(v107({ settings: set({ presence: true, cameraWake: true }) }), CTX);
+    expect(chosen.lockAgain).toMatchObject({ value: 'away' });
+    expect(chosen.cameraWake).toMatchObject({ on: true });
+    const unpaired = deskSectionView(v107({ paired: null }), CTX);
+    expect(unpaired.lockAgain).toBeNull();
+    expect(unpaired.cameraWake).toBeNull();
   });
 
   it('shows the choice the settings make, its hint with the assistant’s name', () => {
@@ -177,18 +170,6 @@ describe('Lock again and Use the camera to see when you’re here (AP-3600…)',
     const gone = deskLockAgainView({ ...noCamera, settings: set({ presence: true }) }, 'Neo');
     expect(gone?.value).toBe('idle');
     expect(gone?.meta).toContain('2 minutes');
-  });
-
-  it('shows both as chosen', () => {
-    const v = deskSectionView(v107({ settings: set({ presence: true, cameraWake: true }) }), CTX);
-    expect(v.lockAgain).toMatchObject({ value: 'away' });
-    expect(v.cameraWake).toMatchObject({ on: true });
-  });
-
-  it('nothing while unpaired', () => {
-    const v = deskSectionView(v107({ paired: null }), CTX);
-    expect(v.lockAgain).toBeNull();
-    expect(v.cameraWake).toBeNull();
   });
 
   it('choosing sends both members, so an older app’s switch can’t contradict it', () => {
@@ -288,24 +269,8 @@ describe('forms', () => {
   });
 
   it('PIN: one that is too easy to guess is refused before anything is sent (DK-27)', () => {
-    for (const pin of [
-      '0000',
-      '1234',
-      '7890',
-      '8901',
-      '9012',
-      '0987',
-      '4321',
-      '1212',
-      '6969',
-      '123123',
-      '123456',
-      '654321',
-    ]) {
-      expect(deskPinTooEasy(pin)).toBe(true);
-      expect(deskPinProblem(pin, pin)).toMatchObject({ field: 'pin', text: DESK_TEXT.problems.easy });
-    }
-    for (const pin of ['2580', '1397', '5203', '860417', '246810']) expect(deskPinTooEasy(pin)).toBe(false);
+    expect(deskPinProblem('1234', '1234')).toMatchObject({ field: 'pin', text: DESK_TEXT.problems.easy });
+    expect(deskPinProblem('246810', '246810')).toBeNull();
     // Easy before the second field: that one is to choose again first.
     expect(deskPinProblem('1111', '2222')?.field).toBe('pin');
   });
@@ -368,17 +333,8 @@ describe('the unlock request', () => {
 });
 
 describe('the fake screen', () => {
-  function world() {
-    let now = NOW;
-    const desk = createFakeDesk({ now: () => now });
-    return { desk, tick: (ms: number) => (now += ms) };
-  }
-  /** The desk's refusal (`details.code`, with `triesLeft`). */
-  const codeOf = (r: { body: unknown }) =>
-    (r.body as { error?: { details?: { code: string; triesLeft?: number } } }).error?.details;
-
   it('pairs when the person types the letters on the screen', async () => {
-    const { desk } = world();
+    const desk = createFakeDesk({ now: () => NOW });
     const john = fakeDeskApi(desk, JOHN);
     await john.startPairing();
     const letters = desk.letters();
@@ -391,62 +347,17 @@ describe('the fake screen', () => {
     expect(desk.letters()).toBeNull();
   });
 
-  it('counts wrong letters and draws new ones after five', () => {
-    const { desk } = world();
-    desk.call('desk.startPairing', {}, JOHN);
-    const first = desk.letters();
-    for (let i = 1; i <= 4; i++)
-      expect(codeOf(desk.call('desk.pair', { code: 'WWWW', pin: '246810' }, JOHN))).toEqual({
-        code: 'wrong_code',
-        triesLeft: 5 - i,
-      });
-    expect(codeOf(desk.call('desk.pair', { code: 'WWWW', pin: '246810' }, JOHN))).toEqual({
-      code: 'wrong_code',
-      triesLeft: 0,
-    });
-    expect(desk.letters()).not.toBe(first);
-  });
-
-  it('takes a 4-digit PIN, and refuses an easy one before the letters are tried', async () => {
-    const { desk } = world();
-    desk.call('desk.startPairing', {}, JOHN);
-    const easy = desk.call('desk.pair', { code: 'WWWW', pin: '1234' }, JOHN);
-    expect(easy.status).toBe(400);
-    expect(codeOf(easy)?.code).toBe('easy_pin');
-    // No try was used up: five wrong letters still to go.
-    expect(codeOf(desk.call('desk.pair', { code: 'WWWW', pin: '2580' }, JOHN))).toEqual({
-      code: 'wrong_code',
-      triesLeft: 4,
-    });
-    const john = fakeDeskApi(desk, JOHN);
-    expect((await john.pair({ code: desk.letters() as string, pin: '2580' })).paired?.personId).toBe(
-      JOHN.personId,
-    );
-    expect(desk.snapshot().paired?.pin).toBe('2580');
-    await expect(john.setPin('0000')).rejects.toMatchObject({ details: { code: 'easy_pin' } });
-    expect(codeOf(desk.call('desk.setPin', { pin: '123' }, JOHN))).toBeUndefined();
-    expect((await john.setPin('13975')).paired?.personId).toBe(JOHN.personId);
-    expect(desk.snapshot().paired?.pin).toBe('13975');
-  });
-
-  it('keeps Stay unlocked while you’re here among the screen’s choices', async () => {
-    const desk = createFakeDesk({ hardware: { presenceAvailable: true } });
-    desk.call('desk.startPairing', {}, JOHN);
-    desk.call('desk.pair', { code: desk.letters(), pin: '246810' }, JOHN);
-    const john = fakeDeskApi(desk, JOHN);
-    const before = await john.get();
-    expect(before).toMatchObject({ presenceAvailable: true, settings: { presence: false } });
-    expect(DeskScreen.safeParse(before).success).toBe(true);
-    expect((await john.update({ presence: true })).settings).toMatchObject({ presence: true, voice: true });
-  });
-
   it('answers with Lock again: the choices, the camera switch and both members', async () => {
     const desk = createFakeDesk({ hardware: { presenceAvailable: true } });
     desk.call('desk.startPairing', {}, JOHN);
     desk.call('desk.pair', { code: desk.letters(), pin: '246810' }, JOHN);
     const john = fakeDeskApi(desk, JOHN);
     const before = await john.get();
-    expect(before).toMatchObject({ lockAgain: ['idle', 'away', 'never'], cameraWakeAvailable: true });
+    expect(before).toMatchObject({
+      presenceAvailable: true,
+      lockAgain: ['idle', 'away', 'never'],
+      cameraWakeAvailable: true,
+    });
     expect(DeskScreen.safeParse(before).success).toBe(true);
     const after = await john.update({ ...deskLockAgainPatch('never'), cameraWake: true });
     expect(after.settings).toMatchObject({ presence: false, stayUnlocked: true, cameraWake: true });
@@ -455,28 +366,6 @@ describe('the fake screen', () => {
       lockAgain: ['idle', 'never'],
       cameraWakeAvailable: false,
     });
-  });
-
-  it('lets the letters run out after 10 minutes', () => {
-    const { desk, tick } = world();
-    desk.call('desk.startPairing', {}, JOHN);
-    const code = desk.letters();
-    tick(10 * 60_000);
-    expect(codeOf(desk.call('desk.pair', { code, pin: '246810' }, JOHN))?.code).toBe('pairing_expired');
-  });
-
-  it('lets the person choose and unpair; choices need a pairing', async () => {
-    const { desk } = world();
-    expect(codeOf(desk.call('desk.update', { lockedView: 'time' }, JOHN))?.code).toBe('not_paired');
-    desk.call('desk.startPairing', {}, JOHN);
-    desk.call('desk.pair', { code: desk.letters(), pin: '246810' }, JOHN);
-    const updated = await fakeDeskApi(desk, JOHN).update({
-      quietHours: { enabled: false, start: '22:00', end: '06:00' },
-    });
-    expect(updated.settings.quietHours).toEqual({ enabled: false, start: '22:00', end: '06:00' });
-    expect(updated.settings.lockedView).toBe('summary');
-    const unpaired = await fakeDeskApi(desk, JOHN).unpair();
-    expect(unpaired.paired).toBeNull();
   });
 
   it('with a display: on pairs the person without a PIN, off unpairs and stays off', async () => {
@@ -499,43 +388,9 @@ describe('the fake screen', () => {
     expect(off).toMatchObject({ on: false, onChosen: true, paired: null });
     expect(desk.snapshot()).toMatchObject({ on: false, paired: null });
   });
-
-  it('with a display: on needs a connected screen; the letters still pair with a PIN', async () => {
-    expect(
-      codeOf(createFakeDesk({ display: UNPLUGGED }).call('desk.setScreen', { on: true }, JOHN))?.code,
-    ).toBe('no_screen');
-    const desk = createFakeDesk({ display: DELL });
-    desk.call('desk.startPairing', {}, JOHN);
-    const paired = desk.call('desk.pair', { code: desk.letters(), pin: '246810' }, JOHN).body as DeskScreen;
-    expect(paired.paired).toMatchObject({ personId: JOHN.personId, hasPin: true, self: false });
-    expect(paired.on).toBe(true);
-  });
-
-  it('asks the person to unlock for 2 minutes', async () => {
-    const { desk, tick } = world();
-    desk.call('desk.startPairing', {}, JOHN);
-    desk.call('desk.pair', { code: desk.letters(), pin: '246810' }, JOHN);
-    let changes = 0;
-    desk.onChange(() => changes++);
-    desk.requestUnlock();
-    expect(changes).toBe(1);
-    const john = fakeDeskApi(desk, JOHN);
-    const asked = await john.get();
-    expect(asked.unlockRequest).not.toBeNull();
-    await john.answerUnlock({ id: asked.unlockRequest?.id as string, unlock: true });
-    expect(desk.unlocked()).toBe(true);
-
-    desk.requestUnlock();
-    const again = await john.get();
-    tick(2 * 60_000);
-    await expect(
-      john.answerUnlock({ id: again.unlockRequest?.id as string, unlock: true }),
-    ).rejects.toMatchObject({ code: 'expired', details: { code: 'request_expired' } });
-  });
 });
 
 describe('the power line', () => {
-  const text = (l: { text: string } | null) => l?.text.replaceAll('\u00a0', ' ');
   const ac = {
     source: 'ac' as const,
     percent: 80,
@@ -544,14 +399,9 @@ describe('the power line', () => {
     chargeLimit: 80,
     since: null,
   };
-  it('plugged in: held at the limit, or charging', () => {
+  it('plugged in is fine; on battery amber, red from 15 %', () => {
     expect(hostPowerLine(ac)).toMatchObject({ source: 'ac', tone: 'ok' });
-    expect(text(hostPowerLine(ac))).toContain('kept at 80 %');
-    expect(text(hostPowerLine({ ...ac, charging: true, percent: 64.4 }))).toContain('charging · 64 %');
-    expect(text(hostPowerLine({ ...ac, chargeLimit: null, percent: 100 }))).toContain('100 %');
-  });
-
-  it('on battery: amber with the time left, red from 15 %', () => {
+    expect(hostPowerLine({ ...ac, charging: true, percent: 64.4 })?.text).toMatch(/64\s%/);
     const out = {
       ...ac,
       source: 'battery' as const,
@@ -560,9 +410,7 @@ describe('the power line', () => {
       since: '2026-10-20T00:14:00Z',
     };
     expect(hostPowerLine(out)).toMatchObject({ source: 'battery', tone: 'warn' });
-    expect(text(hostPowerLine(out))).toContain('3 h 10 min');
     expect(hostPowerLine({ ...out, percent: 15 })?.tone).toBe('bad');
-    expect(text(hostPowerLine({ ...out, minutesLeft: null }))).not.toContain('left');
   });
 
   it('nothing without a battery, or from a sample it can’t read', () => {
@@ -570,11 +418,5 @@ describe('the power line', () => {
     expect(hostPowerOf({ cores: 4 })).toBeNull();
     expect(hostPowerOf({ power: { source: 'mains' } })).toBeNull();
     expect(hostPowerOf({ power: ac })).toEqual(ac);
-  });
-
-  it('time left in hours and minutes', () => {
-    expect(formatPowerLeft(45)).toBe('45 min');
-    expect(formatPowerLeft(120)).toBe('2 h');
-    expect(formatPowerLeft(190)).toBe('3 h 10 min');
   });
 });

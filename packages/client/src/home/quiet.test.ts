@@ -1,7 +1,7 @@
 import type { NeedsYouItem, ThingPage, ThingPageNotice, ThingWatch } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
-import { NEEDS_YOU_IGNORE, needsYouActions, needsYouIgnoreDone } from './needsYou';
-import { askFixText, needsYouListRow, needsYouSettledText, needsYouWords } from './needsYouList';
+import { needsYouActions, needsYouIgnoreDone } from './needsYou';
+import { askFixText, needsYouListRow } from './needsYouList';
 import {
   activeCount,
   expectedQuiet,
@@ -175,12 +175,9 @@ describe('a quiet line (QN-14; AP-4802)', () => {
     expect(withoutWatchedLines(p, 'unifi.device_offline', 'device:zzz')).toBe(p);
   });
 
-  it('names what stopped being watched in its toast', () => {
-    expect(QUIET_TOASTS.stopped(stopName(hallway))).toBe('Whombat stopped watching Hallway AP.');
-    expect(QUIET_TOASTS.stopped(stopName(firmware))).toBe(
-      'Whombat stopped watching “Firmware 7.1 for 3 switches”.',
-    );
-    expect(QUIET_TOASTS.watched('Hallway AP')).toContain('Hallway AP');
+  it('names what stopped being watched in its toast: the item, else the line in quotes', () => {
+    expect(QUIET_TOASTS.stopped(stopName(hallway))).toContain('Hallway AP');
+    expect(QUIET_TOASTS.stopped(stopName(firmware))).toContain('“Firmware 7.1 for 3 switches”');
   });
 });
 
@@ -292,7 +289,7 @@ describe('Needs you (QN-02, QN-21; AP-4806, AP-4807)', () => {
   it('says Ignore is shared on alerts and connections', () => {
     expect(needsYouIgnoreDone({ kind: 'alert' })).toBe('Ignored. You’ll hear if it changes.');
     expect(needsYouIgnoreDone({ kind: 'connection' })).toBe('Ignored. You’ll hear if it changes.');
-    expect(needsYouIgnoreDone({ kind: 'approval' })).toBe(NEEDS_YOU_IGNORE.done);
+    expect(needsYouIgnoreDone({ kind: 'approval' })).not.toBe('Ignored. You’ll hear if it changes.');
   });
 });
 
@@ -321,19 +318,13 @@ describe('the Inbox hands over only a problem (QN-02, QN-26; inbox.md IBX-04)', 
     expect(kinds({ nature: 'you', fixable: true })).toEqual(['askFix', 'settle', 'talk', 'snooze']);
   });
 
-  it('says a problem’s one verb, Ask {assistant} to handle it, and sends what the item says', () => {
-    expect(needsYouWords().askFix({ name: 'Dusty' })).toBe(needsYouWords().handle({ name: 'Dusty' }));
+  it('sends what the item says when the assistant is asked to fix it', () => {
     const text = askFixText({
       title: '25 guests in no backup job',
       body: 'wp-rabosch. Add them to a backup job.',
     });
     expect(text).toContain('25 guests in no backup job');
     expect(text).toContain('wp-rabosch');
-  });
-
-  it('says a settled line comes back when it happens again, anything else just settles', () => {
-    expect(needsYouSettledText({ kind: 'hint' })).toBe(needsYouWords().settledLine);
-    expect(needsYouSettledText({ kind: 'backup' })).toBe(needsYouWords().settledOwn);
   });
 });
 
@@ -399,7 +390,6 @@ describe('Worth a look in two parts', () => {
   });
 
   it('hands the lines over, says while it is on them, and steps aside for a plan that waits (handle-it.md)', () => {
-    const at = '2026-10-30T09:00:00Z';
     const idle = handleTheseView([failed, backups], null, 'the-titan', 'Dusty');
     expect(idle).toMatchObject({ label: 'Ask Dusty to handle these', busy: null });
     // The question stays for a Whombat without looks.handle.
@@ -421,6 +411,5 @@ describe('Worth a look in two parts', () => {
         'Ask Dusty to handle these',
       );
     expect(handleTheseView([failed], null, 'x', 'Dusty')).toBeNull();
-    expect(at).toBeTruthy();
   });
 });

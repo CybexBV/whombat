@@ -31,7 +31,7 @@ import {
   type SecureChannelError,
 } from '../src/index.js';
 import { ByteStreamMessageStream, silentComponentLogger } from '../src/message-stream.js';
-import { dec, enc, settle } from './support.js';
+import { enc, settle } from './support.js';
 
 const hex = (s: string) => Uint8Array.from(Buffer.from(s, 'hex'));
 const codeOf = (r: { ok: boolean; error?: unknown }) => (r.ok ? 'ok' : (r.error as SecureChannelError).code);
@@ -146,46 +146,34 @@ describe('identity authentication (review M-3)', () => {
     // (CVE-2022-24759 class), this test fails even though our own checks would still catch it.
     const victim = await generateKeyPair('Ed25519');
     const honest = await generateKeyPair('Ed25519');
+    const options = (signal: AbortSignal) => ({ skipStreamMuxerNegotiation: true, signal });
     {
+      // The impostor would wait for an answer that never comes: stop it once the honest side has refused.
+      const stop = new AbortController();
       const [x, y] = memoryByteStreamPair();
       const imp = rawNoise(await impostorKey(victim.publicKey), victim.publicKey);
       const real = rawNoise(honest, honest.publicKey);
-      const [, r] = await Promise.all([
-        settle(
-          imp.secureOutbound(rawStream(x, 'outbound'), {
-            skipStreamMuxerNegotiation: true,
-            signal: AbortSignal.timeout(2000),
-          }),
-        ),
-        settle(
-          real.secureInbound(rawStream(y, 'inbound'), {
-            skipStreamMuxerNegotiation: true,
-            signal: AbortSignal.timeout(2000),
-          }),
-        ),
-      ]);
+      const impostor = settle(imp.secureOutbound(rawStream(x, 'outbound'), options(stop.signal)));
+      const r = await settle(real.secureInbound(rawStream(y, 'inbound'), options(AbortSignal.timeout(2000))));
+      stop.abort();
+      await impostor;
       expect(r.ok).toBe(false);
       expect((r as { error: Error }).error.name).toBe('UnexpectedPeerError');
     }
     {
+      const stop = new AbortController();
       const [x, y] = memoryByteStreamPair();
       const imp = rawNoise(await impostorKey(victim.publicKey), victim.publicKey);
       const real = rawNoise(honest, honest.publicKey);
-      const [i] = await Promise.all([
-        settle(
-          real.secureOutbound(rawStream(x, 'outbound'), {
-            skipStreamMuxerNegotiation: true,
-            signal: AbortSignal.timeout(2000),
-            remotePeer: peerIdFromPublicKey(victim.publicKey),
-          }),
-        ),
-        settle(
-          imp.secureInbound(rawStream(y, 'inbound'), {
-            skipStreamMuxerNegotiation: true,
-            signal: AbortSignal.timeout(2000),
-          }),
-        ),
-      ]);
+      const impostor = settle(imp.secureInbound(rawStream(y, 'inbound'), options(stop.signal)));
+      const i = await settle(
+        real.secureOutbound(rawStream(x, 'outbound'), {
+          ...options(AbortSignal.timeout(2000)),
+          remotePeer: peerIdFromPublicKey(victim.publicKey),
+        }),
+      );
+      stop.abort();
+      await impostor;
       expect(i.ok).toBe(false);
       expect((i as { error: Error }).error.name).toBe('UnexpectedPeerError');
     }
@@ -195,18 +183,7 @@ describe('identity authentication (review M-3)', () => {
     const appliance = await generateIdentity();
     const client = await generateIdentity();
     const relayKey = await generateIdentity();
-    // Leg 1: client <-> relay. The relay answers with its own identity: the pin fails after message 1.
-    const [cx, rx] = memoryByteStreamPair();
-    const t = tap(cx);
-    const [c1, r1] = await Promise.all([
-      settle(
-        openInitiator({ stream: t.stream, identity: client, expectedAppliancePeerId: appliance.peerId }),
-      ),
-      settle(acceptResponder({ stream: rx, identity: relayKey })),
-    ]);
-    expect(codeOf(c1)).toBe('PEER_MISMATCH');
-    expect(t.written()).toBe(34);
-    expect(r1.ok).toBe(false);
+    // Leg 1, where the relay answers the client with its own identity, is the wrong-PeerId pin case.
     // Leg 2: relay <-> appliance as itself: the appliance authenticates the relay's key, not the client's.
     const [ry, ay] = memoryByteStreamPair();
     const [r2, a2] = await Promise.all([
@@ -411,6 +388,5 @@ describe('identity helpers (review I-1, I-2, I-7)', () => {
     await expect(identityFromCryptoKeyPair(keyPair)).rejects.toMatchObject({ code: 'KEY_STORE' });
     const id = await identityFromCryptoKeyPair(keyPair, { allowExtractable: true });
     expect(id.extractable).toBe(false);
-    expect(dec(enc('x'))).toBe('x');
   });
 });

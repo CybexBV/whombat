@@ -5,18 +5,15 @@
  * get in the person's turns (hermes-engine.md HE-43; `agent-commands/keys.int.test.ts`): nothing is relayed.
  */
 import { generateKeyPairSync } from 'node:crypto';
-import { api, type DispatchContext, vaultEntryKey, vaultSshFingerprint } from '@whombat/core';
+import { api, vaultEntryKey, vaultSshFingerprint } from '@whombat/core';
 import { desc, eq } from 'drizzle-orm';
 import ssh2 from 'ssh2';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { dispatches, events, vaultSshServers } from '../db/schema/index';
-import { buildDispatchContext } from '../runtime/context';
+import { events, vaultSshServers } from '../db/schema/index';
 import { IDS } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
-import { mcpClient, type TestMcp } from '../test/mcp';
 import { addPersonalAgent } from '../test/personal';
 import { sshKeyPair } from '../test/ssh-keys';
-import { agentTokenFor, type TestDispatchOptions } from '../test/tokens';
 import { useVaultNetForTests, type VaultNet } from './net';
 import { entryById, vaultSecretAad } from './store';
 import { type FakeSsh, fakeSsh } from './testing/ssh-fake';
@@ -63,27 +60,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await fake?.close();
 });
-
-async function _turn(agentId: string, options: TestDispatchOptions = {}) {
-  const d = await agentTokenFor(t.services, t.burrowId, agentId, IDS.billing, options);
-  const mcp = await mcpClient(t.baseUrl, d.token);
-  return { ...d, mcp };
-}
-
-async function _call(mcp: TestMcp, name: string, args: Record<string, unknown>) {
-  const res = await mcp.client.callTool({ name, arguments: args });
-  return {
-    isError: res.isError === true,
-    body: (res.structuredContent ?? {}) as Record<string, unknown>,
-    raw: JSON.stringify(res),
-  };
-}
-
-async function _contextOf(dispatchId: string): Promise<DispatchContext> {
-  const [row] = await t.services.db.select().from(dispatches).where(eq(dispatches.id, dispatchId));
-  if (!row) throw new Error('no dispatch');
-  return buildDispatchContext(t.services, row);
-}
 
 type Entry = {
   id: string;
@@ -289,20 +265,14 @@ describe('importing a key (VT-S03)', () => {
     const none = await create({ name: 'Mine', sshKey: { mode: 'import', privateKey: pair.private } });
     expect(none.status).toBe(400);
     expect(none.body).toMatchObject({
-      error: {
-        fields: {
-          'sshKey.passphrase': [
-            'That key is protected by a passphrase. Enter it below: it is used once and not kept.',
-          ],
-        },
-      },
+      error: { fields: { 'sshKey.passphrase': [expect.stringContaining('protected by a passphrase')] } },
     });
     const wrong = await create({
       name: 'Mine',
       sshKey: { mode: 'import', privateKey: pair.private, passphrase: 'not it at all' },
     });
     expect(wrong.body).toMatchObject({
-      error: { fields: { 'sshKey.passphrase': ['That passphrase doesn’t open the key.'] } },
+      error: { fields: { 'sshKey.passphrase': [expect.stringContaining('doesn’t open the key')] } },
     });
     const ok = await create({
       name: 'Mine',
@@ -364,7 +334,7 @@ describe('importing a key (VT-S03)', () => {
     expect(trust.body.result).toMatchObject({ outcome: 'reached', summary: 'Signed in as rsa' });
   });
 
-  it('refuses what an entry can’t hold, in a sentence', async () => {
+  it('refuses what an entry can’t hold, saying why', async () => {
     const short = generateKeyPairSync('rsa', { modulusLength: 1024 }).privateKey.export({
       type: 'pkcs1',
       format: 'pem',
@@ -375,13 +345,13 @@ describe('importing a key (VT-S03)', () => {
     });
     const pub = sshKeyPair('ed25519').public;
     for (const [text, message] of [
-      [short, 'That RSA key is shorter than 2048 bits. Use a longer one or generate a new key.'],
-      [dsa, 'Use an Ed25519, ECDSA or RSA key. DSA and other kinds aren’t accepted.'],
-      [pub, 'That’s the public key. Paste the private key: the file without .pub.'],
+      [short, 'shorter than 2048 bits'],
+      [dsa, 'DSA'],
+      [pub, 'public key'],
     ] as const) {
       const res = await create({ name: 'Nope', sshKey: { mode: 'import', privateKey: String(text) } });
       expect(res.status, res.raw).toBe(400);
-      expect(res.raw).toContain(message.replace(/’/g, '’'));
+      expect(res.raw).toContain(message);
     }
   });
 

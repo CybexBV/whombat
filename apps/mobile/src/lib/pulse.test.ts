@@ -11,12 +11,10 @@ describe('pulseRange', () => {
     expect(outputRange[0]).toBe(0.35);
     expect(outputRange.at(-1)).toBe(0.35);
     expect(outputRange[inputRange.indexOf(0.5)]).toBe(0.9);
-  });
-
-  it('runs the other way for the middle dot', () => {
-    const { outputRange } = pulseRange(0.9, 0.35, linear, 4);
-    expect(outputRange[0]).toBe(0.9);
-    expect(Math.min(...outputRange)).toBe(0.35);
+    // The other way, for the middle dot.
+    const back = pulseRange(0.9, 0.35, linear, 4).outputRange;
+    expect(back[0]).toBe(0.9);
+    expect(Math.min(...back)).toBe(0.35);
   });
 
   it('is an input range interpolate accepts (strictly increasing) with one output per input', () => {
@@ -24,11 +22,7 @@ describe('pulseRange', () => {
     expect(outputRange).toHaveLength(inputRange.length);
     for (let i = 1; i < inputRange.length; i++)
       expect(inputRange[i] as number).toBeGreaterThan(inputRange[i - 1] as number);
-  });
-
-  it('eases each half', () => {
-    const { outputRange } = pulseRange(0, 1, (t) => t * t, 2);
-    // A quarter of the way: half of the rise in time, a quarter of it in value.
-    expect(outputRange[1]).toBe(0.25);
+    // Each half is eased: a quarter of the way, half of the rise in time is a quarter of it in value.
+    expect(pulseRange(0, 1, (t) => t * t, 2).outputRange[1]).toBe(0.25);
   });
 });

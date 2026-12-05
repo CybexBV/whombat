@@ -14,6 +14,10 @@ describe('the fiscal years to pick a month from', () => {
     ]);
     // Books that start later than today show their first year only.
     expect(bookYears({ startDate: '2027-01-01', fiscalYearStartMonth: 1 }, '2026-12-01')).toEqual([2027]);
+    // A business that stopped ends at its stop day's fiscal year.
+    expect(
+      bookYears({ startDate: '2024-01-01', fiscalYearStartMonth: 1, endedOn: '2025-12-31' }, '2027-02-10'),
+    ).toEqual([2025, 2024]);
   });
 });
 

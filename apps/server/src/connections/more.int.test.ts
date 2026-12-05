@@ -13,7 +13,6 @@
 import { type AnyEndpoint, api, buildPath } from '@whombat/core';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { nasPlaceDriver } from '../backup-places/nas/transport';
 import { catalogConnections, connectionTools, vaultNetworks } from '../db/schema/index';
 import { IDS } from '../seed/test-world';
 import { setConnectionKeys } from '../test/connections';
@@ -43,9 +42,8 @@ const HOSTS: Record<string, string> = {
   'sab.more.test': `${NET}.40`,
   'syno.more.test': `${NET}.50`,
   'qnap.more.test': `${NET}.51`,
-  // Other addresses for the same fakes: where a connection is repointed while work bound to the first one waits.
+  // Another address for the same fake: where a connection is repointed while work bound to the first one waits.
   'pihole-other.more.test': `${NET}.12`,
-  'qnap-other.more.test': `${NET}.52`,
 };
 
 const APP_PASSWORD = 'pihole-app-password-Qx7nV2pL';
@@ -464,36 +462,6 @@ describe('QNAP: a base64 password and an XML session (NS-01…NS-04)', () => {
     expect(qnap.calls('GET /cgi-bin/filemanager/utilRequest.cgi')[0]?.query.get('sid')).toBe('qsid1');
   });
 
-  it('signs in nowhere for work bound to it before it was given another address', async () => {
-    const [found] = await t.services.db
-      .select()
-      .from(catalogConnections)
-      .where(eq(catalogConnections.catalogId, 'qnap'));
-    if (!found) throw new Error('no QNAP');
-    // Backups need it on Manage (the level isn't where its calls go), and its session is due: the work signs in first.
-    await t.services.db
-      .update(catalogConnections)
-      .set({ access: 'manage', accessExpiresAt: new Date(Date.now() - 1000) })
-      .where(eq(catalogConnections.id, found.id));
-    const asked = await rowOf(found.id);
-    const checked = callTarget(asked);
-    const restore = await repoint(asked, at(qnap, 'qnap-other.more.test'));
-    try {
-      const sent = qnap.requests.length;
-      await expect(
-        signingOnlyAs({ [asked.id]: checked }, () => nasPlaceDriver(t.services, asked).look()),
-      ).rejects.toBeInstanceOf(ConnectionChangedError);
-      expect(qnap.requests.length).toBe(sent);
-      expect((await rowOf(asked.id)).accessTokenEnc).toBe(asked.accessTokenEnc);
-    } finally {
-      await restore();
-      await t.services.db
-        .update(catalogConnections)
-        .set({ access: found.access, accessExpiresAt: found.accessExpiresAt })
-        .where(eq(catalogConnections.id, found.id));
-    }
-  });
-
   it('signs in again once when QTS answers that the session ended', async () => {
     expect(await callTool('qnap', 'request', sysinfo)).toMatchObject({ status: 'ok', httpStatus: 200 });
     qn.live.clear();
@@ -509,7 +477,7 @@ describe('QNAP: a base64 password and an XML session (NS-01…NS-04)', () => {
 describe('a socket connection: TrueNAS (CM-05, CM-13…CM-17)', () => {
   const url = () => at(nas, 'nas.more.test');
 
-  it('refuses plain http, and names the certificate a TrueNAS presents when it isn’t the pinned one', async () => {
+  it('refuses plain http, names the certificate a TrueNAS presents when it isn’t the pinned one, and an older one', async () => {
     const http = await connect({
       catalogId: 'truenas',
       fields: { url: url().replace('https:', 'http:') },
@@ -529,16 +497,14 @@ describe('a socket connection: TrueNAS (CM-05, CM-13…CM-17)', () => {
       certificateSha256: FAKE_CERT_SHA256,
     });
     expect(nas.received).toEqual([]);
-  });
-
-  it('says an older TrueNAS has no socket', async () => {
-    const res = await connect({
+    // An older TrueNAS has no socket.
+    const older = await connect({
       catalogId: 'truenas',
       fields: { url: at(oldNas, 'old-nas.more.test'), fingerprint: FAKE_CERT_SHA256 },
       secret: NAS_KEY,
     });
-    expect(res.status).toBe(409);
-    expect(res.body.error.message).toMatch(/older than 25\.04/);
+    expect(older.status).toBe(409);
+    expect(older.body.error.message).toMatch(/older than 25\.04/);
   });
 
   it('connects with the pinned certificate, says its version, and gets one call tool', async () => {

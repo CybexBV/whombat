@@ -32,7 +32,7 @@ async function chart(services: AppServices) {
 }
 
 /** Refuses the change at `endpoint` as the server does when it would make an account with VAT on it the bank. */
-function refuseBankVat(services: AppServices, endpoint: unknown, field: 'role' | 'accountCode', bank = true) {
+function refuseBankVat(services: AppServices, endpoint: unknown, field: 'role' | 'accountCode') {
   const request = services.client.request.bind(services.client);
   services.client.request = (async (at: unknown, call: unknown) => {
     if (at === endpoint)
@@ -43,7 +43,7 @@ function refuseBankVat(services: AppServices, endpoint: unknown, field: 'role' |
         null,
         'finance.change',
         {},
-        { code: 'in_use', accountCode: '1000', field, vatBooked: true, bank },
+        { code: 'in_use', accountCode: '1000', field, vatBooked: true, bank: true },
       );
     return request(at as never, call as never);
   }) as typeof services.client.request;
@@ -98,27 +98,20 @@ describe('the chart dialog', () => {
     );
   });
 
-  it('says a bank account is booked on the account when that keeps its kind', async () => {
+  it('says why the bank refused: a bank account booked on it, VAT keeping it from becoming the bank, or the bank keeping its role', async () => {
     const user = userEvent.setup();
     const services = fixtureServices({ finance: 'seeded' });
     const request = services.client.request.bind(services.client);
-    // The server's refusal as it comes: the fixture world doesn't map bank accounts to the chart.
+    // The server's refusals as they come: the fixture world doesn't map bank accounts to the chart.
+    let details: Record<string, unknown> = {
+      code: 'in_use',
+      accountCode: '1100',
+      field: 'type',
+      bankAccountId: 'fba_example',
+    };
     services.client.request = (async (endpoint: unknown, call: unknown) => {
       if (endpoint === f.accountsUpsert)
-        throw new ApiError(
-          409,
-          'conflict',
-          'in use',
-          null,
-          'finance.accountsUpsert',
-          {},
-          {
-            code: 'in_use',
-            accountCode: '1100',
-            field: 'type',
-            bankAccountId: 'fba_example',
-          },
-        );
+        throw new ApiError(409, 'conflict', 'in use', null, 'finance.accountsUpsert', {}, details);
       return request(endpoint as never, call as never);
     }) as typeof services.client.request;
     renderApp('/settings?tab=finance', services);
@@ -131,46 +124,20 @@ describe('the chart dialog', () => {
     await user.click(await within(dialog).findByText(account.name));
     await user.selectOptions(within(dialog).getByLabelText('Kind'), 'revenue');
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
-    const alert = await within(dialog).findByRole('alert');
-    expect(alert.textContent).toMatch(/bank account is booked on this account/);
-    expect(alert.textContent).not.toMatch(/booked already/);
-  });
+    const alert = async (words: RegExp) => {
+      await waitFor(() => expect(within(dialog).getByRole('alert').textContent).toMatch(words));
+      return within(dialog).getByRole('alert').textContent;
+    };
+    expect(await alert(/bank account is booked on this account/)).not.toMatch(/booked already/);
 
-  it('says VAT booked on the account keeps it from becoming the bank', async () => {
-    const user = userEvent.setup();
-    const services = fixtureServices({ finance: 'seeded' });
-    refuseBankVat(services, f.accountsUpsert, 'role');
-    renderApp('/settings?tab=finance', services);
-    const group = (await screen.findByRole('heading', { name: 'Accounts' })).parentElement as HTMLElement;
-    const row = (await within(group).findByText('Voorbeeld Holding B.V.')).closest('div')
-      ?.parentElement as HTMLElement;
-    await user.click(within(row).getByRole('button', { name: 'Edit' }));
-    const dialog = await screen.findByRole('dialog');
-    const account = (await chart(services)).accounts[0] as FinanceAccount;
-    await user.click(await within(dialog).findByText(account.name));
+    details = { code: 'in_use', accountCode: '1000', field: 'role', vatBooked: true, bank: true };
     await user.selectOptions(within(dialog).getByLabelText('Role'), 'bank');
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
-    const alert = await within(dialog).findByRole('alert');
-    expect(alert.textContent).toMatch(/VAT/);
-    expect(alert.textContent).toMatch(/can’t become the bank/);
-  });
+    expect(await alert(/can’t become the bank/)).toMatch(/VAT/);
 
-  it('says the bank keeps its role while the VAT return would start counting what is on it', async () => {
-    const user = userEvent.setup();
-    const services = fixtureServices({ finance: 'seeded' });
-    refuseBankVat(services, f.accountsUpsert, 'role', false);
-    renderApp('/settings?tab=finance', services);
-    const group = (await screen.findByRole('heading', { name: 'Accounts' })).parentElement as HTMLElement;
-    const row = (await within(group).findByText('Voorbeeld Holding B.V.')).closest('div')
-      ?.parentElement as HTMLElement;
-    await user.click(within(row).getByRole('button', { name: 'Edit' }));
-    const dialog = await screen.findByRole('dialog');
-    const account = (await chart(services)).accounts[0] as FinanceAccount;
-    await user.click(await within(dialog).findByText(account.name));
+    details = { ...details, bank: false };
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
-    const alert = await within(dialog).findByRole('alert');
-    expect(alert.textContent).toMatch(/This account is the bank/);
-    expect(alert.textContent).not.toMatch(/can’t become the bank/);
+    expect(await alert(/This account is the bank/)).not.toMatch(/can’t become the bank/);
   });
 });
 

@@ -26,19 +26,6 @@ describe('APNs payloads', () => {
     });
   });
 
-  it('says when previews are off, so the app shows its own generic words', () => {
-    const off = buildApnsPayload({
-      title: 'Whombat',
-      body: 'Someone mentioned you',
-      path: '/x',
-      preview: false,
-    });
-    expect(off).toMatchObject({ preview: false });
-    expect(buildApnsPayload({ title: 'Dusty', body: 'Hi', path: '/x', preview: true })).not.toHaveProperty(
-      'preview',
-    );
-  });
-
   it('never puts the words it was handed in the alert when previews are off', () => {
     const built = buildApnsPayload({
       kind: 'agent_update',
@@ -55,18 +42,11 @@ describe('APNs payloads', () => {
     expect(built.aps).toMatchObject({
       alert: { title: 'Whombat', body: genericPushText('agent_update', 'en') },
     });
-  });
-
-  it('keeps a generic line in the person’s language when previews are off', () => {
-    const dutch = genericPushText('mention', 'nl-NL');
-    const built = buildApnsPayload({
-      kind: 'mention',
-      title: 'Whombat',
-      body: dutch,
-      path: '/x',
-      preview: false,
-    });
-    expect(built.aps).toMatchObject({ alert: { title: 'Whombat', body: dutch } });
+    // The app is told, so it shows its own generic words too.
+    expect(built).toMatchObject({ preview: false });
+    expect(buildApnsPayload({ title: 'Dusty', body: 'Hi', path: '/x', preview: true })).not.toHaveProperty(
+      'preview',
+    );
   });
 
   it('starts an activity with its attributes and an alert, and ends it with a dismissal date', () => {

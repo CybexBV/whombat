@@ -101,18 +101,10 @@ func TestHostTextVectors(t *testing.T) {
 	}
 }
 
-func TestSsidLimits(t *testing.T) {
-	ok := []string{"Home", strings.Repeat("x", 32), strings.Repeat("ä", 16), " "}
-	bad := []string{"", strings.Repeat("x", 33), strings.Repeat("ä", 17), "a\u200bb", "a\nb", "a\u00a0b", "\xff"}
-	for _, s := range ok {
-		if !SsidValid(s) {
-			t.Errorf("SsidValid(%q) = false", s)
-		}
-	}
-	for _, s := range bad {
-		if SsidValid(s) {
-			t.Errorf("SsidValid(%q) = true", s)
-		}
+// The shared vectors are JSON, so they can't carry bytes that aren't UTF-8 or the byte count Go sees.
+func TestSsidBytes(t *testing.T) {
+	if SsidValid("\xff") {
+		t.Error("SsidValid accepted bytes that aren't UTF-8")
 	}
 	// The schema takes 32 code points; only SsidValid sees the bytes.
 	in := `{"v":1,"ssid":"` + strings.Repeat("ä", 32) + `"}`

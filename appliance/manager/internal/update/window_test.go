@@ -19,6 +19,16 @@ import (
 // night is 01:00 UTC on the test world's day.
 var night = time.Date(2026, 9, 25, 1, 0, 0, 0, time.UTC)
 
+// nightWorld is a world at night with fast waits. An update that waits for the hours looks again every IdleInterval
+// and at the moment they open: every 10 minutes instead of every minute makes the hours' wait a tenth of the steps.
+func nightWorld(t *testing.T) *testworld.World {
+	t.Helper()
+	w := testworld.NewAt(t, night)
+	w.Policy.IdleInterval = 10 * time.Minute
+	fast(w)
+	return w
+}
+
 func waitsForWindow(id string) func(*update.State) bool {
 	return func(st *update.State) bool {
 		c := st.Candidate
@@ -40,8 +50,7 @@ func TestWindowHoldsEveryUpdateUntilItOpens(t *testing.T) {
 	for _, id := range []string{testworld.RuntimeGood, testworld.HostGood} {
 		t.Run(id, func(t *testing.T) {
 			t.Parallel()
-			w := testworld.NewAt(t, night)
-			fast(w)
+			w := nightWorld(t)
 			setWindow(t, w, 3, 6)
 			mustOffer(t, w, id, update.DecisionStarted)
 			run(t, w, 200, waitsForWindow(id))
@@ -71,8 +80,7 @@ func TestWindowHoldsEveryUpdateUntilItOpens(t *testing.T) {
 // “Update now” lets the release that waits through once; the next release waits for the hours again.
 func TestUpdateNowSkipsTheWindowOnce(t *testing.T) {
 	t.Parallel()
-	w := testworld.NewAt(t, night)
-	fast(w)
+	w := nightWorld(t)
 	setWindow(t, w, 3, 6)
 	if err := w.Engine.Approve(testworld.RuntimeGood); !errors.Is(err, update.ErrNotWaiting) {
 		t.Fatalf("nothing waits: %v", err)
@@ -98,8 +106,7 @@ func TestUpdateNowSkipsTheWindowOnce(t *testing.T) {
 // Ask before updating comes first; one “Update now” is both the owner's yes and the skip of the window.
 func TestUpdateNowForTheOwnerAndTheWindowAtOnce(t *testing.T) {
 	t.Parallel()
-	w := testworld.NewAt(t, night)
-	fast(w)
+	w := nightWorld(t)
 	askFirst(t, w, true)
 	setWindow(t, w, 3, 6)
 	mustOffer(t, w, testworld.RuntimeGood, update.DecisionStarted)
@@ -114,8 +121,7 @@ func TestUpdateNowForTheOwnerAndTheWindowAtOnce(t *testing.T) {
 // Choosing any time again lets the update that waits go ahead.
 func TestAnyTimeAgainLetsTheWaitingUpdateGo(t *testing.T) {
 	t.Parallel()
-	w := testworld.NewAt(t, night)
-	fast(w)
+	w := nightWorld(t)
 	setWindow(t, w, 3, 6)
 	mustOffer(t, w, testworld.RuntimeGood, update.DecisionStarted)
 	run(t, w, 200, waitsForWindow(testworld.RuntimeGood))
@@ -145,8 +151,7 @@ func TestActivationOutlastsTheWindowAndRollbackNeverWaits(t *testing.T) {
 	}{{testworld.RuntimeGood, update.Healthy}, {testworld.RuntimeBad, update.RolledBack}} {
 		t.Run(tc.id, func(t *testing.T) {
 			t.Parallel()
-			w := testworld.NewAt(t, night)
-			fast(w)
+			w := nightWorld(t)
 			setWindow(t, w, 1, 2)
 			mustOffer(t, w, tc.id, update.DecisionStarted)
 			run(t, w, 400, testworld.PhaseIs(update.Verifying))
@@ -166,8 +171,7 @@ func TestActivationOutlastsTheWindowAndRollbackNeverWaits(t *testing.T) {
 // it was shut don't count towards holding new work back (the next window probes first, as the first one did).
 func TestWindowClosingMidWaitWaitsForTheNextOne(t *testing.T) {
 	t.Parallel()
-	w := testworld.NewAt(t, night)
-	fast(w)
+	w := nightWorld(t)
 	w.Policy.ProbeInterval = 10 * time.Minute
 	w.NewEngine()
 	setWindow(t, w, 1, 5)
@@ -213,8 +217,7 @@ func TestWindowClosingMidWaitWaitsForTheNextOne(t *testing.T) {
 // box back and waits for the next opening instead of starting outside the owner's hours.
 func TestWindowClosingDuringTheRefreshWaitsForTheNextOne(t *testing.T) {
 	t.Parallel()
-	w := testworld.NewAt(t, night)
-	fast(w)
+	w := nightWorld(t)
 	setWindow(t, w, 1, 2)
 	closes := night.Add(time.Hour)
 	refresh, slow := w.Engine.Refresh, true
@@ -278,8 +281,7 @@ func offerFrom(t *testing.T, w *testworld.World, id string, notBefore time.Time)
 // the button shows until it is pressed. After that only the rollout holds it (no button).
 func TestRolloutStartOutsideTheHoursUpdateNowInstallsAtTheStart(t *testing.T) {
 	t.Parallel()
-	w := testworld.NewAt(t, night)
-	fast(w)
+	w := nightWorld(t)
 	setWindow(t, w, 3, 6)
 	ten := night.Add(9 * time.Hour) // 10:00, after the owner's hours that night
 	offerFrom(t, w, testworld.RuntimeGood, ten)
@@ -319,8 +321,7 @@ func TestRolloutStartOutsideTheHoursUpdateNowInstallsAtTheStart(t *testing.T) {
 // the rollout's (no button) even while the hours are still shut.
 func TestRolloutInsideTheNextHoursIsTheRolloutsWait(t *testing.T) {
 	t.Parallel()
-	w := testworld.NewAt(t, night)
-	fast(w)
+	w := nightWorld(t)
 	setWindow(t, w, 3, 6)
 	four := night.Add(3 * time.Hour) // 04:00, inside the owner's hours that night
 	offerFrom(t, w, testworld.RuntimeGood, four)

@@ -1,8 +1,8 @@
 /**
  * Whombat's own tools as activity rows from the calls the server ran (`runtime/activity-mcp.ts`; work-supervision.md
  * WS-12…WS-15): an agent's MCP call over HTTP is its dispatch's row, running then finished, with the outcome the tool
- * gave — done, waiting on the approval it made, blocked by a key, failed with its reason, bare in an assessment — and
- * nothing for a dispatch that isn't live.
+ * gave — done, waiting on the approval it made, blocked by a key, bare in an assessment (a failure's reason is
+ * `activity-mcp.test.ts`'s) — and nothing for a dispatch that isn't live.
  *
  * Needs Postgres: the outcome is the keys engine's through the commit pipeline (an approval row, a signed Blocked
  * event), and the row is written in the server's own transaction, checked against the dispatch's state and the
@@ -110,20 +110,6 @@ describe('a Whombat tool call is its dispatch’s activity row', () => {
     const [row] = await rowsOf(dusty.dispatchId);
     expect(row).toMatchObject({ tool: 'whombat.merge_pull_request', status: 'failed', failure: 'blocked' });
     expect(row?.keyNeeded).toBe((merge.body.keyNeeded as { label: string }).label);
-  });
-
-  it('an MCP error: the row fails with why, in the words the agent got (RA-DS49)', async () => {
-    const dusty = await turn();
-    const res = await dusty.call('plan_create', {
-      conversationId: IDS.billing,
-      title: 'x'.repeat(161),
-      steps: [{ title: 'Check' }],
-    });
-    expect(res.isError).toBe(true);
-    const [row] = await rowsOf(dusty.dispatchId);
-    expect(row).toMatchObject({ tool: 'whombat.plan_create', status: 'failed', failure: 'error' });
-    expect(row?.detail).toContain('title');
-    expect(row?.evidence?.output).toContain('title');
   });
 
   it('a Feedback assessment’s row is bare: kind and state only (WS-14)', async () => {

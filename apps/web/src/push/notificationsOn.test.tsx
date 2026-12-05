@@ -72,6 +72,7 @@ afterEach(() => {
   localStorage.clear();
 });
 
+// Where the browser already allows them they come on without a question: pushChoice.test.ts checks that rule.
 describe('the Chat asks once where the browser never asked', () => {
   it('Not now hides it in this browser for good', async () => {
     browser('default');
@@ -97,15 +98,6 @@ describe('the Chat asks once where the browser never asked', () => {
     await user.click(within(card).getByRole('button', { name: NOTIFICATIONS_OFFER_TEXT.turnOn }));
     expect(b.requestPermission).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(push.enable).toHaveBeenCalledTimes(1));
-    expect(screen.queryByRole('region', { name: question() })).toBeNull();
-  });
-
-  it('isn’t there where the browser already allows them: they come on by themselves', async () => {
-    const b = browser('granted');
-    const { services, push } = withPush();
-    renderApp('/chat', services);
-    await waitFor(() => expect(push.enable).toHaveBeenCalledTimes(1));
-    expect(b.requestPermission).not.toHaveBeenCalled();
     expect(screen.queryByRole('region', { name: question() })).toBeNull();
   });
 });

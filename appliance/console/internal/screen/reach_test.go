@@ -104,8 +104,7 @@ func TestRenderLinkStarting(t *testing.T) {
 	for _, state := range []string{claimableFile, `"state":"waiting","url":"https://dev.whombat.com/claim"`,
 		`"state":"starting","url":"https://dev.whombat.com/claim"`} {
 		f := frame(mustParse(t, reachFile(state, `{"link":`+linkStarting+`}`)))
-		for _, w := range []string{"Turn on Whombat Link", "On a computer or phone, open app.whombat.com/link and enter",
-			"ABCD-EFGH", "Sign in or create an account there, then confirm this Whombat.", "The code changes in 13 min."} {
+		for _, w := range []string{"Turn on Whombat Link", "app.whombat.com/link", "ABCD-EFGH", "13 min"} {
 			if !strings.Contains(f, w) {
 				t.Errorf("%s: %q missing from\n%s", state, w, f)
 			}
@@ -148,15 +147,13 @@ func TestRenderLinkStarting(t *testing.T) {
 	// Link on: the claim screen with the box's own claim link, as today.
 	f = Render(mustParse(t, reachFile(`"state":"claimable","code":"KXQM","url":"https://able-baker-charlie.box.whombat.app/c/s3cr3t"`,
 		`{"link":{"state":"on"}}`)), now, 200, 0, nil)
-	if !strings.Contains(f, "On a computer or phone, open able-baker-charlie.box.whombat.app/c/s3cr3t and enter") {
+	if !strings.Contains(f, "open able-baker-charlie.box.whombat.app/c/s3cr3t") {
 		t.Errorf("on:\n%s", f)
 	}
 }
 
 func TestRenderLinkGraceAndEnded(t *testing.T) {
-	grace := "Whombat Link ends on 25 November. Turn on Tailscale in the Whombat app to keep a way in, and check your paper backup details."
-	ended := "Whombat Link has ended. Subscribe again at app.whombat.com, or turn on Tailscale: in the Whombat app at home, " +
-		"or in the recovery menu (hold Space at power-on)."
+	grace, ended := "Whombat Link ends on 25 November", "Whombat Link has ended"
 	for _, state := range []string{`"state":"claimed",` + claimedURL, claimableFile} {
 		for words, l := range map[string]string{
 			grace: `{"state":"grace","graceEndsAt":"2026-11-25T10:00:00Z"}`,
@@ -187,9 +184,7 @@ func TestRenderLinkGraceAndEnded(t *testing.T) {
 }
 
 func TestRenderTailscale(t *testing.T) {
-	login := "Sign in to Tailscale: open login.tailscale.com/a/abc123 on a computer or phone."
-	https := "Turn on HTTPS in Tailscale: in the Tailscale admin console, open DNS and turn on HTTPS Certificates. " +
-		"This Whombat checks again by itself."
+	login, https := "login.tailscale.com/a/abc123", "Turn on HTTPS in Tailscale"
 	for _, state := range []string{`"state":"claimed",` + claimedURL, claimableFile, `"state":"waiting","url":"https://dev.whombat.com/claim"`} {
 		f := Render(mustParse(t, reachFile(state, `{"tailscale":{`+loginURL+`,"needsHttps":true}}`)), now, 200, 0, nil)
 		if !strings.Contains(f, login) || !strings.Contains(f, https) || strings.Index(f, login) > strings.Index(f, https) {
@@ -224,12 +219,12 @@ func TestRenderTailscale(t *testing.T) {
 func TestRenderClaimOnTailnet(t *testing.T) {
 	tsClaim := `"state":"claimable","code":"KXQM","url":"https://whombat.tail1234.ts.net/c/s3cr3t"`
 	f := frame(mustParse(t, reachFile(tsClaim, `{"tailscale":{"name":"whombat.tail1234.ts.net"}}`)))
-	if !strings.Contains(f, "On a device on your tailnet, open whombat.tail1234.ts.net/c/s3cr3t and enter") || !strings.Contains(f, "KXQM") {
+	if !strings.Contains(f, "tailnet, open whombat.tail1234.ts.net/c/s3cr3t") || !strings.Contains(f, "KXQM") {
 		t.Errorf("tailnet:\n%s", f)
 	}
 	// A claim link elsewhere keeps today's words.
 	f = frame(mustParse(t, reachFile(claimableFile, `{"tailscale":{"name":"whombat.tail1234.ts.net"}}`)))
-	if !strings.Contains(f, "On a computer or phone, open dev.whombat.com/claim and enter") {
+	if !strings.Contains(f, "open dev.whombat.com/claim") || strings.Contains(f, "tailnet") {
 		t.Errorf("elsewhere:\n%s", f)
 	}
 	// Tailscale named but the box claimed: the claimed screen, no claim words.
@@ -247,7 +242,7 @@ func TestRenderReachGeometry(t *testing.T) {
 	const reach = `{"link":` + linkStarting + `,"tailscale":{` + loginURL + `,"needsHttps":true}}`
 	claimed := mustParse(t, reachFile(`"state":"claimed",`+claimedURL+alert, reach))
 	sc := mustParse(t, reachFile(claimableFile+alert, reach))
-	for _, size := range [][2]int{{80, 25}, {64, 24}, {160, 45}, {100, 30}} {
+	for _, size := range [][2]int{{80, 25}, {64, 24}, {160, 45}} {
 		f := Render(claimed, now, size[0], size[1], footer)
 		lines := strings.Split(f, "\n")
 		if len(lines) != size[1] || !strings.Contains(strings.Join(lines[len(lines)-2:], " "), "hold Space") || !strings.Contains(f, "ABCD-EFGH") {
@@ -263,7 +258,7 @@ func TestRenderReachGeometry(t *testing.T) {
 				t.Fatalf("%v: line wider than the screen: %q", size, l)
 			}
 		}
-		if !strings.Contains(f, "ABCD-EFGH") || !strings.Contains(f, "The code changes in 13 min.") {
+		if !strings.Contains(f, "ABCD-EFGH") || !strings.Contains(f, "13 min") {
 			t.Fatalf("%v:\n%s", size, f)
 		}
 	}

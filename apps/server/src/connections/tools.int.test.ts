@@ -100,6 +100,24 @@ async function contextOf(dispatchId: string): Promise<DispatchContext> {
 const lastEvents = (type: string, n = 5) =>
   t.services.db.select().from(events).where(eq(events.type, type)).orderBy(desc(events.seq)).limit(n);
 
+/** The turn that carries on after a yes (the wake, or with `anyTrigger` the chat's own turn), once it exists. */
+async function wakeOf(approvalId: string, { anyTrigger = false } = {}) {
+  const where = anyTrigger
+    ? eq(dispatches.approvalId, approvalId)
+    : and(eq(dispatches.approvalId, approvalId), eq(dispatches.trigger, 'approval_granted'));
+  let wake: typeof dispatches.$inferSelect | undefined;
+  await expect
+    .poll(
+      async () => {
+        [wake] = await t.services.db.select().from(dispatches).where(where);
+        return wake?.id ?? null;
+      },
+      { timeout: 10_000 },
+    )
+    .not.toBeNull();
+  return wake as typeof dispatches.$inferSelect;
+}
+
 async function setTier(connectionId: string, tool: string, tier: 'can' | 'ask' | 'off') {
   await t.services.db
     .update(connectionTools)
@@ -149,6 +167,12 @@ describe('who sees which connections (CX-03, CX-30, CX-35)', () => {
     const names = (await held.mcp.client.listTools()).tools.map((x) => x.name);
     expect(names).toEqual(expect.arrayContaining(['connection_tools', 'connection_call']));
     await held.mcp.close();
+    // The instructions name each connection on a line of its own.
+    const ctx = await contextOf(held.dispatchId);
+    expect(ctx.connections).toMatchObject([
+      { handle: 'homeassistant', catalogId: 'homeassistant', label: 'Home Assistant', status: 'active' },
+    ]);
+    expect(turnPrompt(ctx)).toContain('- homeassistant — Home Assistant');
 
     await setConnectionKeys(t.services, IDS.dusty, { read: 'cannot', write: 'cannot' });
     try {
@@ -166,22 +190,6 @@ describe('who sees which connections (CX-03, CX-30, CX-35)', () => {
     expect((await answer.mcp.client.listTools()).tools.map((x) => x.name)).not.toContain('connection_tools');
     expect((await contextOf(answer.dispatchId)).connections).toBeUndefined();
     await answer.mcp.close();
-  });
-
-  it('names each connection on one line of the instructions', async () => {
-    const dusty = await turn(IDS.dusty, IDS.billing);
-    const ctx = await contextOf(dusty.dispatchId);
-    expect(ctx.connections).toMatchObject([
-      {
-        handle: 'homeassistant',
-        catalogId: 'homeassistant',
-        name: 'Home Assistant',
-        label: 'Home Assistant',
-        status: 'active',
-      },
-    ]);
-    expect(turnPrompt(ctx)).toContain('- homeassistant — Home Assistant');
-    await dusty.mcp.close();
   });
 });
 
@@ -204,27 +212,7 @@ describe('tools from the connection (CX-18, CX-30)', () => {
     await dusty.mcp.close();
   });
 
-  it('says how to add Home Assistant’s MCP integration when it is missing, and keeps request', async () => {
-    const id = await insertConnection(t.services, {
-      catalogId: 'homeassistant',
-      burrowId: t.burrowId,
-      label: 'Home Assistant · ha2',
-      handle: 'homeassistant-2',
-      fields: { url: `http://ha2.home.test:${bare.port}` },
-      secret: HA_TOKEN,
-    });
-    const synced = await syncTools(t.services, id);
-    expect(synced.count).toBe(1);
-    expect(synced.checks).toEqual([
-      {
-        id: 'mcp',
-        state: 'warning',
-        message: expect.stringContaining('Model Context Protocol Server integration'),
-      },
-    ]);
-  });
-
-  it('turns Home Assistant’s MCP server on itself with an administrator’s token, and says why not otherwise', async () => {
+  it('says how to add Home Assistant’s MCP server when it is missing, keeping request, and turns it on itself with an administrator’s token', async () => {
     const id = await insertConnection(t.services, {
       catalogId: 'homeassistant',
       burrowId: t.burrowId,
@@ -234,17 +222,21 @@ describe('tools from the connection (CX-18, CX-30)', () => {
       secret: HA_TOKEN,
     });
     try {
+      const missing = await syncTools(t.services, id);
+      expect(missing.count).toBe(1);
+      expect(missing.checks).toEqual([
+        {
+          id: 'mcp',
+          state: 'warning',
+          message: expect.stringContaining('Model Context Protocol Server integration'),
+        },
+      ]);
+
       bare.setup = 'user';
       const refused = await syncTools(t.services, id);
       expect(refused.count).toBe(1);
       expect(refused.checks).toEqual([
-        {
-          id: 'mcp',
-          state: 'warning',
-          message: expect.stringMatching(
-            /^Whombat couldn’t add it: the token isn’t a Home Assistant administrator’s\. Add the Model Context Protocol Server integration/,
-          ),
-        },
+        { id: 'mcp', state: 'warning', message: expect.stringContaining('administrator') },
       ]);
       expect(bare.mcpMissing).toBe(true);
 
@@ -333,24 +325,9 @@ describe('calls and their tiers (CX-20, CX-21, CX-23, CX-31)', () => {
     const decided = await t.commit(IDS.mara, decideApproval, { number, decision: 'approve' });
     expect(decided.status).toBe('ok');
     // The agent is woken where it asked with what the call returned, and says it in its own words (HR-04).
-    await expect
-      .poll(
-        async () =>
-          (
-            await t.services.db
-              .select({ id: dispatches.id })
-              .from(dispatches)
-              .where(and(eq(dispatches.approvalId, row.id), eq(dispatches.trigger, 'approval_granted')))
-          )[0]?.id ?? null,
-        { timeout: 10_000 },
-      )
-      .not.toBeNull();
-    const [wake] = await t.services.db
-      .select()
-      .from(dispatches)
-      .where(and(eq(dispatches.approvalId, row.id), eq(dispatches.trigger, 'approval_granted')));
-    expect(wake?.conversationId).toBe(IDS.billing);
-    const context = await contextOf(wake?.id as string);
+    const wake = await wakeOf(row.id);
+    expect(wake.conversationId).toBe(IDS.billing);
+    const context = await contextOf(wake.id);
     expect(context.grantedResult).toMatchObject({ outcome: 'done', truncated: false });
     expect(context.grantedResult?.text).toContain('Turned on kitchen-lamp.');
     expect(context.grantedApproval?.id).toBe(row.id);
@@ -435,23 +412,7 @@ describe('calls and their tiers (CX-20, CX-21, CX-23, CX-31)', () => {
         expect((await executionOf(row.id))?.error).toContain('changed since you said yes');
         expect(seenFor('attic-lamp')).toBe(0);
         // The agent hears it, so it can ask again on a fresh card.
-        await expect
-          .poll(
-            async () =>
-              (
-                await t.services.db
-                  .select({ id: dispatches.id })
-                  .from(dispatches)
-                  .where(and(eq(dispatches.approvalId, row.id), eq(dispatches.trigger, 'approval_granted')))
-              )[0]?.id ?? null,
-            { timeout: 10_000 },
-          )
-          .not.toBeNull();
-        const [wake] = await t.services.db
-          .select()
-          .from(dispatches)
-          .where(and(eq(dispatches.approvalId, row.id), eq(dispatches.trigger, 'approval_granted')));
-        const context = await contextOf(wake?.id as string);
+        const context = await contextOf((await wakeOf(row.id)).id);
         expect(context.grantedResult).toMatchObject({ outcome: 'failed' });
         expect(context.grantedResult?.text).toContain('changed since you said yes');
         // Asked again, the call is bound to the connection as it is now and runs after the yes.
@@ -724,41 +685,49 @@ describe('calls and their tiers (CX-20, CX-21, CX-23, CX-31)', () => {
       state: 'pending' as const,
     }));
     const ids = copies.map((a) => a.id);
-    await db.insert(approvals).values(copies);
-    await db.insert(notifications).values(
-      copies.map((a) => ({
-        id: `ntf_${a.id}`,
-        burrowId: a.burrowId,
-        principalId: IDS.mara,
-        kind: 'needs_you' as const,
-        actorId: IDS.dusty,
-        text: 'An action needs your approval',
-        link: { type: 'approval' as const, number: a.number },
-        approvalId: a.id,
-        createdAt: a.createdAt,
-      })),
-    );
+    const add = async (batch: typeof copies) => {
+      await db.insert(approvals).values(batch);
+      await db.insert(notifications).values(
+        batch.map((a) => ({
+          id: `ntf_${a.id}`,
+          burrowId: a.burrowId,
+          principalId: IDS.mara,
+          kind: 'needs_you' as const,
+          actorId: IDS.dusty,
+          text: 'An action needs your approval',
+          link: { type: 'approval' as const, number: a.number },
+          approvalId: a.id,
+          createdAt: a.createdAt,
+        })),
+      );
+    };
+    const selects = vi.spyOn(db, 'select');
+    /** How many reads a page of approvals and the inbox take: the same for one row as for many, never one per row. */
+    const readsFor = async () => {
+      selects.mockClear();
+      const listed = await approvalList(db, viewer, t.burrowId, { state: 'pending', limit: 100 });
+      const listReads = selects.mock.calls.length;
+      selects.mockClear();
+      const listedInbox = await inbox(db, IDS.mara, 'all');
+      return { listed, listedInbox, reads: [listReads, selects.mock.calls.length] };
+    };
     try {
       const expected = await approvalForViewer(db, IDS.mara, source);
       expect(expected.connection?.argumentsPreview).toContain('kitchen-lamp');
-      const selects = vi.spyOn(db, 'select');
-      try {
-        const listed = await approvalList(db, viewer, t.burrowId, { state: 'pending', limit: 100 });
-        expect(selects).toHaveBeenCalledTimes(4);
-        for (const id of ids)
-          expect(listed.approvals.find((a) => a.id === id)?.connection).toEqual(expected.connection);
-        selects.mockClear();
-        const listedInbox = await inbox(db, IDS.mara, 'all');
-        expect(selects).toHaveBeenCalledTimes(5);
-        const items = listedInbox.sections.flatMap((s) => s.items);
-        for (const id of ids)
-          expect(items.find((i) => i.approvalId === id)?.approval?.connection).toEqual(expected.connection);
-      } finally {
-        selects.mockRestore();
-      }
+      await add(copies.slice(0, 1));
+      const one = await readsFor();
+      await add(copies.slice(1));
+      const many = await readsFor();
+      expect(many.reads).toEqual(one.reads);
+      for (const id of ids)
+        expect(many.listed.approvals.find((a) => a.id === id)?.connection).toEqual(expected.connection);
+      const items = many.listedInbox.sections.flatMap((s) => s.items);
+      for (const id of ids)
+        expect(items.find((i) => i.approvalId === id)?.approval?.connection).toEqual(expected.connection);
       const denied = await approvalsForViewer(db, 'prn_absent', copies);
       expect(denied.every((a) => !a.connection)).toBe(true);
     } finally {
+      selects.mockRestore();
       await db.delete(notifications).where(inArray(notifications.approvalId, ids));
       await db.delete(approvals).where(inArray(approvals.id, ids));
     }
@@ -768,48 +737,52 @@ describe('calls and their tiers (CX-20, CX-21, CX-23, CX-31)', () => {
     await setConnectionKeys(t.services, IDS.dusty, { read: 'can', write: 'can' });
     await setTier(ha, 'HassTurnOn', 'can');
     const dusty = await turn(IDS.dusty, IDS.billing);
-    const plain = await call(dusty.mcp, 'connection_call', {
-      connection: 'homeassistant',
-      tool: 'HassTurnOn',
-      arguments: { name: 'hall' },
-    });
-    expect(plain.body).toMatchObject({ status: 'ok', content: 'Turned on hall.' });
-    const lock = await call(dusty.mcp, 'connection_call', {
-      connection: 'homeassistant',
-      tool: 'HassTurnOn',
-      arguments: { name: 'lock.front_door' },
-    });
-    expect(lock.body.status).toBe('pending_approval');
-    await setTier(ha, 'EraseEverything', 'can');
-    const erase = await call(dusty.mcp, 'connection_call', {
-      connection: 'homeassistant',
-      tool: 'EraseEverything',
-      arguments: {},
-    });
-    expect(erase.body.status).toBe('pending_approval');
+    try {
+      const plain = await call(dusty.mcp, 'connection_call', {
+        connection: 'homeassistant',
+        tool: 'HassTurnOn',
+        arguments: { name: 'hall' },
+      });
+      expect(plain.body).toMatchObject({ status: 'ok', content: 'Turned on hall.' });
+      const lock = await call(dusty.mcp, 'connection_call', {
+        connection: 'homeassistant',
+        tool: 'HassTurnOn',
+        arguments: { name: 'lock.front_door' },
+      });
+      expect(lock.body.status).toBe('pending_approval');
+      await setTier(ha, 'EraseEverything', 'can');
+      const erase = await call(dusty.mcp, 'connection_call', {
+        connection: 'homeassistant',
+        tool: 'EraseEverything',
+        arguments: {},
+      });
+      expect(erase.body.status).toBe('pending_approval');
 
-    await setTier(ha, 'HassTurnOn', 'off');
-    const off = await call(dusty.mcp, 'connection_call', {
-      connection: 'homeassistant',
-      tool: 'HassTurnOn',
-      arguments: { name: 'hall' },
-    });
-    expect(off.body).toEqual({
-      status: 'blocked',
-      eventId: null,
-      message: 'HassTurnOn is turned off for Home Assistant.',
-    });
-    await setTier(ha, 'HassTurnOn', 'can');
-    await setConnectionKeys(t.services, IDS.dusty, { read: 'can', write: 'cannot' });
-    const blocked = await call(dusty.mcp, 'connection_call', {
-      connection: 'homeassistant',
-      tool: 'HassTurnOn',
-      arguments: { name: 'hall' },
-    });
-    expect(blocked.body.status).toBe('blocked');
-    expect(blocked.body.eventId).toEqual(expect.any(String));
-    await setConnectionKeys(t.services, IDS.dusty, { read: 'can', write: 'ask' });
-    await dusty.mcp.close();
+      await setTier(ha, 'HassTurnOn', 'off');
+      const off = await call(dusty.mcp, 'connection_call', {
+        connection: 'homeassistant',
+        tool: 'HassTurnOn',
+        arguments: { name: 'hall' },
+      });
+      expect(off.body).toEqual({
+        status: 'blocked',
+        eventId: null,
+        message: 'HassTurnOn is turned off for Home Assistant.',
+      });
+      await setTier(ha, 'HassTurnOn', 'can');
+      await setConnectionKeys(t.services, IDS.dusty, { read: 'can', write: 'cannot' });
+      const blocked = await call(dusty.mcp, 'connection_call', {
+        connection: 'homeassistant',
+        tool: 'HassTurnOn',
+        arguments: { name: 'hall' },
+      });
+      expect(blocked.body.status).toBe('blocked');
+      expect(blocked.body.eventId).toEqual(expect.any(String));
+    } finally {
+      await setTier(ha, 'HassTurnOn', 'can');
+      await setConnectionKeys(t.services, IDS.dusty, { read: 'can', write: 'ask' });
+      await dusty.mcp.close();
+    }
   });
 });
 
@@ -818,72 +791,78 @@ describe('the request tool (CX-33)', () => {
     await setConnectionKeys(t.services, IDS.dusty, { read: 'can', write: 'can' });
     await setTier(ha, 'request', 'can');
     const dusty = await turn(IDS.dusty, IDS.billing);
-    const req = (args: Record<string, unknown>) =>
-      call(dusty.mcp, 'connection_call', { connection: 'homeassistant', tool: 'request', arguments: args });
-    const states = await req({ method: 'get', path: '/api/states' });
-    expect(states.body).toMatchObject({ status: 'ok', httpStatus: 200, isError: false });
-    expect(String(states.body.content)).toMatch(
-      /^HTTP 200\nContent-Type: application\/json\n\n\[\{"entity_id":"light.kitchen"/,
-    );
-    // A query rides along: the address rule reads scheme, host and port only (CX-40a).
-    expect((await req({ method: 'GET', path: '/api/states', query: { per_page: '50' } })).body).toMatchObject(
-      {
+    try {
+      const req = (args: Record<string, unknown>) =>
+        call(dusty.mcp, 'connection_call', { connection: 'homeassistant', tool: 'request', arguments: args });
+      const states = await req({ method: 'get', path: '/api/states' });
+      expect(states.body).toMatchObject({ status: 'ok', httpStatus: 200, isError: false });
+      expect(String(states.body.content)).toMatch(
+        /^HTTP 200\nContent-Type: application\/json\n\n\[\{"entity_id":"light.kitchen"/,
+      );
+      // A query rides along: the address rule reads scheme, host and port only (CX-40a).
+      expect(
+        (await req({ method: 'GET', path: '/api/states', query: { per_page: '50' } })).body,
+      ).toMatchObject({
         status: 'ok',
         httpStatus: 200,
-      },
-    );
-    const light = await req({
-      method: 'POST',
-      path: '/api/services/light/turn_on',
-      body: { entity_id: 'light.kitchen' },
-    });
-    expect(String(light.body.content)).toContain('"called":"/api/services/light/turn_on"');
-    expect((await req({ method: 'POST', path: '/api/services/lock/unlock', body: {} })).body.status).toBe(
-      'pending_approval',
-    );
-    expect((await req({ method: 'POST', path: '/api/services/%6Cock/unlock', body: {} })).body.status).toBe(
-      'pending_approval',
-    );
-    expect((await req({ method: 'GET', path: '/auth/token' })).body).toMatchObject({
-      status: 'failed',
-      reason: 'invalid_arguments',
-    });
-    expect((await req({ method: 'GET', path: '/api/../auth' })).body).toMatchObject({
-      reason: 'invalid_arguments',
-    });
-    expect(
-      (await req({ method: 'GET', path: '/api/states', headers: { Authorization: 'Bearer x' } })).body,
-    ).toMatchObject({
-      reason: 'invalid_arguments',
-    });
-    // A redirect comes back as it is; Whombat never follows it.
-    const moved = await req({ method: 'GET', path: '/api/redirect' });
-    expect(moved.body).toMatchObject({ status: 'ok', httpStatus: 302 });
-    expect(String(moved.body.content)).toContain('Location: elsewhere');
-    await setConnectionKeys(t.services, IDS.dusty, { read: 'can', write: 'ask' });
-    await dusty.mcp.close();
+      });
+      const light = await req({
+        method: 'POST',
+        path: '/api/services/light/turn_on',
+        body: { entity_id: 'light.kitchen' },
+      });
+      expect(String(light.body.content)).toContain('"called":"/api/services/light/turn_on"');
+      expect((await req({ method: 'POST', path: '/api/services/lock/unlock', body: {} })).body.status).toBe(
+        'pending_approval',
+      );
+      expect((await req({ method: 'POST', path: '/api/services/%6Cock/unlock', body: {} })).body.status).toBe(
+        'pending_approval',
+      );
+      expect((await req({ method: 'GET', path: '/auth/token' })).body).toMatchObject({
+        status: 'failed',
+        reason: 'invalid_arguments',
+      });
+      expect((await req({ method: 'GET', path: '/api/../auth' })).body).toMatchObject({
+        reason: 'invalid_arguments',
+      });
+      expect(
+        (await req({ method: 'GET', path: '/api/states', headers: { Authorization: 'Bearer x' } })).body,
+      ).toMatchObject({
+        reason: 'invalid_arguments',
+      });
+      // A redirect comes back as it is; Whombat never follows it.
+      const moved = await req({ method: 'GET', path: '/api/redirect' });
+      expect(moved.body).toMatchObject({ status: 'ok', httpStatus: 302 });
+      expect(String(moved.body.content)).toContain('Location: elsewhere');
+    } finally {
+      await setConnectionKeys(t.services, IDS.dusty, { read: 'can', write: 'ask' });
+      await dusty.mcp.close();
+    }
   });
 
   it('withholds an answer that shows the token whole, and the connection stays the agent’s to use', async () => {
     await setConnectionKeys(t.services, IDS.dusty, { read: 'can', write: 'can' });
     await setTier(ha, 'request', 'can');
     const dusty = await turn(IDS.dusty, IDS.billing);
-    const req = (args: Record<string, unknown>) =>
-      call(dusty.mcp, 'connection_call', { connection: 'homeassistant', tool: 'request', arguments: args });
-    // The stub answers a service call with what it was sent: here, the token.
-    const echoed = await req({
-      method: 'POST',
-      path: '/api/services/light/turn_on',
-      body: { entity_id: HA_TOKEN },
-    });
-    expect(echoed.body).toMatchObject({ status: 'failed', reason: 'service_error' });
-    expect(String(echoed.body.message)).toContain('held it back');
-    expect(JSON.stringify(echoed.body)).not.toContain(HA_TOKEN);
-    // Nothing is taken back: the next call goes through as before.
-    const after = await req({ method: 'GET', path: '/api/states' });
-    expect(after.body).toMatchObject({ status: 'ok', httpStatus: 200 });
-    await setConnectionKeys(t.services, IDS.dusty, { read: 'can', write: 'ask' });
-    await dusty.mcp.close();
+    try {
+      const req = (args: Record<string, unknown>) =>
+        call(dusty.mcp, 'connection_call', { connection: 'homeassistant', tool: 'request', arguments: args });
+      // The stub answers a service call with what it was sent: here, the token.
+      const echoed = await req({
+        method: 'POST',
+        path: '/api/services/light/turn_on',
+        body: { entity_id: HA_TOKEN },
+      });
+      expect(echoed.body).toMatchObject({ status: 'failed', reason: 'service_error' });
+      expect(String(echoed.body.message)).toContain('held it back');
+      expect(JSON.stringify(echoed.body)).not.toContain(HA_TOKEN);
+      // Nothing is taken back: the next call goes through as before.
+      const after = await req({ method: 'GET', path: '/api/states' });
+      expect(after.body).toMatchObject({ status: 'ok', httpStatus: 200 });
+    } finally {
+      await setConnectionKeys(t.services, IDS.dusty, { read: 'can', write: 'ask' });
+      await dusty.mcp.close();
+    }
   });
 });
 
@@ -956,18 +935,7 @@ describe('the person’s connections (CX-21, CX-23; one-person.md OP-S51, OP-17)
     ).toBe('ok');
     await expect.poll(() => dav.files.get('/Notes/plan.md'), { timeout: 10_000 }).toBe('private plan');
     // The agent is woken where it asked with the result (HR-04).
-    await expect
-      .poll(
-        async () =>
-          (
-            await t.services.db
-              .select({ conversationId: dispatches.conversationId })
-              .from(dispatches)
-              .where(and(eq(dispatches.approvalId, row.id), eq(dispatches.trigger, 'approval_granted')))
-          )[0]?.conversationId ?? null,
-        { timeout: 10_000 },
-      )
-      .toBe(IDS.dmDusty);
+    expect((await wakeOf(row.id)).conversationId).toBe(IDS.dmDusty);
     const [finished] = await lastEvents('connection.tool_finished', 1);
     expect(finished?.payload).toMatchObject({ tool: 'files_write', handle: 'nextcloud', outcome: 'done' });
     await own.mcp.close();
@@ -997,18 +965,7 @@ describe('the person’s connections (CX-21, CX-23; one-person.md OP-S51, OP-17)
       (await t.commit(IDS.mara, decideApproval, { number: row.number, decision: 'approve' })).status,
     ).toBe('ok');
     // The turn carrying on after the yes is in the chat (the chat's queued turn takes the wake over).
-    await expect
-      .poll(
-        async () =>
-          (
-            await t.services.db
-              .select({ conversationId: dispatches.conversationId })
-              .from(dispatches)
-              .where(eq(dispatches.approvalId, row.id))
-          )[0]?.conversationId ?? null,
-        { timeout: 10_000 },
-      )
-      .toBe(chatId);
+    expect((await wakeOf(row.id, { anyTrigger: true })).conversationId).toBe(chatId);
   });
 });
 

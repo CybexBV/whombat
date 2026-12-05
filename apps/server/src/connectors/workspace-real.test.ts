@@ -39,7 +39,6 @@ function mockGoogle(route: Route) {
 }
 
 const path = (c: Call) => `${c.method} ${c.url.host}${c.url.pathname}`;
-const _b64 = (s: string) => Buffer.from(s).toString('base64url');
 
 describe('mail', () => {
   it('counts unread from the INBOX label in one call, and reads the newest only when asked and there are any', async () => {

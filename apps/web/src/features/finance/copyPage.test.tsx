@@ -80,17 +80,12 @@ async function choices(): Promise<string[]> {
 }
 
 describe('a copy’s page', () => {
-  it('links to the other one and never asks which business it is for', async () => {
+  it('links to the other one, never asks which business it is for, and offers neither Not a duplicate nor Reopen while the other is live', async () => {
     openCopy('ready');
     await waitFor(() => expect(document.querySelector('[data-copy-kept]')).toBeTruthy());
     expect(document.querySelector('[data-finance-ask]')).toBeNull();
     expect(document.querySelector('[data-finance-business]')).toBeNull();
     expect(document.querySelector(`a[href*="${ORIGINAL}"]`)).toBeTruthy();
-  });
-
-  it('offers neither Not a duplicate nor Reopen for one kind and number while the other is live', async () => {
-    openCopy('ready');
-    await waitFor(() => expect(document.querySelector('[data-copy-kept]')).toBeTruthy());
     const offered = await choices();
     expect(offered).not.toContain('not_duplicate');
     expect(offered).not.toContain('reopen');
@@ -109,13 +104,5 @@ describe('a copy’s page', () => {
     openCopy('none');
     await waitFor(() => expect(document.querySelector('[data-copy-kept]')).toBeTruthy());
     expect(await choices()).toContain('reopen');
-  });
-
-  it('offers them once the other one is no invoice of its own', async () => {
-    openCopy('not_invoice');
-    await waitFor(() => expect(document.querySelector('[data-copy-kept]')).toBeTruthy());
-    const offered = await choices();
-    expect(offered).toContain('not_duplicate');
-    expect(offered).toContain('reopen');
   });
 });

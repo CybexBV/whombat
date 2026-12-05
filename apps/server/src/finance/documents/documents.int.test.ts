@@ -62,6 +62,7 @@ let memberId = '';
 let holding = '';
 let trading = '';
 let stop: () => void = () => {};
+let unhookReady: () => void = () => {};
 const ready: string[][] = [];
 
 const call = (method: string, path: string, payload?: unknown, who = owner) =>
@@ -244,12 +245,16 @@ beforeAll(async () => {
   expect(other.statusCode, other.body).toBe(201);
   trading = other.json().administration.id;
   stop = startFinance(t.services);
-  onFinanceHook('dossiersReady', async (_services, event) => {
+  // Taken off after the file: the test files of a worker share their modules, so a listener left on hears the next file.
+  unhookReady = onFinanceHook('dossiersReady', async (_services, event) => {
     ready.push(event.dossierIds);
   });
 });
 
-afterAll(() => stop());
+afterAll(() => {
+  stop();
+  unhookReady();
+});
 
 describe('documents Whombat can’t read', () => {
   it('makes a dossier that says why for a broken PDF or XML file, and never crashes', async () => {
@@ -463,7 +468,7 @@ describe('a document Whombat can’t place', () => {
       href: '/finance/todo?admin=staging&reason=choose_administration',
       actions: [{ id: 'open', kind: 'open' }],
     });
-    expect(items[0]?.title).toContain('2');
+    expect(items[0]?.title).toMatch(/\b2\b/);
     const said = JSON.stringify(items);
     for (const secret of ['Bolt', 'BO-100', '1.428', '1428', 'Voorbeeld']) expect(said).not.toContain(secret);
     const questions = await call('GET', '/questions?staging=true&reason=choose_administration');
@@ -527,7 +532,7 @@ describe('a document Whombat can’t place', () => {
     await t.services.background.settle();
     expect(ready.flat()).toContain(first.id);
     const items = (await inbox()).filter((i) => i.id === 'finance:staging:choose_administration');
-    expect(items[0]?.title).toContain('1');
+    expect(items[0]?.title).toMatch(/\b1\b/);
   });
 
   it('refuses a change made against an older version, with the dossier as it is now', async () => {

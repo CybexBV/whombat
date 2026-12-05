@@ -313,6 +313,11 @@ describe('passkey sign-in (PK-04)', () => {
     await expect(passkeySignIn(w.deps)).rejects.toMatchObject({ code: 'gone' });
     expect(w.forgot).toEqual(['cred_1']);
     expect(w.opened).toEqual([]);
+    // A platform that can't forget changes nothing about what the person is told.
+    w.deps.platform.forget = async () => {
+      throw new Error('not supported');
+    };
+    await expect(passkeySignIn(w.deps)).rejects.toMatchObject({ code: 'gone' });
   });
 
   it('never forgets an owner personal passkey handle when control answers gone (it belongs to app.whombat.com boxes)', async () => {
@@ -337,18 +342,6 @@ describe('passkey sign-in (PK-04)', () => {
     });
     await expect(passkeySignIn(w.deps)).rejects.toBeInstanceOf(ControlError);
     expect(w.forgot).toEqual([]);
-  });
-
-  it('a platform that can’t forget changes nothing about what the person is told', async () => {
-    const w = world({
-      verify: async () => {
-        throw new ControlError('passkey_invalid', 'Unknown.', {}, 'passkey_unknown');
-      },
-    });
-    w.deps.platform.forget = async () => {
-      throw new Error('not supported');
-    };
-    await expect(passkeySignIn(w.deps)).rejects.toMatchObject({ code: 'gone' });
   });
 
   it('the Whombat’s refusal is an outcome with the session (the cloud sign-in stands)', async () => {
@@ -624,14 +617,16 @@ describe('errors and the nudge', () => {
     expect(passkeyErrorOf(refused)).toBe('gone');
   });
 
-  it('names the Whombat’s and control’s refusals', () => {
+  it('names the Whombat’s and control’s refusals, and a connection lost on the way', () => {
     expect(passkeyErrorOf(new ControlError('passkey_invalid', 'x'))).toBe('invalid');
     expect(passkeyErrorOf(new ControlError('unavailable', 'x'))).toBe('unreachable');
     expect(passkeyErrorOf(new ControlError('passkey_invalid', 'x', {}, 'passkey_unknown'))).toBe('gone');
+    // A passkey kept for a retired Whombat's kit is no `gone`, which alone is forgotten.
+    const kept = new ControlError('passkey_invalid', 'x', {}, 'passkey_kept_for_kit');
+    expect(passkeyErrorOf(kept)).toBe('kept');
+    expect(passkeyErrorText(kept)).toBe(passkeyCopy('en').errors.kept);
     expect(passkeyErrorText(new PasskeyError('limit'))).toBe(passkeyCopy('en').errors.limit);
-  });
-
-  it('says to check the connection when it went on the way, not when someone ended the session', () => {
+    // Check the connection when it went on the way, not when someone ended the session.
     expect(passkeyErrorOf(new NotDeliveredError('end_1', 'req_1'))).toBe('unreachable');
     expect(passkeyErrorOf(new DeadlineExceededError('end_1', 'req_1'))).toBe('unreachable');
     expect(passkeyErrorOf(new OutcomeUnknownError('end_1', 'req_1'))).toBe('unreachable');

@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { ModelAssistantMessage, ModelMessage } from '../model/index.js';
 import {
@@ -15,7 +14,8 @@ import {
 } from './index.js';
 
 const LONG_NAME = `mcp__server__${'x'.repeat(51)}`;
-const LONG_ALIAS = `${LONG_NAME.slice(0, 41)}_${createHash('sha256').update(LONG_NAME, 'utf8').digest('hex').slice(0, 8)}`;
+// The alias goes on the wire and into replayed history, so it is pinned as a literal.
+const LONG_ALIAS = 'mcp__server__xxxxxxxxxxxxxxxxxxxxxxxxxxxx_0e6b615a';
 
 describe('request body, tool names, schemas, and history replay (ported from DirectSDK upstream tests)', () => {
   it('assigns deterministic <=50-char aliases for long tool names and detects collisions', () => {
@@ -30,7 +30,6 @@ describe('request body, tool names, schemas, and history replay (ported from Dir
       tools: [{ name: LONG_NAME, description: 'Long', inputSchema: { type: 'object' } }],
     });
     expect(first.encoded).toBe(second.encoded);
-    expect(LONG_ALIAS.length).toBe(50);
     expect(first.names.get(LONG_NAME)).toBe(LONG_ALIAS);
     expect(first.reverseNames.get(LONG_ALIAS)).toBe(LONG_NAME);
     expect(first.manifest[0]?.name).toBe(LONG_ALIAS);

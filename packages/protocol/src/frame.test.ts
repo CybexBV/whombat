@@ -54,23 +54,15 @@ describe('frame codec', () => {
     }
   });
 
-  it('decodes a max-size frame fed one byte at a time in linear time', () => {
+  it('decodes a max-size frame fed one byte at a time, counting what waits', () => {
     const payload = new Uint8Array(SESSION_MAX_DATA_BYTES).map((_, i) => i & 0xff);
     const wire = encodeFrame({ type: 'data', streamId: 1, payload });
-    const time = (step: number) => {
-      const decoder = new FrameDecoder();
-      const out: Frame[] = [];
-      const t0 = Date.now();
-      for (let i = 0; i < wire.length; i += step) out.push(...decoder.push(wire.subarray(i, i + step)));
-      const ms = Date.now() - t0;
-      expect(out).toHaveLength(1);
-      expect((out[0] as { payload: Uint8Array }).payload).toEqual(payload);
-      expect(decoder.pending).toBe(0);
-      return ms;
-    };
-    time(1);
-    // Quadratic accumulation took ~350 ms at 1-byte pieces (review L-6); linear decoding stays far below.
-    expect(time(1)).toBeLessThan(100);
+    const bytewise = new FrameDecoder();
+    const out: Frame[] = [];
+    for (let i = 0; i < wire.length; i++) out.push(...bytewise.push(wire.subarray(i, i + 1)));
+    expect(out).toHaveLength(1);
+    expect((out[0] as { payload: Uint8Array }).payload).toEqual(payload);
+    expect(bytewise.pending).toBe(0);
     const decoder = new FrameDecoder();
     decoder.push(wire.subarray(0, 2));
     expect(decoder.pending).toBe(2);

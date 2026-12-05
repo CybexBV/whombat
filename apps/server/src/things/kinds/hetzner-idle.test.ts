@@ -28,7 +28,7 @@ const hz = vi.hoisted(() => ({
   servers: [] as Record<string, unknown>[],
   metricsCalls: [] as string[],
   busyIds: new Set<string>(),
-  delayMs: 0,
+  holdEachCall: false,
   inFlight: 0,
   maxInFlight: 0,
 }));
@@ -70,7 +70,8 @@ vi.mock('../../connections/http', async (importOriginal) => {
           hz.metricsCalls.push(id);
           hz.inFlight += 1;
           hz.maxInFlight = Math.max(hz.maxInFlight, hz.inFlight);
-          if (hz.delayMs > 0) await new Promise((r) => setTimeout(r, hz.delayMs));
+          // Held to the next turn of the event loop, so every call started together is in flight at once.
+          if (hz.holdEachCall) await new Promise((r) => setImmediate(r));
           hz.inFlight -= 1;
         }
         const tsStart = Math.floor((NOW.getTime() - 14 * 24 * 3600_000) / 1000);
@@ -304,7 +305,7 @@ describe('Hetzner idle paid server check', () => {
     // Servers 1..8 and 10 are busy; server 9 (outside the 6-server chart list) is idle.
     hz.busyIds = new Set(['1', '2', '3', '4', '5', '6', '7', '8', '10']);
     hz.metricsCalls = [];
-    hz.delayMs = 15;
+    hz.holdEachCall = true;
     hz.inFlight = 0;
     hz.maxInFlight = 0;
 
@@ -327,7 +328,7 @@ describe('Hetzner idle paid server check', () => {
 
     // The page also flags server 9 while keeping its weekly traffic trend scoped to the 6 chart servers.
     hz.metricsCalls = [];
-    hz.delayMs = 0;
+    hz.holdEachCall = false;
     const rowPage = rowOf('hetzner', { id: 'con_hz_many_page', baseUrl: 'https://api.hetzner.cloud' });
     const ctx: KindCtx = {
       services: { db: null } as unknown as Services,

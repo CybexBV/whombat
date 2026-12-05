@@ -5,14 +5,7 @@ import { at, mara } from '@whombat/fixtures';
 import { decodeTolerant } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { createThingPageFixtures } from '../fixtures/thingPages';
-import {
-  canChange,
-  panelAsk,
-  putBackAction,
-  settingRowView,
-  settingSheet,
-  settingsCopy,
-} from './serviceSettings';
+import { canChange, panelAsk, settingRowView, settingSheet, settingsCopy } from './serviceSettings';
 import { phoneThingTabs, shownPanels } from './thingPage';
 
 const allowed = { action: 'setting', target: 'x', label: 'Change', allowed: true } as const;
@@ -84,18 +77,16 @@ describe('a setting’s row', () => {
       tag: 'In Plex',
       url: 'http://plex.local/web',
     });
+    // Without a switch, Change or a page elsewhere it is only shown.
+    expect(settingRowView({ id: 'v', label: 'Version', value: '1.43' })).toMatchObject({
+      look: 'value',
+      value: '1.43',
+    });
   });
 
   it('keeps the reason of a setting the viewer may not change', () => {
     const row = settingRowView({ ...remote, toggle: { ...lookOnly, target: 'remote_access' } });
     expect(row).toMatchObject({ allowed: false, reason: 'Whombat only looks here.' });
-  });
-
-  it('is only shown without a switch, Change or a page elsewhere', () => {
-    expect(settingRowView({ id: 'v', label: 'Version', value: '1.43' })).toMatchObject({
-      look: 'value',
-      value: '1.43',
-    });
   });
 });
 
@@ -130,23 +121,6 @@ describe('the Change sheet', () => {
     if (!locked) throw new Error('no sheet');
     expect(canChange(locked, 20000)).toBe(false);
     expect(locked.reason).toBe('Whombat only looks here.');
-  });
-
-  it('asks the assistant to help choose with the setting and the service named', () => {
-    const q = settingsCopy().helpChoose('Conversion quality', 'Plex');
-    expect(q).toContain('Conversion quality');
-    expect(q).toContain('Plex');
-    expect(settingsCopy().askInstead('Dusty')).toContain('Dusty');
-  });
-
-  it('puts a change back from the toast', () => {
-    let ran = 0;
-    const action = putBackAction(() => {
-      ran += 1;
-    });
-    expect(action.label).toBe(settingsCopy().putBack);
-    action.onPress();
-    expect(ran).toBe(1);
   });
 });
 

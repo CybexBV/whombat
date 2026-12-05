@@ -308,6 +308,9 @@ describe('classifyCommand: a command that runs on another machine (runsOn, CT-53
       ],
       on('blackbox'),
     );
+    // Absent or blank is the agent's own computer.
+    for (const runsOn of [undefined, null, '', '  '])
+      expect(classifyCommand('rm -rf /srv/backups', on(runsOn)), String(runsOn)).toBeNull();
   });
 
   it('reads like ssh to that machine', () => {
@@ -326,11 +329,6 @@ describe('classifyCommand: a command that runs on another machine (runsOn, CT-53
       expect([there?.category, there?.target], command).toEqual([over?.category, over?.target]);
     }
     expect(classifyCommand('uptime', on('web-1'))?.category).toBe('deploy_production');
-  });
-
-  it('is the agent’s own computer when absent or blank', () => {
-    for (const runsOn of [undefined, null, '', '  '])
-      expect(classifyCommand('rm -rf /srv/backups', on(runsOn)), String(runsOn)).toBeNull();
   });
 });
 
@@ -535,13 +533,11 @@ describe('command categories (AC-41)', () => {
     expect(moreSevereCategory('destructive', 'message_external')).toBe('destructive');
   });
 
-  it('normalise commands for allowances (AC-42)', () => {
+  it('normalise commands for allowances, keeping quoted text as written', () => {
     expect(normaliseCommand('  fly   deploy\t --app  x\t')).toBe('fly deploy --app x');
     expect(normaliseCommand('git push origin main')).toBe('git push origin main');
     expect(normaliseCommand('rm -rf "a b"')).not.toBe(normaliseCommand('rm -rf a b'));
-  });
-
-  it('keep quoted text, escapes, line breaks and here-documents as written when normalising', () => {
+    // Quoted text, escapes, line breaks and here-documents stay as written.
     expect(normaliseCommand('echo  "a  b"   \'c   d\'')).toBe('echo "a  b" \'c   d\'');
     expect(normaliseCommand('echo "a  b"')).not.toBe(normaliseCommand('echo "a b"'));
     expect(normaliseCommand('echo "say \\"x  y\\""')).toBe('echo "say \\"x  y\\""');

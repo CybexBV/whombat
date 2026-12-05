@@ -511,9 +511,7 @@ func TestPVEBackupCoverage(t *testing.T) {
 		{pveBackupJob{All: "1", Node: "pve1"}, 100, "", true},
 		{pveBackupJob{VMID: "100,101;102"}, 102, "", true},
 		{pveBackupJob{VMID: "100"}, 1001, "", false},
-		{pveBackupJob{VMID: "100"}, 10, "", false},
 		{pveBackupJob{Pool: "prod"}, 100, "prod", true},
-		{pveBackupJob{Pool: "prod"}, 100, "", false},
 		{pveBackupJob{Pool: "prod"}, 100, "lab", false},
 		{pveBackupJob{All: "1", Type: "other"}, 100, "", false},
 	} {

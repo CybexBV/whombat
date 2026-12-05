@@ -78,7 +78,8 @@ describe('the pin here', () => {
     for (const [input, repo] of Object.entries(plan.UV2NIX_INPUTS))
       expect(moved).toContain(`url = "github:${repo}/${revs[input as plan.Uv2nixInput]}";`);
     const changed = moved.split('\n').filter((l, i) => l !== flake.split('\n')[i]);
-    expect(changed).toHaveLength(4);
+    // The hermes input's line and one line per uv2nix input.
+    expect(changed).toHaveLength(1 + Object.keys(plan.UV2NIX_INPUTS).length);
 
     const p = plan.setHermesPackage(pkg, '0.23.0', NEW);
     expect(plan.readHermesPackage(p)).toEqual({ version: '0.23.0', rev: NEW });
@@ -112,11 +113,6 @@ describe('the pin here', () => {
 });
 
 describe('shipping it', () => {
-  it('names Hermes in the candidate (HU-06)', () => {
-    expect(plan.candidateWords('0.23.0').what).toBe('hermes agent 0.23.0');
-    expect(plan.candidateWords('0.23.0').why).toContain('0.23.0');
-  });
-
   it('reads the DirectSDK the pinned Hermes named, and refuses an UPSTREAM.json without it', () => {
     const upstream = { version: '0.4.1', commit: 'a'.repeat(40), hermes: { tag: 'v0.23.5' }, files: {} };
     expect(plan.readDirectsdk(JSON.stringify(upstream))).toEqual({

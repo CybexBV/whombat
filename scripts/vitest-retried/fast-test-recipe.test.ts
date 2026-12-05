@@ -117,7 +117,7 @@ describe('.fast-test.json routing', () => {
     expect(steps.map((s) => s.name)).toContain('contracts');
   });
 
-  it('routes cross-cutting server source changes to server-int-all without full', () => {
+  it('routes cross-cutting server changes to server-int-all on Beast, and other server edits locally', () => {
     const steps = planSteps(recipe, [['M', 'apps/server/src/db/schema/managed.ts']]);
     const byName = Object.fromEntries(steps.map((s) => [s.name, s.where]));
     expect(byName.full).toBeUndefined();
@@ -125,9 +125,8 @@ describe('.fast-test.json routing', () => {
     expect(byName['server-dependents-typecheck']).toBe('here');
     expect(byName['cli-int']).toBe('here');
     expect(byName['server-int']).toBeUndefined();
-  });
 
-  it('keeps server integration test and ordinary server edits local on Dragon', () => {
+    // An integration test or an ordinary feature edit stays local on Dragon.
     const intOnly = planSteps(recipe, [['M', 'apps/server/src/managed/local-ipc.int.test.ts']]);
     expect(intOnly.every((s) => s.where === 'here')).toBe(true);
     expect(intOnly.map((s) => s.name)).toContain('server-int');

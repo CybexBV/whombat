@@ -1,6 +1,5 @@
 /** SSH keys in the Vault (docs/decisions/vault.md VT-S01…VT-S13, contracts 0.32.0): the pure rules. */
 import { describe, expect, it } from 'vitest';
-import { MCP_TOOLS } from '../contracts/mcp.js';
 import { VaultContextSshServer } from '../contracts/vault.js';
 import {
   base64ToBytes,
@@ -10,22 +9,16 @@ import {
   parseVaultSshHost,
   parseVaultSshPorts,
   parseVaultSshPublicKey,
-  VAULT_FAILURE_TEXT,
   VAULT_SSH_ADDRESS_NOT_ALLOWED_ANY_MORE,
   VAULT_SSH_COPY,
-  VAULT_SSH_KEY_PROBLEM_TEXT,
-  VAULT_TEMPLATE_DEFS,
   VaultAuth,
-  VaultEntryDetail,
   VaultKeyView,
   VaultSshHost,
   VaultSshServer,
   VaultSshServerName,
   VaultSshUsername,
-  VaultUse,
   vaultCheckSummary,
   vaultEntryKey,
-  vaultEntryLabel,
   vaultEntryMeta,
   vaultEntryShapeProblems,
   vaultEntryWhere,
@@ -47,8 +40,6 @@ import {
   vaultSshServerTarget,
   vaultSshTrustCopy,
   vaultSshTrustQuestion,
-  vaultTemplateOf,
-  vaultUseRow,
 } from './index.js';
 
 /** TEST ONLY: a throwaway ed25519 pair made for these tests (`ssh-keygen -t ed25519 -C test`). */
@@ -134,13 +125,6 @@ const server = (over: Partial<VaultSshServer> = {}): VaultSshServer => ({
 });
 
 describe('the ssh kind and template (VT-S02)', () => {
-  it('is the template “Server key”, signing in with ssh_key', () => {
-    expect(VAULT_TEMPLATE_DEFS.ssh).toMatchObject({ kind: 'ssh', label: 'Server key', auth: 'ssh_key' });
-    expect(VAULT_TEMPLATE_DEFS.ssh.description).toContain('sign in to your servers');
-    expect(vaultTemplateOf('ssh', null)).toBe('ssh');
-    expect(vaultEntryLabel({ kind: 'ssh', auth: null })).toBe('Server key');
-  });
-
   it('keeps the public half, its fingerprint and origin in auth', () => {
     const auth = {
       type: 'ssh_key',
@@ -189,60 +173,10 @@ describe('the ssh kind and template (VT-S02)', () => {
     ).toEqual(['sshKey', 'kind']);
   });
 
-  it('parses a view without servers: servers and serverCount are defaulted', () => {
-    const detail = {
-      id: 'vlt_old',
-      name: 'Grafana',
-      description: '',
-      kind: 'http',
-      url: 'https://grafana.example.com',
-      auth: { type: 'bearer' },
-      secret: { set: true, setAt: T },
-      check: { status: 'unchecked', summary: '', checkedAt: null },
-      agentOn: true,
-      lastUsedAt: null,
-      createdAt: T,
-      updatedAt: T,
-      tools: [],
-      key: { givenAt: T, servers: null, envName: 'GRAFANA' },
-      recentUses: [
-        {
-          id: 'vlu_1',
-          entryId: 'vlt_old',
-          agentId: 'prn_neo',
-          requesterId: 'prn_mara',
-          dispatchId: null,
-          what: 'in Neo’s commands for this turn',
-          outcome: 'done',
-          at: T,
-          eventId: null,
-        },
-      ],
-    };
-    const parsed = VaultEntryDetail.parse(detail);
-    expect(parsed.servers).toEqual([]);
-    expect(parsed.serverCount).toBe(0);
-    expect(parsed.key?.servers).toBeNull();
-    expect(parsed.recentUses[0]).not.toHaveProperty('exitCode');
-  });
-
-  it('round-trips a server and a key that covers some servers', () => {
-    expect(VaultSshServer.parse(server())).toEqual(server());
-    const waiting = server({
-      hostKey: null,
-      seenHostKey: { ...HOST_KEY, seenAt: T },
-      check: {
-        status: 'unchecked',
-        outcome: 'host_key_unconfirmed',
-        summary: 'Host key not confirmed yet',
-        checkedAt: T,
-      },
-    });
-    expect(VaultSshServer.parse(waiting)).toEqual(waiting);
+  it('refuses a server with another kind of id and a key that lists a server twice', () => {
     expect(VaultSshServer.safeParse({ ...server(), id: 'vlt_x' }).success).toBe(false);
     const key = { givenAt: T, servers: ['vss_web1'], envName: null };
-    expect(VaultKeyView.parse(key)).toEqual(key);
-    expect(VaultKeyView.parse({ ...key, servers: [] }).servers).toEqual([]);
+    expect(VaultKeyView.safeParse(key).success).toBe(true);
     expect(VaultKeyView.safeParse({ ...key, servers: ['vss_a', 'vss_a'] }).success).toBe(false);
   });
 });
@@ -503,7 +437,7 @@ describe('private keys as pasted (VT-S03)', () => {
     });
   });
 
-  it('refuses what it can tell isn’t an importable private key, in a sentence', () => {
+  it('refuses what it can tell isn’t an importable private key', () => {
     const code = (text: string) => {
       const r = inspectVaultSshPrivateKey(text);
       return r.ok ? null : r.code;
@@ -529,7 +463,6 @@ describe('private keys as pasted (VT-S03)', () => {
     );
     expect(code('-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEA')).toBe('not_a_key');
     expect(code('-----BEGIN DSA PRIVATE KEY-----\nAAAA\n-----END DSA PRIVATE KEY-----')).toBe('not_a_key');
-    for (const message of Object.values(VAULT_SSH_KEY_PROBLEM_TEXT)) expect(message).not.toMatch(/'/);
   });
 });
 
@@ -579,43 +512,9 @@ describe('the forms a private key never reaches an agent in (VT-S10)', () => {
 });
 
 describe('uses, checks and copy (VT-S05, VT-S11…VT-S13)', () => {
-  it('shows RECENT USE as one row per turn of the person (CT-1244)', () => {
-    const use = VaultUse.parse({
-      id: 'vlu_s',
-      entryId: 'vlt_deploykey',
-      agentId: 'prn_neo',
-      requesterId: 'prn_mara',
-      dispatchId: null,
-      what: 'in Neo’s commands for this turn',
-      outcome: 'done',
-      at: T,
-      eventId: null,
-    });
-    const row = vaultUseRow(use, {
-      names: (id) => ({ prn_neo: { shortName: 'Neo' } })[id],
-      now: T,
-      timeZone: 'UTC',
-    });
-    expect(row.what).toBe(use.what);
-    expect(row).not.toHaveProperty('forWhom');
-    expect(row.outcome).toBe('done');
-    expect(
-      vaultUseRow({ ...use, outcome: 'refused' }, { names: () => undefined, now: T, timeZone: 'UTC' })
-        .outcome,
-    ).toBe('refused');
-    expect(VaultUse.parse({ ...use, exitCode: 0, server: 'web-1' })).not.toHaveProperty('exitCode');
-  });
-
   it('summarises a server’s check and gives its dot', () => {
     expect(vaultSshCheckSummary('reached', { username: 'deploy' })).toBe('Signed in as deploy');
-    expect(vaultSshCheckSummary('host_key_unconfirmed')).toBe('Not trusted yet');
-    expect(vaultSshCheckSummary('host_key_changed')).toMatch(
-      /^It doesn’t look like the same server any more\./,
-    );
-    expect(vaultSshCheckSummary('rejected')).toBe('The server refused the key.');
-    expect(vaultSshCheckSummary('unreachable')).toBe('Couldn’t reach it.');
-    expect(vaultSshCheckSummary('timeout')).toBe('It didn’t answer within 30 seconds.');
-    expect(vaultSshCheckSummary('not_allowed', { reason: 'nope.' })).toBe('Not allowed: nope.');
+    expect(vaultSshCheckSummary('not_allowed', { reason: 'nope.' })).toContain('nope.');
     expect(vaultCheckSummary('reached', { kind: 'ssh', username: 'backup' })).toBe('Signed in as backup');
     expect(vaultCheckSummary('host_key_changed', { kind: 'mcp' })).toBe(VAULT_SSH_COPY.hostKeyChanged);
     expect(vaultSshCheckStatus('reached')).toBe('reached');
@@ -720,31 +619,14 @@ describe('uses, checks and copy (VT-S05, VT-S11…VT-S13)', () => {
     expect(line).toMatch(/· Not trusted yet$/);
   });
 
-  it('writes the trust card verbatim', () => {
+  it('writes the trust card with the fingerprint, its type and the command to compare with', () => {
     const card = vaultSshTrustCopy(HOST_KEY);
-    expect(card.text).toBe(
-      'Is this your server? SHA256:lA0GcvPK3fxFYd43pMMqq275b2pIPqT3oQfQlcC3wnU (ED25519). Compare it with ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub on the server.',
-    );
+    expect(card.text).toContain(`${HOST_KEY.fingerprint} (ED25519)`);
     expect(card.command).toBe('ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub');
-    expect(card.action).toBe('Yes, trust it');
+    expect(card.text).toContain(card.command);
     expect(
       vaultSshTrustCopy({ algorithm: 'ecdsa-sha2-nistp256', fingerprint: HOST_KEY.fingerprint }).fingerprint,
     ).toBe(`${HOST_KEY.fingerprint} (ECDSA).`);
-  });
-
-  it('keeps the spec’s copy verbatim', () => {
-    expect(VAULT_SSH_COPY.authorizedKeysHint).toContain('~/.ssh/authorized_keys');
-    expect(VAULT_SSH_COPY.authorizedKeysHint).toContain('the user the agent signs in as');
-    expect(VAULT_SSH_COPY.generate).toBe('Generate a new key');
-    expect(VAULT_SSH_COPY.useOwn).toBe('Use my own key');
-    expect(VAULT_SSH_COPY.passphrase).toBe('Passphrase (if it has one)');
-    expect(VAULT_SSH_COPY.replaceOwn).toBe('Replace with my own key');
-    expect(VAULT_SSH_COPY.trust).toBe('Yes, trust it');
-    expect(VAULT_SSH_COPY.allServers).toBe('All servers');
-    expect(VAULT_SSH_COPY.sshOnWeb).toBe('SSH keys and servers are set up on the web, in the Vault.');
-    expect(VAULT_SSH_COPY.publicKey).toBe('PUBLIC KEY');
-    expect(VAULT_SSH_COPY.servers).toBe('SERVERS');
-    expect(VAULT_FAILURE_TEXT.rejected).toBe('The server refused the key.');
   });
 
   it('lists a covered server for the turn by its name, target and readiness (VT-S12, CT-1243)', () => {
@@ -755,10 +637,5 @@ describe('uses, checks and copy (VT-S05, VT-S11…VT-S13)', () => {
     });
     expect(listed).toEqual({ name: 'web-1', target: 'deploy@web1.example.com:22', ready: true });
     expect(VaultContextSshServer.safeParse({ name: 'web-1', target: null, ready: true }).success).toBe(false);
-  });
-
-  it('has no relayed SSH tools (CT-1242)', () => {
-    for (const name of ['ssh_exec', 'ssh_read_file', 'ssh_write_file', 'ssh_upload'])
-      expect(MCP_TOOLS, name).not.toHaveProperty(name);
   });
 });

@@ -8,7 +8,6 @@ import {
 import { evaluateCondition } from './expr.js';
 import {
   GITHUB_ACTIONS_LOGIN,
-  RECIPE_FIX_ACTIONS,
   recipeConditionStory,
   recipeDefinition,
   recipeIsCurrent,
@@ -93,14 +92,14 @@ describe('a recipe that trusts the repo’s GitHub Actions', () => {
     const on = def(recipe({ trustActions: true })).recipe;
     const off = def(recipe()).recipe;
     if (!on || !off) throw new Error('recipe');
-    expect(recipeConditionStory(on, 'needs_yes', false, scope(GITHUB_ACTIONS_LOGIN, false), names)).toBe(
-      'No: everything checks out, so Dusty fixes it on its own.',
+    expect(recipeConditionStory(on, 'needs_yes', false, scope(GITHUB_ACTIONS_LOGIN, false), names)).toMatch(
+      /^No:.*on its own/,
     );
-    expect(recipeConditionStory(off, 'needs_yes', true, scope(GITHUB_ACTIONS_LOGIN, false), names)).toBe(
-      'Yes, a person decides: GitHub Actions opened the issue, and fixing those on its own is off.',
+    expect(recipeConditionStory(off, 'needs_yes', true, scope(GITHUB_ACTIONS_LOGIN, false), names)).toMatch(
+      /^Yes, a person decides: GitHub Actions opened the issue/,
     );
-    expect(recipeConditionStory(on, 'needs_yes', true, scope('stranger', false), names)).toBe(
-      'Yes, a person decides: someone without access to the repo opened the issue.',
+    expect(recipeConditionStory(on, 'needs_yes', true, scope('stranger', false), names)).toMatch(
+      /without access to the repo/,
     );
   });
 
@@ -114,19 +113,9 @@ describe('a recipe that trusts the repo’s GitHub Actions', () => {
 
   it('refuses it without Fix it when sure, or while bots are skipped', () => {
     expect(recipeProblem(recipe({ trustActions: true }))).toBeNull();
-    expect(recipeProblem(recipe({ mode: 'ask', trustActions: true }))).toBe(
-      'Fixing issues GitHub Actions opened on its own needs Fix it when sure.',
+    expect(recipeProblem(recipe({ mode: 'ask', trustActions: true }))).toMatch(/needs Fix it when sure/);
+    expect(recipeProblem(recipe({ trustActions: true }, { when: { ...WHEN, bots: false } }))).toMatch(
+      /untick Bots/,
     );
-    expect(recipeProblem(recipe({ trustActions: true }, { when: { ...WHEN, bots: false } }))).toBe(
-      'Issues GitHub Actions opens start nothing while bots are skipped: untick Bots.',
-    );
-  });
-
-  it('has the form’s words', () => {
-    expect(GITHUB_ACTIONS_LOGIN).toBe('github-actions[bot]');
-    expect(RECIPE_FIX_ACTIONS).toEqual({
-      label: 'Also fix issues opened by this repo’s GitHub Actions',
-      hint: 'Such as a workflow that opens an issue when a new version is out. Leave it off if a workflow copies what other people write into issues.',
-    });
   });
 });

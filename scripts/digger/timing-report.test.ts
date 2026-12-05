@@ -1,13 +1,10 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
   formatTimingTable,
   parseCliArgs,
-  parseTimingLine,
   parseTimingLog,
   percentile,
   summarizeTimings,
@@ -84,11 +81,6 @@ function entry(overrides: Partial<TimingLogEntry> = {}): TimingLogEntry {
   };
 }
 
-const tempDirs: string[] = [];
-afterEach(() => {
-  for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
-
 describe('timing-report parsing', () => {
   it('parses runner stdout, journalctl text, journalctl JSON, and bare JSONL while ignoring noise', () => {
     const r1 = entry({ dispatchId: 'd-console', engine: 'hermes', pod: 'warm' });
@@ -114,6 +106,8 @@ describe('timing-report parsing', () => {
       JSON.stringify(r5),
       '[runner] reply.shape {"via":"text","chars":42}',
       '[runner] turn.timing {not valid json',
+      'a note about turn.timing without json',
+      JSON.stringify({ MESSAGE: 'plain log line' }),
       JSON.stringify({ v: 2, dispatchId: 'future' }),
     ].join('\n');
 
@@ -125,12 +119,6 @@ describe('timing-report parsing', () => {
       'd-json-bytes',
       'd-bare',
     ]);
-  });
-
-  it('returns null for lines mentioning turn.timing without a valid record', () => {
-    expect(parseTimingLine('note about turn.timing without json')).toBeNull();
-    expect(parseTimingLine('{"MESSAGE":"plain log line"}')).toBeNull();
-    expect(parseTimingLine('')).toBeNull();
   });
 });
 
@@ -451,10 +439,7 @@ describe('timing-report CLI', () => {
     expect(() => parseCliArgs(['--bogus'])).toThrow(/unknown option/);
   });
 
-  it('reads from stdin (--json) and from a log file (readable table)', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'timing-report-'));
-    tempDirs.push(dir);
-    const logPath = join(dir, 'runner.log');
+  it('reads a log from stdin and prints the summary as JSON', () => {
     const lines = [
       `Nov 30 14:22:10 box whombat-runner[42]: [runner] turn.timing ${JSON.stringify(
         entry({ dispatchId: 'd-warm', engine: 'hermes', pod: 'warm' }),
@@ -463,7 +448,6 @@ describe('timing-report CLI', () => {
         entry({ dispatchId: 'd-waited', engine: 'hermes', pod: 'warm', waited: true }),
       )}`,
     ].join('\n');
-    writeFileSync(logPath, `${lines}\n`);
 
     const jsonOut = execFileSync(process.execPath, [SCRIPT_PATH, '--json'], {
       input: `${lines}\n`,
@@ -481,13 +465,5 @@ describe('timing-report CLI', () => {
       overheadPerFurtherModelCallMs: { count: 1, p50: 150, p90: 150 },
       peakPodMemoryBytes: { count: 1, p50: 300 * MiB, p90: 300 * MiB },
     });
-
-    const tableOut = execFileSync(process.execPath, [SCRIPT_PATH, logPath], {
-      encoding: 'utf8',
-    });
-    expect(tableOut).toContain('1 turn included; excluded: 1 waited');
-    expect(tableOut).toContain('hermes');
-    expect(tableOut).toContain('2.00 s / 2.00 s');
-    expect(tableOut).toContain('300 MiB / 300 MiB');
   });
 });

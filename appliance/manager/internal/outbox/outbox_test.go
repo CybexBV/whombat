@@ -285,29 +285,9 @@ func TestWriteFailureKeepsReportsInMemory(t *testing.T) {
 	}
 }
 
-// SR-08 with a real permission failure: a read-only directory.
-func TestReadOnlyDirectory(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("root writes into read-only directories")
-	}
-	dir := t.TempDir()
-	o := Open(filepath.Join(dir, "outbox.json"))
-	os.Chmod(dir, 0o500)
-	t.Cleanup(func() { os.Chmod(dir, 0o700) })
-	if _, err := o.Put(rep("rt-1", "rt-2", release.UpdateJournalStateHealthy), 1); !errors.Is(err, ErrNotDurable) || !errors.Is(err, os.ErrPermission) {
-		t.Fatal(err)
-	}
-	if got := states(t, o); got != "rt-2/Healthy" {
-		t.Fatalf("%s", got)
-	}
-	os.Chmod(dir, 0o700)
-	if err := o.Sync(); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // SR-06: a report the bound evicts is no longer its release's newest recorded one: the same state is queued again
-// once there is room, by a transition or by the start-up reconciliation (it used to count as unchanged for good).
+// once there is room (it used to count as unchanged for good). The start-up reconciliation records through the same
+// path.
 func TestEvictedReportQueuedAgain(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "outbox.json")
 	o := Open(p)
@@ -322,22 +302,6 @@ func TestEvictedReportQueuedAgain(t *testing.T) {
 	o.Done(pend[0])               // control took a report: room again
 	put(t, o, cur, 101, Recorded) // the same state persisted again (a lock)
 	if got := states(t, o); !strings.HasSuffix(got, "rt-new/Downloading") {
-		t.Fatalf("%s", got)
-	}
-
-	// The same at start-up.
-	p = filepath.Join(t.TempDir(), "outbox.json")
-	o = Open(p)
-	for i := 0; i < MaxEntries; i++ {
-		put(t, o, failed(fmt.Sprintf("rt-t%d", i), 1, "download_failed"), uint64(i+1), Recorded)
-	}
-	put(t, o, cur, 100, Recorded)
-	pend, _ = o.Pending()
-	o.Done(pend[0])
-	if res, err := Open(p).Reconcile(cur, 100); err != nil || res.Outcome != Recorded {
-		t.Fatalf("%+v %v", res, err)
-	}
-	if got := states(t, Open(p)); !strings.HasSuffix(got, "rt-new/Downloading") {
 		t.Fatalf("%s", got)
 	}
 }

@@ -81,11 +81,9 @@ describe('frameParams', () => {
 
 describe('frameLanguage', () => {
   it.each([
+    // The resolution rules themselves are the loader's table; here only that ?lang= wins and the browser is the fallback.
     ['?lang=nl-BE', ['en-US'], 'en-US', 'nl-BE'],
-    ['?lang=en', ['nl-NL'], 'nl-NL', 'en'],
-    ['?lang=pseudo', ['nl-NL'], 'nl-NL', 'pseudo'],
     ['?lang=fr-FR', ['de-DE', 'nl-NL', 'en'], 'en', 'nl-NL'],
-    ['', ['de-DE'], 'nl', 'nl'],
     ['', ['de-DE'], 'fr-FR', 'en'],
   ] as const)(
     'resolves %s with browser preferences %j and %s to %s',

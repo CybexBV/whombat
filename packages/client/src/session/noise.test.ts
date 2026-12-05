@@ -187,12 +187,9 @@ describe('a relay that replays the welcome record (0.5.1 integration report)', (
     const states: string[] = [];
     session.onState((st) => states.push(st.status));
     const call = () => session.call(api.health.get, { params: {}, query: {}, body: undefined });
-    const results = await Promise.race([
-      Promise.all([call(), call(), call()]),
-      new Promise<'wedged'>((resolve) => setTimeout(() => resolve('wedged'), 3000)),
-    ]);
+    // A wedged connection would hold these for 30 s: the test's own timeout fails it long before.
+    const results = await Promise.all([call(), call(), call()]);
     expect(replayed).toHaveLength(1);
-    expect(results).not.toBe('wedged');
     expect(results).toMatchObject([{ status: 200 }, { status: 200 }, { status: 200 }]);
     expect(connections).toBe(2);
     expect(states).toContain('reconnecting');

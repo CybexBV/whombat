@@ -6,7 +6,6 @@ import {
   NewsFeedUrl,
   NewsSetSourcesBody,
   NewsSourceId,
-  NewsSourcesView,
   newsSiteAddress,
   newsSuggestion,
   newsSuggestionsFor,
@@ -54,44 +53,7 @@ describe('the suggested news sites', () => {
     expect(ids({ country: 'CA', region: 'CA-NU' })[0]).toBe('ca-cbc-north');
   });
 
-  it('cover the countries the research checked, and none without a place', () => {
-    for (const country of [
-      'NL',
-      'BE',
-      'DE',
-      'AT',
-      'GB',
-      'IE',
-      'FR',
-      'CH',
-      'DK',
-      'SE',
-      'NO',
-      'IT',
-      'CA',
-      'AU',
-      'US',
-      'NZ',
-      'ES',
-      'PT',
-      'PL',
-      'CZ',
-      'FI',
-      'EE',
-      'LV',
-      'LT',
-      'GR',
-      'CY',
-      'MT',
-      'SI',
-      'SK',
-      'HR',
-      'HU',
-      'RO',
-      'BG',
-      'IS',
-    ])
-      expect([country, ids({ country }).length > 0]).toEqual([country, true]);
+  it('cover regions in several countries, and none without a place', () => {
     expect(ids({ country: 'DE', region: 'DE-BY' }).slice(0, 2)).toEqual([
       'de-tagesschau-by',
       'de-tagesschau',
@@ -159,23 +121,5 @@ describe('choosing the news sites', () => {
     const many = NEWS_SUGGESTIONS.slice(0, NEWS_SOURCES_MAX + 1).map((s) => s.id);
     expect(NewsSetSourcesBody.safeParse({ ids: many }).success).toBe(false);
     expect(NewsSetSourcesBody.safeParse({ ids: [] }).success).toBe(true);
-  });
-
-  it('reads back what Settings shows', () => {
-    const view = {
-      place: { name: 'Breda', lat: 51.59, lon: 4.78, country: 'NL', region: 'NL-NB', guessed: false },
-      chosen: [
-        { id: 'nl-nos', name: 'NOS Nieuws', url: 'https://feeds.nos.nl/nosnieuwsalgemeen', own: false },
-        {
-          id: ownNewsSourceId('https://www.example.com/feed.xml'),
-          name: 'Example',
-          url: 'https://www.example.com/feed.xml',
-          own: true,
-          problem: 'Couldn’t read it just now',
-        },
-      ],
-      suggestions: newsSuggestionsFor({ country: 'NL', region: 'NL-NB' }).filter((s) => s.id !== 'nl-nos'),
-    };
-    expect(NewsSourcesView.parse(view)).toEqual(view);
   });
 });

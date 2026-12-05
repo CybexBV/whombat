@@ -15,18 +15,13 @@ describe('the preview frame on the box’s own page', () => {
       expect(headersFor(path)).toBe(DIRECT_HEADERS);
   });
 
-  it('lets the frame load the Mermaid runtime, and no other asset', () => {
-    expect(headersFor('/assets/mermaid.min-Ab_12-c.js')['cross-origin-resource-policy']).toBe('cross-origin');
-    expect(headersFor('/assets/mermaid.min-Ab12.js')['x-frame-options']).toBe('DENY');
-    expect(headersFor('/assets/mermaid-other.js')).toBe(DIRECT_HEADERS);
-  });
-
-  it('lets the frame load the page set viewer’s script, and nothing next to it', () => {
-    expect(headersFor('/assets/pages-runtime-Ab_12-c.js')['cross-origin-resource-policy']).toBe(
-      'cross-origin',
-    );
-    expect(headersFor('/assets/pages-runtime-Ab12.js')['x-frame-options']).toBe('DENY');
+  it('lets the frame load the Mermaid runtime and the page set viewer’s script, and nothing next to them', () => {
+    for (const name of ['mermaid.min', 'pages-runtime']) {
+      expect(headersFor(`/assets/${name}-Ab_12-c.js`)['cross-origin-resource-policy']).toBe('cross-origin');
+      expect(headersFor(`/assets/${name}-Ab12.js`)['x-frame-options']).toBe('DENY');
+    }
     for (const path of [
+      '/assets/mermaid-other.js',
       '/assets/pages-runtime.js',
       '/assets/pages-runtime-Ab12.js.map',
       '/pages-runtime-Ab12.js',

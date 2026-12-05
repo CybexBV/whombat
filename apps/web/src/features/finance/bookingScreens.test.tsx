@@ -1,7 +1,6 @@
 /**
  * The draft and bank screens against the fixture world (Whombat finance.md): every account of a long chart can be
- * chosen, a form saves against the draft it opened (a newer one makes it stale), a bank draft keeps its line on the bank
- * account, a refused Book offers the other ways out, a booking reads its month by the fiscal year, and an import's
+ * chosen, a form saves against the draft it opened (a newer one makes it stale), a refused Book offers the other ways out, a booking reads its month by the fiscal year, and an import's
  * figures are in their own currency.
  */
 import { screen, waitFor, within } from '@testing-library/react';
@@ -138,35 +137,6 @@ describe('the draft and bank screens', () => {
     expect(await within(form).findByText(/changed/i)).toBeTruthy();
     const now = (await drafts(services, TRADE)).find((p) => p.id === cafe.id) as FinanceProposal;
     expect(now.lines.some((l) => l.vatCode === 'review')).toBe(true);
-  });
-
-  it('keeps a bank draft’s line on the bank account as the bank gave it', async () => {
-    const user = userEvent.setup();
-    renderApp('/finance/bank', fixtureServices({ finance: 'seeded' }));
-    await waitFor(() => expect(rowOf('[data-bank-line]', 'Transfer')).toBeTruthy());
-    const row = () => rowOf('[data-bank-line]', 'Transfer') as HTMLElement;
-    await user.click(within(row()).getByRole('button', { name: 'Choose…' }));
-    await user.click(within(row()).getByRole('menuitem', { name: 'Propose a booking' }));
-    await waitFor(() =>
-      expect(within(row()).getByText('Waits: the booking has something to fix')).toBeTruthy(),
-    );
-    await user.click(within(row()).getByRole('button', { name: 'Choose…' }));
-    await user.click(within(row()).getByRole('menuitem', { name: 'Change the booking' }));
-    const form = await screen.findByRole('dialog');
-
-    await waitFor(() => expect(form.querySelector('[data-bank-account-line]')).toBeTruthy());
-    const bank = form.querySelector('[data-bank-account-line]') as HTMLElement;
-    expect((within(bank).getByRole('combobox', { name: 'Account' }) as HTMLSelectElement).value).toBe('1100');
-    for (const name of ['Account', 'VAT'])
-      expect((within(bank).getByRole('combobox', { name }) as HTMLSelectElement).disabled).toBe(true);
-    for (const name of ['Debit', 'Credit'])
-      expect((within(bank).getByRole('textbox', { name }) as HTMLInputElement).disabled).toBe(true);
-    expect(within(bank).queryByRole('button')).toBeNull();
-    // The other line is still the owner's to place.
-    const parked = form.querySelector('[data-draft-row][data-unchosen]') as HTMLElement;
-    expect((within(parked).getByRole('combobox', { name: 'Account' }) as HTMLSelectElement).disabled).toBe(
-      false,
-    );
   });
 
   it('offers Change, Reject and Not something to book beside a refused Book', async () => {

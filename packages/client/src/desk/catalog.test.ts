@@ -91,6 +91,7 @@ describe('Add a widget’s sections (DK-154)', () => {
     };
     expect(catalogSections(old).map((s) => s.kind)).toEqual(['servers']);
     expect(catalogServers(old).map((i) => i.name)).toEqual(['pve-01']);
+    expect(catalogRows(old)[0]?.rows.map((r) => [r.name, r.service])).toEqual([['pve-01', false]]);
   });
 
   it('tells a server’s parts apart, and names them by their server', () => {
@@ -242,13 +243,6 @@ describe('Add a widget lists each service once (DK-163)', () => {
         },
       ),
     ).toBe('Fusebox · Limits now');
-  });
-
-  it('lists an older runtime’s single Servers group by its servers', () => {
-    const old: DeskCatalog = {
-      groups: [{ key: 'servers', label: 'Servers', items: [{ ...server('pve-01'), name: 'pve-01' }] }],
-    };
-    expect(catalogRows(old)[0]?.rows.map((r) => [r.name, r.service])).toEqual([['pve-01', false]]);
   });
 
   it('finds the group a widget chooses its view in', () => {

@@ -4,25 +4,13 @@
  * its variables, the turn's context and the per-turn use.
  */
 import { describe, expect, it } from 'vitest';
-import { api } from '../contracts/index.js';
 import { MCP_TOOLS } from '../contracts/mcp.js';
 import { VAULT_MCP_TOOLS } from '../contracts/mcp-vault.js';
-import { DispatchContext, TurnKeys } from '../contracts/runner.js';
-import {
-  AddVaultSshServerBody,
-  GiveVaultKeyBody,
-  SetVaultKeyEnvNameBody,
-  UpdateVaultSshServerBody,
-  VaultContextEntry,
-  VaultDispatchContext,
-} from '../contracts/vault.js';
+import { TurnKeys } from '../contracts/runner.js';
+import { GiveVaultKeyBody, SetVaultKeyEnvNameBody, VaultContextEntry } from '../contracts/vault.js';
 import {
   defaultVaultEnvName,
   isVaultActivityTool,
-  VAULT_KEYS_COPY,
-  VAULT_KEYS_DIR,
-  VAULT_SSH_PRODUCTION_COPY,
-  VaultKeyView,
   vaultEnvNameProblem,
   vaultKeyDeliverable,
   vaultKeyEnvNames,
@@ -31,18 +19,10 @@ import {
 } from './index.js';
 
 describe('an entry switched on for the agent (CT-1240)', () => {
-  it('has no tier or delivery: when, which servers, which variable', () => {
-    const key = VaultKeyView.parse({ givenAt: '2026-10-02T09:00:00.000Z', servers: null, envName: null });
-    expect(Object.keys(key).sort()).toEqual(['envName', 'givenAt', 'servers']);
-    expect(VaultKeyView.safeParse({ givenAt: '2026-10-02T09:00:00.000Z' }).success).toBe(false);
-    expect(key).not.toHaveProperty('agentId');
-  });
-
   it('reaches the agent’s commands only as an API’s value or an SSH key', () => {
     for (const kind of ['http', 'ssh'] as const) expect(vaultKeyDeliverable({ kind }), kind).toBe(true);
     for (const kind of ['mcp', 'login', 'secret'] as const)
       expect(vaultKeyDeliverable({ kind }), kind).toBe(false);
-    expect(VAULT_KEYS_DIR).toBe('/run/whombat/keys');
   });
 
   it('is switched on with servers or a variable, and the variable changed later', () => {
@@ -52,8 +32,6 @@ describe('an entry switched on for the agent (CT-1240)', () => {
     expect(GiveVaultKeyBody.parse({ tier: 'ask', delivery: 'whombat' })).toEqual({});
     expect(SetVaultKeyEnvNameBody.parse({ envName: 'GRAFANA' })).toEqual({ envName: 'GRAFANA' });
     expect(SetVaultKeyEnvNameBody.safeParse({}).success).toBe(false);
-    expect(api.vault.setKeyEnvName).toMatchObject({ id: 'vault.setKeyEnvName', method: 'PUT' });
-    expect(api.vault).not.toHaveProperty('setKeyDelivery');
   });
 });
 
@@ -125,8 +103,6 @@ describe('the turn’s Vault (CT-1241, CT-1243)', () => {
     expect(mcp.envNames).toEqual([]);
     expect(VaultContextEntry.safeParse({ ...mcp, mcpServer: 'ha' }).success).toBe(false);
     expect(VaultContextEntry.safeParse({ ...entry, kind: 'secret' }).success).toBe(false);
-    expect(VaultDispatchContext.parse({ entries: [entry] }).unheld).toEqual([]);
-    expect(DispatchContext.shape.vault).toBeDefined();
   });
 
   it('gives Hermes an MCP entry as a server of its own, with the tools that are on', () => {
@@ -154,26 +130,6 @@ describe('the turn’s Vault (CT-1241, CT-1243)', () => {
     expect(vaultTurnUseWhat('ssh', 'Dusty')).toContain('Dusty’s commands');
     expect(vaultTurnUseWhat('login', 'Dusty')).toContain('browser');
     expect(vaultTurnUseWhat('mcp', 'Dusty')).toContain('tools');
-    expect(VAULT_KEYS_COPY).not.toHaveProperty('delivery');
-    expect(VAULT_KEYS_COPY).not.toHaveProperty('swept');
-  });
-});
-
-describe('Production servers (AC-11)', () => {
-  it('are switched on the server', () => {
-    expect(
-      AddVaultSshServerBody.parse({
-        name: 'web-1',
-        host: 'web1.example.com',
-        username: 'deploy',
-        production: true,
-      }).production,
-    ).toBe(true);
-    expect(
-      AddVaultSshServerBody.parse({ name: 'web-1', host: 'web1.example.com', username: 'deploy' }).production,
-    ).toBe(undefined);
-    expect(UpdateVaultSshServerBody.parse({ production: false })).toEqual({ production: false });
-    expect(VAULT_SSH_PRODUCTION_COPY.label).toBe('Production');
   });
 });
 

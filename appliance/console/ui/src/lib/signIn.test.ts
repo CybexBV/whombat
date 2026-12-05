@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { type ClaimState, parseState } from './api';
-import { minutesLeft } from './console';
 import { consoleFileSource, screenSignInSource } from './contractsSource';
 import {
   groupLetters,
@@ -25,27 +24,17 @@ const claimed = (signIn: unknown): ClaimState | null => {
 };
 
 describe('parseState’s sign-in (CG-150)', () => {
-  it('reads it on a claimed box', () => {
+  it('reads it on a claimed box only, and nothing from an older server', () => {
     expect(claimed(SIGN_IN)?.signIn).toEqual(SIGN_IN);
-  });
-
-  it('leaves it out when there is none, so an older server’s state reads as before', () => {
     expect(claimed(undefined)).not.toHaveProperty('signIn');
-  });
-
-  it('never reads it outside claimed', () => {
     const s = parseState({ mode: 'console', claim: { state: 'claimable', code: 'KXQM', signIn: SIGN_IN } });
     expect(s?.mode === 'console' && s.claim).not.toHaveProperty('signIn');
   });
 
+  // The text console's parser has the full table; these are the page's own guard, one per rule.
   it.each([
-    ['five letters', { code: 'KXQMT' }],
-    ['lower case', { code: 'kxqmtr' }],
-    ['outside the alphabet', { code: 'KXQMTI' }],
-    ['grouped', { code: 'KXQ MTR' }],
-    ['no name', { name: '' }],
+    ['letters outside the alphabet', { code: 'KXQMTI' }],
     ['a name of controls only', { name: '‮​' }],
-    ['no device', { device: undefined }],
     ['a device that isn’t text', { device: 9 }],
     ['an unreadable time', { expiresAt: 'soon' }],
   ])('drops one with %s', (_, patch) => {
@@ -63,14 +52,11 @@ describe('parseState’s sign-in (CG-150)', () => {
 describe('liveSignIn', () => {
   const claim = claimed(SIGN_IN);
 
-  it('shows it until its time is up, by Whombat’s clock', () => {
+  it('shows it until its time is up, by Whombat’s clock, and not one that claims to last too long', () => {
     expect(liveSignIn(claim, NOW)?.code).toBe('KXQMTR');
     expect(liveSignIn(claim, NOW + 269_999)).not.toBeNull();
     expect(liveSignIn(claim, NOW + 270_000)).toBeNull();
     expect(liveSignIn(claim, NOW + 3_600_000)).toBeNull();
-  });
-
-  it('doesn’t show one that claims to last too long', () => {
     expect(liveSignIn(claim, NOW + 270_000 - SIGN_IN_AHEAD_MAX_MS)).not.toBeNull();
     expect(liveSignIn(claim, NOW + 270_000 - SIGN_IN_AHEAD_MAX_MS - 1)).toBeNull();
   });
@@ -81,20 +67,7 @@ describe('liveSignIn', () => {
   });
 });
 
-describe('the panel’s words', () => {
-  it('groups the letters three and three', () => {
-    expect(groupLetters('KXQMTR')).toBe('KXQ MTR');
-  });
-
-  it('counts whole minutes, rounded up, “in 1 min” under a minute', () => {
-    const at = SIGN_IN.expiresAt;
-    expect(minutesLeft(at, NOW)).toBe(5);
-    expect(minutesLeft(at, NOW + 29_000)).toBe(5);
-    expect(minutesLeft(at, NOW + 30_000)).toBe(4);
-    expect(minutesLeft(at, NOW + 211_000)).toBe(1);
-    expect(minutesLeft(at, NOW + 269_000)).toBe(1);
-  });
-
+describe('the panel', () => {
   it('makes a long name’s title smaller', () => {
     expect(signInTitleSize('John')).toBeGreaterThan(signInTitleSize('Johanna Wilhelmina van der Berg'));
     expect(signInTitleSize('Johanna Wilhelmina van der Berg')).toBeGreaterThan(

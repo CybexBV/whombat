@@ -154,6 +154,10 @@ func TestLinkGate(t *testing.T) {
 		{local.ManagerPathClaimed, claimed, true},
 		{local.ManagerPathPush, securityPush, true},
 		{local.ManagerPathPushUnregister, `{"handle":"ph_handle_of_the_box_0001"}`, true},
+		// Reports to the team go once control knows the box: the person still reads and withdraws theirs after Link.
+		{broker.PathTeamReportsList, `{}`, true},
+		// The passkey list is a Link feature: it stays on the box while Link is off or ended.
+		{broker.PathPasskeyRecordGet, passkeyBodies[broker.PathPasskeyRecordGet], false},
 	}
 	for _, st := range []protocol.LinkState{protocol.LinkStateOff, protocol.LinkStateEnded, protocol.LinkStateStarting,
 		protocol.LinkStateOn, protocol.LinkStateGrace} {
@@ -180,9 +184,12 @@ func TestLinkGate(t *testing.T) {
 	if sent != 4 {
 		t.Fatalf("security pushes at control: %d, want 4 (all but off)", sent)
 	}
-	// Tickets are cached: one from control serves the three states that allow them.
-	if fc.Tickets != 1 || fc.SupportTickets != 1 || len(fc.PushTokens) != 3 || len(fc.PushDropped) != 4 {
-		t.Fatalf("control: tickets %d support %d push %d dropped %d", fc.Tickets, fc.SupportTickets, len(fc.PushTokens), len(fc.PushDropped))
+	// Tickets are cached: one from control serves the three states that allow them. A refused route never reached
+	// control.
+	if fc.Tickets != 1 || fc.SupportTickets != 1 || len(fc.PushTokens) != 3 || len(fc.PushDropped) != 4 ||
+		len(fc.TeamCalls) != 4 || len(fc.PasskeyCalls) != 3 {
+		t.Fatalf("control: tickets %d support %d push %d dropped %d team %d passkey %d", fc.Tickets, fc.SupportTickets,
+			len(fc.PushTokens), len(fc.PushDropped), len(fc.TeamCalls), len(fc.PasskeyCalls))
 	}
 }
 
@@ -273,20 +280,6 @@ func TestLinkClaimRoute(t *testing.T) {
 	}
 }
 
-// Without a Link keeper (a manager built without one) the Link routes answer off and unavailable.
-func TestLinkRoutesWithoutLink(t *testing.T) {
-	t.Parallel()
-	_, sock, _ := start(t, uint32(os.Getuid()), nil)
-	c := client(sock)
-	if resp, m := post(t, c, local.ManagerPathLinkState, `{"v":1}`); resp.StatusCode != 200 || m["enabled"] != false {
-		t.Fatalf("%d %v", resp.StatusCode, m)
-	}
-	if resp, m := post(t, c, local.ManagerPathLinkOn, `{"v":1,"contentProof":"`+strings.Repeat("ab", 64)+`"}`); resp.StatusCode != 404 ||
-		m["error"].(map[string]any)["code"] != local.LinkErrorUnavailable {
-		t.Fatalf("%d %v", resp.StatusCode, m)
-	}
-}
-
 // The account's other Whombats: control's answer passed on as is while Link runs, nothing asked of control otherwise,
 // and an outage or a refusal as the other Link routes say them.
 func TestLinkWhombatsRoute(t *testing.T) {
@@ -343,11 +336,19 @@ func TestLinkWhombatsRoute(t *testing.T) {
 	if resp, m := post(t, c, local.ManagerPathLinkWhombats, `{}`); resp.StatusCode != 502 {
 		t.Fatalf("a label for a host: %d %v", resp.StatusCode, m)
 	}
-	// Without a keeper: no Link here.
+	// Without a keeper (a manager built without one): Link is off and unavailable here.
 	_, bare, _ := start(t, uint32(os.Getuid()), nil)
-	if resp, m := post(t, client(bare), local.ManagerPathLinkWhombats, `{}`); resp.StatusCode != 404 ||
+	nc := client(bare)
+	if resp, m := post(t, nc, local.ManagerPathLinkWhombats, `{}`); resp.StatusCode != 404 ||
 		m["error"].(map[string]any)["code"] != local.LinkErrorUnavailable {
 		t.Fatalf("no keeper: %d %v", resp.StatusCode, m)
+	}
+	if resp, m := post(t, nc, local.ManagerPathLinkState, `{"v":1}`); resp.StatusCode != 200 || m["enabled"] != false {
+		t.Fatalf("no keeper state: %d %v", resp.StatusCode, m)
+	}
+	if resp, m := post(t, nc, local.ManagerPathLinkOn, `{"v":1,"contentProof":"`+strings.Repeat("ab", 64)+`"}`); resp.StatusCode != 404 ||
+		m["error"].(map[string]any)["code"] != local.LinkErrorUnavailable {
+		t.Fatalf("no keeper on: %d %v", resp.StatusCode, m)
 	}
 }
 

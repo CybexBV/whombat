@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { PNG } from 'pngjs';
 import { afterEach, describe, expect, it } from 'vitest';
-import { inProcessShots, SHOTS_QUEUE_MAX, ShotJobError, ShotPool, shotsWorkerUrl } from './shots-pool';
+import { inProcessShots, SHOTS_QUEUE_MAX, ShotJobError, ShotPool } from './shots-pool';
 import { SHOTS_WORKER_ROLE } from './shots-worker';
 
 /** A stand-in worker: answers a check with the first byte as its width; a first byte 0 never answers (stuck). */
@@ -33,14 +33,10 @@ afterEach(async () => {
 });
 
 describe('the council’s picture worker, one job at a time', () => {
-  it('answers jobs in order off the event loop', async () => {
+  it('answers jobs in order off the event loop, and refuses more than a short queue as busy', async () => {
     pool = new ShotPool({ url: standIn() });
     const sizes = await Promise.all([1, 2, 3].map((n) => pool?.runner.check(Buffer.from([n]), 'image/png')));
     expect(sizes.map((s) => s?.width)).toEqual([1, 2, 3]);
-  });
-
-  it('refuses more than a short queue, as busy', async () => {
-    pool = new ShotPool({ url: standIn() });
     const jobs = Array.from({ length: SHOTS_QUEUE_MAX + 3 }, (_, n) =>
       (pool as ShotPool).runner.check(Buffer.from([n + 1]), 'image/png').then(
         () => 'ok',
@@ -58,19 +54,6 @@ describe('the council’s picture worker, one job at a time', () => {
     await expect(pool.runner.check(Buffer.from([7]), 'image/png')).resolves.toMatchObject({ width: 7 });
   });
 
-  it('runs the real worker entry from source, with the server’s loader', async () => {
-    pool = new ShotPool({ url: shotsWorkerUrl(), execArgv: ['--import', 'tsx'], timeoutMs: 20_000 });
-    const png = new PNG({ width: 40, height: 30 });
-    png.data.fill(200);
-    await expect(pool.runner.check(PNG.sync.write(png), 'image/png')).resolves.toEqual({
-      width: 40,
-      height: 30,
-    });
-    await expect(pool.runner.check(Buffer.from('not a picture'), 'image/png')).rejects.toMatchObject({
-      kind: 'refused',
-    });
-  }, 30_000);
-
   it('blames itself, not the picture, when its worker can’t start', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'council-shots-'));
     const broken = join(dir, 'broken.mjs');
@@ -86,7 +69,7 @@ describe('the council’s picture worker, one job at a time', () => {
     const silent = join(dir, 'silent.mjs');
     writeFileSync(silent, 'setInterval(() => {}, 1000);\n');
     const told: string[] = [];
-    pool = new ShotPool({ url: pathToFileURL(silent), timeoutMs: 300, log: (why) => told.push(why) });
+    pool = new ShotPool({ url: pathToFileURL(silent), timeoutMs: 100, log: (why) => told.push(why) });
     await expect(pool.runner.check(Buffer.from([1]), 'image/png')).rejects.toMatchObject({ kind: 'failed' });
     expect(told).toEqual(expect.arrayContaining([expect.stringContaining('did not start')]));
   });

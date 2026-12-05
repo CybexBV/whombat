@@ -352,7 +352,7 @@ describe('uploads and downloads', () => {
     });
   });
 
-  it('refuses an older app’s House setup file, and the session goes on', async () => {
+  it('refuses an older app’s House setup file and a download from a burrow that isn’t there; the session goes on', async () => {
     const c = await m.client(mara);
     const s = await c.open({
       kind: 'upload',
@@ -377,17 +377,13 @@ describe('uploads and downloads', () => {
         },
       }),
     ).toMatchObject({ t: 'result' });
-    c.close();
-    await c.closed;
-  });
-
-  it('refuses a download from a burrow that isn’t there', async () => {
-    const c = await m.client(mara);
-    const s = await c.open({
+    const elsewhere = await c.open({
       kind: 'download',
       resource: { type: 'attachment', burrow: 'no-burrow', attachmentId, variant: 'original' },
     });
-    expect(s.answer).toMatchObject({ t: 'error', code: 'stream_refused' });
+    expect(elsewhere.answer).toMatchObject({ t: 'error', code: 'stream_refused' });
+    c.close();
+    await c.closed;
   });
 });
 
@@ -412,10 +408,11 @@ describe('pipelined uploads', () => {
     return maxInFlight;
   }
 
-  it('accepts chunks announced before the previous is acknowledged (20 MiB, 64 KiB chunks)', {
-    timeout: 120_000,
+  // 4 MiB is sixteen times the stream's first credit: enough for the window to refill many times over.
+  it('accepts chunks announced before the previous is acknowledged (4 MiB, 64 KiB chunks)', {
+    timeout: 60_000,
   }, async () => {
-    const file = new Uint8Array(randomBytes(20 * 1024 * 1024));
+    const file = new Uint8Array(randomBytes(4 * 1024 * 1024));
     const c = await m.client(mara);
     const id = await reserve(c, 'big.bin', file.length);
     const target = { type: 'attachment' as const, burrow: 'burrow-hq', attachmentId: id };
@@ -625,21 +622,22 @@ describe('collaboration', () => {
     c.write(s.stream, LengthFramer.encode(encoding.toUint8Array(step1)));
     // The appliance answers with its document state (sync step 2) and its own step 1.
     const framer = new LengthFramer();
-    const deadline = Date.now() + 10_000;
     let synced = false;
-    while (!synced && Date.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-      const bytes = Buffer.concat(c.streamData.get(s.stream) ?? []);
-      c.streamData.set(s.stream, []);
-      for (const message of framer.push(new Uint8Array(bytes))) {
-        const decoder = decoding.createDecoder(message);
-        if (decoding.readVarUint(decoder) !== 0) continue;
-        const reply = encoding.createEncoder();
-        const kind = syncProtocol.readSyncMessage(decoder, reply, doc, 'server');
-        if (kind === syncProtocol.messageYjsSyncStep2) synced = true;
-      }
-    }
-    expect(synced).toBe(true);
+    await vi.waitFor(
+      () => {
+        const bytes = Buffer.concat(c.streamData.get(s.stream) ?? []);
+        c.streamData.set(s.stream, []);
+        for (const message of framer.push(new Uint8Array(bytes))) {
+          const decoder = decoding.createDecoder(message);
+          if (decoding.readVarUint(decoder) !== 0) continue;
+          const reply = encoding.createEncoder();
+          const kind = syncProtocol.readSyncMessage(decoder, reply, doc, 'server');
+          if (kind === syncProtocol.messageYjsSyncStep2) synced = true;
+        }
+        expect(synced).toBe(true);
+      },
+      { timeout: 10_000, interval: 10 },
+    );
     expect(doc.share.size + doc.store.clients.size).toBeGreaterThan(0);
     const [still] = await m.t.services.db.select().from(canvases).where(eq(canvases.id, canvas.id));
     expect(still).toBeTruthy();

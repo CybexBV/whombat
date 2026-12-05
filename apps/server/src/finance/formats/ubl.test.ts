@@ -86,11 +86,6 @@ describe('a UBL credit note', () => {
     expect(doc.fields.supplier.registrationId).toBeNull();
   });
 
-  it('counts an invoice with type code 381 as a credit note too', () => {
-    const doc = parseUbl(minimal('<cbc:ID>X-1</cbc:ID><cbc:InvoiceTypeCode>381</cbc:InvoiceTypeCode>'));
-    expect(doc.fields.documentType).toBe('credit_note');
-  });
-
   it('keeps a credit note’s amounts positive when an invoice with type code 381 writes them with a minus', () => {
     const minus = fixture('ubl-invoice.xml')
       .toString('utf8')

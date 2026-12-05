@@ -4,14 +4,12 @@ import { resourceKey, thingImageResource } from '../session/resources';
 import {
   guessedOn,
   guessedStep,
-  STEPPER_SEND_MS,
   settleGuesses,
   stepperCan,
   stepperClamp,
   stepperNext,
   stepperWords,
   switchValue,
-  THING_IMAGE_RATIO,
   THING_PAGE_REFRESH_MIN_S,
   thingActionBody,
   thingButtonKey,
@@ -122,7 +120,6 @@ describe('controls (AP-4532…AP-4534)', () => {
     expect(stepperCan(stepper, 30, 1)).toBe(false);
     expect(stepperCan(stepper, 30, -1)).toBe(true);
     expect(stepperCan(stepper, 7, -1)).toBe(false);
-    expect(STEPPER_SEND_MS).toBeGreaterThan(0);
   });
 
   it('say their figure with the step’s decimals and the unit', () => {
@@ -160,10 +157,6 @@ describe('live pages (AP-4535)', () => {
 });
 
 describe('galleries and pictures (AP-4536, AP-4537)', () => {
-  it('keep each shape’s box', () => {
-    expect(THING_IMAGE_RATIO).toEqual({ poster: '2 / 3', wide: '16 / 9', square: '1 / 1' });
-  });
-
   it('lead to the app’s page first, else the service’s', () => {
     expect(thingItemLink({ href: '/things/x', url: 'https://plex.example/web' })).toEqual({
       kind: 'href',
@@ -206,6 +199,5 @@ describe('galleries and pictures (AP-4536, AP-4537)', () => {
     expect(key.length).toBeLessThanOrEqual(44);
     expect(key).not.toBe(resourceKey({ ...r, ref: `${ref}c` }));
     expect(key).not.toBe(resourceKey({ ...r, thing: 'connection:con_other' }));
-    expect(key).toBe(resourceKey(thingImageResource('mara', 'connection:con_plex', ref)));
   });
 });

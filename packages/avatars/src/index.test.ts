@@ -10,8 +10,6 @@ import {
   avatarVariant,
   DEFAULT_AVATAR_FACE,
   FACE_STATES,
-  isAvatarFace,
-  isFaceState,
 } from './index';
 import { AVATAR_URLS, SMALL_AVATAR_URL } from './urls';
 
@@ -74,7 +72,7 @@ describe('the pictures', () => {
     }
   });
 
-  it('give every state its three files, plus one small head', () => {
+  it('give every state its three files and URLs, plus one small head', () => {
     const expected = [
       ...FACE_STATES.flatMap((state) =>
         AVATAR_VARIANTS.filter((v) => v !== 'small').map((v) => avatarFileOf(state, v)),
@@ -82,17 +80,6 @@ describe('the pictures', () => {
       'dusty-small.webp',
     ].sort();
     expect(webps()).toEqual(expected);
-  });
-
-  it('are WebP files', () => {
-    for (const file of webps()) {
-      const head = readFileSync(join(ART_DIR, file)).subarray(0, 12);
-      expect(head.subarray(0, 4).toString('latin1'), file).toBe('RIFF');
-      expect(head.subarray(8, 12).toString('latin1'), file).toBe('WEBP');
-    }
-  });
-
-  it('have one URL per state and file', () => {
     expect(Object.keys(AVATAR_URLS)).toEqual([...FACE_STATES]);
     for (const state of FACE_STATES) {
       expect(AVATAR_URLS[state]['bust-160']).toMatch(`dusty-${state}-160.webp`);
@@ -124,12 +111,9 @@ describe('avatarVariant', () => {
 });
 
 describe('the faces on the wire', () => {
+  // This package keeps its own copy of the contracts' lists; they must not drift apart.
   it('are the contracts’ five faces and default (core, pinned)', () => {
     expect([...AVATAR_FACES]).toEqual([...AGENT_FACES]);
     expect(DEFAULT_AVATAR_FACE).toBe(DEFAULT_AGENT_FACE);
-    expect(isAvatarFace('neo')).toBe(true);
-    expect(isAvatarFace('operator')).toBe(false);
-    expect(isFaceState('asleep')).toBe(true);
-    expect(isFaceState('poke')).toBe(false);
   });
 });

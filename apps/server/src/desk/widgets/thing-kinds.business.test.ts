@@ -135,23 +135,18 @@ describe('GitHub Actions', () => {
     expect(got.private).toBe(false);
   });
 
-  it('leads its figures with the runs today', async () => {
-    const got = await viewsOn(actionsPage(), [{ id: 'w_fig', type: 'figures', opts: {} }]);
-    const view = as(got.get('w_fig'), 'figures');
-    expect(view.items[0]).toMatchObject({ label: 'Runs today', value: '7' });
-  });
-
-  it('draws Running now and the runners with their own big lines', async () => {
+  it('draws Running now and the runners with their own big lines, and leads its figures with the runs today', async () => {
     const page = actionsPage();
     const running = as(await panelOn(page, 'running'), 'list');
     expect(running.head).toBe('1 running · 1 waiting');
-    expect(running.rows[0]).toMatchObject({ title: 'Main checks', progress: 50 });
     const runners = as(await panelOn(page, 'runners'), 'list');
     expect(runners.head).toBe('1 of 2 online · 1 busy');
     expect(runners.rows.map((r) => [r.title, r.meta, r.tone])).toEqual([
       ['ci-pr', 'Offline', 'bad'],
       ['ci-main', 'Busy', 'ok'],
     ]);
+    const got = await viewsOn(page, [{ id: 'w_fig', type: 'figures', opts: {} }]);
+    expect(as(got.get('w_fig'), 'figures').items[0]).toMatchObject({ label: 'Runs today', value: '7' });
   });
 });
 
@@ -335,7 +330,7 @@ describe('GitLab and Forgejo', () => {
     ]);
   });
 
-  it('draws the failing branch before the review, and the review alone', async () => {
+  it('draws the failing branch before the review, the review alone, and leads its figures with them', async () => {
     const page = forgejoPage();
     const waiting = as(await panelOn(page, 'waiting'), 'list');
     expect(waiting.head).toBe('1 failing · 1 to review');
@@ -346,10 +341,8 @@ describe('GitLab and Forgejo', () => {
     const reviews = as(await panelOn(page, 'reviews'), 'list');
     expect(reviews.head).toBe('1 to review');
     expect(reviews.rows.map((r) => r.title)).toEqual(['New header for the home page']);
-  });
-
-  it('leads its figures with the reviews and the default branches', async () => {
-    const got = await viewsOn(forgejoPage(), [{ id: 'w_fig', type: 'figures', opts: {} }]);
+    // Its figures lead with the reviews and the default branches.
+    const got = await viewsOn(page, [{ id: 'w_fig', type: 'figures', opts: {} }]);
     expect(as(got.get('w_fig'), 'figures').items.map((k) => [k.label, k.value])).toEqual([
       ['Your reviews', '1'],
       ['Default branches', '2'],

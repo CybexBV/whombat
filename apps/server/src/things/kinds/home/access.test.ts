@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import type { CatalogConnectionRow } from '../../../connections/types';
 import { slotProblems } from '../slots';
 import {
-  ACCESS_CHECKS,
   type AccessCtx,
   type AccessSnapshot,
   type AccessWeek,
@@ -84,7 +83,7 @@ const ctx = (over: Partial<AccessCtx> = {}): AccessCtx => ({
 });
 
 describe('UniFi Access', () => {
-  it('reads doors with their rules, devices and today’s openings', () => {
+  it('reads doors with their rules, devices and today’s openings, and who opened one', () => {
     const s = snapshot();
     expect(s.doors.map((d) => [d.name, d.locked, d.open, d.rule?.type])).toEqual([
       ['A2 Door', false, true, 'keep_unlock'],
@@ -96,6 +95,9 @@ describe('UniFi Access', () => {
       ['Main Door', 'Anna de Vries', 'PIN', true],
       ['Door 3855', null, 'card', false],
     ]);
+    // Who opened a door, and a refused one marked.
+    expect(openingItems(s)[0]?.detail).toBe('Anna de Vries · PIN');
+    expect(openingItems(s)[1]).toMatchObject({ tone: 'warn', detail: 'Refused · card' });
   });
 
   it('refuses an answer that isn’t SUCCESS, even with status 200', () => {
@@ -162,11 +164,6 @@ describe('UniFi Access', () => {
     expect(doorButton(main as never, b).confirm).toBeDefined();
   });
 
-  it('names who opened a door', () => {
-    expect(openingItems(snapshot())[0]?.detail).toBe('Anna de Vries · PIN');
-    expect(openingItems(snapshot())[1]).toMatchObject({ tone: 'warn', detail: 'Refused · card' });
-  });
-
   it('says what each line is, which door or reader, and how Ignore ends (QN-01…QN-04)', () => {
     const known = {
       code: 'SUCCESS',
@@ -220,11 +217,6 @@ describe('UniFi Access', () => {
       'access.reader_offline',
       'access.door_unlocked',
     ]);
-    expect(ACCESS_CHECKS.map((c) => c.check)).toEqual([
-      'access.door_open',
-      'access.reader_offline',
-      'access.door_unlocked',
-    ]);
   });
 
   it('builds its Summary in slots: the doors with their buttons, In Access, the week, who came in', () => {
@@ -269,7 +261,7 @@ describe('UniFi Access', () => {
       ['Anna de Vries', '1 time', 'Main Door · PIN'],
     ]);
     expect(view.panels[4]).toMatchObject({ kind: 'list', place: 'main', title: 'Today' });
-    expect(view.verdict).toBe('UniFi Access is fine: 1 of 3 doors are unlocked.');
+    expect(view.verdict).toMatch(/1 of 3 doors/);
     expect(accessUrl(ROW)).toBe('https://192.168.1.1/access/');
   });
 

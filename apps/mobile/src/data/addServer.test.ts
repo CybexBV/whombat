@@ -73,12 +73,8 @@ describe('Add a server on the phone', () => {
   });
 
   it('says Whombat carries on when the person leaves a job that runs', () => {
-    expect(carriesOnText('pve-03')).toBe(
-      'Whombat carries on. pve-03 shows up under Servers when it’s ready.',
-    );
-    expect(carriesOnText(null)).toBe(
-      'Whombat carries on adding it. It shows up under Servers when it’s ready.',
-    );
+    expect(carriesOnText('pve-03')).toContain('pve-03');
+    expect(carriesOnText(null)).not.toContain('null');
   });
 
   it('shows a waiting server with what it said, and its level when it has one', () => {
@@ -134,7 +130,7 @@ describe('the assistant’s card opens the phone’s screen (AP-1704)', () => {
     );
   });
 
-  it('leaves every other link to the web', () => {
+  it('opens the connect card and the welcome’s links here, and leaves every other link to the web', () => {
     expect(guideAppUrl('/things/servers')).toBeNull();
     // The connect card (connect-in-chat.md): Connect {Name} on the phone, the address and the level along.
     expect(
@@ -153,9 +149,7 @@ describe('the assistant’s card opens the phone’s screen (AP-1704)', () => {
     );
     expect(guideAppUrl('/settings?tab=ai')).toBeNull();
     expect(guideAppUrl('https://example.com/things/servers?add=1')).toBeNull();
-  });
-
-  it('opens the welcome’s other email and See all here (Whombat first-day.md)', () => {
+    // The welcome's other email and See all (Whombat first-day.md) open here.
     expect(guideAppUrl('/settings?tab=connections&connection=imap')).toBe(
       'whombat://settings/connections/account/imap',
     );

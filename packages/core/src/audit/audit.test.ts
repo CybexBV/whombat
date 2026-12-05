@@ -11,11 +11,9 @@ import {
   secretKeyOf,
   TZ,
 } from '../__fixtures__/world.js';
-import { AuditEvent, EVENT_TYPES, EventEnvelope, GENESIS_HASH, SignedEvent } from '../domain/audit.js';
+import { AuditEvent, EventEnvelope, GENESIS_HASH, SignedEvent } from '../domain/audit.js';
 import { decide } from '../keys/engine.js';
 import {
-  AUDIT_KIND_FILTER_LABELS,
-  AUDIT_KIND_FILTERS,
   appendEvent,
   askEventFields,
   auditCsv,
@@ -555,11 +553,6 @@ describe('audit log read side', () => {
     expect(filterAuditEvents(log, { actor: 'everyone', kind: 'vault', whoId: null }, isAgent)).toEqual([
       used,
     ]);
-    expect(AUDIT_KIND_FILTER_LABELS.vault).toBe('Vault');
-    expect(AUDIT_KIND_FILTERS.indexOf('vault')).toBe(AUDIT_KIND_FILTERS.indexOf('keys') + 1);
-    expect(EVENT_TYPES['vault.used']).toBe('Vault');
-    expect(EVENT_TYPES['vault.refused']).toBe('Blocked');
-    expect(EVENT_TYPES['browser.used']).toBe('System');
     // Without the detail: neutral text, no VAULT field, no detail in the CSV.
     expect(auditFields(used, dctx).map((f) => f.label)).toEqual(['SIGNED BY', 'ON BEHALF OF', 'EVENT']);
     expect(auditPill(used, dctx)).toBeNull();
@@ -576,13 +569,6 @@ describe('audit log read side', () => {
     const csv = auditCsv([owners, used], dctx).trimEnd().split('\r\n');
     expect(csv[1]?.endsWith(',Used “Home Assistant” · HassTurnOn · done')).toBe(true);
     expect(csv[2]?.endsWith(',')).toBe(true);
-  });
-});
-
-describe('Finance’s events', () => {
-  it('knows leaving out a setup fact and setting aside documents from before the books', () => {
-    expect(EVENT_TYPES['finance.setup_dismissed']).toBe('System');
-    expect(EVENT_TYPES['finance.before_start_set_aside']).toBe('System');
   });
 });
 

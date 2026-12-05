@@ -34,17 +34,6 @@ describe('the dashboard fixtures (AP-2020)', () => {
     }
   });
 
-  it('draw the nightly backup as the day’s peak, the same at every range', () => {
-    const s = fx['pve-02'].series('24h', ['cpu_pct']);
-    const at = s.summary?.cpu_pct?.maxAt ?? '';
-    // 01:10 UTC is 03:10 in Amsterdam; the 15-minute bucket ending 01:30 holds the backup's height.
-    expect(new Date(at).getUTCHours()).toBe(1);
-    expect(s.summary?.cpu_pct?.max).toBeGreaterThan(40);
-    expect(fx['pve-02'].series('24h', ['cpu_pct'])).toEqual(s);
-    const week = fx['pve-02'].series('7d', ['cpu_pct']);
-    expect(week.summary?.cpu_pct?.avg).toBeGreaterThan(5);
-  });
-
   it('answer the hosts routes for their servers and leave the rest to the main world', () => {
     const page = dashboardFixtureAnswer(fx, get('/servers/blackbox'));
     expect(page?.status).toBe(200);

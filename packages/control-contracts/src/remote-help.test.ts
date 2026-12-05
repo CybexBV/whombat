@@ -4,8 +4,7 @@
  * The terms' new version is in `control.test.ts`.
  */
 import { describe, expect, it } from 'vitest';
-import { CONTROL_REASONS } from './common.js';
-import { DEVICE_API_PATH, DEVICE_OPS, TicketResponse } from './device/ops.js';
+import { DEVICE_OPS } from './device/ops.js';
 import { SupportReport } from './device/status.js';
 import { controlApi } from './index.js';
 import {
@@ -50,8 +49,6 @@ describe('the support route’s ticket (CT-945)', () => {
     const op = DEVICE_OPS['support.ticket'];
     expect(op.body.safeParse({}).success).toBe(true);
     expect(op.body.safeParse({ class: 'bulk' }).success).toBe(false);
-    expect(op.response).toBe(TicketResponse);
-    expect(DEVICE_API_PATH('support.ticket')).toBe('/device/support.ticket');
   });
 });
 
@@ -68,9 +65,6 @@ describe('the operator’s remote help (CT-946, CT-947)', () => {
       path: '/operator/devices/:device/support/ticket',
       auth: 'operator',
     });
-    expect(controlApi.operator.supportTicket.response).toBe(TicketResponse);
-    for (const code of ['device_not_found', 'remote_help_off', 'support_unavailable'])
-      expect(CONTROL_REASONS, code).toHaveProperty(code);
   });
 
   it('certifies an Ed25519 key for a name the owner reads', () => {

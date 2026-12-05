@@ -782,18 +782,19 @@ describe('the job’s result in the thread', () => {
 });
 
 describe('a thread at work is read the moment it ends', () => {
-  it('holds a wait open at T3 Code, and wakes the agent without waiting for the next pass', async () => {
+  it('holds a wait open at T3 Code and wakes the agent without waiting for the next pass, unless it answers at once', async () => {
     const before = (await wakes()).length;
     const threadId = await launch('Rename the helper');
     t3.knobs.holdsWaits = true;
-    const watcher = new T3Watcher(t.services, { holdMs: 1500 }).holdWaits();
+    // Short holds: releasing the watcher waits for the holds of the other threads still at work to time out.
+    const watcher = new T3Watcher(t.services, { holdMs: 600 }).holdWaits();
     try {
       // The pass reads it at work, then a wait for its end stays open at T3 Code.
       await watcher.pass();
       expect(await wakes()).toHaveLength(before);
       const holds = () =>
         t3.calls.filter(
-          (c) => c.name === 't3_thread_wait' && c.args.threadId === threadId && c.args.timeoutMs === 1500,
+          (c) => c.name === 't3_thread_wait' && c.args.threadId === threadId && c.args.timeoutMs === 600,
         );
       await vi.waitFor(() => expect(holds()).toHaveLength(1));
       expect(holds()[0]?.args.untilDelegatedWorkSettled).toBe(true);
@@ -806,19 +807,17 @@ describe('a thread at work is read the moment it ends', () => {
       await watcher.releaseWaits();
     }
     for (const w of await wakes()) if (w.state === 'queued') await done(w.id);
-  });
 
-  it('leaves a thread to the passes when T3 Code answers the wait at once', async () => {
-    const threadId = await launch('Tidy the imports');
-    const watcher = new T3Watcher(t.services, { holdMs: 1500 }).holdWaits();
-    await watcher.pass();
-    // The stand-in answers at once, as a T3 Code that can't hold the call: asked once, not in a loop.
-    await watcher.releaseWaits();
+    // A T3 Code that can't hold the call answers the wait at once: asked once, not in a loop, and left to the passes.
+    const quick = await launch('Tidy the imports');
+    const once = new T3Watcher(t.services, { holdMs: 1500 }).holdWaits();
+    await once.pass();
+    await once.releaseWaits();
     const asked = t3.calls.filter(
-      (c) => c.name === 't3_thread_wait' && c.args.threadId === threadId && c.args.timeoutMs === 1500,
+      (c) => c.name === 't3_thread_wait' && c.args.threadId === quick && c.args.timeoutMs === 1500,
     );
     expect(asked).toHaveLength(1);
-    t3.finish(threadId, 'Done.');
+    t3.finish(quick, 'Done.');
     await pass();
     for (const w of await wakes()) if (w.state === 'queued') await done(w.id);
   });

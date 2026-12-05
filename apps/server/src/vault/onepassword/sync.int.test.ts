@@ -667,17 +667,6 @@ describe('when things go wrong', () => {
     connectionId = await connect('put');
   });
 
-  it('a create whose answer was lost is found by its marker, not made twice', async () => {
-    const shop = await addLogin('Shop', 'mara', 'shop-pass-1');
-    fake.loseCreates = 1;
-    await sync();
-    expect((await linkOf(shop))?.state).toBe('creating');
-    expect((await secretOf(shop)).source?.state).toBe('pending');
-    await sync();
-    expect((await linkOf(shop))?.state).toBe('synced');
-    expect(fake.items(vaultId).filter((i) => i.title === 'Shop')).toHaveLength(1);
-  });
-
   it('1Password’s limit makes the passes wait, kept with the state', async () => {
     fake.failNext.set('overview', ['limit']);
     await sync();
@@ -1048,6 +1037,7 @@ describe('restoring while work waits', () => {
     fake.loseCreates = 1;
     await sync();
     expect((await linkOf(later))?.state).toBe('creating');
+    expect((await secretOf(later)).source?.state).toBe('pending');
     await w.call(api.vault.remove, { entryId: shop });
     expect((await links(connectionId)).some((l) => l.entryId === null && l.itemId === shopItem)).toBe(true);
     await forgetOnePasswordBases(t.services);

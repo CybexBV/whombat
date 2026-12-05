@@ -49,6 +49,7 @@ import { downloadBackup, uploadBackup } from '../test/backups';
 import { upload } from '../test/files';
 import { useTestServer } from '../test/harness';
 import { addPersonalAgent } from '../test/personal';
+import { waitFor } from '../test/runner';
 import { sessionFor } from '../test/tokens';
 import { backupsFor } from './service';
 
@@ -124,14 +125,8 @@ async function call(s: Server, method: 'GET' | 'POST' | 'PUT', path: string, coo
 }
 
 /** The Servers connection of a Whombat's home burrow, made by the server as at its start. */
-async function serversConnection(s: Server): Promise<string> {
-  for (let i = 0; ; i++) {
-    const id = await ensureServersConnection(s.services).catch(() => null);
-    if (id) return id;
-    if (i > 100) throw new Error('no Servers connection');
-    await new Promise((r) => setTimeout(r, 20));
-  }
-}
+const serversConnection = (s: Server): Promise<string> =>
+  waitFor(() => ensureServersConnection(s.services).catch(() => null), 10_000, 'the Servers connection');
 
 type Target = typeof target;
 
@@ -543,8 +538,9 @@ describe('restoring it, keeping what is here', () => {
     expect(setpoint?.limits).toEqual({ args: { '/value': { min: 16, max: 24 } } });
   });
 
-  it('brings Chat back as it was: the thread, the task chat and the Feedback room', async () => {
+  it('brings Chat back as it was: the thread, the task chat and the Feedback room, with the agent here as it is', async () => {
     const mine = await assistantOnB();
+    expect(mine.name).toBe('Dusty');
     const chats = await b.services.db
       .select()
       .from(conversations)
@@ -607,11 +603,6 @@ describe('restoring it, keeping what is here', () => {
       .from(connections)
       .where(eq(connections.email, 'mara@gmail.example'));
     expect(google?.status).toBe('needs_reauth');
-  });
-
-  it('keeps the agent here as it is', async () => {
-    const mine = await assistantOnB();
-    expect(mine.name).toBe('Dusty');
   });
 
   it('finds the schedule its thread once the messages are back', async () => {

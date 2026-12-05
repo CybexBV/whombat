@@ -4,7 +4,6 @@ import {
   CANNED_REPLY,
   calendarReply,
   chooseScript,
-  DECLINED_REPLY,
   inboxReply,
   NOT_CONNECTED_REPLY,
   readTurn,
@@ -58,25 +57,6 @@ describe('what the scripted Hermes reads in a turn', () => {
     });
     expect(facts.now?.toISOString()).toBe('2026-09-23T21:30:00.000Z');
     expect(chooseScript(facts)).toEqual({ kind: 'canned', text: CANNED_REPLY });
-  });
-
-  it('a message of several lines, and a request not shown above', () => {
-    const multi = prompt(
-      'Conversation: #billing-v2 (conversationId cnv_billing-v2)',
-      '[23:29] Mara: Send an email to priya@example.com about lunch saying:',
-      'see you at noon (2 replies in thread) (id msg_9)',
-      'Mara is asking you in the message above (id msg_9).',
-    );
-    expect(readTurn(multi).request?.text).toBe(
-      'Send an email to priya@example.com about lunch saying:\nsee you at noon',
-    );
-    expect(
-      readTurn(prompt('Conversation: x (conversationId cnv_x)', 'Tom is asking you: what’s new?')).request,
-    ).toEqual({ author: 'Tom', text: 'what’s new?' });
-    // Several messages wait: no single request, the canned reply.
-    const several = readTurn(prompt('2 new messages for you since you were asked: answer them together.'));
-    expect(several.request).toBeNull();
-    expect(chooseScript(several).kind).toBe('canned');
   });
 
   it('a search question: its query, its results and the answer’s id', () => {
@@ -144,17 +124,6 @@ describe('what the scripted Hermes reads in a turn', () => {
     });
     expect(chooseScript(pushed('Dusty')).kind).toBe('canned');
   });
-
-  it('a no and a Feedback assessment', () => {
-    expect(chooseScript(readTurn(prompt('A person declined your request: don’t do it.')))).toEqual({
-      kind: 'canned',
-      text: DECLINED_REPLY,
-    });
-    const assessment = readTurn(
-      'Assess the report, then call submit_assessment once.\n[10:00] Visitor: my email is broken (id msg_r)\nVisitor is asking you in the message above (id msg_r).',
-    );
-    expect(chooseScript(assessment)).toEqual({ kind: 'canned', text: CANNED_REPLY });
-  });
 });
 
 describe('the scripted personal assistant (connectors-google-tools.md GT-12)', () => {
@@ -183,14 +152,13 @@ describe('the scripted personal assistant (connectors-google-tools.md GT-12)', (
         body: { error: { code: 'not_allowed', message: 'Mara hasn’t connected Gmail.' } },
       }),
     ).toBe('Mara hasn’t connected Gmail.');
-    expect(
-      inboxReply({
-        ok: true,
-        body: { status: 'ok', messages: [mail('Invoice 1042', 'Priya Shah <p@x.com>', true)] },
-      }),
-    ).toBe(
-      'You have 1 email from today, 1 unread:\n\n- “Invoice 1042” from Priya Shah\n\nWant me to draft a reply to any of these?',
-    );
+    const inbox = inboxReply({
+      ok: true,
+      body: { status: 'ok', messages: [mail('Invoice 1042', 'Priya Shah <p@x.com>', true)] },
+    });
+    for (const fact of ['1 email', '1 unread', '“Invoice 1042” from Priya Shah'])
+      expect(inbox).toContain(fact);
+    expect(inbox).not.toContain('p@x.com');
     expect(calendarReply({ ok: false, body: { error: { code: 'not_allowed' } } }, 'Europe/Amsterdam')).toBe(
       NOT_CONNECTED_REPLY,
     );

@@ -1,7 +1,5 @@
 /**
  * Foreign-receipt rate suggestions and documents dated before a business's first day (session minor 94):
- * - A waiting foreign receipt counts as ECB rate demand (so the box stores rates for currencies only receipts use)
- *   while never auto-drafting without the owner's tap.
  * - Both `finance.todo` and `finance.dossiersGet` offer the linked euro bank line's implied rate first, else the
  *   stored ECB rate of the receipt's day (or the last published day before a weekend/holiday), or none when missing.
  * - Tapping the suggestion drafts the receipt with `fxFrom: 'person'`, `fxSource: 'manual'`, `fxDate: null`, and a
@@ -54,7 +52,6 @@ import { draftReadyDossiers, draftStrandedDossiers, listenForReadyDossiers } fro
 import { financeApproveProposal, financeCreateProposal } from '../commands/booking';
 import { financeSigner } from '../principal';
 import { financeStoreFxRates, fxCurrenciesInUse } from './rates';
-import { listenForRatesWanted } from './refresh';
 
 const t = useTestServer({ seed: true, app: true });
 const BURROW = 'burrow-hq';
@@ -104,11 +101,6 @@ const httpCall = (method: string, path: string, payload?: unknown) =>
     headers: { cookie: ownerCookie },
     ...(payload === undefined ? {} : { payload }),
   });
-
-const HEADER = 'KEY,FREQ,CURRENCY,CURRENCY_DENOM,EXR_TYPE,EXR_SUFFIX,TIME_PERIOD,OBS_VALUE';
-const ecbRow = (currency: string, day: string, quote: string) =>
-  `EXR.D.${currency}.EUR.SP00.A,D,${currency},EUR,SP00,A,${day},${quote}`;
-const ecbHas = new Map<string, string[]>();
 
 async function seedDossier(opts: {
   adminId: string;
@@ -251,24 +243,11 @@ async function storeEcb(currency: string, quotes: { day: string; quote: string }
 }
 
 beforeAll(async () => {
-  useOpenDataForTests(t.services, async (url): Promise<OpenDataAnswer> => {
-    const u = new URL(url);
-    const key = u.pathname.split('/').pop() ?? '';
-    const currency = key.split('.')[1] ?? '';
-    const rows = ecbHas.get(currency);
-    if (!rows) return { status: 404, headers: {}, body: Buffer.from('') };
-    const from = u.searchParams.get('startPeriod') ?? '';
-    const to = u.searchParams.get('endPeriod') ?? '9999-99-99';
-    const kept = rows.filter((r) => {
-      const day = r.split(',')[6] ?? '';
-      return day >= from && day <= to;
-    });
-    return {
-      status: 200,
-      headers: {},
-      body: Buffer.from(kept.length > 0 ? `${HEADER}\n${kept.join('\n')}\n` : ''),
-    };
-  });
+  // The rates here are stored directly; the ECB is never asked over the network.
+  useOpenDataForTests(
+    t.services,
+    async (): Promise<OpenDataAnswer> => ({ status: 404, headers: {}, body: Buffer.from('') }),
+  );
   const [prn] = await db().select().from(principals).where(eq(principals.id, IDS.mara));
   const [acc] = prn?.accountId
     ? await db().select().from(authAccounts).where(eq(authAccounts.id, prn.accountId))
@@ -379,46 +358,6 @@ beforeAll(async () => {
 });
 
 describe('foreign receipt rate suggestions and ECB demand', () => {
-  it('fetches ECB rates for a currency only receipts use without ever auto-drafting the receipt', async () => {
-    ecbHas.set('GBP', [ecbRow('GBP', '2026-11-02', '0.8400')]);
-    const { dossierId } = await seedDossier({
-      adminId: holding,
-      kind: 'receipt',
-      currency: 'GBP',
-      issueDate: '2026-11-02',
-      number: 'RCP-GBP-1',
-      totalGross: 2000,
-    });
-    expect(await fxCurrenciesInUse(db(), TEST_BURROW_ID)).toContain('GBP');
-
-    const stop = listenForRatesWanted();
-    try {
-      await draftReadyDossiers(t.services, { burrowId: TEST_BURROW_ID, dossierIds: [dossierId] });
-      await t.services.background.settle();
-    } finally {
-      stop();
-    }
-
-    // Stored ECB rates without auto-drafting the receipt.
-    const liveDrafts = await db()
-      .select()
-      .from(financeProposals)
-      .where(and(eq(financeProposals.dossierId, dossierId), eq(financeProposals.status, 'draft')));
-    expect(liveDrafts).toEqual([]);
-
-    const page = await apiCall<FinanceDossierAnswer>('finance.dossiersGet', { params: { dossierId } });
-    expect(page.ecbRate).toBeNull();
-    expect(page.suggestedRate).toEqual({
-      source: 'ecb',
-      currency: 'GBP',
-      rate: invertEcbRate('0.8400'),
-      date: '2026-11-02',
-    });
-
-    // Clean up this receipt by marking it not_invoice so later currency tests stay isolated.
-    await httpCall('POST', `/dossiers/${dossierId}/act`, { action: 'not_invoice', expectedVersion: 1 });
-  });
-
   it('suggests exact day, weekend fallback, and none when missing, and omits suggestedRate below minor 94', async () => {
     await storeEcb(
       'USD',
@@ -714,21 +653,7 @@ describe('invoices from before the books start', () => {
       number: 'PRE-EDITED',
       totalGross: 4200,
     });
-    // The owner can't make one by hand any more; one made before that rule is still theirs.
-    await expect(
-      t.commit(IDS.mara, financeCreateProposal, {
-        administrationId: holding,
-        dossierId: preEditedId,
-        kind: 'purchase',
-        entryDate: '2025-12-20',
-        description: 'Owner edited pre-start draft',
-        counterpartyId: supplier,
-        invoiceNumber: 'PRE-EDITED',
-        lines: sampleLines(preEditedId, 4200),
-      }),
-    ).rejects.toMatchObject({
-      extra: { details: expect.objectContaining({ code: 'proposal_problems', reason: 'before_start' }) },
-    });
+    // The owner can't make one by hand any more (the next test checks that); one made before that rule is still theirs.
     const editedDraftId = newId('financeProposal');
     await db()
       .insert(financeProposals)

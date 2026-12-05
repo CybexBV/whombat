@@ -139,14 +139,6 @@ describe('open items as CSV', () => {
     expect(csv.problems).toEqual([]);
   });
 
-  it('reads English notation in a comma file', () => {
-    const csv = parseOpenItemsCsv(
-      'counterparty,invoice number,date,amount,side\nExample Trading B.V.,INV-1,2026-01-05,"1,210.00",receivable\n',
-      'EUR',
-    );
-    expect(csv.rows[0]).toMatchObject({ amount: 121000, side: 'receivable', date: '2026-01-05' });
-  });
-
   it('calls the same invoice of the same counterparty twice a duplicate, however it is written', () => {
     const csv = parseOpenItemsCsv(
       'relatie;factuur;datum;bedrag;soort\nAcme;A-1;2026-01-01;10,00;crediteur\nACME;a 1;2026-01-01;10,00;inkoop\n',

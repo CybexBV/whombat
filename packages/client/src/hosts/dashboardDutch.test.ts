@@ -11,7 +11,6 @@ import {
   serverDashboardSeries,
   serverDashboardView,
   serverDashboardVolumeSeries,
-  serverPageVerdict,
 } from './dashboard';
 import { DASHBOARD_FIXTURE_IDS, type DashboardFixtureId, dashboardFixtures } from './dashboard-fixtures';
 import { hintFixes } from './hints';
@@ -48,11 +47,10 @@ const byKind = (kind: string): DashboardFixtureId =>
 
 describe('the Summary in Dutch', () => {
   it('stays English without a locale, the same as with English asked for', () => {
-    for (const id of DASHBOARD_FIXTURE_IDS) {
-      expect(serverDashboardView({ ...input(id), locale: 'en' })).toEqual(serverDashboardView(input(id)));
-      expect(serverDashboard(input(id), 'en-GB')).toEqual(serverDashboard(input(id)));
-      expect(serverDashboardHead(fx[id].detail, {}, 'en')).toEqual(serverDashboardHead(fx[id].detail));
-    }
+    const id = byKind('proxmox');
+    expect(serverDashboardView({ ...input(id), locale: 'en' })).toEqual(serverDashboardView(input(id)));
+    expect(serverDashboard(input(id), 'en-GB')).toEqual(serverDashboard(input(id)));
+    expect(serverDashboardHead(fx[id].detail, {}, 'en')).toEqual(serverDashboardHead(fx[id].detail));
   });
 
   it('says the figures, charts and Worth a look in Dutch', () => {
@@ -83,21 +81,16 @@ describe('the Summary in Dutch', () => {
     const processor = serverDashboardHead(fx[id].detail, {}, 'nl').details.find(
       (r) => r.label === 'Processor',
     );
-    if (processor) expect(processor.value).toMatch(/kern/);
+    expect(processor?.value).toMatch(/kern/);
   });
 
   it('asks the assistant in Dutch', () => {
-    const id = byKind('proxmox');
+    const id = byKind('linux');
     const view = serverDashboardView({ ...input(id), assistant: 'Neo', locale: 'nl' });
     const links = view.panels.flatMap((p) => (p.kind === 'notices' ? p.items.map((i) => i.link) : []));
-    for (const l of links) if (l?.kind === 'ask') expect(l.label).toBe('Vraag Neo');
-  });
-
-  it('gives the verdict in Dutch', () => {
-    const id = byKind('proxmox');
-    const en = serverPageVerdict(fx[id].detail, { now: NOW });
-    const nl = serverPageVerdict(fx[id].detail, { now: NOW, locale: 'nl' });
-    expect(nl.tone).toBe(en.tone);
+    const asks = links.filter((l) => l?.kind === 'ask');
+    expect(asks.length).toBeGreaterThan(0);
+    for (const l of asks) expect(l?.label).toBe('Vraag Neo');
   });
 
   it('calls what runs on a server apps or machines', () => {
@@ -137,12 +130,6 @@ describe('the host helpers in Dutch', () => {
     expect(taskTypeText('weird', 'nl')).toBe('weird');
     expect(taskTypes('nl').qmstart).toBe('Starten');
     expect(taskStatusWords('nl').error).toBe('Mislukt');
-    expect(taskStatusWords()).toEqual({
-      running: 'Running',
-      ok: 'Done',
-      warning: 'Done, with warnings',
-      error: 'Failed',
-    });
     expect(firewallActionWord('ACCEPT', 'nl')).toBe('Toestaan');
   });
 

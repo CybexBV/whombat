@@ -8,26 +8,23 @@ describe('a problem’s place', () => {
     expect(placeAt`statement ${'S-1'} line ${3}`).toBe('statement S-1 line 3');
   });
 
-  it('shortens a long code inside its own label, keeping the words around it', () => {
+  it('shortens the longest name inside its own label, keeping the words around it and a short name whole', () => {
     const code = `1300-${'X'.repeat(85)}`;
     const at = placeAt`account ${code} open items`;
     expect(at).toHaveLength(PLACE_MAX);
     expect(at.startsWith('account 1300-X')).toBe(true);
     expect(at.endsWith('… open items')).toBe(true);
     expect(ImportProblem.safeParse({ code: 'balance_mismatch', at, blocking: false }).success).toBe(true);
+    const longest = placeAt`journal ${'70'} transaction ${'9'.repeat(120)} date`;
+    expect(longest).toHaveLength(PLACE_MAX);
+    expect(longest.startsWith('journal 70 transaction 999')).toBe(true);
+    expect(longest.endsWith('… date')).toBe(true);
   });
 
   it('keeps the line a long reference’s problem is about', () => {
     const ref = 'R'.repeat(80);
     expect(placeAt`statement ${ref} line ${12}`.endsWith('… line 12')).toBe(true);
     expect(placeAt`statement ${ref} line ${12}`).not.toBe(placeAt`statement ${ref} line ${13}`);
-  });
-
-  it('shortens the longest name first and leaves a short one whole', () => {
-    const at = placeAt`journal ${'70'} transaction ${'9'.repeat(120)} date`;
-    expect(at).toHaveLength(PLACE_MAX);
-    expect(at.startsWith('journal 70 transaction 999')).toBe(true);
-    expect(at.endsWith('… date')).toBe(true);
   });
 
   it('never splits a character in two', () => {

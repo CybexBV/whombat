@@ -32,21 +32,19 @@ describe('manifest (IN-03)', () => {
     expect(p).toMatch(/^\/nix\/store\/[0-9a-df-np-sv-z]{32}-whombat-runtime-x$/);
     expect(fakeStorePath('whombat-runtime-x')).toBe(p);
   });
-  it('schema versions are journal positions', () => {
+  it('schema versions are journal positions, numbered on from the chain’s schemaBase', () => {
     const compat = JSON.stringify({
       runtime: { readsFrom: '0001_b', writesFrom: '0002_c' },
       migrations: { '0000_a': {}, '0001_b': {}, '0002_c': {} },
     });
     expect(schemaRange(compat)).toEqual({ reads: 2, writes: 3 });
-  });
-  it('schema versions number on from the chain’s schemaBase', () => {
     // A chain whose baseline stands for an earlier chain's 76 migrations: its baseline is 77, the next 78.
-    const compat = JSON.stringify({
+    const rebased = JSON.stringify({
       schemaBase: 76,
       runtime: { readsFrom: '0000_baseline', writesFrom: '0001_next' },
       migrations: { '0000_baseline': {}, '0001_next': {} },
     });
-    expect(schemaRange(compat)).toEqual({ reads: 77, writes: 78 });
+    expect(schemaRange(rebased)).toEqual({ reads: 77, writes: 78 });
   });
 });
 

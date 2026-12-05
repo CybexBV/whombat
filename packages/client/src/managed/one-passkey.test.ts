@@ -422,6 +422,12 @@ describe('one shared passkey everywhere', () => {
     expect(out.checked).toEqual([w.home.contentPeerId]);
     expect(out.kept).toEqual(['Old Office']);
     expect(w.officeSession.close).toHaveBeenCalledOnce();
+    // A session that is already closed is not connected again.
+    const closed = world();
+    closed.officeSession.state = () => ({ status: 'closed', reason: 'offline' });
+    expect((await setUpOnePasskey(closed.input)).pending).toEqual([{ name: 'Office', reason: 'offline' }]);
+    expect(closed.officeSession.connect).not.toHaveBeenCalled();
+    expect(closed.officeSession.close).toHaveBeenCalledOnce();
   });
 
   it('does not retire any key after a cancelled ceremony', async () => {
@@ -466,15 +472,6 @@ describe('one shared passkey everywhere', () => {
     expect(out.retired).toEqual(['Old Home', 'Old Office']);
     expect(out.pending).toEqual([]);
     expect(onePasskeyWords(out)).not.toContain('backups have been checked');
-  });
-
-  it('does not reconnect a session that is already closed', async () => {
-    const w = world();
-    w.officeSession.state = () => ({ status: 'closed', reason: 'offline' });
-    const out = await setUpOnePasskey(w.input);
-    expect(out.pending).toEqual([{ name: 'Office', reason: 'offline' }]);
-    expect(w.officeSession.connect).not.toHaveBeenCalled();
-    expect(w.officeSession.close).toHaveBeenCalledOnce();
   });
 
   it('preserves a key needed by any recovery envelope, including a retired appliance’s', async () => {

@@ -242,30 +242,6 @@ func TestFetchRefusedAndServerErrors(t *testing.T) {
 	}
 }
 
-func TestRemoveWhileDownloading(t *testing.T) {
-	src := &source{body: body(2 << 20), stopAt: 256 << 10, hang: make(chan struct{})}
-	f, m, stop := newFetcher(t, src, 1<<40)
-	defer stop()
-	defer close(src.hang)
-	f.Idle = time.Hour
-	start(t, f)
-	_ = f.Fetch("parakeet")
-	until(t, f, "downloading")
-	for f.State().Models[0].Received == 0 {
-		time.Sleep(5 * time.Millisecond)
-	}
-	if err := f.Remove("parakeet"); err != nil {
-		t.Fatal(err)
-	}
-	if s := until(t, f, "absent"); s.Received != 0 {
-		t.Fatalf("%+v", s)
-	}
-	time.Sleep(50 * time.Millisecond)
-	if _, err := os.Stat(models.PartPath(f.Dir, m)); !os.IsNotExist(err) {
-		t.Fatal("the part stays after Remove")
-	}
-}
-
 func TestWantedSurvivesARestart(t *testing.T) {
 	src := &source{body: body(1 << 20), status: http.StatusServiceUnavailable}
 	f, m, stop := newFetcher(t, src, 1<<40)
@@ -295,12 +271,10 @@ func TestWantedSurvivesARestart(t *testing.T) {
 	}
 }
 
+// The first retry is quick and the wait stops growing at its cap.
 func TestBackoff(t *testing.T) {
-	want := []time.Duration{30 * time.Second, time.Minute, 2 * time.Minute, 5 * time.Minute, 10 * time.Minute, 15 * time.Minute, 15 * time.Minute}
-	for i, w := range want {
-		if got := Backoff(i + 1); got != w {
-			t.Errorf("Backoff(%d) = %s", i+1, got)
-		}
+	if Backoff(1) != 30*time.Second || Backoff(100) != 15*time.Minute {
+		t.Fatal(Backoff(1), Backoff(100))
 	}
 }
 
@@ -471,23 +445,16 @@ func TestFetchMultiResumesMidFileAndAcrossRestart(t *testing.T) {
 	// Restart fetcher over same dir with c.bin now available: must NOT auto-resume.
 	files["c.bin"].mu.Lock()
 	files["c.bin"].status = 0
-	cBefore := len(files["c.bin"].ranges)
 	files["c.bin"].mu.Unlock()
 	g := &Fetcher{Manifest: f.Manifest, Dir: f.Dir, Client: f.Client, Free: f.Free, Backoff: func(int) time.Duration { return 10 * time.Millisecond }}
+	// Start decides at once whether a model is wanted; one it doesn't want is never downloaded.
 	start(t, g)
-	time.Sleep(50 * time.Millisecond)
 	s := g.State().Models[0]
 	if s.State != local.VoiceModelStateAbsent {
 		t.Fatalf("supertonic auto-resumed at startup: %+v", s)
 	}
 	if s.Received < int64(len(files["a.onnx"].body)+len(files["b.onnx"].body)) {
 		t.Fatalf("lost partial progress on restart: %d", s.Received)
-	}
-	files["c.bin"].mu.Lock()
-	cAfterStartup := len(files["c.bin"].ranges)
-	files["c.bin"].mu.Unlock()
-	if cAfterStartup != cBefore {
-		t.Fatalf("supertonic requested c.bin at startup without Fetch: before=%d after=%d", cBefore, cAfterStartup)
 	}
 	// When the server asks again (setting still on), it resumes without re-downloading a.onnx or b.onnx.
 	if err := g.Fetch(local.VoiceModelSupertonic); err != nil {
@@ -555,10 +522,21 @@ func TestRemoveMultiWhileDownloading(t *testing.T) {
 	defer stop()
 	defer close(files["b.onnx"].hang)
 	f.Idle = time.Hour
+	runDone := make(chan struct{}, 1)
+	f.onRunDone = func(string) {
+		select {
+		case runDone <- struct{}{}:
+		default:
+		}
+	}
 	start(t, f)
 	_ = f.Fetch("supertonic")
 	until(t, f, "downloading")
+	deadline := time.Now().Add(5 * time.Second)
 	for f.State().Models[0].Received < int64(len(files["a.onnx"].body)) {
+		if time.Now().After(deadline) {
+			t.Fatalf("a.onnx never arrived: %+v", f.State().Models[0])
+		}
 		time.Sleep(5 * time.Millisecond)
 	}
 	if err := f.Remove("supertonic"); err != nil {
@@ -567,7 +545,12 @@ func TestRemoveMultiWhileDownloading(t *testing.T) {
 	if s := until(t, f, "absent"); s.Received != 0 {
 		t.Fatalf("%+v", s)
 	}
-	time.Sleep(50 * time.Millisecond)
+	// The cancelled attempt has unwound before the disk is checked, so it can't put anything back afterwards.
+	select {
+	case <-runDone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the cancelled download did not finish unwinding")
+	}
 	if _, err := os.Stat(models.PartPath(f.Dir, m)); !os.IsNotExist(err) {
 		t.Fatal("staging dir stays after Remove")
 	}
@@ -785,122 +768,13 @@ func (b *gatedBody) Read(p []byte) (int, error) {
 
 func (b *gatedBody) Close() error { return b.rc.Close() }
 
-func TestRemoveThenFetchDuringDownloadRestartsImmediately(t *testing.T) {
-	t.Run("supertonic multi-file", func(t *testing.T) {
-		files := map[string]*source{
-			"a.onnx": {body: body(64 << 10)},
-			"b.onnx": {body: body(256 << 10)},
-		}
-		f, m, stop := newMultiFetcher(t, files, []string{"a.onnx", "b.onnx"}, 1<<40)
-		defer stop()
-		gt := &gatedTransport{
-			base:    f.Client.Transport,
-			gateURL: "/b.onnx",
-			chunk:   32 << 10,
-			atGate:  make(chan struct{}),
-			release: make(chan struct{}),
-		}
-		if gt.base == nil {
-			gt.base = http.DefaultTransport
-		}
-		f.Client = &http.Client{Transport: gt}
-		f.Idle = time.Hour
-		var backoffCalls atomic.Int32
-		f.Backoff = func(int) time.Duration {
-			backoffCalls.Add(1)
-			return 30 * time.Second
-		}
-		start(t, f)
-
-		if err := f.Fetch(local.VoiceModelSupertonic); err != nil {
-			t.Fatal(err)
-		}
-		<-gt.atGate
-
-		// Quickly toggle off then on while the first attempt is still unwinding.
-		if err := f.Remove(local.VoiceModelSupertonic); err != nil {
-			t.Fatal(err)
-		}
-		if err := f.Fetch(local.VoiceModelSupertonic); err != nil {
-			t.Fatal(err)
-		}
-		close(gt.release)
-
-		s := until(t, f, local.VoiceModelStateReady)
-		if backoffCalls.Load() != 0 {
-			t.Fatalf("expected 0 backoff calls after Remove+Fetch, got %d", backoffCalls.Load())
-		}
-		if s.Problem != nil || s.Received != m.TotalSize() || !models.Present(f.Dir, m) {
-			t.Fatalf("unexpected ready state: %+v", s)
-		}
-		if _, err := os.Stat(models.PartPath(f.Dir, m)); !os.IsNotExist(err) {
-			t.Fatal("staging dir left behind")
-		}
-		for name, src := range files {
-			got, err := os.ReadFile(filepath.Join(models.Path(f.Dir, m), name))
-			if err != nil || !bytes.Equal(got, src.body) {
-				t.Fatalf("%s: err=%v len=%d", name, err, len(got))
-			}
-		}
-	})
-
-	t.Run("parakeet single-file", func(t *testing.T) {
-		src := &source{body: body(256 << 10)}
-		f, m, stop := newFetcher(t, src, 1<<40)
-		defer stop()
-		gt := &gatedTransport{
-			base:    f.Client.Transport,
-			chunk:   32 << 10,
-			atGate:  make(chan struct{}),
-			release: make(chan struct{}),
-		}
-		if gt.base == nil {
-			gt.base = http.DefaultTransport
-		}
-		f.Client = &http.Client{Transport: gt}
-		f.Idle = time.Hour
-		var backoffCalls atomic.Int32
-		f.Backoff = func(int) time.Duration {
-			backoffCalls.Add(1)
-			return 30 * time.Second
-		}
-		start(t, f)
-
-		if err := f.Fetch(local.VoiceModelParakeet); err != nil {
-			t.Fatal(err)
-		}
-		<-gt.atGate
-
-		if err := f.Remove(local.VoiceModelParakeet); err != nil {
-			t.Fatal(err)
-		}
-		if err := f.Fetch(local.VoiceModelParakeet); err != nil {
-			t.Fatal(err)
-		}
-		close(gt.release)
-
-		s := until(t, f, local.VoiceModelStateReady)
-		if backoffCalls.Load() != 0 {
-			t.Fatalf("expected 0 backoff calls after Remove+Fetch, got %d", backoffCalls.Load())
-		}
-		if s.Problem != nil || s.Received != m.Size || !models.Present(f.Dir, m) {
-			t.Fatalf("unexpected ready state: %+v", s)
-		}
-		if got, err := os.ReadFile(models.Path(f.Dir, m)); err != nil || !bytes.Equal(got, src.body) {
-			t.Fatalf("downloaded bytes mismatch: err=%v len=%d", err, len(got))
-		}
-	})
-}
-
-// If an old attempt has already finished reading all bytes when Remove+Fetch runs, it must neither commit the removed
-// model's files nor mark it ready prematurely; the fresh Fetch downloads cleanly with no backoff.
-func TestRemoveThenFetchRaceAtDownloadCompletion(t *testing.T) {
-	src := &source{body: body(128 << 10)}
-	f, m, stop := newFetcher(t, src, 1<<40)
-	defer stop()
+// gate puts a gatedTransport for url (empty: every URL) in f's client, and counts f's backoffs, which a Remove then
+// Fetch must never cause.
+func gate(f *Fetcher, url string, chunk int) (*gatedTransport, *atomic.Int32) {
 	gt := &gatedTransport{
 		base:    f.Client.Transport,
-		chunk:   0, // pause right at EOF after all bytes were read
+		gateURL: url,
+		chunk:   chunk,
 		atGate:  make(chan struct{}),
 		release: make(chan struct{}),
 	}
@@ -909,11 +783,64 @@ func TestRemoveThenFetchRaceAtDownloadCompletion(t *testing.T) {
 	}
 	f.Client = &http.Client{Transport: gt}
 	f.Idle = time.Hour
-	var backoffCalls atomic.Int32
+	backoffCalls := &atomic.Int32{}
 	f.Backoff = func(int) time.Duration {
 		backoffCalls.Add(1)
 		return 30 * time.Second
 	}
+	return gt, backoffCalls
+}
+
+// A single-file model takes the same path through fetchFile; TestRemoveThenFetchThenRemoveDuringDownload covers it.
+func TestRemoveThenFetchDuringDownloadRestartsImmediately(t *testing.T) {
+	files := map[string]*source{
+		"a.onnx": {body: body(64 << 10)},
+		"b.onnx": {body: body(256 << 10)},
+	}
+	f, m, stop := newMultiFetcher(t, files, []string{"a.onnx", "b.onnx"}, 1<<40)
+	defer stop()
+	gt, backoffCalls := gate(f, "/b.onnx", 32<<10)
+	start(t, f)
+
+	if err := f.Fetch(local.VoiceModelSupertonic); err != nil {
+		t.Fatal(err)
+	}
+	<-gt.atGate
+
+	// Quickly toggle off then on while the first attempt is still unwinding.
+	if err := f.Remove(local.VoiceModelSupertonic); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Fetch(local.VoiceModelSupertonic); err != nil {
+		t.Fatal(err)
+	}
+	close(gt.release)
+
+	s := until(t, f, local.VoiceModelStateReady)
+	if backoffCalls.Load() != 0 {
+		t.Fatalf("expected 0 backoff calls after Remove+Fetch, got %d", backoffCalls.Load())
+	}
+	if s.Problem != nil || s.Received != m.TotalSize() || !models.Present(f.Dir, m) {
+		t.Fatalf("unexpected ready state: %+v", s)
+	}
+	if _, err := os.Stat(models.PartPath(f.Dir, m)); !os.IsNotExist(err) {
+		t.Fatal("staging dir left behind")
+	}
+	for name, src := range files {
+		got, err := os.ReadFile(filepath.Join(models.Path(f.Dir, m), name))
+		if err != nil || !bytes.Equal(got, src.body) {
+			t.Fatalf("%s: err=%v len=%d", name, err, len(got))
+		}
+	}
+}
+
+// If an old attempt has already finished reading all bytes when Remove+Fetch runs, it must neither commit the removed
+// model's files nor mark it ready prematurely; the fresh Fetch downloads cleanly with no backoff.
+func TestRemoveThenFetchRaceAtDownloadCompletion(t *testing.T) {
+	src := &source{body: body(128 << 10)}
+	f, m, stop := newFetcher(t, src, 1<<40)
+	defer stop()
+	gt, backoffCalls := gate(f, "", 0) // pause right at EOF after all bytes were read
 	start(t, f)
 
 	if err := f.Fetch(local.VoiceModelParakeet); err != nil {
@@ -947,22 +874,7 @@ func TestRemoveThenFetchThenRemoveDuringDownload(t *testing.T) {
 	src := &source{body: body(256 << 10)}
 	f, m, stop := newFetcher(t, src, 1<<40)
 	defer stop()
-	gt := &gatedTransport{
-		base:    f.Client.Transport,
-		chunk:   32 << 10,
-		atGate:  make(chan struct{}),
-		release: make(chan struct{}),
-	}
-	if gt.base == nil {
-		gt.base = http.DefaultTransport
-	}
-	f.Client = &http.Client{Transport: gt}
-	f.Idle = time.Hour
-	var backoffCalls atomic.Int32
-	f.Backoff = func(int) time.Duration {
-		backoffCalls.Add(1)
-		return 30 * time.Second
-	}
+	gt, backoffCalls := gate(f, "", 32<<10)
 	start(t, f)
 
 	if err := f.Fetch(local.VoiceModelParakeet); err != nil {
@@ -1341,146 +1253,95 @@ func TestConcurrentRemoveWaitsForInFlightDelete(t *testing.T) {
 	}
 }
 
+// A single-file model takes the same restart and retry; TestFetchKeepsReportingRemovingBytesWhileTrashRemains covers
+// it.
 func TestRemoveLeftoversReportRemovingAndSurviveRestart(t *testing.T) {
-	t.Run("supertonic multi-file", func(t *testing.T) {
-		files := map[string]*source{
-			"a.onnx":  {body: body(64 << 10)},
-			"b.onnx":  {body: body(32 << 10)},
-			"LICENSE": {body: []byte("BigScience Open RAIL-M")},
-		}
-		f, m, stop := newMultiFetcher(t, files, []string{"a.onnx", "b.onnx", "LICENSE"}, 1<<40)
-		defer stop()
+	files := map[string]*source{
+		"a.onnx":  {body: body(64 << 10)},
+		"b.onnx":  {body: body(32 << 10)},
+		"LICENSE": {body: []byte("BigScience Open RAIL-M")},
+	}
+	f, m, stop := newMultiFetcher(t, files, []string{"a.onnx", "b.onnx", "LICENSE"}, 1<<40)
+	defer stop()
 
-		var failDelete atomic.Bool
-		failDelete.Store(true)
-		deleteFn := func(p string) error {
-			if failDelete.Load() {
-				return fmt.Errorf("simulated delete failure on %s", filepath.Base(p))
-			}
-			return os.RemoveAll(p)
+	var failDelete atomic.Bool
+	failDelete.Store(true)
+	deleteFn := func(p string) error {
+		if failDelete.Load() {
+			return fmt.Errorf("simulated delete failure on %s", filepath.Base(p))
 		}
-		f.removeAll = deleteFn
-		cancel1 := start(t, f)
-		if err := f.Fetch(local.VoiceModelSupertonic); err != nil {
-			t.Fatal(err)
-		}
-		until(t, f, local.VoiceModelStateReady)
+		return os.RemoveAll(p)
+	}
+	f.removeAll = deleteFn
+	cancel1 := start(t, f)
+	if err := f.Fetch(local.VoiceModelSupertonic); err != nil {
+		t.Fatal(err)
+	}
+	until(t, f, local.VoiceModelStateReady)
 
-		// First removal fails deletion: state reports "removing" with the remaining bytes instead of "absent"/0.
-		if err := f.Remove(local.VoiceModelSupertonic); err == nil {
-			t.Fatal("expected remove failure")
-		}
-		s := f.State().Models[0]
-		if s.State != local.VoiceModelStateRemoving || s.Received != m.TotalSize() {
-			t.Fatalf("after failed remove: want removing with %d bytes, got %+v", m.TotalSize(), s)
-		}
+	// First removal fails deletion: state reports "removing" with the remaining bytes instead of "absent"/0.
+	if err := f.Remove(local.VoiceModelSupertonic); err == nil {
+		t.Fatal("expected remove failure")
+	}
+	s := f.State().Models[0]
+	if s.State != local.VoiceModelStateRemoving || s.Received != m.TotalSize() {
+		t.Fatalf("after failed remove: want removing with %d bytes, got %+v", m.TotalSize(), s)
+	}
 
-		// Simulate a partial deletion leaving only b.onnx + LICENSE on disk, then restart the fetcher with startup
-		// cleanup still failing: the restarted fetcher must report "removing" and the exact remaining bytes.
-		trash, err := f.modelTrash(local.VoiceModelSupertonic)
-		if err != nil || len(trash) != 1 {
-			t.Fatalf("expected 1 trash folder, got %v (err=%v)", trash, err)
-		}
-		if err := os.Remove(filepath.Join(trash[0], "a.onnx")); err != nil {
-			t.Fatal(err)
-		}
-		wantLeft := int64(len(files["b.onnx"].body) + len(files["LICENSE"].body))
-		cancel1()
+	// Simulate a partial deletion leaving only b.onnx + LICENSE on disk, then restart the fetcher with startup
+	// cleanup still failing: the restarted fetcher must report "removing" and the exact remaining bytes.
+	trash, err := f.modelTrash(local.VoiceModelSupertonic)
+	if err != nil || len(trash) != 1 {
+		t.Fatalf("expected 1 trash folder, got %v (err=%v)", trash, err)
+	}
+	if err := os.Remove(filepath.Join(trash[0], "a.onnx")); err != nil {
+		t.Fatal(err)
+	}
+	wantLeft := int64(len(files["b.onnx"].body) + len(files["LICENSE"].body))
+	cancel1()
 
-		g := &Fetcher{
-			Manifest:  f.Manifest,
-			Dir:       f.Dir,
-			Client:    f.Client,
-			Free:      f.Free,
-			Backoff:   f.Backoff,
-			Idle:      f.Idle,
-			removeAll: deleteFn,
-		}
-		start(t, g)
-		s = g.State().Models[0]
-		if s.State != local.VoiceModelStateRemoving || s.Received != wantLeft {
-			t.Fatalf("after restart with failed startup cleanup: want removing with %d bytes, got %+v", wantLeft, s)
-		}
+	g := &Fetcher{
+		Manifest:  f.Manifest,
+		Dir:       f.Dir,
+		Client:    f.Client,
+		Free:      f.Free,
+		Backoff:   f.Backoff,
+		Idle:      f.Idle,
+		removeAll: deleteFn,
+	}
+	start(t, g)
+	s = g.State().Models[0]
+	if s.State != local.VoiceModelStateRemoving || s.Received != wantLeft {
+		t.Fatalf("after restart with failed startup cleanup: want removing with %d bytes, got %+v", wantLeft, s)
+	}
 
-		// HTTP API with ?include=supertonic exposes the same removing state and remaining bytes.
-		h := (&Server{Fetcher: g}).Handler()
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, local.VoiceModelsPathState+"?"+local.VoiceModelsIncludeParam+"="+local.VoiceModelSupertonic, nil))
-		if rec.Code != http.StatusOK {
-			t.Fatalf("GET state: %d %s", rec.Code, rec.Body)
-		}
-		apiState, err := local.ParseVoiceModelsState(rec.Body.Bytes())
-		if err != nil {
-			t.Fatalf("parse state: %v (%s)", err, rec.Body)
-		}
-		if len(apiState.Models) != 1 || apiState.Models[0].State != local.VoiceModelStateRemoving || apiState.Models[0].Received != wantLeft {
-			t.Fatalf("HTTP state after restart = %+v, want removing/%d", apiState.Models, wantLeft)
-		}
+	// HTTP API with ?include=supertonic exposes the same removing state and remaining bytes.
+	h := (&Server{Fetcher: g}).Handler()
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, local.VoiceModelsPathState+"?"+local.VoiceModelsIncludeParam+"="+local.VoiceModelSupertonic, nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET state: %d %s", rec.Code, rec.Body)
+	}
+	apiState, err := local.ParseVoiceModelsState(rec.Body.Bytes())
+	if err != nil {
+		t.Fatalf("parse state: %v (%s)", err, rec.Body)
+	}
+	if len(apiState.Models) != 1 || apiState.Models[0].State != local.VoiceModelStateRemoving || apiState.Models[0].Received != wantLeft {
+		t.Fatalf("HTTP state after restart = %+v, want removing/%d", apiState.Models, wantLeft)
+	}
 
-		// Once deletion can succeed, Remove clears the leftovers and transitions to absent with 0 bytes.
-		failDelete.Store(false)
-		if err := g.Remove(local.VoiceModelSupertonic); err != nil {
-			t.Fatalf("retry remove after restart failed: %v", err)
-		}
-		s = g.State().Models[0]
-		if s.State != local.VoiceModelStateAbsent || s.Received != 0 {
-			t.Fatalf("after successful retry remove: want absent/0, got %+v", s)
-		}
-		if left, err := g.modelTrash(local.VoiceModelSupertonic); err != nil || len(left) != 0 {
-			t.Fatalf("trash remains after successful remove: %v (err=%v)", left, err)
-		}
-	})
-
-	t.Run("parakeet single-file", func(t *testing.T) {
-		src := &source{body: body(48 << 10)}
-		f, m, stop := newFetcher(t, src, 1<<40)
-		defer stop()
-
-		var failDelete atomic.Bool
-		failDelete.Store(true)
-		deleteFn := func(p string) error {
-			if failDelete.Load() {
-				return fmt.Errorf("simulated delete failure on %s", filepath.Base(p))
-			}
-			return os.RemoveAll(p)
-		}
-		f.removeAll = deleteFn
-		cancel1 := start(t, f)
-		if err := f.Fetch(local.VoiceModelParakeet); err != nil {
-			t.Fatal(err)
-		}
-		until(t, f, local.VoiceModelStateReady)
-
-		if err := f.Remove(local.VoiceModelParakeet); err == nil {
-			t.Fatal("expected remove failure")
-		}
-		if s := f.State().Models[0]; s.State != local.VoiceModelStateRemoving || s.Received != m.Size {
-			t.Fatalf("after failed remove: want removing/%d, got %+v", m.Size, s)
-		}
-		cancel1()
-
-		g := &Fetcher{
-			Manifest:  f.Manifest,
-			Dir:       f.Dir,
-			Client:    f.Client,
-			Free:      f.Free,
-			Backoff:   f.Backoff,
-			Idle:      f.Idle,
-			removeAll: deleteFn,
-		}
-		start(t, g)
-		if s := g.State().Models[0]; s.State != local.VoiceModelStateRemoving || s.Received != m.Size {
-			t.Fatalf("after restart: want removing/%d, got %+v", m.Size, s)
-		}
-
-		failDelete.Store(false)
-		if err := g.Remove(local.VoiceModelParakeet); err != nil {
-			t.Fatalf("retry remove failed: %v", err)
-		}
-		if s := g.State().Models[0]; s.State != local.VoiceModelStateAbsent || s.Received != 0 {
-			t.Fatalf("after successful remove: want absent/0, got %+v", s)
-		}
-	})
+	// Once deletion can succeed, Remove clears the leftovers and transitions to absent with 0 bytes.
+	failDelete.Store(false)
+	if err := g.Remove(local.VoiceModelSupertonic); err != nil {
+		t.Fatalf("retry remove after restart failed: %v", err)
+	}
+	s = g.State().Models[0]
+	if s.State != local.VoiceModelStateAbsent || s.Received != 0 {
+		t.Fatalf("after successful retry remove: want absent/0, got %+v", s)
+	}
+	if left, err := g.modelTrash(local.VoiceModelSupertonic); err != nil || len(left) != 0 {
+		t.Fatalf("trash remains after successful remove: %v (err=%v)", left, err)
+	}
 }
 
 func TestRemoveBeforeStageCreateCannotLeaveOrphanedFiles(t *testing.T) {

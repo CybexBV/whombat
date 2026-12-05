@@ -35,6 +35,8 @@ class Relay {
   /** Sessions the box refused, data connections' classes, and their sockets by session. */
   refused: string[] = [];
   dataClasses: string[] = [];
+  /** Pings the box sent on its control connections (each one answered, or the connection is replaced). */
+  pings = 0;
   private readonly data = new Map<string, WebSocket[]>();
   private readonly hellos = new Map<WebSocket, unknown>();
   private readonly binary = new Map<string, string>();
@@ -71,6 +73,9 @@ class Relay {
           return;
         }
         this.controls.push(ws);
+        ws.on('ping', () => {
+          this.pings += 1;
+        });
         ws.on('message', (m) => {
           const msg = JSON.parse(m.toString()) as { t?: string; session?: string };
           if (msg.t === 'refuse' && msg.session) this.refused.push(msg.session);
@@ -108,6 +113,18 @@ class Relay {
 
   helloOf(ws: WebSocket): unknown {
     return this.hellos.get(ws);
+  }
+
+  /**
+   * Pings the newest control connection and waits for the box's pong: whatever the box sent before it, it sent on the
+   * same connection first, so a test can then say that nothing came.
+   */
+  async settled(): Promise<void> {
+    const ws = this.controls.at(-1) as WebSocket;
+    await new Promise<void>((resolve) => {
+      ws.once('pong', () => resolve());
+      ws.ping();
+    });
   }
 
   send(message: unknown): void {
@@ -192,11 +209,13 @@ describe('the control connection (OS-01)', () => {
     await until(() => streams.length === 1);
   });
 
-  it('is kept while its pings are answered', async () => {
-    const { client } = await start({ livenessMs: 10, pongWaitMs: 40 });
-    await new Promise((r) => setTimeout(r, 200));
+  it('is kept while its pings are answered, and never renewed on a relay that names no lease', async () => {
+    const { client } = await start({ livenessMs: 10, pongWaitMs: 40, renewAheadMs: 900, renewRetryMs: 50 });
+    await until(() => relay.pings >= 5);
     expect(relay.controls).toHaveLength(1);
     expect(client.stats.controlStalls).toBe(0);
+    expect(relay.renews).toEqual([]);
+    expect(client.stats.renewsSent).toBe(0);
   });
 });
 
@@ -350,33 +369,31 @@ describe('the lease (whombat-link.md)', () => {
     await until(() => relay.dataHellos.includes('sess-00000010'));
   });
 
-  it('is never renewed on a relay that names no lease', async () => {
-    const { client } = await start(fast);
-    await new Promise((r) => setTimeout(r, 300));
-    expect(relay.renews).toEqual([]);
-    expect(client.stats.renewsSent).toBe(0);
-  });
-
   it('isn’t renewed with a ticket that expires no later than the one in use', async () => {
-    const { client, manager } = await start(fast, (r, m) => {
+    let asked = 0;
+    const { client } = await start(fast, (r, m) => {
       withLease(r);
       const ticket = m.ticket.bind(m);
       let first: Awaited<ReturnType<typeof ticket>> | null = null;
       m.ticket = async (cls) => {
+        asked += 1;
         first ??= await ticket(cls);
         return first;
       };
     });
-    await until(() => manager.tickets >= 1 && client.status === 'connected');
-    await new Promise((r) => setTimeout(r, 300));
+    // The planned renewal and its retry each ask the manager, find the same ticket and send nothing.
+    const connectAsks = asked;
+    await until(() => asked >= connectAsks + 2);
+    await relay.settled();
     expect(relay.renews).toEqual([]);
+    expect(client.stats.renewsSent).toBe(0);
   });
 
   it('tries again shortly after `stale`, `replayed` and `rate`, never with a refused ticket', async () => {
     let refusals = 3;
     const reasons = ['stale', 'replayed', 'rate'];
     const { client } = await start(fast, (r) => {
-      r.lease = 2;
+      withLease(r);
       r.renewAnswer = () =>
         refusals-- > 0
           ? { t: 'renew_refused', reason: reasons[2 - refusals], lease: { renewWithinS: 2 } }
@@ -402,11 +419,11 @@ describe('the lease (whombat-link.md)', () => {
 
   it('tries once more with a new ticket after any other refusal, then leaves it to the relay', async () => {
     const { client } = await start({ ...fast, renewRetryMs: 5_000 }, (r) => {
-      r.lease = 2;
+      withLease(r);
       r.renewAnswer = () => ({ t: 'renew_refused', reason: 'bad_signature', lease: { renewWithinS: 2 } });
     });
-    await until(() => relay.renews.length === 2);
-    await new Promise((r) => setTimeout(r, 300));
+    await until(() => client.stats.renewRefused === 2);
+    await relay.settled();
     expect(relay.renews).toHaveLength(2);
     expect(relay.renews[1]).not.toBe(relay.renews[0]);
     expect(client.stats.renewRefused).toBe(2);

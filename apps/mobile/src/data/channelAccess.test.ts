@@ -81,16 +81,14 @@ describe('channelCheckRows', () => {
     channel('old', { visibility: 'picked', archived: true }),
   ];
 
-  it('fixes the channels open to everyone, and lets the picked ones be switched', () => {
+  it('fixes the channels open to everyone, lets the picked ones be switched, and fixes every one for an admin', () => {
     const rows = channelCheckRows(channels, 'member', ['cnv_shop']);
     expect(rows.map((r) => [r.channel.name, r.fixed, r.on])).toEqual([
       ['general', true, true],
       ['ops', false, false],
       ['shop', false, true],
     ]);
-  });
-
-  it('fixes every one for an admin', () => {
+    // An admin sees every one.
     expect(channelCheckRows(channels, 'admin', []).every((r) => r.fixed && r.on)).toBe(true);
   });
 });
@@ -122,12 +120,10 @@ describe('inviting', () => {
 describe('channelTakenAway', () => {
   const channels = [channel('general')];
 
-  it('is true for a member whose channel left their list', () => {
+  it('is true for a member whose channel left their list, never for the owner or an admin', () => {
     expect(channelTakenAway({ manages: false, channels, conversationId: 'cnv_ops' })).toBe(true);
     expect(channelTakenAway({ manages: false, channels, conversationId: 'cnv_general' })).toBe(false);
-  });
-
-  it('waits for the list, and never is for the owner or an admin', () => {
+    // Waits for the list, and never is for the owner or an admin.
     expect(channelTakenAway({ manages: false, channels: undefined, conversationId: 'cnv_ops' })).toBe(false);
     expect(channelTakenAway({ manages: true, channels, conversationId: 'cnv_ops' })).toBe(false);
   });

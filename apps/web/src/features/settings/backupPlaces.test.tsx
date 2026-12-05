@@ -8,6 +8,9 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { fixtureServices, renderApp } from '../../test/renderApp';
 
+/** Setting up and moving take a moment, as on a real place, but short enough not to wait on. */
+const world = () => fixtureServices({ backupPlacesMs: { setupMs: 50, moveMs: 300 } });
+
 const section = async () => {
   const label = await screen.findByRole('heading', { name: 'On your network' }, { timeout: 5000 });
   const s = label.closest('section') as HTMLElement;
@@ -23,7 +26,7 @@ const radios = (dialog: HTMLElement) =>
 describe('where on a place', () => {
   it('asks where on DiskStation first, the recommended folder chosen, then backs up there', async () => {
     const user = userEvent.setup();
-    renderApp('/settings?tab=appliance&section=backups', fixtureServices());
+    renderApp('/settings?tab=appliance&section=backups', world());
     const s = await section();
     await user.click(
       within(row(s, 'connection:con_diskstation')).getByRole('button', { name: 'Back up here' }),
@@ -46,7 +49,7 @@ describe('where on a place', () => {
 
   it('names the location in use and moves the backups to another one on Change', async () => {
     const user = userEvent.setup();
-    renderApp('/settings?tab=appliance&section=backups', fixtureServices());
+    renderApp('/settings?tab=appliance&section=backups', world());
     const s = await section();
     const blackbox = row(s, 'server:blackbox');
     expect(within(blackbox).getByText(/the share whombat-backups/)).toBeTruthy();
@@ -62,8 +65,6 @@ describe('where on a place', () => {
     expect(within(confirm).getByText(/keep their history/)).toBeTruthy();
     await user.click(within(confirm).getByRole('button', { name: 'Change' }));
     expect(await within(blackbox).findByText(/^Moving your backups to Backups/)).toBeTruthy();
-    await waitFor(() => expect(within(blackbox).getByText(/the share Backups now/)).toBeTruthy(), {
-      timeout: 8000,
-    });
-  }, 15_000);
+    await waitFor(() => expect(within(blackbox).getByText(/the share Backups now/)).toBeTruthy());
+  });
 });

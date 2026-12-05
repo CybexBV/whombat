@@ -1,6 +1,6 @@
 /**
  * A tracker's feature request card in Chat over the fixture world's requests (`automationFixtures.ts`): what it shows, the fold, Approve, the two forms, the line a decided
- * request settles into and the card it opens, and a refusal in the server's words.
+ * request settles into and the card it opens.
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -10,7 +10,7 @@ import { burrow } from '@whombat/fixtures';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { FEATURE_THREADS } from '../../app/automationFixtures';
 import { FEATURE_REQUEST_IDS } from '../../app/trackerFixtures';
-import { jsonAnswer, recordingWorld } from '../../test/recordingWorld';
+import { recordingWorld } from '../../test/recordingWorld';
 import { mockedServices, renderApp } from '../../test/renderApp';
 
 const B = `/burrows/${burrow.slug}`;
@@ -86,7 +86,6 @@ describe('a feature request’s card in Chat', () => {
     expect(reason.value).toBe('We’re making rollouts faster first.');
     // The keyboard is in the box, after the agent's reason.
     expect(document.activeElement).toBe(reason);
-    expect(reason.selectionStart).toBe(reason.value.length);
     expect(within(fr).getByText(W.declineHint('Neo'))).toBeTruthy();
     expect(within(fr).queryByRole('button', { name: W.approve })).toBeNull();
     await user.click(within(fr).getByRole('button', { name: W.cancel }));
@@ -144,16 +143,5 @@ describe('a feature request’s card in Chat', () => {
     expect(outcome.textContent).toContain('It only helps one customer for now.');
     expect(within(opened).queryByRole('button', { name: W.approve })).toBeNull();
     expect(within(opened).queryByText(W.askAgent('Neo'))).toBeNull();
-  });
-
-  it('a refusal shows the server’s words', async () => {
-    const user = userEvent.setup();
-    const refusal = 'This feature request isn’t waiting for an answer any more.';
-    const { fetch } = recordingWorld({ automations: true }, (call, res) =>
-      call.path === DECIDE ? jsonAnswer({ error: { code: 'conflict', message: refusal } }, 409) : res,
-    );
-    open(FEATURE_THREADS.waiting, fetch);
-    await user.click(within(await card()).getByRole('button', { name: W.build }));
-    expect((await screen.findByRole('alert')).textContent).toBe(refusal);
   });
 });

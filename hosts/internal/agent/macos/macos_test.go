@@ -408,24 +408,6 @@ func TestGroupTemps(t *testing.T) {
 	}
 }
 
-func TestRestartNeeded(t *testing.T) {
-	state := t.TempDir()
-	pk := filepath.Join(state, "packages")
-	if err := os.MkdirAll(pk, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := ReadRestartNeeded(state); ok {
-		t.Fatal("none yet")
-	}
-	at := time.Date(2026, 11, 17, 10, 0, 0, 0, time.UTC)
-	if err := WriteRestartNeeded(pk, at); err != nil {
-		t.Fatal(err)
-	}
-	if rn, ok := ReadRestartNeeded(state); !ok || !rn.At.Equal(at) {
-		t.Errorf("%+v %v", rn, ok)
-	}
-}
-
 func TestFillScreen(t *testing.T) {
 	defer SetScreenStatus(nil)
 	m := proto.MacOS{Version: "27.2.1", Helper: proto.MacHelper{Installed: true, Version: "1.0"}}

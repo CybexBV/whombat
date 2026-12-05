@@ -856,7 +856,7 @@ describe('the year-end checklist', () => {
     }
   });
 
-  it('keeps a year with saved answers on To do and Reports, however long before the business came in', async () => {
+  it('keeps an old year on To do and Reports only while it has saved answers or until it is handed over', async () => {
     // Added in November 2026 with books from 2022: To do starts with last year, Reports reaches 2023 by its period.
     const archive = (
       await call('POST', '/administrations', { ...ADMINISTRATION, name: 'Archive', startDate: '2022-01-01' })
@@ -867,64 +867,34 @@ describe('the year-end checklist', () => {
         .json()
         .yearEnd.map((r: { fiscalYear: number }) => r.fiscalYear),
     });
-    expect(await years()).toEqual({ reports: [2026, 2025], todo: [2025] });
-    expect((await list(archive, '&from=2023-01-01&to=2023-12-31')).map((c) => c.fiscalYear)).toContain(2023);
-    const saved = await call('POST', '/year-end', {
-      administrationId: archive,
-      fiscalYear: 2023,
-      answers: { car: 'none' },
-      expectedVersion: 0,
-      expectedFormKind: 'bv',
-      ...seen(2023),
-    });
-    expect(saved.statusCode, saved.body).toBe(200);
-    // Started, not handed over: it stays whatever period Reports shows, and on To do.
-    expect(await years()).toEqual({ reports: [2026, 2025, 2023], todo: [2025, 2023] });
-    const handed = await call('POST', '/year-end', {
-      administrationId: archive,
-      fiscalYear: 2023,
-      answers: {},
-      handedOver: true,
-      expectedVersion: 1,
-      expectedFormKind: 'bv',
-      ...seen(2023),
-    });
-    expect(handed.statusCode, handed.body).toBe(200);
-    expect(await years()).toEqual({ reports: [2026, 2025], todo: [2025] });
-  });
-
-  it('keeps an old year open only with answers or a handover: an empty save or cleared answers pin nothing', async () => {
-    const id = (
-      await call('POST', '/administrations', {
-        ...ADMINISTRATION,
-        name: 'Old books',
-        startDate: '2022-01-01',
-      })
-    ).json().administration.id as string;
-    const years = async () => ({
-      reports: (await list(id)).map((c) => c.fiscalYear),
-      todo: (await call('GET', `/todo?administrationId=${id}`))
-        .json()
-        .yearEnd.map((r: { fiscalYear: number }) => r.fiscalYear),
-    });
-    const save2023 = (answers: Record<string, unknown>, expectedVersion: number) =>
+    const save2023 = (answers: Record<string, unknown>, expectedVersion: number, handedOver?: boolean) =>
       call('POST', '/year-end', {
-        administrationId: id,
+        administrationId: archive,
         fiscalYear: 2023,
         answers,
         expectedVersion,
         expectedFormKind: 'bv',
         ...seen(2023),
+        ...(handedOver ? { handedOver } : {}),
       });
     const usual = { reports: [2026, 2025], todo: [2025] };
+    const pinned = { reports: [2026, 2025, 2023], todo: [2025, 2023] };
+    expect(await years()).toEqual(usual);
+    expect((await list(archive, '&from=2023-01-01&to=2023-12-31')).map((c) => c.fiscalYear)).toContain(2023);
+    // An empty save pins nothing.
     expect((await save2023({}, 0)).statusCode).toBe(200);
     expect(await years()).toEqual(usual);
+    // Started, not handed over: it stays whatever period Reports shows, and on To do.
     expect((await save2023({ car: 'none' }, 1)).statusCode).toBe(200);
-    expect(await years()).toEqual({ reports: [2026, 2025, 2023], todo: [2025, 2023] });
+    expect(await years()).toEqual(pinned);
+    // Its answers cleared: nothing pins it any more.
     expect((await save2023({ car: null }, 2)).statusCode).toBe(200);
     expect(await years()).toEqual(usual);
-    // Settings counts the same way: nothing is saved, so the currency can still change.
-    expect((await patchAdmin(id, { baseCurrency: 'USD' })).statusCode).toBe(200);
+    expect((await save2023({ car: 'none' }, 3)).statusCode).toBe(200);
+    expect(await years()).toEqual(pinned);
+    const handed = await save2023({}, 4, true);
+    expect(handed.statusCode, handed.body).toBe(200);
+    expect(await years()).toEqual(usual);
   });
 
   it('counts the day a business came in on the box’s day, not UTC’s', async () => {

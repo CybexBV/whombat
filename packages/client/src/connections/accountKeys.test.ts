@@ -1,7 +1,7 @@
 import type { Grant } from '@whombat/core/domain';
 import { agentDefaultGrants } from '@whombat/core/keys';
 import { describe, expect, it } from 'vitest';
-import { accountKeyGroups, accountKeysText, withAccountTier } from './accountKeys';
+import { accountKeyGroups, withAccountTier } from './accountKeys';
 
 const held: Grant[] = agentDefaultGrants('prn_agent');
 
@@ -36,9 +36,5 @@ describe('an account’s keys on its page', () => {
       'can',
     );
     expect(added.find((g) => g.keyId === 'mail.delete')).toEqual({ keyId: 'mail.delete', tier: 'can' });
-  });
-
-  it('names the assistant in the title', () => {
-    expect(accountKeysText('Dusty').title).toContain('DUSTY');
   });
 });

@@ -88,9 +88,7 @@ describe('VoiceCapture', () => {
     expect(capture.samples).toBe(16_000);
     expect(capture.push(chunk)).toBe(false);
     expect(readWavHeader(capture.wav())).toMatchObject({ rate: 16_000, samples: 16_000, seconds: 1 });
-  });
-
-  it('writes an empty recording as a header alone', () => {
+    // An empty recording is a header alone.
     expect(new VoiceCapture({ rate: 48_000 }).wav().byteLength).toBe(WAV_HEADER_BYTES);
   });
 });

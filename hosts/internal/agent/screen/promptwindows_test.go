@@ -393,6 +393,16 @@ func TestPasswordWithoutAccessibilityRefusals(t *testing.T) {
 	if ev := f.takeEvents(); !slices.Equal(ev, slices.Concat(blindTyped, blindClear)) {
 		t.Fatalf("refused sent %q", ev)
 	}
+	// The prompt stays but another app came in front meanwhile: no keys go
+	// to it.
+	setPrompt(p, func() { p.coverAfterReturn = true })
+	if r := run(t, s, proto.ScreenRequest{Op: proto.ScreenPassword}); r.Code != "failed" || !strings.Contains(r.Message, "left it alone") {
+		t.Fatalf("left alone: %+v", r)
+	}
+	if ev := f.takeEvents(); !slices.Equal(ev, blindTyped) {
+		t.Fatalf("left alone sent %q", ev)
+	}
+	setPrompt(p, func() { p.coverAfterReturn = false })
 
 	// A helper before 1.0.2 can't list windows: as before, no access.
 	setPrompt(p, func() { p.old = true })
@@ -401,20 +411,6 @@ func TestPasswordWithoutAccessibilityRefusals(t *testing.T) {
 	}
 	if ev := f.takeEvents(); len(ev) != 0 {
 		t.Fatalf("old helper sent %q", ev)
-	}
-}
-
-func TestPasswordWithoutAccessibilityLeftAlone(t *testing.T) {
-	// The prompt stays but another app came in front meanwhile: no keys go
-	// to it.
-	f, s, p, _ := blindScreen(t)
-	setPrompt(p, func() { p.accepts, p.coverAfterReturn = false, true })
-	r := run(t, s, proto.ScreenRequest{Op: proto.ScreenPassword})
-	if r.Code != "failed" || !strings.Contains(r.Message, "left it alone") {
-		t.Fatalf("left alone: %+v", r)
-	}
-	if ev := f.takeEvents(); !slices.Equal(ev, blindTyped) {
-		t.Fatalf("sent %q", ev)
 	}
 }
 

@@ -12,6 +12,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { addTestMember } from '../channels/testing';
 import { burrows, financeDossierDocuments, principals } from '../db/schema/index';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
+import { READ_IN_THREAD } from '../test/finance-read';
 import { useTestServer } from '../test/harness';
 import { minimalPdfPages } from '../test/pdf';
 import { sessionFor } from '../test/tokens';
@@ -66,7 +67,7 @@ const TRADING = {
 };
 
 /** A made-up supplier's invoice to Holding as PDF text; `copy` changes the bytes, not the invoice. */
-function invoicePdf(number: string, copy = ''): Buffer {
+function invoicePdf(number: string, copy = '', day = '01-12-2026'): Buffer {
   return minimalPdfPages([
     [
       'Acme Supplies B.V.',
@@ -79,7 +80,7 @@ function invoicePdf(number: string, copy = ''): Buffer {
       'Uw btw-nummer: NL000099998B57',
       `Factuur${copy}`,
       `Factuurnummer: ${number}`,
-      'Factuurdatum: 01-12-2026',
+      `Factuurdatum: ${day}`,
     ],
     [
       'Subtotaal EUR 1.000,00',
@@ -150,7 +151,7 @@ beforeAll(async () => {
   const other = await call('POST', '/administrations', TRADING);
   expect(other.statusCode, other.body).toBe(201);
   trading = other.json().administration.id;
-  stop = startFinance(t.services);
+  stop = startFinance(t.services, READ_IN_THREAD);
 });
 
 afterAll(() => stop());
@@ -191,7 +192,7 @@ describe('Finance’s documents in Files', () => {
   });
 
   it('pages a folder newest day first', async () => {
-    second = await upload('acme-1002.pdf', invoicePdf('SHELF-1002'));
+    second = await upload('acme-1002.pdf', invoicePdf('SHELF-1002', '', '02-12-2026'));
     expect(countIn(await tree(), holding, invoiceYear, 'purchases')).toBe(2);
     const one = await list(`administrationId=${holding}&year=${invoiceYear}&folder=purchases&limit=1`);
     expect(one.statusCode, one.body).toBe(200);
@@ -202,8 +203,8 @@ describe('Finance’s documents in Files', () => {
       `administrationId=${holding}&year=${invoiceYear}&folder=purchases&limit=1&cursor=${encodeURIComponent(cursor)}`,
     );
     expect(two.statusCode, two.body).toBe(200);
-    const ids = [one.json().documents[0].document.id, two.json().documents[0].document.id].sort();
-    expect(ids).toEqual([first, second].sort());
+    expect(one.json().documents[0].document.id).toBe(second);
+    expect(two.json().documents[0].document.id).toBe(first);
     expect(two.json().nextCursor).toBeNull();
   });
 
@@ -259,6 +260,8 @@ describe('Finance’s documents in Files', () => {
 
   it('asks which business, and answers only the owner', async () => {
     expect((await list(`year=${thisYear()}&folder=other`)).statusCode).toBe(400);
-    expect((await call('GET', '/archive', undefined, memberCookie)).statusCode).not.toBe(200);
+    const member = await call('GET', '/archive', undefined, memberCookie);
+    expect(member.statusCode).toBe(403);
+    expect(member.json().error.details.code).toBe('owner_only');
   });
 });

@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { burrow, dusty, mara, onboarding } from '@whombat/fixtures';
 import { describe, expect, it, vi } from 'vitest';
@@ -22,9 +22,9 @@ vi.mock('../ai/terminal', () => ({
 }));
 
 describe('OnboardingScreen (fixture bootstrap)', () => {
-  it('renders step 1 copy and checks the name against the seeded burrow', async () => {
-    const user = userEvent.setup();
-    renderApp('/onboarding');
+  it('renders step 1 copy, checks the name against the seeded burrow, and Skip for now leaves', async () => {
+    const user = userEvent.setup({ delay: null });
+    const app = renderApp('/onboarding');
     await screen.findByRole('heading', { name: 'Name your Whombat' });
     expect(screen.getByText('STEP 1 OF 3')).toBeTruthy();
     // Three steps (Whombat one-agent.md OA-13, one-person.md OP-11); “Set up your AI” replaces the mock's “Connect your
@@ -41,12 +41,7 @@ describe('OnboardingScreen (fixture bootstrap)', () => {
     // Burrows are path-based at app.whombat.com.
     expect(screen.getByText('app.whombat.com/burrow-hq')).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(true);
-  });
 
-  it('"Skip for now" leaves onboarding for the account’s first burrow', async () => {
-    const user = userEvent.setup();
-    const app = renderApp('/onboarding');
-    await screen.findByRole('heading', { name: 'Name your Whombat' });
     await user.click(screen.getByRole('button', { name: 'Skip for now' }));
     await waitFor(() => expect(app.location()).not.toMatch(/^\/onboarding/));
   });
@@ -54,7 +49,7 @@ describe('OnboardingScreen (fixture bootstrap)', () => {
 
 describe('OnboardingScreen quiet states (TODO 16.4)', () => {
   it('shows a one-line error with inline Retry when the slug check fails over the network', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderApp('/onboarding', fixtureServices({ failing: ['burrows.slugCheck'] }));
     await screen.findByRole('heading', { name: 'Name your Whombat' });
     await user.type(screen.getByLabelText('WHOMBAT NAME'), 'Whatever Burrow');
@@ -169,7 +164,7 @@ describe('OnboardingScreen (mocked server)', () => {
   }
 
   it('on the box’s own page asks only Set up your AI: the Whombat is made with the person’s name, the agent is Dusty', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const calls: { method: string; path: string; body: unknown }[] = [];
     const services = mockedServices(mockServer({ calls }));
     // The box's own page after its setup from the link page: only `page` matters here.
@@ -211,8 +206,8 @@ describe('OnboardingScreen (mocked server)', () => {
       expect(screen.getByText(done)).toBeTruthy();
   });
 
-  it('creates the burrow, sets up Claude Code with a key, names the agent and finishes', async () => {
-    const user = userEvent.setup();
+  it('creates the burrow, sets up Claude Code with a key, gives the agent a look and a name, and finishes', async () => {
+    const user = userEvent.setup({ delay: null });
     const calls: { method: string; path: string; body: unknown }[] = [];
     const app = renderApp('/onboarding', mockedServices(mockServer({ calls })));
     await toAiStep(user);
@@ -251,17 +246,29 @@ describe('OnboardingScreen (mocked server)', () => {
     expect((within(looks).getByRole('radio', { name: 'Dusty' }) as HTMLInputElement).checked).toBe(true);
     expect(screen.getAllByRole('radiogroup')).toHaveLength(1);
     expect((document.querySelector('[data-avatar="welcome"]') as HTMLElement).dataset.look).toBe('dusty');
+
+    // Another look: the big picture and the tip beside the steps take it.
+    await user.click(within(looks).getByRole('radio', { name: 'Clover' }));
+    expect((document.querySelector('[data-avatar="welcome"]') as HTMLElement).dataset.look).toBe('clover');
+    const pictures = screen.getAllByRole('img', { name: 'Dusty' });
+    expect(pictures).toHaveLength(2);
+    for (const picture of pictures) expect(picture.dataset.look).toBe('clover');
+    // A name to try fills the field; the person can still type their own.
+    await user.click(
+      within(screen.getByRole('group', { name: 'Ideas' })).getByRole('button', { name: 'Clover' }),
+    );
+    expect(name.value).toBe('Clover');
     await user.clear(name);
     await user.type(name, 'Rex');
     // The tip is the agent's, by its new name.
     expect(screen.getAllByRole('img', { name: 'Rex' }).length).toBeGreaterThan(0);
 
-    // The last step: “Open” saves the name (onboarding.update), then gives it to the agent.
+    // The last step: “Open” saves the name and the look (onboarding.update), then gives them to the agent.
     await user.click(screen.getByRole('button', { name: 'Open Acme Corp' }));
     await waitFor(() => expect(app.location()).not.toMatch(/^\/onboarding/));
     expect(
       calls.filter((c) => c.method === 'PATCH' && c.path.endsWith('/onboarding')).map((c) => c.body),
-    ).toContainEqual({ agentName: 'Rex' });
+    ).toContainEqual({ agentName: 'Rex', agentLook: 'clover' });
     const complete = calls.find((c) => c.path.endsWith('/onboarding/complete'))?.body;
     expect(complete).toMatchObject({ provider: 'claude' });
     expect(complete).not.toHaveProperty('roles');
@@ -271,7 +278,7 @@ describe('OnboardingScreen (mocked server)', () => {
   });
 
   it('keeps Meet your agent open with the reason when the name can’t be used, and sends nothing unchanged', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const calls: { method: string; path: string; body: unknown }[] = [];
     renderApp('/onboarding', mockedServices(mockServer({ calls })));
     await toAiStep(user);
@@ -301,34 +308,8 @@ describe('OnboardingScreen (mocked server)', () => {
     expect(body).not.toHaveProperty('packs');
   });
 
-  it('sends the look picked with the name, and the agent’s pictures show it', async () => {
-    const user = userEvent.setup();
-    const calls: { method: string; path: string; body: unknown }[] = [];
-    const app = renderApp('/onboarding', mockedServices(mockServer({ calls })));
-    await toAiStep(user);
-    await user.click(screen.getByRole('button', { name: AI_STEP_TEXT.skip }));
-    await screen.findByRole('heading', { name: 'Meet your agent' });
-    const looks = screen.getByRole('radiogroup', { name: 'Look' });
-    await user.click(within(looks).getByRole('radio', { name: 'Clover' }));
-    // The big picture and the tip beside the steps are Clover now.
-    expect((document.querySelector('[data-avatar="welcome"]') as HTMLElement).dataset.look).toBe('clover');
-    const pictures = screen.getAllByRole('img', { name: 'Dusty' });
-    expect(pictures).toHaveLength(2);
-    for (const picture of pictures) expect(picture.dataset.look).toBe('clover');
-    // A name to try fills the field.
-    await user.click(
-      within(screen.getByRole('group', { name: 'Ideas' })).getByRole('button', { name: 'Clover' }),
-    );
-    expect((screen.getByLabelText('NAME') as HTMLInputElement).value).toBe('Clover');
-    await user.click(screen.getByRole('button', { name: 'Open Acme Corp' }));
-    await waitFor(() => expect(app.location()).not.toMatch(/^\/onboarding/));
-    expect(
-      calls.filter((c) => c.method === 'PATCH' && c.path.endsWith('/onboarding')).map((c) => c.body),
-    ).toContainEqual({ agentName: 'Clover', agentLook: 'clover' });
-  });
-
   it('starts with a look and a name nobody has when another of the person’s Whombats has Dusty', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const calls: { method: string; path: string; body: unknown }[] = [];
     const services = mockedServices(mockServer({ calls }));
     const boxes = [
@@ -365,7 +346,7 @@ describe('OnboardingScreen (mocked server)', () => {
   });
 
   it('shows ChatGPT’s device code in steps, with nothing to install: the page to open, the code with a copy button, the countdown and the ChatGPT setting', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const ai = createFakeAi({ installed: { claude: '2.1.278' } });
     const calls: { method: string; path: string; body: unknown }[] = [];
     renderApp('/onboarding', mockedServices(mockServer({ ai, calls })));
@@ -397,7 +378,7 @@ describe('OnboardingScreen (mocked server)', () => {
   });
 
   it('makes ChatGPT the agent’s once signed in, with Claude Code picked too and nothing installed for ChatGPT', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const ai = createFakeAi({ installed: { claude: '2.1.278' } });
     const calls: { method: string; path: string; body: unknown }[] = [];
     renderApp('/onboarding', mockedServices(mockServer({ ai, calls })));
@@ -428,28 +409,35 @@ describe('OnboardingScreen (mocked server)', () => {
   });
 
   it('installs a client as soon as it is chosen, with the runtime’s progress, and nothing else (AP-194)', async () => {
-    const user = userEvent.setup();
-    const ai = createFakeAi({ installMs: 1_500 });
+    const user = userEvent.setup({ delay: null });
+    // The install moves only when the test moves the fake's clock, so a slow machine can't skip a step; the list is
+    // read again at once rather than at its next one-second poll.
+    let now = Date.now();
+    const ai = createFakeAi({ installMs: 1_000, now: () => now });
     const calls: { method: string; path: string; body: unknown }[] = [];
-    renderApp('/onboarding', mockedServices(mockServer({ ai, calls })));
+    const services = mockedServices(mockServer({ ai, calls }));
+    const readAgain = () => act(() => services.queryClient.invalidateQueries());
+    renderApp('/onboarding', services);
     await toAiStep(user);
     await user.click(screen.getByRole('button', { name: 'Use Claude Code' }));
     const card = await screen.findByRole('region', { name: 'Claude Code' });
     // No Install button to find: the bar shows up by itself and fills with the percentages the list reports.
     const bar = await within(card).findByRole('progressbar');
     expect(within(card).queryByRole('button', { name: 'Install' })).toBeNull();
-    await waitFor(() => expect(Number(bar.getAttribute('aria-valuenow'))).toBeGreaterThan(0), {
-      timeout: 3000,
-    });
-    expect(within(card).getByText(/^Installing · \d+%$/)).toBeTruthy();
-    expect(await within(card).findByText('Installed · 2.1.278', {}, { timeout: 4000 })).toBeTruthy();
+    now += 500;
+    await readAgain();
+    await waitFor(() => expect(bar.getAttribute('aria-valuenow')).toBe('50'));
+    expect(within(card).getByText('Installing · 50%')).toBeTruthy();
+    now += 500;
+    await readAgain();
+    expect(await within(card).findByText('Installed · 2.1.278')).toBeTruthy();
     expect(within(card).queryByRole('progressbar')).toBeNull();
     const installs = calls.filter((c) => c.method === 'POST' && c.path.endsWith('/install'));
     expect(installs.map((c) => c.path)).toEqual(['/clients/claude/install']);
   });
 
   it('shows why an install can’t start, and tries again on request', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const ai = createFakeAi({ unpublished: ['claude'] });
     const calls: { method: string; path: string; body: unknown }[] = [];
     renderApp('/onboarding', mockedServices(mockServer({ ai, calls })));

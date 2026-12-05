@@ -1,7 +1,6 @@
 import { NBSP } from '@whombat/core/text';
 import type { HostMetrics, HostPoint, HostSeries } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
-import type { ApplianceSession } from '../session/types';
 import {
   hostChartPoints,
   hostDayLines,
@@ -12,7 +11,6 @@ import {
   hostDiskRows,
   hostDiskText,
   hostMeasuringNote,
-  hostMetricsLoader,
   hostPointLabel,
   hostSince,
   hostSpeedScale,
@@ -267,22 +265,5 @@ describe('the disk', () => {
       ['other', 40.4 * GB],
       ['free', 46 * GB],
     ]);
-  });
-});
-
-describe('hostMetricsLoader', () => {
-  it('asks the box', async () => {
-    const asked: string[] = [];
-    const session = {
-      invoke: async (op: string) => {
-        asked.push(op);
-        return { status: 200, body: { metrics: null, reason: 'unavailable' } };
-      },
-    } as unknown as ApplianceSession;
-    await expect(hostMetricsLoader(session)({ range: 'hour' })).resolves.toEqual({
-      metrics: null,
-      reason: 'unavailable',
-    });
-    expect(asked).toEqual(['host.metrics']);
   });
 });

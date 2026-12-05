@@ -61,14 +61,11 @@ const signed = async () =>
   ).map((r) => r.payload);
 
 describe('the owner’s choices', () => {
-  it('start with the offline email on and notifications by email off', async () => {
+  it('start with the offline email on, are kept and signed with Link off, and control isn’t told meanwhile', async () => {
     expect(await op('reach.get')).toMatchObject({
       type: 'result',
       output: { link: { state: 'off', mail: { offline: true, notifications: false } } },
     });
-  });
-
-  it('are kept and signed with Link off, and control isn’t told while it doesn’t know the box', async () => {
     expect(await op('link.mail.set', { offline: false })).toMatchObject({
       type: 'result',
       output: { link: { mail: { offline: false, notifications: false } } },
@@ -108,11 +105,9 @@ describe('the owner’s choices', () => {
 });
 
 describe('what goes out through Link', () => {
-  it('the box says it emails notifications once the owner chose it', () => {
-    expect(notificationCapabilities(m.t.services).emailNotifications).toBe(true);
-  });
-
   it('the notification email is a count and the page, never who or what', async () => {
+    // The box says it emails notifications once the owner chose it.
+    expect(notificationCapabilities(m.t.services).emailNotifications).toBe(true);
     await updatePreferences(m.t.services, maraAccount, {
       notifications: {
         dndUntil: null,

@@ -9,7 +9,6 @@
  *  - `typing.dispatchId` names the turn that thinks; the Work view offers `stop_turn` to those allowed.
  */
 import {
-  api,
   CancelDispatchResponse,
   DispatchContext,
   runnerApi,
@@ -216,9 +215,5 @@ describe('a running turn', () => {
     expect(res.status).toBe(409);
     expect(res.body.error?.message).toBe(TURN_STOP_RUN_REFUSAL);
     expect((await row(id)).state).toBe('queued');
-  });
-
-  it('is in the contract: dispatches.cancel', () => {
-    expect(api.dispatches.cancel.path).toBe('/burrows/:burrow/dispatches/:dispatchId/cancel');
   });
 });

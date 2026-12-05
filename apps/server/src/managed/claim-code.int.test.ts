@@ -267,7 +267,6 @@ describe('claim with a console code', () => {
     expect(claim).toMatchObject({
       t: 'error',
       code: 'forbidden',
-      message: 'That code isn’t right. Your Whombat now shows a new one.',
       details: { code: 'claim_invalid' },
     });
     const rows = await m.t.services.db.select().from(applianceClaimFailures);
@@ -333,8 +332,7 @@ describe('claim with a console code', () => {
     const soon = await m.runtime.trust.refreshClaimConsole();
     expect(soon.retryAt).not.toBeNull();
     expect(readConsole().state).toBe('backoff');
-    await new Promise((r) => setTimeout(r, 800));
-    expect(readConsole().state).toBe('claimable');
+    await vi.waitFor(() => expect(readConsole().state).toBe('claimable'), { timeout: 5_000, interval: 50 });
     // The next failure doubles it (5 in the window: 120 s).
     expect((await code(await m.client(), wrongLetters(letters()))).claim).toMatchObject({
       details: { code: 'claim_invalid' },
@@ -527,37 +525,25 @@ describe('sign in at the box', () => {
     expect(signedIn.enroll).toMatchObject({ t: 'result', output: { name: 'Olive' } });
   });
 
-  it('a device on the local network binds the PeerId it pinned, as a phone that joined by address does', async () => {
-    await m.t.services.db.update(applianceState).set({ claimDeviceId: null });
-    const laptop = testIdentity();
-    const c = await m.client(laptop, { transport: LAN });
-    const asked = await c.request('enroll.screen.request', { endpoint: pixel });
-    expect(asked).toMatchObject({ t: 'result', output: { device: m.appliance.peerId } });
-    const id = (asked as unknown as { output: { signinId: string } }).output.signinId;
-    const signedIn = await pakeScreen(c, {
-      endpoint: pixel,
-      deviceId: m.appliance.peerId,
-      appliancePeerId: m.appliance.peerId,
-      letters: screenLetters,
-      signinId: id,
-    });
-    expect(signedIn.enroll).toMatchObject({ t: 'result', output: { name: 'Olive' } });
-  });
-
-  it('a provisioned box binds the PeerId for a device on the local network too', async () => {
-    await m.t.services.db.update(applianceState).set({ claimDeviceId: DEVICE });
-    const c = await m.client(testIdentity(), { transport: LAN });
-    const asked = await c.request('enroll.screen.request', { endpoint: pixel });
-    expect(asked).toMatchObject({ t: 'result', output: { device: m.appliance.peerId } });
-    const id = (asked as unknown as { output: { signinId: string } }).output.signinId;
-    const signedIn = await pakeScreen(c, {
-      endpoint: pixel,
-      deviceId: m.appliance.peerId,
-      appliancePeerId: m.appliance.peerId,
-      letters: screenLetters,
-      signinId: id,
-    });
-    expect(signedIn.enroll).toMatchObject({ t: 'result', output: { name: 'Olive' } });
+  it('a device on the local network binds the PeerId it pinned, as a phone that joined by address does, provisioned or not', async () => {
+    for (const claimDeviceId of [null, DEVICE]) {
+      await m.t.services.db.update(applianceState).set({ claimDeviceId });
+      const c = await m.client(testIdentity(), { transport: LAN });
+      const asked = await c.request('enroll.screen.request', { endpoint: pixel });
+      expect(asked, String(claimDeviceId)).toMatchObject({
+        t: 'result',
+        output: { device: m.appliance.peerId },
+      });
+      const id = (asked as unknown as { output: { signinId: string } }).output.signinId;
+      const signedIn = await pakeScreen(c, {
+        endpoint: pixel,
+        deviceId: m.appliance.peerId,
+        appliancePeerId: m.appliance.peerId,
+        letters: screenLetters,
+        signinId: id,
+      });
+      expect(signedIn.enroll).toMatchObject({ t: 'result', output: { name: 'Olive' } });
+    }
   });
 
   it('the letters never reach a log', () => {

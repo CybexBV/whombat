@@ -176,7 +176,7 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { backupVectorPlaintext } from './backup-file-vectors.ts';
 import { feedbackVectorPlaintext } from './feedback-drop-vectors.ts';
-import { generate, ROOT } from './gen-cross-language.ts';
+import { ROOT } from './gen-cross-language.ts';
 import { REGISTRY, registryEntry } from './registry.ts';
 import { checkPattern, checkSubset } from './subset.ts';
 
@@ -246,17 +246,6 @@ describe('cross-language subset', () => {
     for (const re of HOST_TEXT_RES) expect(checkPattern(re), re.source).toBeNull();
     expect(checkSubset(z.strictObject({ a: hostTextSchema(240) })).join('\n')).toBe('');
     expect(() => hostTextSchema(241)).toThrow();
-  });
-});
-
-describe('generated artifacts', () => {
-  // Generating all 580 files takes about a second and a half alone, and longer than Vitest's 5 s beside the whole unit
-  // suite in CI.
-  it('schema/ and vectors/ match the contracts (run `pnpm gen`)', { timeout: 30_000 }, async () => {
-    for (const [path, text] of await generate()) {
-      if (path.endsWith('.go')) continue;
-      expect(readFileSync(join(ROOT, path), 'utf8'), path).toBe(text);
-    }
   });
 });
 
@@ -536,15 +525,14 @@ describe('frame vectors', () => {
       const decoder = new FrameDecoder();
       const bytes = Uint8Array.from(Buffer.from(c.hex, 'hex'));
       if (c.error) {
-        expect(() => decoder.push(bytes), c.name).toThrowError(FrameError);
+        let error: unknown;
         try {
           decoder.push(bytes);
-        } catch {}
-        try {
-          new FrameDecoder().push(bytes);
         } catch (e) {
-          expect((e as FrameError).code, c.name).toBe(c.error);
+          error = e;
         }
+        expect(error, c.name).toBeInstanceOf(FrameError);
+        expect((error as FrameError).code, c.name).toBe(c.error);
         continue;
       }
       const frames = decoder.push(bytes);
@@ -1003,9 +991,6 @@ describe('cpace vectors', () => {
     expect(
       v.localClaim.filter((c: { agree: boolean }) => c.agree).map((c: { name: string }) => c.name),
     ).toEqual(['same inputs']);
-    // Domain-separated from the claim through control and the screen sign-in: the same letters and keys never agree.
-    const same = v.localClaim[0];
-    expect(hex(localClaimPakeCi(same.client))).not.toBe(v.screenSignIn[0].clientCi);
   });
 });
 

@@ -1,7 +1,6 @@
 import type { BurrowAiGateway, GatewayAccountUsage, GatewayPool } from '@whombat/core/domain';
 import { describe, expect, it } from 'vitest';
 import {
-  aiGatewayOf,
   gatewayAccountGroups,
   gatewayAccountStatus,
   gatewayCarries,
@@ -12,7 +11,6 @@ import {
   gatewayRunsOn,
   gatewaySavedText,
   gatewaySwitches,
-  gatewayText,
   gatewayUsedBy,
 } from './gateway';
 
@@ -54,13 +52,6 @@ const pool = (over: Partial<GatewayPool> = {}): GatewayPool => ({
 });
 
 describe('the AI gateway in the app (AIG-01…AIG-17; AP-1117…AP-1124)', () => {
-  it('reads the burrow’s gateway', () => {
-    const burrow = { aiGateway: fusebox() };
-    expect(aiGatewayOf(burrow)).toEqual(fusebox());
-    expect(aiGatewayOf({ aiGateway: null })).toBeNull();
-    expect(aiGatewayOf({})).toBeNull();
-  });
-
   it('says “Runs on Fusebox” for an agent whose tool is switched on, and nothing otherwise (AIG-17)', () => {
     const burrow = { aiGateway: fusebox() };
     const on = gatewayRunsOn(burrow, 'claude');
@@ -95,12 +86,9 @@ describe('the AI gateway in the app (AIG-01…AIG-17; AP-1117…AP-1124)', () =>
   });
 
   it('asks before a Fusebox switch goes on, with the terms; never for off or another gateway (AIG-06)', () => {
-    expect(gatewayConfirm('fusebox', 'codex', 'Fusebox', true)).toEqual({
-      title: 'Send ChatGPT through Fusebox?',
-      body: 'Fusebox can share Claude and ChatGPT subscriptions between people. Anthropic’s terms say “Each end user must authenticate with their own … credentials”, and OpenAI asks people not to share a ChatGPT sign-in. Either can limit or suspend those accounts.',
-      confirm: 'Send through Fusebox',
-      cancel: 'Cancel',
-    });
+    const asked = gatewayConfirm('fusebox', 'codex', 'Fusebox', true);
+    expect(asked).toMatchObject({ title: 'Send ChatGPT through Fusebox?', confirm: 'Send through Fusebox' });
+    expect(asked?.body).toContain('terms');
     expect(gatewayConfirm('fusebox', 'claude', 'Fusebox', false)).toBeNull();
     expect(gatewayConfirm('ai_gateway', 'claude', 'LiteLLM', true)).toBeNull();
   });
@@ -116,11 +104,9 @@ describe('the AI gateway in the app (AIG-01…AIG-17; AP-1117…AP-1124)', () =>
       title: 'Used by Claude Code',
       text: 'Claude Code turns go through it. ChatGPT turns run on your own sign-in.',
     });
-    expect(gatewayUsedBy(fusebox({ claude: false }))).toEqual({
-      title: gatewayText().unused,
-      text: gatewayText().unusedText,
-    });
     expect(gatewayUsedBy(null).title).toBe('Not switched on yet');
+    // Every switch off reads as no gateway at all.
+    expect(gatewayUsedBy(fusebox({ claude: false }))).toEqual(gatewayUsedBy(null));
     expect(gatewayRowLine(fusebox())).toBe('Claude Code turns go through it');
     expect(gatewayRowLine(fusebox({ codex: true }))).toBe('Claude Code and ChatGPT turns go through it');
     expect(gatewayRowLine(null)).toBe('Not switched on');

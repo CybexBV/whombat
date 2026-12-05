@@ -156,24 +156,18 @@ describe('Android endings as notes', () => {
     expect(note?.stack.join('\n')).not.toContain('/');
   });
 
-  it('a tombstone cut before the crashed thread gives no frames and says so, never another thread’s', () => {
+  it('a tombstone cut before the crashed thread gives no frames and says so, never another thread’s; without its id, the first thread', () => {
     const t = tombstoneOf(Uint8Array.from(tombstone.slice(0, tombstone.length - 300)));
     expect(t.words[0]).toContain('SIGSEGV');
     expect(t.words).toContain(CRASHED_THREAD_NOT_READ);
     expect(t.frames).toEqual([]);
     expect(t.words.join(' ')).not.toContain('thread main');
     expect(tombstoneOf(Uint8Array.from([0xff, 0xff, 0xff]))).toEqual({ words: [], frames: [] });
-  });
-
-  it('without the crashed thread’s id, the first thread is taken', () => {
-    const t = tombstoneOf(Uint8Array.from([...int(5, 4321), ...mainThread]));
-    expect(t.words).toContain('thread main');
-    expect(t.frames[0]).toContain('libc.so');
-  });
-
-  it('base64 decodes the module’s bytes', () => {
-    expect([...base64Bytes(base64([0, 1, 254, 255, 128]))]).toEqual([0, 1, 254, 255, 128]);
-    expect([...base64Bytes(base64(tombstone))]).toEqual(tombstone);
+    // Without the crashed thread's id, the first thread is taken.
+    const first = tombstoneOf(Uint8Array.from([...int(5, 4321), ...mainThread]));
+    expect(first.words).toContain('thread main');
+    expect(first.frames[0]).toContain('libc.so');
+    // Bad base64 stops at what it could read.
     expect([...base64Bytes('AAEC!AAA')]).toEqual([0, 1, 2]);
   });
 
@@ -200,14 +194,10 @@ describe('Android endings as notes', () => {
     for (const s of SECRETS) expect(JSON.stringify(note)).not.toContain(s);
     expect(note?.message).toContain('main thread Blocked');
     expect(AppErrorNote.safeParse(note).success).toBe(true);
-  });
-
-  it('an ANR’s description is kept only as its kind, from Android’s fixed words', () => {
+    // The description is kept only as its kind, from Android's fixed words, whatever the ending.
     expect(anrKind('Broadcast of Intent { act=x }')).toBeTruthy();
     expect(anrKind(secret)).toBeNull();
-    const [note] = notesOfExit(exit({ reason: 'anr', description: secret }), input) ?? [];
-    for (const s of SECRETS) expect(JSON.stringify(note)).not.toContain(s);
-    for (const reason of ['crash', 'low_memory']) {
+    for (const reason of ['anr', 'crash', 'low_memory']) {
       const [other] = notesOfExit(exit({ reason, description: secret }), input) ?? [];
       for (const s of SECRETS) expect(JSON.stringify(other)).not.toContain(s);
     }

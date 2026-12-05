@@ -204,6 +204,8 @@ export interface PodManagerDeps {
    * HN-08) before the pod goes (default 2 minutes); an idle stop or a Hermes-home step never cuts one short sooner.
    */
   reviewWaitMs?: number;
+  /** How often that wait looks at the marker again (default 250 ms; tests shorten it). */
+  reviewPollMs?: number;
   now?: () => number;
 }
 
@@ -1049,7 +1051,7 @@ export class PodManager {
     const until = this.#now() + (this.#deps.reviewWaitMs ?? 2 * 60_000);
     const dir = join(pod.shape.profile, HERMES_REVIEW_DIR);
     while (this.#now() < until && (await readdir(dir).catch(() => [] as string[])).length > 0)
-      await new Promise((r) => setTimeout(r, 250).unref?.());
+      await new Promise((r) => setTimeout(r, this.#deps.reviewPollMs ?? 250).unref?.());
   }
 
   /** Stops a pod (idempotent): gracefully, then its cgroup; its routers, lock and folders go. */

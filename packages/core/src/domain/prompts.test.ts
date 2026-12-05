@@ -7,7 +7,6 @@ import {
   PROMPT_TITLE_MAX,
   PromptId,
   promptLastRun,
-  promptLine,
   promptTask,
   promptTitleFrom,
   STARTER_PROMPTS,
@@ -64,11 +63,6 @@ describe('what a thread is given', () => {
 });
 
 describe('the words around a prompt', () => {
-  it('names the prompt and the project in Chat', () => {
-    expect(promptLine('Hunt for bugs', 'Fusebox')).toBe('Hunt for bugs · Fusebox');
-    expect(promptLine('Hunt for bugs', null)).toBe('Hunt for bugs');
-  });
-
   it('titles kept words by their first line', () => {
     expect(promptTitleFrom('Check the links.\nThen report.')).toBe('Check the links');
     const long = promptTitleFrom(`${'word '.repeat(40)}end`);

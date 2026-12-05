@@ -18,7 +18,6 @@ import (
 
 	"rackoon/internal/agent"
 	"rackoon/internal/proto"
-	"rackoon/internal/wire"
 )
 
 func TestDecodePPMAndThumbnail(t *testing.T) {
@@ -256,7 +255,6 @@ func TestBrokerValidation(t *testing.T) {
 	if th.Code != "" || th.Width != 320 || th.Height != 200 {
 		t.Fatalf("vm thumbnail: %+v", th)
 	}
-	_ = wire.Frame{}
 }
 
 func TestBrokerActions(t *testing.T) {
@@ -270,7 +268,9 @@ func TestBrokerActions(t *testing.T) {
 	if r := b.Action(ctx, proto.ActionRequest{Platform: "incus", GuestID: "vm1", Action: "start"}); !r.OK || !r.Noop {
 		t.Fatalf("start running vm: %+v", r)
 	}
-	d.states = []string{"running", "running", "stopped"}
+	// The first state is read before the action, the second after it. A
+	// guest still running there would make the broker poll once a second.
+	d.states = []string{"running", "stopped"}
 	if r := b.Action(ctx, proto.ActionRequest{Platform: "incus", GuestID: "vm1", Action: "shutdown"}); !r.OK || r.State != "stopped" {
 		t.Fatalf("shutdown: %+v", r)
 	}
@@ -319,11 +319,13 @@ func TestPVEFastState(t *testing.T) {
 	}
 	defer cmd.Process.Kill()
 	// Until the child has exec'd, its cmdline is still this test binary's.
-	for i := 0; i < 200; i++ {
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
 		if b, _ := os.ReadFile("/proc/" + strconv.Itoa(cmd.Process.Pid) + "/cmdline"); strings.Contains(string(b), "-pidfile") {
 			break
 		}
-		time.Sleep(5 * time.Millisecond)
+		if time.Now().After(deadline) {
+			t.Fatal("the stand-in QEMU process did not start")
+		}
 	}
 	os.WriteFile(pidFile, []byte(strconv.Itoa(cmd.Process.Pid)+"\n"), 0o644)
 	if st, ok := d.fastState(vm, "90001"); !ok || st != proto.StateRunning {

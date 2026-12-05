@@ -32,38 +32,21 @@ async function hello(
 }
 
 describe('which app build a device runs', () => {
-  it('is kept with when it was last seen, from each session’s hello', async () => {
+  it('is kept with when it was last seen, from each session’s hello, without holding up a handshake while a backup holds writes', async () => {
     const mara = await m.enroll(IDS.mara);
-    const build = async () =>
+    const row = async () =>
       (
         await m.t.services.db
           .select({ appBuild: applianceEndpoints.appBuild, lastSeenAt: applianceEndpoints.lastSeenAt })
           .from(applianceEndpoints)
           .where(eq(applianceEndpoints.peerId, mara.peerId))
       )[0];
-    expect((await build())?.appBuild).toBeNull();
+    expect((await row())?.appBuild).toBeNull();
     await hello({ platform: 'android', buildNumber: 393010, build: 'android 3.93.1 (393010)' }, mara);
     await m.runtime.trust.seenWritten();
-    expect(await build()).toMatchObject({
-      appBuild: 'android 3.93.1 (393010)',
-      lastSeenAt: expect.any(Date),
-    });
-    await hello({ platform: 'android', buildNumber: 393020, build: 'android 3.93.2 (393020)' }, mara);
-    await m.runtime.trust.seenWritten();
-    expect((await build())?.appBuild).toBe('android 3.93.2 (393020)');
-  });
+    expect(await row()).toMatchObject({ appBuild: 'android 3.93.1 (393010)', lastSeenAt: expect.any(Date) });
 
-  it('doesn’t hold up the handshake while a backup holds writes, and is kept once the hold ends', async () => {
-    const mara = await m.enroll(IDS.mara);
-    await m.runtime.trust.seenWritten();
     const gate = m.t.services.maintenance;
-    const row = async () =>
-      (
-        await m.t.services.db
-          .select({ appBuild: applianceEndpoints.appBuild })
-          .from(applianceEndpoints)
-          .where(eq(applianceEndpoints.peerId, mara.peerId))
-      )[0];
     gate.drain('backup', m.t.services.clock(), {
       requestId: 'backup-seen',
       scope: 'writes',
@@ -77,7 +60,7 @@ describe('which app build a device runs', () => {
       expect(first).toMatchObject({ t: 'welcome' });
       // Still waiting at the barrier: not in flight, not written.
       expect(gate.activeWrites).toBe(0);
-      expect((await row())?.appBuild).not.toBe('android 3.93.3 (393030)');
+      expect((await row())?.appBuild).toBe('android 3.93.1 (393010)');
     } finally {
       gate.resume('backup-seen');
     }

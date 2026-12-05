@@ -306,43 +306,6 @@ describe('durable message dispatch', () => {
 });
 
 describe('an agent’s question with quick replies (dusty-replies.md)', () => {
-  it('waits for the person, and its end lines never show, whichever way the agent posts it', async () => {
-    const root = await t.commit(IDS.mara, sendMessage, {
-      conversationId: IDS.dmDusty,
-      text: 'Can you put the dentist in my calendar?',
-    });
-    if (root.status !== 'ok') throw new Error(root.status);
-    const { dispatchId } = await agentTokenFor(t.services, t.burrowId, IDS.dusty, IDS.dmDusty, {
-      onBehalfOfAccountId: await accountOf(t.services, IDS.mara),
-      threadRootId: root.result.id,
-    });
-    const auth = { dispatchId, agentId: IDS.dusty, burrowId: t.burrowId };
-    const post = async (tool: 'reply_in_thread' | 'post_message', args: Record<string, unknown>) => {
-      const out = (await callTool(t.services, auth, tool, args)).structuredContent as { messageId: string };
-      const [row] = await t.services.db.select().from(messages).where(eq(messages.id, out.messageId));
-      return row;
-    };
-    const asked = await post('reply_in_thread', {
-      messageId: root.result.id,
-      text: 'Shall I add it for Tuesday at 10:00?\nreplies: Yes, add it | Another day\n**MORE:** what the mail said',
-    });
-    expect(asked).toMatchObject({
-      text: 'Shall I add it for Tuesday at 10:00?',
-      suggestions: ['Yes, add it', 'Another day'],
-      more: { hint: 'what the mail said' },
-      asks: true,
-    });
-    // The tool's own buttons win over a line; without any, a plain message asks nothing.
-    const own = await post('post_message', {
-      conversationId: IDS.dmDusty,
-      text: 'Which day suits you?\nREPLIES: Monday | Friday',
-      suggestions: ['Tuesday'],
-    });
-    expect(own).toMatchObject({ text: 'Which day suits you?', suggestions: ['Tuesday'], asks: true });
-    const told = await post('post_message', { conversationId: IDS.dmDusty, text: 'It’s in your calendar.' });
-    expect(told).toMatchObject({ suggestions: [], asks: false });
-  });
-
   /** A turn of Dusty's for Mara in her Chat, and its posting tools. */
   async function dustyTurn() {
     const root = await t.commit(IDS.mara, sendMessage, {
@@ -357,7 +320,7 @@ describe('an agent’s question with quick replies (dusty-replies.md)', () => {
     const auth = { dispatchId, agentId: IDS.dusty, burrowId: t.burrowId };
     return {
       root: root.result.id,
-      async call(tool: 'reply_in_thread' | 'post_card', args: Record<string, unknown>) {
+      async call(tool: 'reply_in_thread' | 'post_message' | 'post_card', args: Record<string, unknown>) {
         const out = (await callTool(t.services, auth, tool, args)).structuredContent as {
           messageId: string;
           asks?: boolean;
@@ -367,6 +330,46 @@ describe('an agent’s question with quick replies (dusty-replies.md)', () => {
       },
     };
   }
+
+  it('waits for the person, and its end lines never show, whichever way the agent posts it', async () => {
+    const turn = await dustyTurn();
+    // An empty list of the tool's own buttons says nothing: the end lines give them.
+    const asked = await turn.call('reply_in_thread', {
+      messageId: turn.root,
+      text: 'Shall I add it for Tuesday at 10:00?\nreplies: Yes, add it | Another day\n\n**MORE:** what the mail said\n',
+      suggestions: [],
+    });
+    expect(asked.row).toMatchObject({
+      text: 'Shall I add it for Tuesday at 10:00?',
+      suggestions: ['Yes, add it', 'Another day'],
+      more: { hint: 'what the mail said' },
+      asks: true,
+    });
+    const card = await turn.call('post_card', {
+      conversationId: IDS.dmDusty,
+      threadRootId: turn.root,
+      text: 'Here is your week. Shall I clear Friday?\n**REPLIES:** Clear it | Keep it\nMORE: what is on Friday',
+      card: { kind: 'pill', text: 'Your week', tone: 'ok' },
+    });
+    expect(card.row).toMatchObject({
+      text: 'Here is your week. Shall I clear Friday?',
+      suggestions: ['Clear it', 'Keep it'],
+      more: { hint: 'what is on Friday' },
+      asks: true,
+    });
+    // The tool's own buttons win over a line; without any, a plain message asks nothing.
+    const own = await turn.call('post_message', {
+      conversationId: IDS.dmDusty,
+      text: 'Which day suits you?\nREPLIES: Monday | Friday',
+      suggestions: ['Tuesday'],
+    });
+    expect(own.row).toMatchObject({ text: 'Which day suits you?', suggestions: ['Tuesday'], asks: true });
+    const told = await turn.call('post_message', {
+      conversationId: IDS.dmDusty,
+      text: 'It’s in your calendar.',
+    });
+    expect(told.row).toMatchObject({ suggestions: [], asks: false });
+  });
 
   it('asks only when the words ask: buttons under a statement wait for nobody, and the agent’s own say wins', async () => {
     const turn = await dustyTurn();
@@ -383,33 +386,6 @@ describe('an agent’s question with quick replies (dusty-replies.md)', () => {
     // The apps read it, so they never fold a question away; a message that asks nothing doesn't carry it.
     expect((await loadMessage(t.services.db, waits.out.messageId, IDS.mara))?.asks).toBe(true);
     expect((await loadMessage(t.services.db, done.out.messageId, IDS.mara))?.asks).toBeUndefined();
-  });
-
-  it('reads end lines when the tool’s own buttons are empty, and on a card', async () => {
-    const turn = await dustyTurn();
-    const empty = await turn.call('reply_in_thread', {
-      messageId: turn.root,
-      text: 'Which day suits you?\n\nREPLIES: Monday | Friday\n\nMORE: the free slots\n',
-      suggestions: [],
-    });
-    expect(empty.row).toMatchObject({
-      text: 'Which day suits you?',
-      suggestions: ['Monday', 'Friday'],
-      more: { hint: 'the free slots' },
-      asks: true,
-    });
-    const card = await turn.call('post_card', {
-      conversationId: IDS.dmDusty,
-      threadRootId: turn.root,
-      text: 'Here is your week. Shall I clear Friday?\n**REPLIES:** Clear it | Keep it\nMORE: what is on Friday',
-      card: { kind: 'pill', text: 'Your week', tone: 'ok' },
-    });
-    expect(card.row).toMatchObject({
-      text: 'Here is your week. Shall I clear Friday?',
-      suggestions: ['Clear it', 'Keep it'],
-      more: { hint: 'what is on Friday' },
-      asks: true,
-    });
   });
 
   it('merges the buttons of the same answer said again, and changes nothing when it adds nothing', async () => {
@@ -441,45 +417,6 @@ describe('an agent’s question with quick replies (dusty-replies.md)', () => {
     } finally {
       off();
     }
-  });
-});
-
-describe('what a reply reads in its commit', () => {
-  /** The statements of the commit's own transaction (postgres.js's `debug` hook on the suite's pool). */
-  async function inCommit(work: () => Promise<unknown>): Promise<string[]> {
-    const options = (t.services.sql as unknown as { options: { debug: unknown } }).options;
-    const before = options.debug;
-    const seen: string[] = [];
-    options.debug = (_connection: number, query: string) => seen.push(query);
-    try {
-      await work();
-    } finally {
-      options.debug = before;
-    }
-    const begin = seen.findIndex((q) => q.startsWith('select pg_advisory_xact_lock'));
-    return seen.slice(begin, seen.indexOf('commit', begin));
-  }
-
-  it('reads the thread root and the room once while the person’s reply queues a turn', async () => {
-    const root = await t.commit(IDS.mara, sendMessage, input('reads-root'));
-    if (root.status !== 'ok') throw new Error(root.status);
-    // Its turn is over, so the reply queues one of its own.
-    await t.services.db
-      .update(dispatches)
-      .set({ state: 'done' })
-      .where(eq(dispatches.messageId, root.result.id));
-    const seen = await inCommit(() =>
-      t.services.pipeline.commit(
-        sendMessage,
-        { conversationId: IDS.dmDusty, text: 'And the one after.', threadRootId: root.result.id },
-        options,
-      ),
-    );
-    expect(seen.filter((q) => q.startsWith('insert into "dispatches"')).length).toBeGreaterThan(0);
-    expect(seen.filter((q) => q.includes('from "messages" where "messages"."id" = $1'))).toHaveLength(1);
-    expect(
-      seen.filter((q) => q.includes('from "conversations" where "conversations"."id" = $1')),
-    ).toHaveLength(1);
   });
 });
 

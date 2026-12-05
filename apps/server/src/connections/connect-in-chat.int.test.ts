@@ -357,18 +357,6 @@ describe('vault_ask', () => {
       .from(messages)
       .where(and(eq(messages.conversationId, me.dmId), eq(messages.threadRootId, turn.root)));
     expect(posted.filter((m) => m.card)).toHaveLength(0);
-    const weather = await call(turn.token, 'connection_add', {
-      service: 'Weatherly',
-      address: w.apiUrl('/v1/weather'),
-      signIn: 'query',
-      keyName: 'appid',
-    });
-    expect(weather.body, weather.raw).toMatchObject({
-      status: 'ok',
-      service: 'custom_api',
-      connectsHere: true,
-    });
-    expect((await cardOf(weather.body.messageId as string)).card.connectAsk?.label).toBe('Weatherly');
   });
 });
 

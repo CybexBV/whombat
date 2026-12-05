@@ -76,25 +76,19 @@ describe('dossierNeedsAutoAiRead', () => {
     ).toBe(false);
   });
 
-  it('triggers when a PDF is missing invoice number, currency or has an unknown document type', () => {
-    expect(dossierNeedsAutoAiRead(dossier({ fields: completeFields({ invoiceNumber: null }) }))).toBe(true);
-    expect(dossierNeedsAutoAiRead(dossier({ fields: completeFields({ currency: null }) }))).toBe(true);
-    expect(dossierNeedsAutoAiRead(dossier({ fields: completeFields({ documentType: 'unknown' }) }))).toBe(
-      true,
-    );
-  });
-
-  it('triggers when a PDF is missing supplier name, issue date or total', () => {
+  it('triggers when a PDF misses a required field or has an unknown document type', () => {
     const empty = emptyInvoiceFields();
-    expect(
-      dossierNeedsAutoAiRead(
-        dossier({ fields: completeFields({ supplier: { ...empty.supplier, name: null } }) }),
-      ),
-    ).toBe(true);
-    expect(dossierNeedsAutoAiRead(dossier({ fields: completeFields({ issueDate: null }) }))).toBe(true);
-    expect(
-      dossierNeedsAutoAiRead(dossier({ fields: completeFields({ totalGross: null, amountDue: null }) })),
-    ).toBe(true);
+    for (const over of [
+      { invoiceNumber: null },
+      { currency: null },
+      { documentType: 'unknown' },
+      { supplier: { ...empty.supplier, name: null } },
+      { issueDate: null },
+      { totalGross: null, amountDue: null },
+    ] satisfies Partial<InvoiceFields>[])
+      expect(dossierNeedsAutoAiRead(dossier({ fields: completeFields(over) })), JSON.stringify(over)).toBe(
+        true,
+      );
   });
 
   it('triggers for unreadable scans (`no_text`) and skips other PDF problems or non-PDF extractors', () => {

@@ -235,7 +235,7 @@ describe('merging readings', () => {
     ],
   };
 
-  it('a turn’s reading replaces the windows it names and keeps the plan and the rest', () => {
+  it('a turn’s reading replaces the windows it names and keeps the plan and the rest; an API key’s replaces all', () => {
     const turn = claudeRateLimitObservation(
       { status: 'allowed_warning', rateLimitType: 'five_hour', utilization: 0.9 },
       '2026-09-29T20:00:00.000Z',
@@ -247,9 +247,7 @@ describe('merging readings', () => {
       ['five_hour', 90],
       ['seven_day', 70],
     ]);
-  });
-
-  it('an API-key reading replaces everything', () => {
+    // An API-key reading replaces everything.
     expect(mergeObservation(probe, { ...probe, kind: 'api_key', plan: null, windows: [] }).windows).toEqual(
       [],
     );

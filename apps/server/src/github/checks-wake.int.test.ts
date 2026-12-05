@@ -5,7 +5,8 @@
  * also after a restart; a new head wakes once more; a paused run
  * gets the message without a turn; a pull request nobody's run waits on wakes nobody (and a run started on it later
  * isn't woken with old news), unless it is the agent's own and a check failed on the commit Whombat pushed for it: then
- * in the Chat of the person the push was for (one-agent.md OA-S19).
+ * in the Chat of the person the push was for (one-agent.md OA-S19). A run started from a turn in a person's Chat is
+ * woken in that Chat.
  */
 import { and, asc, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -163,14 +164,9 @@ describe('the checks of a pull request an agent’s run works on (HW-01…HW-03)
       text: `The checks on [PR #${pr}](${URL(pr)}) failed (unit).`,
       mentions: [IDS.dusty],
     });
-    // The commit and the counts are the agent's alone.
+    // The commit and the branch are the agent's alone (the counts' wording is checked in checks-wake.test.ts).
     const reads = await agentReads(wake?.id ?? '');
-    for (const fact of [
-      wake?.text ?? '',
-      head.slice(0, 6),
-      '2 passed, 1 failed (unit)',
-      'feat/wake-on-checks',
-    ])
+    for (const fact of [wake?.text ?? '', head.slice(0, 6), 'feat/wake-on-checks'])
       expect(reads).toContain(fact);
     const turns = await turnsFor(wake?.id ?? '');
     expect(turns).toHaveLength(1);
@@ -237,6 +233,59 @@ describe('a paused run (HW-04)', () => {
     });
     expect(await turnsFor(wake?.id ?? '')).toEqual([]);
     expect((await prRow(pr)).checksHandledSha).toBe(head);
+  });
+});
+
+describe('a run started from a turn in a person’s Chat', () => {
+  it('its round finishing wakes the agent on the run, in that Chat, for that person', async () => {
+    const pr = await personPr('feat/dusty-run', 'Dusty’s run');
+    const [turn] = await t.services.db
+      .insert(dispatches)
+      .values({
+        id: 'dsp_fix-the-rounding',
+        burrowId: t.burrowId,
+        agentId: IDS.dusty,
+        trigger: 'dm',
+        mode: 'reply',
+        conversationId: IDS.dmDusty,
+        messageId: null,
+        threadRootId: null,
+        state: 'done',
+        createdAt: new Date(),
+        onBehalfOfAccountId: await accountOf(t.services, IDS.mara),
+      })
+      .returning();
+    const started = await t.commit(IDS.dusty, startRun, {
+      conversationId: IDS.dmDusty,
+      title: 'fix the rounding',
+      repo: REPO,
+      branch: 'ignored',
+      prNumber: pr,
+      dispatchId: turn?.id,
+      steps: [{ title: 'Change it', detail: '' }],
+    });
+    if (started.status !== 'ok') throw new Error(`start_run: ${started.status}`);
+    await ranTurnsOf(started.result.runId);
+    const head = (await prRow(pr)).headSha;
+    await checks(head, { lint: 'success', unit: 'failure' });
+    await syncGitHub(t);
+    await syncGitHub(t);
+    const wake = (await wakes()).at(-1);
+    expect(wake).toMatchObject({
+      conversationId: IDS.dmDusty,
+      text: `The checks on [PR #${pr}](${URL(pr)}) failed (unit).`,
+      mentions: [IDS.dusty],
+    });
+    expect(await turnsFor(wake?.id ?? '')).toMatchObject([
+      {
+        agentId: IDS.dusty,
+        trigger: 'mention',
+        mode: 'run',
+        runId: started.result.runId,
+        state: 'queued',
+        onBehalfOfAccountId: await accountOf(t.services, IDS.mara),
+      },
+    ]);
   });
 });
 
@@ -319,12 +368,7 @@ describe('the schedule tool as served (HW-08)', () => {
   it('says checks and CI, and T3 Code threads, are not waited for with it', async () => {
     const tools = await mcpToolList(t.services, IDS.dusty);
     const description = tools.find((tool) => tool.name === 'schedule')?.description ?? '';
-    for (const fact of [
-      'checks or CI',
-      'T3 Code thread',
-      'Whombat wakes you',
-      'Schedule only what time alone brings',
-    ])
+    for (const fact of ['checks or CI', 'T3 Code thread', 'Whombat wakes you'])
       expect(description).toContain(fact);
   });
 });

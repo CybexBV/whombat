@@ -381,6 +381,7 @@ describe('a managed turn through the AI gateway', () => {
     expect(last?.refusal).toBeUndefined();
   });
 
+  // Which provider words are a usage limit is agent-runtime's failures.test.ts; here that the runner reports one.
   it('Fusebox with no room for the model: a usage limit with the time it said (AIG-D31)', async () => {
     const api = new Api();
     const message =
@@ -400,26 +401,6 @@ describe('a managed turn through the AI gateway', () => {
     const resetsAt = Date.parse(String((last?.failure as { resetsAt?: string } | undefined)?.resetsAt));
     expect(resetsAt).toBeGreaterThanOrEqual(before + 2949_000);
     expect(resetsAt).toBeLessThanOrEqual(Date.now() + 2949_000);
-  });
-
-  it('Claude’s extra-usage rejection through Fusebox keeps the upstream detail and reports no reset', async () => {
-    const api = new Api();
-    const message =
-      'custom rejected this request as malformed. Provider said: HTTP 400: Third-party apps now draw from your extra usage, not your plan limits. Add more at claude.ai/settings/usage and keep going.';
-    const { deps: d } = deps(
-      api,
-      fakeProvider('claude', async function* () {
-        yield { type: 'error', message, retryable: false };
-      }),
-      { credentialsRoot: credentials, sandbox: stubSandbox().sandbox, generation: 3 },
-    );
-    await runDispatch(gatewayCtx('claude'), d, new AbortController().signal);
-    expect(api.completed.at(-1)).toMatchObject({
-      outcome: 'failed',
-      error: message,
-      failure: { code: 'usage_limit', resetsAt: null },
-    });
-    expect(api.completed.at(-1)?.refusal).toBeUndefined();
   });
 
   it('a gateway this runner can’t send the turn to: refused before anything starts, never run on a sign-in', async () => {

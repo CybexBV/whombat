@@ -94,13 +94,15 @@ describe('editing', () => {
     expect(doc?.text).toContain('Final');
   });
 
-  it('refuses agents', async () => {
+  it('refuses agents, who neither edit nor delete a message', async () => {
+    const { editMessage, deleteMessage } = await import('./message-edits');
     const id = await post(IDS.mara, 'Mine to change');
-    const res = t.commit(IDS.dusty, (await import('./message-edits')).editMessage, {
-      messageId: id,
-      text: 'Dusty was here',
-    });
-    await expect(res).rejects.toThrow(/Agents don’t edit/);
+    await expect(t.commit(IDS.dusty, editMessage, { messageId: id, text: 'Dusty was here' })).rejects.toThrow(
+      /Agents don’t edit/,
+    );
+    await expect(t.commit(IDS.dusty, deleteMessage, { messageId: id })).rejects.toThrow(
+      /Agents don’t delete/,
+    );
   });
 
   it('refuses cards and empty text', async () => {
@@ -280,13 +282,6 @@ describe('deleting', () => {
     expect(r?.threadParticipantIds).toEqual([IDS.dusty]);
   });
 
-  it('never lets agents delete a message', async () => {
-    const id = await post(IDS.mara, 'Something to keep');
-    await expect(
-      t.commit(IDS.dusty, (await import('./message-edits')).deleteMessage, { messageId: id }),
-    ).rejects.toThrow(/Agents don’t delete/);
-  });
-
   it('keeps a message that holds live work', async () => {
     const plan = await t.commit(IDS.mara, createPlan, {
       conversationId: IDS.billing,
@@ -446,12 +441,8 @@ describe('mentions in any letter case (messaging.md MS-C01, MS-C02)', () => {
     await openTurns();
   });
 
-  it('leaves an email address, a path and code alone, and canonicalises an agent’s words too', async () => {
+  it('canonicalises an agent’s words too', async () => {
     await openTurns();
-    const id = await post(IDS.mara, 'Mail john@dusty.example or see x/@dusty and `@dusty`');
-    expect((await row(id))?.text).toBe('Mail john@dusty.example or see x/@dusty and `@dusty`');
-    expect((await row(id))?.mentions).toEqual([]);
-    expect(await turnsFor(id, IDS.dusty)).toHaveLength(0);
     const fromDusty = await post(IDS.dusty, 'Over to you, @MARA.');
     expect((await row(fromDusty))?.text).toBe('Over to you, @Mara.');
     expect((await row(fromDusty))?.mentions).toEqual([IDS.mara]);

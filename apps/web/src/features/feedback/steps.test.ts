@@ -1,13 +1,9 @@
 /** The integration page's steps (AP-401): every settings field on one step, problems filtered and ordered by step. */
 import { describe, expect, it } from 'vitest';
 import { emptyForm, type FieldKey, LIMIT_KEYS, validateForm } from './settingsForm';
-import { errorsIn, firstStepWithErrors, hasAdvancedErrors, isAdvanced, STEPS, stepOf } from './steps';
+import { errorsIn, firstStepWithErrors, hasAdvancedErrors, isAdvanced, stepOf } from './steps';
 
 describe('integration steps', () => {
-  it('are Name & site, Where reports go, Widget and Install, in that order', () => {
-    expect(STEPS.map((s) => s.title)).toEqual(['Name & site', 'Where reports go', 'Widget', 'Install']);
-  });
-
   it('put every field on a settings step, privacy and limits under Widget', () => {
     const on: Record<string, FieldKey[]> = {
       site: ['name', 'productLabel', 'allowedOrigins'],

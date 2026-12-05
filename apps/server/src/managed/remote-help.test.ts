@@ -398,6 +398,9 @@ describe('what the person and the desk see (RH-S02, RH-S03, RH-S08)', () => {
     expect(plain.connected.map((c) => c.who)).toEqual(['Claude', expect.stringMatching(/^Sam/)]);
     expect(plain.connected.map((c) => c.who).join()).not.toContain('opr_');
     expect(remoteHelpStateOf(state({ helpCodeRequired: true })).grant?.helpCode).toBe('KQ72MX');
+    // The grantor by a clean name, else by their email's local part.
+    expect(grantorName({ name: ' Mara\u0007 ', email: 'x@example.com' })).toBe('Mara');
+    expect(grantorName({ name: '', email: 'mara@example.com' })).toBe('mara');
   });
 
   it('gives the desk a line while on: the newest person connected, nothing once it ran out or is off', () => {
@@ -409,11 +412,6 @@ describe('what the person and the desk see (RH-S02, RH-S03, RH-S08)', () => {
     expect(deskRemoteHelpOf(state(), Date.parse('2026-10-21T13:00:00Z'))).toBeUndefined();
     expect(deskRemoteHelpOf(state({ grant: null }), T0)).toBeUndefined();
     expect(deskRemoteHelpOf(state({ connected: [] }), T0)?.connected).toBeNull();
-  });
-
-  it('names the grantor by name, else by their email’s local part', () => {
-    expect(grantorName({ name: ' Mara\u0007 ', email: 'x@example.com' })).toBe('Mara');
-    expect(grantorName({ name: '', email: 'mara@example.com' })).toBe('mara');
   });
 
   it('lists visits with clean names and gives a visit’s command line without escapes', async () => {

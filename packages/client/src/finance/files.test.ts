@@ -80,11 +80,7 @@ describe('Finance’s documents in Files', () => {
   it('adds a photo outside a folder, and anything in Receipts, as a receipt once the box knows receipts', () => {
     const on = { receipts: true };
     expect(shelfUploadPurpose({ business: 'fad_holding' }, { ...on, photo: true })).toBe('receipt');
-    expect(shelfUploadPurpose({}, { ...on, photo: true })).toBe('receipt');
     expect(shelfUploadPurpose({ business: 'staging' }, { ...on, photo: true })).toBe('receipt');
-    expect(shelfUploadPurpose({ business: 'fad_holding', year: 2026 }, { ...on, photo: true })).toBe(
-      'receipt',
-    );
     expect(shelfUploadPurpose({ business: 'fad_holding', year: 2026, folder: 'receipts' }, on)).toBe(
       'receipt',
     );

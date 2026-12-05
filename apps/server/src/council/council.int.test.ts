@@ -16,6 +16,7 @@ import {
   type T3StubThread,
 } from '../connections/testing/t3code-stub';
 import {
+  catalogConnections,
   councilMembers,
   councilSetups,
   councils,
@@ -253,7 +254,7 @@ describe('a council that improves a project', () => {
       workspaceStrategy: { type: 'worktree', baseRef: 'origin/HEAD' },
     });
     expect((call.args.workspaceStrategy as Json).branch).toMatch(/^council\/improve-the-settings-page-/);
-    // The brief carries what was asked as written, every seat as delegate_task takes it, and what Whombat reads.
+    // The brief carries what was asked as written and every seat as delegate_task takes it (its wording: briefs.test.ts).
     const brief = String(call.args.message);
     expect(brief).toContain('Make the Settings page easier to use.');
     for (const [name, model] of SEATS) {
@@ -261,8 +262,6 @@ describe('a council that improves a project', () => {
       expect(brief).toContain(`"model":"${model}"`);
     }
     expect(brief).toContain('"providerInstanceId":"claudeAgent"');
-    expect(brief).toContain('Council · <the seat’s name> · <look|plan|check> <round number>');
-    expect(brief).toContain('Score: <0 to 10>/10');
     // Nobody said to build without asking: the lead stops with the plan.
     expect(brief).toContain('Then stop');
     // The live card in the thread it was asked in: every seat at the table from the start, never the lead; nothing is
@@ -812,23 +811,33 @@ describe('a review, stopping and running out of time', () => {
   });
 
   it('ends a council from before the lead thread: nothing moves it on any more', async () => {
-    const [any] = await db().select().from(councils).limit(1);
+    const [connection] = await db()
+      .select()
+      .from(catalogConnections)
+      .where(eq(catalogConnections.catalogId, 't3code'));
     const id = 'cnl_before_lead';
+    const before = new Date(t.services.clock().getTime() - 3_600_000);
     await db()
       .insert(councils)
       .values({
-        ...(any as NonNullable<typeof any>),
         id,
+        burrowId: t.burrowId,
+        conversationId: IDS.dmDusty,
+        threadRootId: ROOT,
+        agentId: IDS.dusty,
+        personId: IDS.mara,
+        connectionId: connection?.id as string,
+        kind: 'review',
+        seats: [],
         title: 'From before',
-        state: 'active',
+        question: 'Look at it.',
         stage: 'research',
-        outcome: null,
-        endedAt: null,
+        roundsMax: 1,
+        state: 'active',
         builderThreadId: null,
         liveMessageId: null,
-        history: [],
-        createdAt: new Date(t.services.clock().getTime() - 3_600_000),
-        updatedAt: new Date(t.services.clock().getTime() - 3_600_000),
+        createdAt: before,
+        updatedAt: before,
       });
     await pass();
     expect(await councilRow(id)).toMatchObject({ state: 'stopped', outcome: 'stopped' });

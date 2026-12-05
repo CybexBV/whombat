@@ -57,6 +57,16 @@ func fakeHwmon(t *testing.T) string {
 func TestReadHwmonAndBuildSensors(t *testing.T) {
 	r := fsRoot(fakeHwmon(t))
 	readings := hwmonTemps(r)
+	// An older kernel's NVMe hwmon entry still names its disk.
+	older := ""
+	for _, x := range readings {
+		if x.group == proto.SensorNVMe && x.tempC < 45 {
+			older = x.dev
+		}
+	}
+	if older != "nvme0n1" {
+		t.Errorf("hwmon2 device = %q, want nvme0n1", older)
+	}
 	// Add a SMART temperature of an HDD (no drivetemp for it).
 	readings = append(readings, hwTemp{group: proto.SensorHDD, dev: "sda", tempC: 36, smart: true, label: "SMART"})
 	got := map[string]proto.Sensor{}
@@ -83,19 +93,6 @@ func TestReadHwmonAndBuildSensors(t *testing.T) {
 	s := buildSensors(readings)
 	if s[0].ID != proto.SensorCPU || s[len(s)-1].ID != proto.SensorSATASS {
 		t.Errorf("order: %v ... %v", s[0].ID, s[len(s)-1].ID)
-	}
-}
-
-func TestNVMeDeviceNameOlderKernel(t *testing.T) {
-	r := fsRoot(fakeHwmon(t))
-	var dev string
-	for _, x := range hwmonTemps(r) {
-		if x.group == proto.SensorNVMe && x.tempC < 45 {
-			dev = x.dev
-		}
-	}
-	if dev != "nvme0n1" {
-		t.Errorf("hwmon2 device = %q, want nvme0n1", dev)
 	}
 }
 

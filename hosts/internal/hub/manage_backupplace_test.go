@@ -131,8 +131,6 @@ func TestBackupPlaceReport(t *testing.T) {
 		media["is_new"] != false {
 		t.Errorf("Media = %v", media)
 	}
-	b, _ := json.Marshal(ded)
-	t.Logf("location: %s", b)
 	var list []map[string]any
 	admin.json(http.MethodGet, "/api/v1/servers", nil, 200, &list)
 	if len(list) != 1 || list[0]["backup_place"].(map[string]any)["platform"] != "unraid" {
@@ -170,8 +168,6 @@ func TestBackupPlaceRoutes(t *testing.T) {
 		fa.lastManage(t).Place.Location != "Media" {
 		t.Errorf("move = %v", mv)
 	}
-	b, _ := json.Marshal(mv)
-	t.Logf("ensure: %s", b)
 	var set map[string]any
 	admin.json(http.MethodPut, base+"/backup-place/whombat-home-4hxx/cleanup", map[string]any{"repository_password": "repo-secret", "keep_within_days": 90}, 200, &set)
 	if set["set"] != true || fa.lastManage(t).Place.RepositoryPassword != "repo-secret" || fa.lastManage(t).Place.Client != "whombat-home-4hxx" {
@@ -210,7 +206,6 @@ func TestBackupPlaceRoutes(t *testing.T) {
 		}
 	}
 	if n != 13 { // six calls requested and finished, the unconfirmed delete refused
-
 		t.Errorf("%d audit records", n)
 	}
 

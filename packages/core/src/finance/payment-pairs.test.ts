@@ -310,12 +310,17 @@ describe('paymentPairs', () => {
       });
     });
 
-    it('sets no bill apart by a reference the others lack', () => {
+    it('sets no bill apart by a reference the others lack, or from one whose reference names nothing', () => {
       // A customer number read as August's payment reference only: September's payment names it too.
-      const august = { ...fee('fds_aug', '2027-08-12'), paymentReference: '1234567' };
       const september = fee('fds_sep', '2027-09-11');
-      const payment = { ...debit('fbl_sep', '2027-09-15'), description: 'Klant 1234567 termijn sep' };
-      expect(paymentPairs([payment], [august, september]).invoiceOf.size).toBe(0);
+      const lacking = { ...fee('fds_aug', '2027-08-12'), paymentReference: '1234567' };
+      const named = { ...debit('fbl_sep', '2027-09-15'), description: 'Klant 1234567 termijn sep' };
+      expect(paymentPairs([named], [lacking, september]).invoiceOf.size).toBe(0);
+      // September's reference reads as nothing.
+      const august = { ...fee('fds_aug', '2027-08-12'), paymentReference: 'KLANT12345' };
+      const nothing = { ...september, paymentReference: 'nvt' };
+      const naming = { ...debit('fbl_sep', '2027-09-15'), description: 'KLANT12345 termijn sep' };
+      expect(paymentPairs([naming], [august, nothing]).invoiceOf.size).toBe(0);
     });
 
     it('counts a bill by what it came to, also one paid in part, and one nobody is known to have sent', () => {
@@ -335,13 +340,6 @@ describe('paymentPairs', () => {
         paymentPairs([debit('fbl_sep', '2027-09-15')], [{ ...receipt, administrationId: 'fad_b' }, august])
           .invoiceOf.size,
       ).toBe(1);
-    });
-
-    it('sets no bill apart from one whose reference names nothing', () => {
-      const august = { ...fee('fds_aug', '2027-08-12'), paymentReference: 'KLANT12345' };
-      const september = { ...fee('fds_sep', '2027-09-11'), paymentReference: 'nvt' };
-      const payment = { ...debit('fbl_sep', '2027-09-15'), description: 'KLANT12345 termijn sep' };
-      expect(paymentPairs([payment], [august, september]).invoiceOf.size).toBe(0);
     });
 
     it('weighs only the payment’s own business’s bills for what recurs', () => {

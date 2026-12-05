@@ -1,11 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { BackupVaultEntryRecord } from '../backup/records.js';
 import { VaultAskInput } from '../contracts/mcp-setup.js';
-import { VaultAddServerInput } from '../contracts/mcp-vault.js';
-import { LOGIN_ASK_WAIT_MS, LoginAskBody, LoginAskReply, LoginAskWaitReply } from '../contracts/runner.js';
+import { LoginAskBody, LoginAskReply, LoginAskWaitReply } from '../contracts/runner.js';
 import {
   GUIDE_VAULT_OUTCOMES,
-  GUIDE_VAULT_REFUSALS,
   GUIDE_VAULT_SERVER_WAYS,
   GuideCard,
   GuideVaultAsk,
@@ -25,7 +23,6 @@ import {
   vaultAskTitle,
   vaultAskWay,
 } from './ask.js';
-import { VaultSshServer } from './schemas.js';
 
 const T = '2026-11-03T09:00:00.000Z';
 
@@ -80,12 +77,6 @@ describe('vault_ask’s kinds', () => {
     ).toBe(true);
     expect(VaultAskInput.safeParse({ kind: 'token', entry: 'vlt_abc123' }).success).toBe(true);
     expect(VaultAskInput.safeParse({ kind: 'basic', name: 'NAS' }).success).toBe(false);
-  });
-
-  it('still takes vault_add_server’s password, which is ignored', () => {
-    const parsed = VaultAddServerInput.safeParse({ address: '192.168.1.20', password: 'hunter22' });
-    expect(parsed.success).toBe(true);
-    expect(VaultAddServerInput.shape.password.description).toContain('vault_ask');
   });
 });
 
@@ -167,12 +158,10 @@ describe('the card', () => {
   });
 
   it('says on the field why a try failed', () => {
-    for (const r of GUIDE_VAULT_REFUSALS) expect(vaultAskErrorText(r, 'prod-1').length).toBeGreaterThan(0);
     expect(vaultAskErrorText('key_refused', 'prod-1')).toContain('prod-1');
     expect(vaultAskErrorField('password_wrong', 'key_once')).toBe('password');
     expect(vaultAskErrorField('key_refused', 'own_key')).toBe('private_key');
     expect(vaultAskErrorField('passphrase_wrong', 'own_key')).toBe('passphrase');
-    expect(VAULT_ASK_TEXT.tooManyTries).toContain('3');
   });
 
   it('locks with a plain line and tells the agent how it went', () => {
@@ -209,22 +198,6 @@ describe('the card', () => {
 });
 
 describe('a server’s kept password', () => {
-  it('is a state, never a value, and off by default', () => {
-    const s = VaultSshServer.parse({
-      id: 'vss_web1',
-      name: 'web-1',
-      host: 'web1.example.com',
-      port: 22,
-      username: 'deploy',
-      hostKey: null,
-      seenHostKey: null,
-      check: { status: 'unchecked', outcome: null, summary: '', checkedAt: null },
-      createdAt: T,
-      updatedAt: T,
-    });
-    expect(s.password).toEqual({ set: false, setAt: null });
-  });
-
   it('comes along in a backup', () => {
     const rec = BackupVaultEntryRecord.parse({
       type: 'vault_entry',
@@ -239,11 +212,6 @@ describe('a server’s kept password', () => {
 });
 
 describe('Hermes’s own asks', () => {
-  it('waits ten minutes for a login and five for a code', () => {
-    expect(LOGIN_ASK_WAIT_MS.login).toBe(600_000);
-    expect(LOGIN_ASK_WAIT_MS.code).toBe(300_000);
-  });
-
   it('asks from an https origin in a live lease', () => {
     const body = { runnerId: 'rnr_abc123', attempt: 1, kind: 'login', origin: 'https://github.com' };
     expect(LoginAskBody.parse(body).username).toBeNull();

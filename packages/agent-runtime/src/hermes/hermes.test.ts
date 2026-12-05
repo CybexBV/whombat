@@ -879,7 +879,8 @@ describe('HermesProvider', () => {
   });
 
   it('says what Hermes said when it fails a turn; a CLI turn without a model names the CLI’s own default (HE-67)', async () => {
-    const { dir, provider } = setup('no-model');
+    // Hermes lives on after refusing the prompt: no need to wait a whole second for it to end.
+    const { dir, provider } = setup('no-model', { failedEndWaitMs: 50 });
     expect(
       error(await collect(provider.runTurn(input(dir), new AbortController().signal)))?.message,
     ).toContain('No model is set');
@@ -1185,9 +1186,8 @@ describe('HermesProvider', () => {
     const own = hermesFeedbackProfile(profile);
     expect(existsSync(join(profile, 'config.yaml'))).toBe(false);
     const config = JSON.parse(readFileSync(join(own, 'config.yaml'), 'utf8').split('\n').slice(1).join('\n'));
+    // The assessment's own config, whose facts own-loop.test.ts checks.
     expect(config.platform_toolsets).toEqual({ acp: [] });
-    expect(config.auxiliary.background_review).toEqual({ enabled: false });
-    expect(config.memory).toEqual({ memory_enabled: false, user_profile_enabled: false });
   });
 
   it('a ChatGPT turn without Hermes’s login in the profile asks for a new sign-in and starts nothing (HN-03)', async () => {
@@ -1236,20 +1236,19 @@ describe('HermesProvider', () => {
   });
 
   it('a Hermes that dies during the review after its answer doesn’t fail the answered turn', async () => {
+    // The settle and the review both outlast the test's timeout: a turn that waited for either instead of the
+    // process's exit fails by timing out, with no elapsed-time bound to trip on a busy machine.
     const { dir, provider } = setup(
       'review,review-dies',
-      { settleMs: 10_000 },
-      { FAKE_ACP_REVIEW_MS: '5000' },
+      { settleMs: 60_000 },
+      { FAKE_ACP_REVIEW_MS: '30000' },
     );
-    const started = Date.now();
     const events = await collect(provider.runTurn(input(dir), new AbortController().signal));
     expect(events.filter((e) => ['final', 'answered'].includes(e.type)).map((e) => e.type)).toEqual([
       'final',
       'answered',
     ]);
     expect(error(events)).toBeUndefined();
-    // It ended with the process, not after the whole settle.
-    expect(Date.now() - started).toBeLessThan(8_000);
   });
 
   it('one Hermes per profile: a second turn of the same person waits, then gives up retryably', async () => {
@@ -1265,17 +1264,12 @@ describe('HermesProvider', () => {
     expect(finals(after)).toHaveLength(1);
   });
 
-  it('managed: the profile is the task’s one writable state dir, with HERMES_HOME and the bridge inside', async () => {
-    const { dir, profile, provider } = setup('');
+  it('managed: the profile is the task’s one writable state dir; the runner’s own folders in it are out of sight, the outsiders’ have none', async () => {
+    const { dir, root, profile, provider } = setup('');
     const needs = await provider.sandboxNeeds(input(dir));
     expect(needs.stateDirs).toEqual([profile]);
     expect(needs.env).toMatchObject({ HERMES_HOME: profile });
     expect(needs.readable).toEqual([expect.stringMatching(/hermes$/)]);
-  });
-
-  it('the runner’s own folders in the person’s profile are out of Hermes’s sight; the outsiders’ have none (OP-08)', async () => {
-    const { dir, root, provider } = setup('');
-    const needs = await provider.sandboxNeeds(input(dir));
     expect(needs.denied).toEqual(expect.arrayContaining([join(root, 'profiles'), join(root, 'locks')]));
     // Made before the sandbox opens, so nothing made later shows through the profile's mount.
     for (const d of needs.denied ?? []) expect(existsSync(d)).toBe(true);
@@ -1461,12 +1455,11 @@ describe('HermesProvider in a person’s pod (hermes-native.md HN-W01…HN-W13)'
   });
 
   it('ends at its answer while a review runs on in the gateway (HN-W13)', async () => {
-    const { dir, provider } = setup('review', {}, { FAKE_ACP_REVIEW_MS: '5000' });
+    // The review outlasts the test's timeout: a turn that waited for it fails by timing out.
+    const { dir, provider } = setup('review', {}, { FAKE_ACP_REVIEW_MS: '30000' });
     const { turn } = podInput(dir);
-    const started = Date.now();
     const events = await collect(provider.runTurn(turn, new AbortController().signal));
     expect(events.some((e) => e.type === 'answered')).toBe(false);
     expect(finals(events)).toHaveLength(1);
-    expect(Date.now() - started).toBeLessThan(4000);
   });
 });

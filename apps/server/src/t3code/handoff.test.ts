@@ -5,7 +5,6 @@ import {
   handoffOf,
   memberStepWords,
   mergeSteps,
-  programOf,
   shownSteps,
 } from './handoff';
 
@@ -106,12 +105,6 @@ describe('steps in plain words', () => {
       'Thinking it through',
       'Running a command',
     ]);
-  });
-
-  it('names the program and its model', () => {
-    expect(programOf({ thread: { providerInstanceId: 'codex', model: 'gpt-5.5' } })).toBe('Codex · gpt-5.5');
-    expect(programOf({ thread: { providerInstanceId: 'claudeAgent' } })).toBe('Claude');
-    expect(programOf({ thread: {} })).toBeNull();
   });
 });
 

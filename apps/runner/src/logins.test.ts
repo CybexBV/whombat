@@ -37,7 +37,7 @@ describe('a turn’s logins service (HE-S141)', () => {
     const fetched: string[] = [];
     const logins = await TurnLogins.open(
       {
-        tmpRoot: join(tmpdir(), 'wb-logins-test'),
+        tmpRoot: mkdtempSync(join(tmpdir(), 'wb-logins-')),
         log: (_l, m) => logs.push(m),
         fetchSecret: (id) => {
           fetched.push(id);

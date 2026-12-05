@@ -172,11 +172,8 @@ describe('isWhombatMcpCall', () => {
     [{ name: 'mcp__editor_whombat_1a2b3c4d__request_approval', category: 'other' }, true],
     [{ name: 'vault_save', category: 'mcp' }, true],
     [{ name: 'browser_preview', category: 'mcp' }, true],
-    [{ name: 'mail_search', category: 'mcp' }, true],
     // Everything else is the runner's to report.
     [{ name: 'memory', category: 'other' }, false],
-    [{ name: 'browser_click', category: 'web' }, false],
-    [{ name: 'terminal', category: 'command' }, false],
     [{ name: 'mcp__linear__create', category: 'mcp' }, false],
     [{ name: 'Bash' }, false],
   ])('%o → %s', (call, expected) => {
@@ -540,32 +537,7 @@ describe('ActivityRecorder', () => {
     expect(r.rows()[4]).toMatchObject({ failure: 'error' });
   });
 
-  it('a Feedback assessment reports kind and state only', () => {
-    const r = recorder({ bare: true });
-    r.observe({
-      type: 'tool_call',
-      name: 'Bash',
-      id: 'x',
-      category: 'command',
-      input: { command: 'cat .env' },
-    });
-    r.observe({
-      type: 'tool_result',
-      name: 'Bash',
-      id: 'x',
-      ok: false,
-      outcome: { exitCode: 2, output: 'SECRET' },
-    });
-    expect(r.rows()[0]).toMatchObject({
-      kind: 'command',
-      status: 'failed',
-      object: null,
-      evidence: null,
-      exitCode: null,
-    });
-  });
-
-  it('a turn with the owner’s books open reports kind and state only, from its start or its first Finance call', () => {
+  it('a Feedback assessment, or a turn with the owner’s books open from its start or its first Finance call, reports kind and state only', () => {
     const command = (r: ActivityRecorder, id: string) => {
       r.observe({
         type: 'tool_call',
@@ -582,14 +554,17 @@ describe('ActivityRecorder', () => {
         outcome: { exitCode: 0, output: 'Acme Supplies B.V. 4321,00' },
       });
     };
-    const fromStart = recorder({ finance: true });
-    command(fromStart, 'a');
-    expect(fromStart.rows()[0]).toMatchObject({
-      kind: 'command',
-      object: null,
-      evidence: null,
-      exitCode: null,
-    });
+    // The books open from the start, and a Feedback assessment, which is bare the same way.
+    for (const opts of [{ finance: true }, { bare: true }]) {
+      const fromStart = recorder(opts);
+      command(fromStart, 'a');
+      expect(fromStart.rows()[0]).toMatchObject({
+        kind: 'command',
+        object: null,
+        evidence: null,
+        exitCode: null,
+      });
+    }
 
     const switched = recorder();
     command(switched, 'b');

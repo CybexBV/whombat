@@ -156,7 +156,7 @@ describe('what is served (SD-S03)', () => {
   };
   const withWorker = { feedback: { images: runner } } as unknown as Services;
 
-  it('keeps a small PNG as it is and makes a large one smaller in the worker', async () => {
+  it('keeps a small PNG as it is and makes a large one smaller in the worker, to its own edge for a photo view', async () => {
     const small = png(100, 150);
     expect(await servedPicture(withWorker, small, false)).toMatchObject({
       contentType: 'image/png',
@@ -173,9 +173,7 @@ describe('what is served (SD-S03)', () => {
       thumbnailMaxEdge: 480,
     });
     expect(large).toMatchObject({ contentType: 'image/png', snapshot: true });
-  });
-
-  it('makes a large picture 1280 px at most, and keeps one under that as it is', async () => {
+    // A large picture for a photo view: 1280 px at most, and one under that as it is.
     jobs.length = 0;
     const under = png(960, 480);
     expect(await servedPicture(withWorker, under, false, true)).toMatchObject({ bytes: under });
@@ -247,13 +245,14 @@ describe('the memory cache', () => {
 
   it('lets the least recently used go first when it is full', () => {
     const cache = new PictureCache(100);
-    cache.set('a', picture(40), 0, 60_000);
-    cache.set('b', picture(40), 0, 60_000);
-    expect(cache.get('a', 1)).toBeTruthy();
-    cache.set('c', picture(40), 2, 60_000);
+    const [a, b, c] = [picture(40), picture(40), picture(40)];
+    cache.set('a', a, 0, 60_000);
+    cache.set('b', b, 0, 60_000);
+    expect(cache.get('a', 1)).toBe(a);
+    cache.set('c', c, 2, 60_000);
     expect(cache.get('b', 3)).toBeUndefined();
-    expect(cache.get('a', 3)).toBeTruthy();
-    expect(cache.get('c', 3)).toBeTruthy();
+    expect(cache.get('a', 3)).toBe(a);
+    expect(cache.get('c', 3)).toBe(c);
     expect(cache.bytes).toBe(80);
   });
 

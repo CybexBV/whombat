@@ -30,9 +30,11 @@ describe('encodeWav', () => {
 });
 
 describe('resample', () => {
-  it('takes 48 kHz and 44.1 kHz down to 16 kHz with the right length', () => {
+  it('takes 48 kHz and 44.1 kHz down to 16 kHz with the right length, and copies at the same rate', () => {
     expect(resample(sine(48_000, 1), 48_000, WAV_RATE).length).toBe(16_000);
     expect(resample(sine(44_100, 1), 44_100, WAV_RATE).length).toBe(16_000);
+    const a = Float32Array.from([0.1, 0.2]);
+    expect(Array.from(resample(a, 16_000, 16_000))).toEqual(Array.from(a));
   });
 
   it('keeps a speech-band tone’s loudness and quiets one above the new Nyquist', () => {
@@ -41,11 +43,6 @@ describe('resample', () => {
     expect(rms(speech)).toBeGreaterThan(0.3);
     const hiss = resample(sine(48_000, 0.5, 12_000), 48_000, WAV_RATE);
     expect(rms(hiss)).toBeLessThan(0.05);
-  });
-
-  it('copies at the same rate', () => {
-    const a = Float32Array.from([0.1, 0.2]);
-    expect(Array.from(resample(a, 16_000, 16_000))).toEqual(Array.from(a));
   });
 });
 
@@ -68,9 +65,10 @@ describe('Recording', () => {
     const r = new Recording(16_000, MAX_HEAR_SECONDS);
     r.push(new Float32Array(16_000 * MAX_HEAR_SECONDS));
     expect(r.full).toBe(true);
-    const base64 = toBase64(r.wav()).length;
-    expect(base64).toBe(4 * Math.ceil((44 + MAX_HEAR_SECONDS * 16_000 * 2) / 3));
-    expect(base64).toBeLessThanOrEqual(12_800_060);
+    // The encoded size follows from the WAV's length; base64-encoding ~10 MB here would only be slow.
+    const bytes = r.wav().length;
+    expect(bytes).toBe(44 + MAX_HEAR_SECONDS * 16_000 * 2);
+    expect(4 * Math.ceil(bytes / 3)).toBeLessThanOrEqual(12_800_060);
   });
 });
 
@@ -81,8 +79,8 @@ describe('level and toBase64', () => {
     expect(level(Float32Array.from({ length: 64 }, () => 1))).toBe(1);
   });
 
-  it('matches Node’s base64', () => {
-    const bytes = encodeWav(sine(WAV_RATE, 0.1));
+  it('matches Node’s base64, across the chunks it builds the string in', () => {
+    const bytes = encodeWav(sine(WAV_RATE, 2.5)); // about 80 KB: three 32 KiB chunks
     expect(toBase64(bytes)).toBe(Buffer.from(bytes).toString('base64'));
   });
 });

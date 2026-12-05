@@ -2,12 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { authHeaders, tokenFromHash } from './token';
 
 describe('tokenFromHash', () => {
-  it('takes t= from the fragment', () => {
+  it('takes t= from the fragment, keeps base64 characters and percent-decodes', () => {
     expect(tokenFromHash('#t=AbC123_-xyz0987')).toBe('AbC123_-xyz0987');
     expect(tokenFromHash('#x=1&t=0123456789abcdef')).toBe('0123456789abcdef');
-  });
-
-  it('keeps base64 characters and percent-decodes', () => {
     expect(tokenFromHash('#t=ab+cd/ef==1234')).toBe('ab+cd/ef==1234');
     expect(tokenFromHash('#t=ab%2Bcd%2Fef%3D%3D')).toBe('ab+cd/ef==');
   });

@@ -8,7 +8,7 @@ import {
   deskDefaultLayout,
 } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
-import { glanceFacts, screenGrid, screenSummary } from './screen-grid';
+import { screenGrid, screenSummary } from './screen-grid';
 import {
   layoutOf,
   layoutRefusal,
@@ -210,9 +210,5 @@ describe('a screen as Settings lists it and the screen draws it (DK-128, DK-135â
       deskAttentionFor(calm, record.show, 'everything', record.popups, 'nl-NL'),
     );
     expect(JSON.stringify(dutch?.attention)).not.toEqual(JSON.stringify(grid?.attention));
-  });
-
-  it('gives the widgets what the glance read', () => {
-    expect(glanceFacts(null, null, 0)).toBeNull();
   });
 });

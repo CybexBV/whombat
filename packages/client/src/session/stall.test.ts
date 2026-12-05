@@ -48,6 +48,28 @@ function until(check: () => boolean, ms = 2000): Promise<void> {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const opened = (s: ApplianceSession) => until(() => s.state().status === 'open');
 
+/** Lets the fake answer (its frames go through microtasks) and `ms` of the session's time pass. */
+const pass = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
+
+/** Lets the session's time pass a millisecond at a time until `done`. */
+async function settle(done: () => boolean) {
+  for (let i = 0; i < 5000 && !done(); i++) await pass(1);
+  expect(done()).toBe(true);
+}
+
+/**
+ * Runs `fn` on fake timers and a fake clock: the waits are the session's own, so a busy machine can neither stretch
+ * them nor make a check that something did not happen pass before it had the chance to.
+ */
+async function onSessionTime(fn: () => Promise<void>) {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+  try {
+    await fn();
+  } finally {
+    vi.useRealTimers();
+  }
+}
+
 describe('a connection that goes quiet with work outstanding (AP-4401)', () => {
   it('is replaced, and a read waiting on it is asked again on the new connection', async () => {
     const { appliance, session } = setup({}, { stallMs: 20 });
@@ -59,82 +81,86 @@ describe('a connection that goes quiet with work outstanding (AP-4401)', () => {
     expect(appliance.stats().connects).toBe(2);
   });
 
-  it('is not replaced while a slow answer is on its way: the ping comes back', async () => {
-    const { appliance, session } = setup(
-      {
-        handle: async (op) => {
-          await sleep(150);
-          return { status: 200, body: { op } };
+  it('is not replaced while a slow answer is on its way: the ping comes back', () =>
+    onSessionTime(async () => {
+      const { appliance, session } = setup(
+        {
+          handle: async (op) => {
+            await sleep(150);
+            return { status: 200, body: { op } };
+          },
         },
-      },
-      { stallMs: 20 },
-    );
-    session.connect();
-    await opened(session);
-    const answer = await session.call(api.health.get, EMPTY);
-    expect(answer.status).toBe(200);
-    expect(appliance.stats().connects).toBe(1);
-  });
+        { stallMs: 20 },
+      );
+      session.connect();
+      await settle(() => session.state().status === 'open');
+      let answered = false;
+      const answer = session.call(api.health.get, EMPTY).then((a) => {
+        answered = true;
+        return a;
+      });
+      await settle(() => answered);
+      expect((await answer).status).toBe(200);
+      expect(appliance.stats().connects).toBe(1);
+    }));
 
-  it('leaves an idle connection to the heartbeat', async () => {
-    const { appliance, session } = setup({}, { stallMs: 10 });
-    session.connect();
-    await opened(session);
-    appliance.faults.stall();
-    await sleep(120);
-    expect(appliance.stats().connects).toBe(1);
-    expect(session.state().status).toBe('open');
-  });
+  it('leaves an idle connection to the heartbeat', () =>
+    onSessionTime(async () => {
+      const { appliance, session } = setup({}, { stallMs: 10 });
+      session.connect();
+      await settle(() => session.state().status === 'open');
+      appliance.faults.stall();
+      await pass(120);
+      expect(appliance.stats().connects).toBe(1);
+      expect(session.state().status).toBe('open');
+    }));
 
-  it('waits longer after a stuck connection, so a slow network is not dropped over and over', async () => {
-    // Fake timers and clock: the waits measured are the session's own, so a busy machine can't stretch the first one.
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
-    try {
+  it('waits longer after a stuck connection, so a slow network is not dropped over and over', () =>
+    onSessionTime(async () => {
       const { appliance, session } = setup({}, { stallMs: 25 });
-      const settle = async (done: () => boolean) => {
-        for (let i = 0; i < 5000 && !done(); i++) await vi.advanceTimersByTimeAsync(1);
-        expect(done()).toBe(true);
-      };
-      const timedRead = async () => {
-        const started = Date.now();
+      // How long each read waited before its connection was given up: the stall check's own wait, apart from the
+      // reconnect and the read asked again after it.
+      const waited: number[] = [];
+      let started = 0;
+      session.onState((s) => {
+        if (s.status === 'reconnecting') waited.push(Date.now() - started);
+      });
+      const stuckRead = async () => {
+        appliance.faults.stall();
+        started = Date.now();
         let answered = false;
         const read = session.call(api.health.get, EMPTY).then(() => {
           answered = true;
         });
         await settle(() => answered);
         await read;
-        return Date.now() - started;
       };
       session.connect();
       await settle(() => session.state().status === 'open');
-      appliance.faults.stall();
-      const first = await timedRead();
-      appliance.faults.stall();
-      const second = await timedRead();
+      await stuckRead();
+      await stuckRead();
       expect(appliance.stats().connects).toBe(3);
-      // The first is found after about 2 × 25 ms, the next after about 2 × 50 ms.
-      expect(second).toBeGreaterThan(first + 20);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
+      // A ping after 25 ms of quiet and 25 ms for its pong; after a stuck connection, 50 and 50.
+      expect(waited).toEqual([50, 100]);
+    }));
 });
 
 describe('the heartbeat of an idle connection', () => {
-  it('keeps a connection whose timer runs late, as in a hidden browser tab', async () => {
-    // Time runs five times faster than the timers: every heartbeat comes five intervals late, the last answer always
-    // older than the old limit, while each ping is still answered.
-    const start = Date.now();
-    const { appliance, session } = setup(
-      {},
-      { heartbeatMs: 10, now: () => start + (Date.now() - start) * 5 },
-    );
-    session.connect();
-    await opened(session);
-    await sleep(150);
-    expect(appliance.stats().connects).toBe(1);
-    expect(session.state().status).toBe('open');
-  });
+  it('keeps a connection whose timer runs late, as in a hidden browser tab', () =>
+    onSessionTime(async () => {
+      // Time runs five times faster than the timers: every heartbeat comes five intervals late, the last answer always
+      // older than the old limit, while each ping is still answered.
+      const start = Date.now();
+      const { appliance, session } = setup(
+        {},
+        { heartbeatMs: 10, now: () => start + (Date.now() - start) * 5 },
+      );
+      session.connect();
+      await settle(() => session.state().status === 'open');
+      await pass(150);
+      expect(appliance.stats().connects).toBe(1);
+      expect(session.state().status).toBe('open');
+    }));
 
   it('replaces a connection whose pings go unanswered', async () => {
     const { appliance, session } = setup({}, { heartbeatMs: 10 });
@@ -156,67 +182,74 @@ describe('a connection that goes quiet while the agent thinks', () => {
     expiresAt: new Date(Date.now() + 6000).toISOString(),
   });
 
-  it('is replaced within seconds instead of waiting for the heartbeat', async () => {
-    const { appliance, session } = setup({}, { stallMs: 20 });
+  /** A session subscribed to the chat, with the agent's thinking line `active` or ended, on a connection now stuck. */
+  async function stuckAfter(active: boolean, stallMs: number) {
+    const { appliance, session } = setup({}, { stallMs });
     const seen: string[] = [];
     session.connect();
-    await opened(session);
+    await settle(() => session.state().status === 'open');
     session.subscribe(['conv:cnv_chat'], {
       onEvent: (e) => seen.push(e.topic),
       onSnapshotRequired: () => undefined,
     });
-    await sleep(20);
-    appliance.publishLive('conv:cnv_chat', thinking(true));
-    await until(() => seen.length === 1);
+    await pass(5);
+    appliance.publishLive('conv:cnv_chat', thinking(active));
+    await settle(() => seen.length === 1);
     appliance.faults.stall();
-    await until(() => appliance.stats().connects === 2, 1000);
-  });
+    return appliance;
+  }
 
-  it('is left alone once the thinking line has ended', async () => {
-    const { appliance, session } = setup({}, { stallMs: 10 });
-    const seen: string[] = [];
-    session.connect();
-    await opened(session);
-    session.subscribe(['conv:cnv_chat'], {
-      onEvent: (e) => seen.push(e.topic),
-      onSnapshotRequired: () => undefined,
-    });
-    await sleep(20);
-    appliance.publishLive('conv:cnv_chat', thinking(false));
-    await until(() => seen.length === 1);
-    appliance.faults.stall();
-    await sleep(120);
-    expect(appliance.stats().connects).toBe(1);
-  });
+  it('is replaced within seconds instead of waiting for the heartbeat', () =>
+    onSessionTime(async () => {
+      const appliance = await stuckAfter(true, 20);
+      await settle(() => appliance.stats().connects === 2);
+    }));
+
+  it('is left alone once the thinking line has ended', () =>
+    onSessionTime(async () => {
+      const appliance = await stuckAfter(false, 10);
+      await pass(120);
+      expect(appliance.stats().connects).toBe(1);
+    }));
 });
 
 describe('a connection whose newest bytes are stuck while older answers trickle in (AP-4409)', () => {
-  it('is replaced when its ping gets no pong, though answers sent before it still arrive', async () => {
-    let asked = 0;
-    const { appliance, session } = setup(
-      {
-        handle: async (op) => {
-          asked += 1;
-          // On the first connection: five answers 30 ms apart, the sixth stuck; on the next one, at once.
-          if (appliance.stats().connects === 1) {
-            if (asked > 5) await new Promise(() => undefined);
-            await sleep(30 + 30 * asked);
-          }
-          return { status: 200, body: { op } };
+  it('is replaced when its ping gets no pong, though answers sent before it still arrive', () =>
+    onSessionTime(async () => {
+      let asked = 0;
+      const { appliance, session } = setup(
+        {
+          handle: async (op) => {
+            asked += 1;
+            // On the first connection: five answers 30 ms apart, the sixth stuck; on the next one, at once.
+            if (appliance.stats().connects === 1) {
+              if (asked > 5) await new Promise(() => undefined);
+              await sleep(30 + 30 * asked);
+            }
+            return { status: 200, body: { op } };
+          },
         },
-      },
-      { stallMs: 50 },
-    );
-    session.connect();
-    await opened(session);
-    appliance.faults.mutePongs();
-    const answers = await Promise.all(Array.from({ length: 6 }, () => session.call(api.health.get, EMPTY)));
-    expect(answers.every((a) => a.status === 200)).toBe(true);
-    expect(appliance.stats().connects).toBe(2);
-    // Replaced while the first ones still trickled in: the later ones were asked again on the new connection. Waiting
-    // for silence instead would have let all five arrive on the old one and asked only the sixth again (7).
-    expect(asked).toBeGreaterThan(7);
-  });
+        { stallMs: 50 },
+      );
+      session.connect();
+      await settle(() => session.state().status === 'open');
+      appliance.faults.mutePongs();
+      let answered = 0;
+      const answers = Promise.all(
+        Array.from({ length: 6 }, () =>
+          session.call(api.health.get, EMPTY).then((a) => {
+            answered += 1;
+            return a;
+          }),
+        ),
+      );
+      await settle(() => answered === 6);
+      expect((await answers).every((a) => a.status === 200)).toBe(true);
+      expect(appliance.stats().connects).toBe(2);
+      // Replaced while the first ones still trickled in: the later ones were asked again on the new connection.
+      // Waiting for silence instead would have let all five arrive on the old one and asked only the sixth again (7).
+      expect(asked).toBeGreaterThan(7);
+    }));
 });
 
 describe('a dial that hangs (AP-4400)', () => {
@@ -346,8 +379,6 @@ describe('checking an open connection when the phone comes back (probe)', () => 
     return { appliance, session: s, failSends: (on: boolean) => (failSends = on) };
   }
 
-  /** Lets the fake answer (its frames go through microtasks) and `ms` of the session's time pass. */
-  const pass = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
   async function open(s: ApplianceSession) {
     s.connect();
     for (let i = 0; i < 500 && s.state().status !== 'open'; i++) await pass(1);

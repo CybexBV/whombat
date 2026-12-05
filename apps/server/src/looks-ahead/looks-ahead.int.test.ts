@@ -272,7 +272,7 @@ describe('Looks ahead (looks-ahead.md)', () => {
       summary: 'The Script',
       location: 'Ziggo Dome, Amsterdam',
       stage: 'eve',
-      rules: ['I live in Utrecht and drive'.length ? 'I live in Utrecht and usually drive' : ''],
+      rules: ['I live in Utrecht and usually drive'],
     });
     expect(context.ahead?.daySchedule?.map((s) => s.summary)).toContain('Parents’ evening');
     expect(context.ahead?.daySchedule?.map((s) => s.summary)).not.toContain('Free cruise');

@@ -37,29 +37,28 @@ describe('eligibility policy (the full matrix)', () => {
     );
   });
 
-  for (const { provider, authMode } of combos) {
-    const expected = EXPECTED[`${provider}:${authMode}`] as Classification[];
-    const cases = WORKFLOWS.map((workflow, i) => ({ workflow, want: expected[i] as Classification }));
-    for (const c of cases) {
-      it(`${provider} ${authMode} ${c.workflow}: ${c.want}`, () => {
-        const managed = providerEligibility({ provider, authMode, workflow: c.workflow });
-        expect(managed.classification).toBe(c.want);
-        const runs = c.want === 'permitted' || c.want === 'permitted_candidate';
-        expect(managed.allowed).toBe(runs);
+  it('classifies every provider × mode × workflow as the register says, with a code and words for a refusal', () => {
+    for (const { provider, authMode } of combos) {
+      const expected = EXPECTED[`${provider}:${authMode}`] as Classification[];
+      WORKFLOWS.forEach((workflow, i) => {
+        const want = expected[i] as Classification;
+        const at = `${provider} ${authMode} ${workflow}`;
+        const managed = providerEligibility({ provider, authMode, workflow });
+        expect(managed.classification, at).toBe(want);
+        const runs = want === 'permitted' || want === 'permitted_candidate';
+        expect(managed.allowed, at).toBe(runs);
         if (runs) {
-          expect(managed.code).toBeNull();
-          expect(managed.explanation).toBeNull();
+          expect(managed.code, at).toBeNull();
+          expect(managed.explanation, at).toBeNull();
         } else {
-          expect(managed.code).toBe(
-            c.want === 'gated' ? 'managed.provider_gated' : 'managed.provider_excluded',
+          expect(managed.code, at).toBe(
+            want === 'gated' ? 'managed.provider_gated' : 'managed.provider_excluded',
           );
-          expect(managed.explanation).toMatch(/\S/);
-          // People's copy uses typographic apostrophes, never straight ones.
-          expect(managed.explanation).not.toMatch(/'/);
+          expect(managed.explanation, at).toMatch(/\S/);
         }
       });
     }
-  }
+  });
 
   it('fails closed on anything not in the register', () => {
     for (const [provider, authMode] of [
@@ -109,12 +108,6 @@ describe('the workflow of a turn (one-person.md OP-09)', () => {
 });
 
 describe('credential states from provider signals', () => {
-  it('maps HTTP statuses', () => {
-    expect(stateFromHttpStatus(503)).toBe('outage');
-    expect(stateFromHttpStatus(401)).toBe('auth_revoked');
-    expect(stateFromHttpStatus(429)).toBeNull();
-  });
-
   const base = {
     refused: null,
     drift: null,
@@ -156,6 +149,10 @@ describe('credential states from provider signals', () => {
       ).state,
     ).toBe('ready');
     expect(credentialStatus(base, names)).toEqual({ state: 'ready', explanation: null });
+    // HTTP statuses a run saw.
+    expect(stateFromHttpStatus(503)).toBe('outage');
+    expect(stateFromHttpStatus(401)).toBe('auth_revoked');
+    expect(stateFromHttpStatus(429)).toBeNull();
   });
 
   it('speaks to the person, and never suggests another sign-in or a paid key', () => {

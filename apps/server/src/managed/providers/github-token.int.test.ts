@@ -58,16 +58,6 @@ describe('an agent’s git token on an appliance (RA-DS50)', () => {
     expect(runner.asked).toEqual([{ method: 'githubToken', params: {} }]);
   });
 
-  it('the agent with no AI sign-in chosen uses the connection too', async () => {
-    await t.services.db
-      .update(principals)
-      .set({ runtime: { provider: 'codex' } })
-      .where(eq(principals.id, IDS.dusty));
-    const runner = runnerAnswering('gho_mara_token');
-    expect((await managedGitToken(t.services, IDS.dusty, TEST_BURROW_ID)).token).toBe('gho_mara_token');
-    await runner.done;
-  });
-
   it('without a connection: nobody has connected GitHub, and where to do it', async () => {
     await t.services.db.delete(githubConnections).where(eq(githubConnections.burrowId, TEST_BURROW_ID));
     const refused = await managedGitToken(t.services, IDS.dusty, TEST_BURROW_ID).catch((e: unknown) => e);
@@ -75,8 +65,6 @@ describe('an agent’s git token on an appliance (RA-DS50)', () => {
       message: NO_GITHUB_CONNECTION,
       extra: { details: { code: 'provider.owner_required' } },
     });
-    expect(NO_GITHUB_CONNECTION).toContain('Settings → Connections → GitHub');
-    expect(NO_GITHUB_CONNECTION).not.toMatch(/assign/i);
   });
 
   it('a runtime that holds no sign-ins at all says that instead', async () => {

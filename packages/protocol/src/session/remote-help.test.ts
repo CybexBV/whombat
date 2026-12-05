@@ -3,7 +3,6 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { canonicalJson } from '@whombat/core/audit';
 import { describe, expect, it } from 'vitest';
 import { base64urlEncode, utf8Encode } from '../bytes.js';
-import { APP_ERROR_CODES } from './errors.js';
 import { operationSafety, resendAfterNotFound } from './operation-safety.js';
 import { createOperationAllowlist, SESSION_OPERATIONS } from './operations.js';
 import {
@@ -12,9 +11,7 @@ import {
   passkeyRemoteHelpChallengeBase64url,
   WebAuthnRequestOptions,
 } from './passkeys.js';
-import { APPLIANCE_EVENT_TYPES, ApplianceEventType } from './providers.js';
 import {
-  REMOTE_HELP_CONFIRM_TTL_S,
   REMOTE_HELP_TRANSCRIPT_CONTENT_TYPE,
   RemoteHelpConfirmBeginOutput,
   type RemoteHelpGrant,
@@ -24,7 +21,6 @@ import {
   RemoteHelpState,
   RemoteHelpStep,
   RemoteHelpVisitAuditPayload,
-  RemoteHelpVisitsInput,
   RemoteHelpVisitsOutput,
   RemoteHelpWho,
   remoteHelpStateValid,
@@ -109,23 +105,7 @@ describe('the ops (CT-933)', () => {
     expect(operationSafety('remoteHelp.transcript')?.retry).toBe('never');
   });
 
-  it('names its refusals and its signed events', () => {
-    for (const code of [
-      'remote_help_unavailable',
-      'forever_not_allowed',
-      'passkey_required',
-      'passkey_failed',
-      'remote_help_busy',
-    ])
-      expect(APP_ERROR_CODES, code).toHaveProperty(code);
-    for (const type of ['remote_help.on', 'remote_help.off', 'remote_help.visit'])
-      expect(ApplianceEventType.parse(type)).toBe(type);
-    const first = APPLIANCE_EVENT_TYPES.indexOf('remote_help.on');
-    expect(APPLIANCE_EVENT_TYPES.slice(first, first + 3)).toEqual([
-      'remote_help.on',
-      'remote_help.off',
-      'remote_help.visit',
-    ]);
+  it('signs its events without a help code', () => {
     expect(RemoteHelpOnAuditPayload.parse({ level: 'fix', duration: 'forever' })).toEqual({
       level: 'fix',
       duration: 'forever',
@@ -187,7 +167,6 @@ describe('confirming with a passkey (CT-934)', () => {
     // A newer browser's or runtime's members are stripped, never refused.
     expect(WebAuthnRequestOptions.parse({ ...options, hints: ['client-device'] })).toEqual(options);
     expect(WebAuthnRequestOptions.safeParse({ ...options, rpId: 'Dev.Whombat.com' }).success).toBe(false);
-    expect(REMOTE_HELP_CONFIRM_TTL_S).toBe(300);
     expect(SESSION_OPERATIONS.get('remoteHelp.confirmBegin')?.input.safeParse({}).success).toBe(false);
   });
 
@@ -263,13 +242,6 @@ describe('the state and the visits (CT-931, CT-932)', () => {
       { at, kind: 'exec', bytes: 1 },
     ];
     for (const step of bad) expect(remoteHelpStepValid(step), step.kind).toBe(false);
-  });
-
-  it('pages visits newest first, at most 20', () => {
-    expect(RemoteHelpVisitsInput.safeParse({}).success).toBe(true);
-    expect(RemoteHelpVisitsInput.safeParse({ before: '12345', limit: 20 }).success).toBe(true);
-    expect(RemoteHelpVisitsInput.safeParse({ limit: 21 }).success).toBe(false);
-    expect(RemoteHelpVisitsInput.safeParse({ limit: 0 }).success).toBe(false);
   });
 
   it('an older app drops a newer step kind and keeps the visit', () => {

@@ -10,9 +10,17 @@ import {
   parseRealtimeEvent,
 } from './codec.js';
 import { type CommandState, nextCommandState, requestDigest } from './commands.js';
-import { normalizeClaimSecret, signRecoveryStatement, verifyRecoveryStatement } from './enrollment.js';
+import { DESK_ERROR_CODES } from './desk.js';
+import {
+  normalizeClaimSecret,
+  SCREEN_SIGNIN_ERROR_CODES,
+  signRecoveryStatement,
+  verifyRecoveryStatement,
+} from './enrollment.js';
 import { APP_ERROR_CODES, whoMustUpdate } from './errors.js';
+import { MAIL_ERROR_CODES } from './mail.js';
 import type { EventMessage, Hello } from './messages.js';
+import { CABLE_ERROR_CODES, WIFI_ERROR_CODES } from './network.js';
 import {
   API_OPERATIONS,
   createOperationAllowlist,
@@ -21,78 +29,16 @@ import {
   SESSION_EXCLUDED_API_OPS,
   SESSION_OPERATIONS,
 } from './operations.js';
+import { OWN_ADDRESS_RENAME_ERROR_CODES } from './own-address.js';
+import { TAILSCALE_ERROR_CODES } from './tailscale.js';
+import * as version from './version.js';
 import {
-  ACCOUNT_PAGES_MINOR,
-  AGENT_LOOK_MINOR,
-  APP_UPDATES_MINOR,
-  AUTOMATIONS_WITHOUT_AI_MINOR,
-  BACKGROUND_MODEL_MINOR,
-  BOX_WEBPUSH_MINOR,
-  CHANNEL_ACCESS_MINOR,
-  DISK_USAGE_MINOR,
-  EXPOSURE_MINOR,
-  FINANCE_ADDRESS_MATCH_MINOR,
-  FINANCE_ADDRESS_MINOR,
-  FINANCE_AI_READING_MINOR,
-  FINANCE_AI_SHARED_MAIL_MINOR,
-  FINANCE_ANSWERS_MINOR,
-  FINANCE_ARRIVAL_LOOKUP_MINOR,
-  FINANCE_BANK_LINK_MINOR,
-  FINANCE_BUSINESS_GROUPS_MINOR,
-  FINANCE_BUSINESS_STOP_MINOR,
-  FINANCE_COST_ANSWERS_MINOR,
-  FINANCE_DEADLINES_MINOR,
-  FINANCE_ECB_RATES_MINOR,
-  FINANCE_EENMANSZAAK_MINOR,
-  FINANCE_FILES_MINOR,
-  FINANCE_FORMS_MINOR,
-  FINANCE_GUARDS_MINOR,
-  FINANCE_ICP_MINOR,
-  FINANCE_MAIL_TRIAL_MINOR,
-  FINANCE_MINOR,
-  FINANCE_NAME_MATCH_MINOR,
-  FINANCE_NO_DRAFT_REASON_MINOR,
-  FINANCE_NUMBERLESS_MINOR,
-  FINANCE_ONE_PAYMENT_ROW_MINOR,
-  FINANCE_PAYMENT_PAIRS_MINOR,
-  FINANCE_PAYS_ITEM_MINOR,
-  FINANCE_PERIOD_PACKAGE_MINOR,
-  FINANCE_RATES_BEFORE_START_MINOR,
-  FINANCE_RECEIPTS_MINOR,
-  FINANCE_REMATCH_MINOR,
-  FINANCE_SAME_SUPPLIER_MINOR,
-  FINANCE_SAME_WAY_MINOR,
-  FINANCE_SETUP_LATER_MINOR,
-  FINANCE_SUPPLIER_CHOICE_MINOR,
-  FINANCE_SUPPLIER_HINT_MINOR,
-  FINANCE_TODO_MINOR,
-  FINANCE_TODO_SETUP_MINOR,
-  FINANCE_VAT_FILED_MINOR,
-  FINANCE_VAT_SCHEME_MINOR,
-  FINANCE_YEAR_END_MINOR,
-  FIND_MY_MINOR,
   FIND_MY_TIMELINE_MINOR,
-  HELPDESK_MINOR,
-  HOSTED_PASSKEY_ENROLL_MINOR,
-  IGNORE_QUESTION_MINOR,
-  LOCALE_MINOR,
-  MEMBERS_MINOR,
   negotiateCapabilities,
   negotiateVersion,
-  OFFSITE_MINOR,
   ONEPASSWORD_SYNC_MINOR,
-  OUTSIDE_CHANGES_MINOR,
-  PERSONAL_PASSKEY_MINOR,
-  PROTECTED_MINOR,
   protocolAtLeast,
-  SCREENS_IN_APP_MINOR,
   SESSION_PROTOCOL,
-  SOFTWARE_PAGE_MINOR,
-  T3_REVIEW_MORE_ROUNDS_MINOR,
-  UNIFIED_APP_MINOR,
-  VERSION_REFUSAL_COPY,
-  VIEWING_MINOR,
-  WINDOWS_MINOR,
 } from './version.js';
 
 const hello: Hello = {
@@ -156,69 +102,11 @@ describe('session codec', () => {
 });
 
 describe('version negotiation', () => {
-  it('speaks one major: the box’s, at the lower minor, or nothing (CT-1260, CT-1432, CT-1540, report trackers)', () => {
-    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: AGENT_LOOK_MINOR });
-    expect(AGENT_LOOK_MINOR).toBe(101);
-    expect(HOSTED_PASSKEY_ENROLL_MINOR).toBe(89);
-    expect(BOX_WEBPUSH_MINOR).toBe(89);
-    expect(UNIFIED_APP_MINOR).toBe(88);
-    expect(FINANCE_SUPPLIER_CHOICE_MINOR).toBe(90);
-    expect(FINANCE_BUSINESS_GROUPS_MINOR).toBe(91);
-    expect(FINANCE_BUSINESS_STOP_MINOR).toBe(92);
-    expect(FINANCE_TODO_SETUP_MINOR).toBe(93);
-    expect(FINANCE_RATES_BEFORE_START_MINOR).toBe(94);
-    expect(FINANCE_AI_SHARED_MAIL_MINOR).toBe(95);
-    expect(FINANCE_SAME_WAY_MINOR).toBe(100);
-    expect(FINANCE_ARRIVAL_LOOKUP_MINOR).toBe(96);
-    expect(FINANCE_SETUP_LATER_MINOR).toBe(97);
-    expect(FINANCE_ONE_PAYMENT_ROW_MINOR).toBe(99);
-    expect(FINANCE_SUPPLIER_HINT_MINOR).toBe(98);
-    expect(SCREENS_IN_APP_MINOR).toBe(87);
-    // 76 to 85 were Whombat House's, retired with it.
-    expect(FINANCE_PAYMENT_PAIRS_MINOR).toBe(86);
-    expect(FINANCE_NO_DRAFT_REASON_MINOR).toBe(75);
-    expect(FINANCE_SAME_SUPPLIER_MINOR).toBe(74);
-    expect(FINANCE_ICP_MINOR).toBe(73);
-    expect(FINANCE_VAT_FILED_MINOR).toBe(72);
-    expect(FINANCE_AI_READING_MINOR).toBe(71);
-    expect(SOFTWARE_PAGE_MINOR).toBe(70);
-    expect(FINANCE_COST_ANSWERS_MINOR).toBe(68);
-    expect(FINANCE_REMATCH_MINOR).toBe(67);
-    expect(FINANCE_NAME_MATCH_MINOR).toBe(66);
-    expect(FINANCE_BANK_LINK_MINOR).toBe(65);
-    expect(FINANCE_RECEIPTS_MINOR).toBe(62);
-    expect(FINANCE_VAT_SCHEME_MINOR).toBe(61);
-    expect(FINANCE_PERIOD_PACKAGE_MINOR).toBe(54);
-    expect(FINANCE_DEADLINES_MINOR).toBe(52);
-    expect(FINANCE_ECB_RATES_MINOR).toBe(45);
-    expect(FINANCE_YEAR_END_MINOR).toBe(44);
-    expect(FINANCE_EENMANSZAAK_MINOR).toBe(43);
-    expect(FINANCE_ANSWERS_MINOR).toBe(40);
-    expect(FINANCE_ADDRESS_MATCH_MINOR).toBe(41);
-    expect(FINANCE_FORMS_MINOR).toBe(39);
-    expect(FINANCE_NUMBERLESS_MINOR).toBe(38);
-    expect(FINANCE_PAYS_ITEM_MINOR).toBe(37);
-    expect(FINANCE_GUARDS_MINOR).toBe(36);
-    expect(FINANCE_MAIL_TRIAL_MINOR).toBe(35);
-    expect(FINANCE_FILES_MINOR).toBe(32);
-    expect(FINANCE_TODO_MINOR).toBe(33);
-    expect(FINANCE_ADDRESS_MINOR).toBe(31);
-    expect(FINANCE_MINOR).toBe(30);
-    expect(IGNORE_QUESTION_MINOR).toBe(29);
-    expect(HELPDESK_MINOR).toBe(28);
-    expect(VIEWING_MINOR).toBe(27);
-    expect(CHANNEL_ACCESS_MINOR).toBe(26);
-    expect(PERSONAL_PASSKEY_MINOR).toBe(25);
-    expect(MEMBERS_MINOR).toBe(24);
-    expect(AUTOMATIONS_WITHOUT_AI_MINOR).toBe(22);
-    expect(PROTECTED_MINOR).toBe(22);
-    expect(T3_REVIEW_MORE_ROUNDS_MINOR).toBe(20);
-    expect(LOCALE_MINOR).toBe(21);
-    expect(EXPOSURE_MINOR).toBe(22);
-    expect(APP_UPDATES_MINOR).toBe(22);
-    expect(OUTSIDE_CHANGES_MINOR).toBe(22);
-    expect(WINDOWS_MINOR).toBe(22);
-    expect(OFFSITE_MINOR).toBe(22);
+  it('speaks one major: the box’s, at the lower minor, or nothing', () => {
+    expect(SESSION_PROTOCOL.major).toBe(5);
+    // A feature's minor above the session's own would never switch on.
+    for (const [name, value] of Object.entries(version))
+      if (name.endsWith('_MINOR')) expect(value as number, name).toBeLessThanOrEqual(SESSION_PROTOCOL.minor);
     expect(negotiateVersion([{ major: 5, minor: SESSION_PROTOCOL.minor + 1 }])).toEqual({
       major: 5,
       minor: SESSION_PROTOCOL.minor,
@@ -236,7 +124,6 @@ describe('version negotiation', () => {
     const details = { supported: { min: 5, max: 5 }, appliance: { major: 5, minor: 0 } };
     expect(whoMustUpdate([4], details)).toBe('client');
     expect(whoMustUpdate([6], details)).toBe('appliance');
-    expect(Object.keys(VERSION_REFUSAL_COPY)).toEqual(['client', 'appliance']);
   });
 
   it('intersects capabilities', () => {
@@ -247,16 +134,8 @@ describe('version negotiation', () => {
   });
 
   it('checks negotiated minor thresholds for additive features', () => {
-    expect(BACKGROUND_MODEL_MINOR).toBe(3);
-    expect(DISK_USAGE_MINOR).toBe(3);
-    expect(FIND_MY_MINOR).toBe(4);
-    expect(protocolAtLeast({ major: 5, minor: 3 }, FIND_MY_MINOR)).toBe(false);
-    expect(FIND_MY_TIMELINE_MINOR).toBe(5);
     expect(protocolAtLeast({ major: 5, minor: 4 }, FIND_MY_TIMELINE_MINOR)).toBe(false);
     expect(protocolAtLeast({ major: 5, minor: 5 }, FIND_MY_TIMELINE_MINOR)).toBe(true);
-    expect(ACCOUNT_PAGES_MINOR).toBe(7);
-    expect(protocolAtLeast({ major: 5, minor: 6 }, ACCOUNT_PAGES_MINOR)).toBe(false);
-    expect(ONEPASSWORD_SYNC_MINOR).toBe(8);
     expect(protocolAtLeast({ major: 5, minor: 7 }, ONEPASSWORD_SYNC_MINOR)).toBe(false);
     expect(protocolAtLeast({ major: 5, minor: 8 }, ONEPASSWORD_SYNC_MINOR)).toBe(true);
     expect(protocolAtLeast(null, 3)).toBe(false);
@@ -451,14 +330,50 @@ describe('guides and the managed Google connect (CT-81)', () => {
       receiptDigest(finish as OperationSpec, { body: { code: 'c', state: 'd' } }),
     );
   });
+});
 
-  it('know the guide refusals as app codes', () => {
-    for (const code of ['guide_closed', 'not_yours', 'invalid_values', 'google_unavailable'])
-      expect(APP_ERROR_CODES, code).toHaveProperty(code);
-  });
-
-  it('know the AI gateway’s refusals as app codes (0.76, CT-332)', () => {
-    for (const code of GATEWAY_REFUSAL_CODES) expect(APP_ERROR_CODES, code).toHaveProperty(code);
+describe('app error codes', () => {
+  it('has a description for every refusal a feature can send', () => {
+    const lists: Record<string, readonly string[]> = {
+      GATEWAY_REFUSAL_CODES,
+      MAIL_ERROR_CODES,
+      DESK_ERROR_CODES,
+      WIFI_ERROR_CODES,
+      CABLE_ERROR_CODES,
+      OWN_ADDRESS_RENAME_ERROR_CODES,
+      SCREEN_SIGNIN_ERROR_CODES,
+      TAILSCALE_ERROR_CODES,
+      named: [
+        'guide_closed',
+        'not_yours',
+        'invalid_values',
+        'google_unavailable',
+        'claim_local_unavailable',
+        'claim_start_missing',
+        'claim_proof_missing',
+        'claim_update_app',
+        'claim_rate_limited',
+        'link_unavailable',
+        'link_invalid',
+        'link_expired',
+        'link_used',
+        'invite_invalid',
+        'invite_used',
+        'invite_expired',
+        'address_moved',
+        'endpoint_enrolled',
+        'remote_help_unavailable',
+        'forever_not_allowed',
+        'passkey_required',
+        'passkey_failed',
+        'remote_help_busy',
+        'push.web_unavailable',
+        'passkeys_unavailable_here',
+        'dev_only',
+      ],
+    };
+    for (const [list, codes] of Object.entries(lists))
+      for (const code of codes) expect(APP_ERROR_CODES, `${list}: ${code}`).toHaveProperty([code]);
   });
 });
 

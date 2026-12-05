@@ -1,17 +1,8 @@
 /**
- * The parity screens' models (mobile-parity.md MQ-02, MQ-03): Usage (the Spend report), and the
- * audit log's filters, chips, rows and signed detail — over the fixture world, with the web's words.
+ * The audit log's model (mobile-parity.md MQ-03): its filters, chips, rows and signed detail — over the fixture world,
+ * with the web's words. Usage's model is the shared `usageView`, tested in @whombat/client.
  */
-import { usageView } from '@whombat/client';
-import {
-  AUDIT_CHAIN,
-  enrichAuditEvent,
-  mara,
-  PRINCIPALS,
-  SEED_NOW,
-  SEED_TIME_ZONE,
-  spendOverview,
-} from '@whombat/fixtures';
+import { AUDIT_CHAIN, enrichAuditEvent, mara, PRINCIPALS, SEED_NOW, SEED_TIME_ZONE } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
 import {
   auditContext,
@@ -24,15 +15,6 @@ import {
 } from './audit';
 
 const principals = PRINCIPALS as unknown as Parameters<typeof auditContext>[0];
-
-describe('Usage (MQ-02, AP-5767; final-settings-vault-files-usage.md)', () => {
-  it('reads the fixture world’s report in the shared words: cost, times worked, no people', () => {
-    const view = usageView(spendOverview(), 'Neo');
-    expect(view.title).toBe('Usage');
-    expect(view.windows.today.coverage).toMatch(/^Cost reported for \d+ of \d+$/);
-    expect(Object.keys(view)).not.toContain('people');
-  });
-});
 
 describe('the audit log (MQ-03)', () => {
   const ctx = auditContext(principals, SEED_NOW, SEED_TIME_ZONE);

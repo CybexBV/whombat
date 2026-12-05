@@ -43,12 +43,13 @@ describe('the launch screen (AP-2643)', () => {
     expect(launch.gone).toBe(true);
   });
 
-  it('goes at the first frame when nothing is held', () => {
-    const { launch, calls, draw } = harness();
+  it('goes at the first frame when nothing is held, and stops the limit then', () => {
+    const { launch, calls, draw, timers } = harness();
     launch.start();
     launch.settle();
     draw();
     expect(calls).toEqual(['keep', 'hide']);
+    expect(timers[0]?.stopped).toBe(true);
   });
 
   it('waits for the first commit before it may go', () => {
@@ -76,13 +77,5 @@ describe('the launch screen (AP-2643)', () => {
     launch.hold()();
     draw();
     expect(calls).toEqual(['keep', 'hide']);
-  });
-
-  it('stops the limit when it goes earlier', () => {
-    const { launch, draw, timers } = harness();
-    launch.start();
-    launch.settle();
-    draw();
-    expect(timers[0]?.stopped).toBe(true);
   });
 });

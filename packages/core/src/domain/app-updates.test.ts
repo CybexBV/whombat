@@ -150,9 +150,8 @@ describe('the contract', () => {
     console: { available: false },
   };
 
-  it('carries an app on a guest and an ended task’s apps, and an older box’s without them', () => {
+  it('reads an older box’s guest without an app, and an ended task’s apps', () => {
     expect(HostGuest.safeParse(guest).success).toBe(true);
-    expect(HostGuest.safeParse({ ...guest, app: app() }).success).toBe(true);
     const task = {
       id: 'app:0123456789abcdef',
       serverId: 'nas',

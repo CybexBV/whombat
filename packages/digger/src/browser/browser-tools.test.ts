@@ -373,7 +373,7 @@ describe('browser tools with fake driver', () => {
     cleanups.push(() => session.close());
     const tools = createBrowserTools(session);
 
-    // Every tool conforms to the local shape.
+    // The full set, all in the web category.
     expect(tools.map((t) => t.name)).toEqual([
       'browser_navigate',
       'browser_snapshot',
@@ -388,11 +388,7 @@ describe('browser tools with fake driver', () => {
       'browser_vault',
       'browser_keep_site',
     ]);
-    for (const t of tools) {
-      expect(t.category).toBe('web');
-      expect(typeof t.description).toBe('string');
-      expect(t.inputSchema.type).toBe('object');
-    }
+    for (const t of tools) expect(t.category).toBe('web');
 
     const ctx = makeContext();
 

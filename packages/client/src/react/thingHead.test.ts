@@ -18,25 +18,14 @@ const list = (label: string) =>
   }) as unknown as ConnectionsListResponse;
 
 describe('cachedThingHead (AP-2650, AP-2651)', () => {
-  it('finds the thing in Home’s things of the burrow', () => {
+  it('prefers Home’s row, else the connections list, of the open burrow only; nothing cached gives null', () => {
     const qc = new QueryClient();
-    qc.setQueryData(
-      endpointKey(api.home.overview, { params: { burrow: 'hq' } }),
-      home([thing('connection:con_ha', 'Home Assistant', 'ok')]),
-    );
+    expect(cachedThingHead(qc, 'hq', 'connection:con_ha')).toBeNull();
+    // Another burrow's things are not this one's.
     qc.setQueryData(
       endpointKey(api.home.overview, { params: { burrow: 'other' } }),
-      home([thing('connection:con_x', 'Elsewhere', 'ok')]),
+      home([thing('connection:con_ha', 'Elsewhere', 'ok')]),
     );
-    expect(cachedThingHead(qc, 'hq', 'connection:con_ha')).toMatchObject({
-      name: 'Home Assistant',
-      status: 'ok',
-    });
-    expect(cachedThingHead(qc, 'hq', 'connection:con_x')).toBeNull();
-  });
-
-  it('prefers Home’s row, else the connections list; nothing cached gives null', () => {
-    const qc = new QueryClient();
     expect(cachedThingHead(qc, 'hq', 'connection:con_ha')).toBeNull();
     qc.setQueryData(endpointKey(api.connections.list, { params: { burrow: 'hq' } }), list('Attic'));
     expect(cachedThingHead(qc, 'hq', 'connection:con_ha')).toMatchObject({ name: 'Attic', status: null });

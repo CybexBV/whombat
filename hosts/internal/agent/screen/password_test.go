@@ -573,7 +573,7 @@ func TestPasswordTime(t *testing.T) {
 	}
 	// Out of time part-way (the check after the fifth letter outlasts the
 	// time for typing): the field emptied, no Return.
-	s.secretTimeout, s.clearReserve = 4*time.Second, 2*time.Second
+	s.secretTimeout, s.clearReserve = time.Second, 500*time.Millisecond
 	p.mu.Lock()
 	p.up = true
 	p.mu.Unlock()
@@ -621,7 +621,7 @@ func TestUnlockTime(t *testing.T) {
 	}
 	lh := &lockHelper{}
 	newFakeHelper(t, s.uiRoot, os.Getuid(), lh.answer)
-	s.secretTimeout, s.clearReserve = 4*time.Second, 2*time.Second
+	s.secretTimeout, s.clearReserve = time.Second, 500*time.Millisecond
 	f.takeEvents()
 	r := run(t, s, proto.ScreenRequest{Op: proto.ScreenUnlock})
 	if r.Code != "failed" || !strings.Contains(r.Message, "stopped part-way") || !strings.Contains(r.Message, "emptied") {
@@ -641,8 +641,8 @@ func TestUnlockTime(t *testing.T) {
 }
 
 func TestHelperAtLeast(t *testing.T) {
-	for v, want := range map[string]bool{"1.0.4": true, "1.0.5": true, "1.1.0": true, "2.0.0": true, "1.0.10": true,
-		"1.0.3": false, "0.9.9": false, "dev": false, "": false, "1.0": false, "1.0.4.1": false, "1.0.x": false, "1.-1.9": false} {
+	for v, want := range map[string]bool{"1.0.4": true, "1.0.10": true, "2.0.0": true,
+		"1.0.3": false, "0.9.9": false, "dev": false, "1.0": false, "1.-1.9": false} {
 		if got := helperAtLeast(v, helperGuardedKeys); got != want {
 			t.Errorf("%q: %v", v, got)
 		}

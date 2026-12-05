@@ -14,7 +14,7 @@ import { accounts, burrows, events, financeModule } from '../db/schema/index';
 import { IDS } from '../seed/test-world';
 import { downloadBackup, uploadBackup } from '../test/backups';
 import { useTestServer } from '../test/harness';
-import { agentTokenFor, sessionFor } from '../test/tokens';
+import { sessionFor } from '../test/tokens';
 import { createBurrow, setBurrowPurpose } from './burrows';
 
 const t = useTestServer({ seed: true, app: true });
@@ -87,15 +87,7 @@ describe('burrow purpose and accent (unified-app.md)', () => {
   it('sets owner-only purpose, logs Keys event on LAN change, enables Finance idempotently, and preserves custom accent', async () => {
     const path = buildPath(api.burrows.setPurpose.path, b);
 
-    // 1. Assistant cannot call burrows.setPurpose via HTTP or directly through the command pipeline.
-    const { token: agentToken } = await agentTokenFor(t.services, t.burrowId, IDS.dusty, IDS.billing);
-    const agentAttempt = await t.api.inject({
-      method: 'PUT',
-      url: `/api/v1${path}`,
-      headers: { authorization: `Bearer ${agentToken}` },
-      payload: { purpose: 'finance', applyDefaults: true },
-    });
-    expect(agentAttempt.statusCode).toBe(401);
+    // 1. The assistant cannot set the purpose through the command pipeline (REST refuses its token altogether).
     const blocked = await t.services.pipeline.commit(
       setBurrowPurpose,
       { purpose: 'finance', applyDefaults: true },

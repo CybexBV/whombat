@@ -327,13 +327,6 @@ describe('Proxmox VE (CS-20)', () => {
     expect([...tokens.keys()]).toEqual(['root@pam!whombat']);
   });
 
-  it('uses the realm Proxmox marks default for an account without one', async () => {
-    const { stub } = await pve({ users: { 'mara@ldap': TEST_PASSWORD }, modify: true, defaultRealm: 'ldap' });
-    const made = await provisionProxmoxVe(stubInput(stub, 'proxmox', { account: 'mara' }));
-    expect(made.externalName).toBe('mara@ldap');
-    expect(ticketPosts(stub).map((f) => f.username)).toEqual(['mara@ldap']);
-  });
-
   it('tries pve, then pam, without a default realm: at most two tries', async () => {
     const found = await pve({ users: { 'mara@pam': TEST_PASSWORD }, modify: true });
     await provisionProxmoxVe(stubInput(found.stub, 'proxmox', { account: 'mara' }));
@@ -349,7 +342,13 @@ describe('Proxmox VE (CS-20)', () => {
     expect(ticketPosts(wrong.stub)).toHaveLength(2);
   });
 
-  it('signs root in as root@pam first, then the default realm', async () => {
+  it('uses the realm Proxmox marks default for an account without one, after root@pam for root', async () => {
+    const ldap = await pve({ users: { 'mara@ldap': TEST_PASSWORD }, modify: true, defaultRealm: 'ldap' });
+    const made = await provisionProxmoxVe(stubInput(ldap.stub, 'proxmox', { account: 'mara' }));
+    expect(made.externalName).toBe('mara@ldap');
+    expect(ticketPosts(ldap.stub).map((f) => f.username)).toEqual(['mara@ldap']);
+    await ldap.stub.close();
+
     const plain = await pve({ users: { 'root@pam': TEST_PASSWORD }, modify: true });
     await provisionProxmoxVe(stubInput(plain.stub, 'proxmox', { account: 'root' }));
     expect(ticketPosts(plain.stub).map((f) => f.username)).toEqual(['root@pam']);
@@ -492,9 +491,8 @@ describe('Proxmox VE (CS-20)', () => {
       provisionProxmoxVe(stubInput(stub, 'proxmox', { account: 'root@pam' })),
       'unsupported',
     );
-    expect(stop.message).toBe(
-      'Proxmox VE gave an answer Whombat didn’t expect (500), so Whombat stopped. Try again, or make a token by hand.',
-    );
+    expect(stop.message).toContain('Proxmox VE');
+    expect(stop.message).toContain('(500)');
   });
 });
 

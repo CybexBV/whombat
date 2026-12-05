@@ -3,7 +3,7 @@
  * "F-session-exhaustion" PoC inverted. Unenrolled keys share a small cap and close when they don't enroll in time;
  * enrolled endpoints keep their own capacity. The idle timeout is shortened for the test.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { IDS } from '../seed/test-world';
 import { useManagedRuntime } from '../test/managed';
 import { MAX_UNENROLLED_SESSIONS } from './session/registry';
@@ -53,7 +53,8 @@ describe('session slots', () => {
       expect(await idle.closed).toBe('idle');
       expect(Date.now() - started).toBeGreaterThanOrEqual(IDLE_MS - 50);
       expect(idle.received.find((x) => x.t === 'error')).toMatchObject({ code: 'unavailable' });
-      await new Promise((r) => setTimeout(r, IDLE_MS));
+      // `busy` said hello just after `idle`: without its requests it would have closed by now too.
+      await new Promise((r) => setTimeout(r, IDLE_MS / 2));
       expect(busy.connection.principal).not.toBeNull();
       expect(m.runtime.sessions.unenrolledSize).toBe(1);
     } finally {
@@ -72,8 +73,10 @@ describe('session slots', () => {
     });
     expect(claimed).toMatchObject({ t: 'result' });
     // Quiet after enrolling: promoted when its idle time is up, not closed.
-    await new Promise((r) => setTimeout(r, IDLE_MS * 2));
-    expect(m.runtime.sessions.unenrolledSize).toBe(0);
+    await vi.waitFor(() => expect(m.runtime.sessions.unenrolledSize).toBe(0), {
+      timeout: IDLE_MS * 10,
+      interval: 20,
+    });
     expect(await Promise.race([c.closed, Promise.resolve('open')])).toBe('open');
     expect(await c.request('endpoints.list', {})).toMatchObject({ t: 'result' });
     c.close();

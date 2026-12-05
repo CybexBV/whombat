@@ -120,6 +120,12 @@ func TestIdleEndsTheVisit(t *testing.T) {
 	f := newFixture(t)
 	v := f.s.Visit(1, "Claude (claude)", "Claude", wire.LevelLook)
 	v.Connected()
+	v.Connected()
+	v.Left()
+	f.timers.fire() // no timer is armed while a connection is open
+	if len(f.ends) != 0 {
+		t.Fatal("the visit ended with a connection open")
+	}
 	v.Left()
 	f.now = f.now.Add(wire.VisitIdleS * time.Second)
 	f.timers.fire()
@@ -141,18 +147,6 @@ func TestIdleEndsTheVisit(t *testing.T) {
 	v.Connected()
 	if visits, _ := f.s.List("", 0); kinds(visits[0].Steps) != "connected,left" || len(f.starts) != 1 {
 		t.Fatalf("an ended visit took more steps: %s", kinds(visits[0].Steps))
-	}
-}
-
-func TestAConnectionKeepsTheVisitOpen(t *testing.T) {
-	f := newFixture(t)
-	v := f.s.Visit(1, "k", "Claude", wire.LevelLook)
-	v.Connected()
-	v.Connected()
-	v.Left()
-	f.timers.fire() // no timer is armed while a connection is open
-	if len(f.ends) != 0 {
-		t.Fatal("the visit ended with a connection open")
 	}
 }
 

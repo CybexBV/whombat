@@ -5,10 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { hostOsMark } from './host-marks.js';
 import { HOST_WATCH_CHECKS, hostHintCheck } from './host-watch.js';
-import { HostOsFamily, HostServerPlatform } from './hosts.js';
-import { HostEnrollment } from './hosts-enroll.js';
-import { HOST_WINDOWS_UNINSTALL_COMMAND, HostWindowsDetail } from './hosts-platforms.js';
-import { HostServerDetail } from './hosts-settings.js';
+import { HostWindowsDetail } from './hosts-platforms.js';
 
 const windowsPc = (over: Record<string, unknown> = {}) => ({
   product: 'Windows 11 Pro',
@@ -38,30 +35,12 @@ const windowsPc = (over: Record<string, unknown> = {}) => ({
 });
 
 describe('a Windows PC', () => {
-  it('is a server kind and an OS family of its own', () => {
-    expect(HostServerPlatform.options).toContain('windows');
-    expect(HostOsFamily.options).toContain('windows');
-  });
-
   it('parses its facts, its protection and BitLocker', () => {
     const d = HostWindowsDetail.parse(windowsPc());
     expect(d.protection.state).toBe('on');
     expect(d.bitlocker?.[0]?.system).toBe(true);
     expect(HostWindowsDetail.parse(windowsPc({ bitlocker: null })).bitlocker).toBeNull();
     expect(HostWindowsDetail.safeParse(windowsPc({ protection: { state: 'maybe' } })).success).toBe(false);
-    expect(HostServerDetail.shape.windows.safeParse(undefined).success).toBe(true);
-  });
-
-  it('gets a Windows line with its enrollment, while the box has a Windows agent', () => {
-    const base = { id: 'en_1', expiresAt: '2026-11-28T12:00:00Z', installCommand: ' curl … | sudo sh' };
-    expect(HostEnrollment.parse(base).installCommandWindows).toBeUndefined();
-    expect(
-      HostEnrollment.parse({ ...base, installCommandWindows: "$u='https://203.0.113.5:8443'" }),
-    ).toMatchObject({
-      installCommandWindows: expect.stringContaining('203.0.113.5'),
-    });
-    expect(HOST_WINDOWS_UNINSTALL_COMMAND).toContain('whombat-agent.exe');
-    expect(HOST_WINDOWS_UNINSTALL_COMMAND).toContain('uninstall');
   });
 
   it('watches protection off from the start, old virus definitions only when asked', () => {

@@ -1092,26 +1092,6 @@ describe('Looks ahead: nothing slips, matching, follow-ups and shared threads (l
     expect(await matter(theirs)).toMatchObject({ state: 'open', followedUp: ['no_answer'] });
   });
 
-  it('tries a follow-up whose turn failed once more, not more', async () => {
-    await clean();
-    now = new Date('2026-12-22T10:00:00Z');
-    const id = await insertMatter({
-      title: 'Refund for the lamp',
-      createdAt: new Date('2026-12-10T10:00:00Z'),
-      lastNewsAt: new Date('2026-12-16T10:00:00Z'),
-    });
-    const first = await row(await pass());
-    expect(first.version).toBe('no_answer:matter');
-    await endTurns();
-    const again = await row(await pass());
-    expect(await row(first.id)).toMatchObject({ state: 'failed' });
-    expect(again.version).toBe('no_answer.again:matter');
-    await endTurns();
-    expect(await pass()).toBeNull();
-    expect(await row(again.id)).toMatchObject({ state: 'failed' });
-    expect((await matter(id)).followedUp).toEqual([]);
-  });
-
   it('makes a matter a check keeps an eye on the person’s when they ask for it, and refuses common senders', async () => {
     await clean();
     now = new Date('2026-12-22T11:00:00Z');
@@ -1413,27 +1393,6 @@ describe('Looks ahead: senders, picks, retries, deferred mail and threads (looks
     expect(await findingsSince(t.services.db, TEST_BURROW_ID, new Date('2026-12-24T00:00:00Z'))).toBe(1);
   });
 
-  it('tries a watched reply whose check no runner took once more the next morning, not more', async () => {
-    await clean();
-    now = new Date('2026-12-24T20:20:00Z');
-    const theirs = await asks(['parcel.example']);
-    mail('w_parcel', 'Parcel <track@parcel.example>', 'Your parcel', '2026-12-24T20:15:00Z');
-    now = new Date('2026-12-24T20:25:00Z');
-    const first = await row(await pass());
-    expect(first).toMatchObject({ source: 'mail', matterId: theirs });
-    await endTurns();
-    now = new Date('2026-12-25T08:05:00Z');
-    const again = await row(await pass());
-    expect(await row(first.id)).toMatchObject({ state: 'failed' });
-    expect(again).toMatchObject({
-      eventKey: first.eventKey,
-      version: `${first.version.split(':')[0]}.again:mail`,
-    });
-    await endTurns();
-    expect(await pass()).toBeNull();
-    expect(await row(again.id)).toMatchObject({ state: 'failed' });
-  });
-
   it('defers what a pass has no room for to the next one, and never gives a pass a matter’s note', async () => {
     await clean();
     now = new Date('2026-12-26T09:00:00Z');
@@ -1719,7 +1678,7 @@ describe('Looks ahead: senders, picks, retries, deferred mail and threads (looks
     expect(inbox.some((i) => i.ref.id === r.id)).toBe(false);
   });
 
-  it('may still try a failed date follow-up again until the evening of its date', async () => {
+  it('may still try a failed date follow-up once more until the evening of its date, not more', async () => {
     await clean();
     now = new Date('2026-12-28T10:00:00Z');
     await insertMatter({
@@ -1737,5 +1696,8 @@ describe('Looks ahead: senders, picks, retries, deferred mail and threads (looks
     expect(await row(first.id)).toMatchObject({ state: 'failed' });
     expect(again.version).toBe('due.again:matter');
     await endTurns();
+    // Tried once more, not more.
+    expect(await pass()).toBeNull();
+    expect(await row(again.id)).toMatchObject({ state: 'failed' });
   });
 });

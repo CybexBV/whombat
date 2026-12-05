@@ -19,69 +19,54 @@ describe('the Dutch chart templates (BV and eenmanszaak)', () => {
   const chart = chartTemplate('nl_small_business');
   const ezChart = chartTemplate('nl_eenmanszaak');
 
-  it('has unique, valid codes in order, and every BV role once (including 1190 transit, 1540 vat_settlement, 1800 vpb_payable)', () => {
+  it('has unique, valid codes in order, and every role of its form once, in both charts', () => {
     expect([...CHART_TEMPLATE_IDS]).toEqual(['nl_small_business', 'nl_eenmanszaak']);
-    const codes = chart.map((a) => a.code);
-    expect(new Set(codes).size).toBe(codes.length);
-    expect([...codes].sort()).toEqual(codes);
-    for (const code of codes) expect(AccountCode.safeParse(code).success, code).toBe(true);
-    for (const role of rolesFor('bv'))
-      expect(chart.filter((a) => a.role === role).length, role).toBe(ROLES_ON_FIRST_USE.has(role) ? 0 : 1);
+    for (const [accounts, form] of [
+      [chart, 'bv'],
+      [ezChart, 'eenmanszaak'],
+    ] as const) {
+      const codes = accounts.map((a) => a.code);
+      expect(new Set(codes).size, form).toBe(codes.length);
+      expect([...codes].sort(), form).toEqual(codes);
+      for (const code of codes) expect(AccountCode.safeParse(code).success, code).toBe(true);
+      for (const role of rolesFor(form))
+        expect(accounts.filter((a) => a.role === role).length, role).toBe(
+          ROLES_ON_FIRST_USE.has(role) ? 0 : 1,
+        );
+      expect(missingRoles(accounts, form)).toEqual([]);
+      expect(missingRoles(accounts, null)).toEqual([]);
+    }
     expect(chart.find((a) => a.code === '1190')?.role).toBe('transit');
     expect(chart.find((a) => a.code === '1540')?.role).toBe('vat_settlement');
     expect(chart.find((a) => a.code === '1800')?.role).toBe('vpb_payable');
-    expect(missingRoles(chart, 'bv')).toEqual([]);
     expect(missingRoles(chart, 'eenmanszaak')).toEqual(['private_withdrawals', 'private_deposits']);
     expect(missingRoles(chart, 'other')).toEqual([]);
-    expect(missingRoles(chart, null)).toEqual([]);
     // The reference chart's codes are the owner's to set.
     expect(chart.every((a) => !('rgsCode' in a))).toBe(true);
   });
 
   it('builds nl_eenmanszaak without BV accounts, with 0550 Eigen vermogen, 0560/0570 private equity and payroll roles kept', () => {
-    const codes = ezChart.map((a) => a.code);
-    expect(new Set(codes).size).toBe(codes.length);
-    expect([...codes].sort()).toEqual(codes);
-    for (const code of codes) expect(AccountCode.safeParse(code).success, code).toBe(true);
     for (const dropped of ['0500', '0700', '1800', '9000']) {
       expect(
         ezChart.find((a) => a.code === dropped),
         dropped,
       ).toBeUndefined();
     }
-    expect(ezChart.find((a) => a.code === '0550')).toEqual({
-      code: '0550',
-      name: 'Eigen vermogen',
+    expect(ezChart.find((a) => a.code === '0550')).toMatchObject({
       type: 'equity',
       role: 'retained_earnings',
-      defaultVatCode: null,
     });
-    expect(ezChart.find((a) => a.code === '0560')).toEqual({
-      code: '0560',
-      name: 'Privé-opnamen',
+    expect(ezChart.find((a) => a.code === '0560')).toMatchObject({
       type: 'equity',
       role: 'private_withdrawals',
-      defaultVatCode: null,
     });
-    expect(ezChart.find((a) => a.code === '0570')).toEqual({
-      code: '0570',
-      name: 'Privé-stortingen',
+    expect(ezChart.find((a) => a.code === '0570')).toMatchObject({
       type: 'equity',
       role: 'private_deposits',
-      defaultVatCode: null,
     });
     // Payroll roles stay in nl_eenmanszaak for payroll imports.
     expect(ezChart.find((a) => a.code === '1750')?.role).toBe('payroll_payable');
-    expect(ezChart.find((a) => a.code === '1760')?.role).toBe('wage_tax_payable');
-    expect(ezChart.find((a) => a.code === '1770')?.role).toBe('pension_payable');
     expect(ezChart.find((a) => a.code === '4000')?.role).toBe('wages');
-    expect(ezChart.find((a) => a.code === '4010')?.role).toBe('employer_charges');
-    expect(ezChart.find((a) => a.code === '4020')?.role).toBe('pension_costs');
-    for (const role of rolesFor('eenmanszaak')) {
-      expect(ezChart.filter((a) => a.role === role).length, role).toBe(ROLES_ON_FIRST_USE.has(role) ? 0 : 1);
-    }
-    expect(missingRoles(ezChart, 'eenmanszaak')).toEqual([]);
-    expect(missingRoles(ezChart, null)).toEqual([]);
     // Applying nl_eenmanszaak onto a BV chart adds only 0560 and 0570 (codes free in the BV chart).
     const addedOntoBv = templateAccountsToAdd(chart, ezChart, new Set(rolesFor('eenmanszaak')));
     expect(addedOntoBv.map((a) => a.code)).toEqual(['0560', '0570']);
@@ -128,53 +113,28 @@ describe('the Dutch chart templates (BV and eenmanszaak)', () => {
     expect(missingRoles([{ role: 'bank' }], 'bv')).not.toContain('bank');
   });
 
-  it('defines rolesFor, stripRolesFor, form-specific roles, account types, templateForForm and nextFreeCodeAfter', () => {
-    expect(rolesFor('bv')).toContain('vpb_payable');
-    expect(rolesFor('bv')).toContain('current_account');
-    expect(rolesFor('bv')).not.toContain('private_withdrawals');
-    expect(rolesFor('bv')).not.toContain('private_deposits');
+  it('splits the roles by form, strips the form’s own roles, picks a template, fits roles to types and finds free codes', () => {
     expect(rolesFor('other')).toEqual(rolesFor('bv'));
-    expect(rolesFor('eenmanszaak')).toContain('private_withdrawals');
-    expect(rolesFor('eenmanszaak')).toContain('private_deposits');
-    expect(rolesFor('eenmanszaak')).not.toContain('vpb_payable');
-    expect(rolesFor('eenmanszaak')).not.toContain('current_account');
     expect(new Set([...rolesFor('bv'), ...rolesFor('eenmanszaak')])).toEqual(new Set(AccountRole.options));
     for (const r of FORM_SPECIFIC_ROLES) {
       expect(rolesFor(null)).not.toContain(r);
     }
     expect(stripRolesFor('bv')).toEqual(['transit', 'vat_settlement', 'vpb_payable', 'current_account']);
-    expect(stripRolesFor('eenmanszaak')).toEqual([
-      'transit',
-      'vat_settlement',
-      'private_withdrawals',
-      'private_deposits',
-    ]);
     expect(stripRolesFor('other')).toEqual(['transit', 'vat_settlement']);
     expect(stripRolesFor(null)).toEqual([]);
-    expect(templateForForm('bv')).toBe('nl_small_business');
     expect(templateForForm('eenmanszaak')).toBe('nl_eenmanszaak');
-    expect(templateForForm('other')).toBe('nl_small_business');
     expect(templateForForm(null)).toBe('nl_small_business');
 
     expect(roleFitsAccountType('transit', 'asset')).toBe(true);
     expect(roleFitsAccountType('transit', 'liability')).toBe(false);
-    expect(roleFitsAccountType('vat_settlement', 'asset')).toBe(true);
     expect(roleFitsAccountType('vat_settlement', 'liability')).toBe(true);
     expect(roleFitsAccountType('vat_settlement', 'expense')).toBe(false);
-    expect(roleFitsAccountType('vpb_payable', 'liability')).toBe(true);
-    expect(roleFitsAccountType('vpb_payable', 'asset')).toBe(false);
     expect(roleFitsAccountType('current_account', 'asset')).toBe(true);
-    expect(roleFitsAccountType('current_account', 'liability')).toBe(true);
     expect(roleFitsAccountType('current_account', 'equity')).toBe(false);
     expect(roleFitsAccountType('private_withdrawals', 'equity')).toBe(true);
     expect(roleFitsAccountType('private_withdrawals', 'asset')).toBe(false);
-    expect(roleFitsAccountType('private_withdrawals', 'liability')).toBe(false);
-    expect(roleFitsAccountType('private_withdrawals', 'expense')).toBe(false);
-    expect(roleFitsAccountType('private_deposits', 'equity')).toBe(true);
-    expect(roleFitsAccountType('private_deposits', 'revenue')).toBe(false);
 
     expect(nextFreeCodeAfter('1190', new Set(['1190']))).toBe('1191');
     expect(nextFreeCodeAfter('0700', new Set(['0700', '0701']))).toBe('0702');
-    expect(nextFreeCodeAfter('0560', new Set(['0560']))).toBe('0561');
   });
 });

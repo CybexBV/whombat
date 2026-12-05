@@ -203,11 +203,8 @@ describe('deskHeroButtons (the preview’s hero, LR-09, LR-10)', () => {
   const words = { assistant: 'Neo', server: 'pve-01' };
   const labels = (b: ReturnType<typeof deskHeroButtons>) => b.map((x) => [x.label, x.look]);
 
-  it('a question: Answer', () => {
+  it('a question: Answer; a down server nobody looked into: Ask to fix it, Open, Ignore', () => {
     expect(labels(deskHeroButtons({ kind: 'ask', tone: 'bad' }, words))).toEqual([['Answer', 'primary']]);
-  });
-
-  it('a down server nobody looked into: Ask to fix it, Open, Ignore', () => {
     expect(labels(deskHeroButtons({ kind: 'look', tone: 'bad' }, words))).toEqual([
       ['Ask Neo to look into it', 'primary'],
       ['Open pve-01', 'outline'],

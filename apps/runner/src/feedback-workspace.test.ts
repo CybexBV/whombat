@@ -118,23 +118,6 @@ describe('an assessment’s working directory (review-2 F3)', () => {
       await prepared.release();
     }
   });
-
-  it('with a repo: an export of Whombat’s own mirror of the remote default branch', async () => {
-    const prepared = await prepareCwd(assessing(true), {
-      root: join(root, 'workspaces'),
-      api,
-      checkout: true,
-      host: host(),
-    });
-    try {
-      expect(prepared.cwd.startsWith(join(root, 'runner-tmp', 'read'))).toBe(true);
-      expect(readdirSync(prepared.cwd).sort()).toEqual(['README.md']);
-      // The commit it came from, which the runner reports (review-2 F9): the remote's.
-      expect(prepared.head).toBe(pushed);
-    } finally {
-      await prepared.release();
-    }
-  });
 });
 
 describe('the reported commit is the exported one (review-3 NEW-2)', () => {
@@ -155,7 +138,8 @@ describe('the reported commit is the exported one (review-3 NEW-2)', () => {
 
     const prepared = await prepareCwd(ctx, opts);
     try {
-      // The export is origin's tree…
+      // The export is origin's tree, in the runner's read-only exports…
+      expect(prepared.cwd.startsWith(join(root, 'runner-tmp', 'read'))).toBe(true);
       expect(readdirSync(prepared.cwd).sort()).toEqual(['README.md']);
       // …and the reported commit is that tree's commit, which is origin's.
       expect(prepared.head).toBe(pushed);

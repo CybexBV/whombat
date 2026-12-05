@@ -21,7 +21,6 @@ import {
   FIXTURE_TABLET_GRID,
   FIXTURE_VIEWS,
 } from './fixtures';
-import { PHOTO_EVERY_S } from './forms';
 import { sizeOf } from './specs';
 import type * as Mine from './types';
 
@@ -103,10 +102,6 @@ const both = {
 describe('the plain types', () => {
   it('mirror the contract both ways', () => {
     expect(Object.keys(both)).toContain('grid');
-  });
-
-  it('change photos as often as the contract allows', () => {
-    expect(PHOTO_EVERY_S).toEqual(Core.DESK_PHOTO_EVERY_S);
   });
 });
 

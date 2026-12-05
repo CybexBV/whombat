@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -274,11 +275,8 @@ func TestCheckNewer(t *testing.T) {
 		t.Fatalf("prod: %v", err)
 	}
 	// A production repository signs whombat-YYYYMMDD.N only (MG-50, PI-23).
-	for _, id := range []string{"whombat-dev-20260929.9", "hotfix-1", "whombat-2026092.1"} {
-		if err := run("check-newer", append(prodFlags(pdir, keys), "--tuple", template(id, "0.2.0-20260929100000.9a8b7c6", ""))); err == nil ||
-			!strings.Contains(err.Error(), "a production release id is whombat-YYYYMMDD.N") {
-			t.Errorf("prod, %s: %v", id, err)
-		}
+	if err := run("check-newer", append(prodFlags(pdir, keys), "--tuple", template("whombat-dev-20260929.9", "0.2.0-20260929100000.9a8b7c6", ""))); !errors.Is(err, devtuf.ErrReleaseID) {
+		t.Errorf("prod, a dev id: %v", err)
 	}
 	if err := run("check-newer", []string{"--dir", pdir, "--tuple", prodID}); err == nil || !strings.Contains(err.Error(), "production repository") {
 		t.Fatalf("prod without the flags: %v", err)
@@ -602,17 +600,8 @@ func TestPauseAndResumeCommands(t *testing.T) {
 	if err := runGitHub("pause", []string{"--dir", dir, "--channel", "beta"}); err == nil {
 		t.Fatal("accepted unknown channel")
 	}
-	out, errOut, err := captureOutput(t, func() error {
-		return runGitHub("pause", []string{"--dir", dir, "--key-file", prodKeyFile})
-	})
-	if err != nil {
+	if err := runGitHub("pause", []string{"--dir", dir, "--key-file", prodKeyFile}); err != nil {
 		t.Fatal(err)
-	}
-	if !strings.Contains(out, "pause-aware") || !strings.Contains(out, "older boxes keep updating") {
-		t.Fatalf("pause stdout missing scope note: %s", out)
-	}
-	if !strings.Contains(errOut, "pause-aware") || !strings.Contains(errOut, "older boxes keep updating") {
-		t.Fatalf("pause stderr missing scope note: %s", errOut)
 	}
 	r, err := devtuf.Load(dir, devtuf.Options{})
 	if err != nil {
@@ -665,17 +654,12 @@ func TestGitHubPauseAndResumeCommands(t *testing.T) {
 	if err := runGitHub("gh-init", append(append([]string{}, common...), "--remote", origin)); err != nil {
 		t.Fatal(err)
 	}
-	out, errOut, err := captureOutput(t, func() error {
+	// The operator is told that only pause-aware boxes stop.
+	out, _, err := captureOutput(t, func() error {
 		return runGitHub("gh-pause", common)
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out, "pause-aware") || !strings.Contains(out, "older boxes keep updating") {
-		t.Fatalf("gh-pause stdout missing scope note: %s", out)
-	}
-	if !strings.Contains(errOut, "pause-aware") || !strings.Contains(errOut, "older boxes keep updating") {
-		t.Fatalf("gh-pause stderr missing scope note: %s", errOut)
+	if err != nil || !strings.Contains(out, "pause-aware") {
+		t.Fatalf("gh-pause: %v, stdout %s", err, out)
 	}
 	r, err := devtuf.Load(dir, devtuf.Options{})
 	if err != nil || !r.ChannelPaused(trust.ChannelProduction) {

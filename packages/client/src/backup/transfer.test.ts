@@ -1,6 +1,6 @@
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
-import { BACKUP_HEADER_BYTES, encodeBackupHeader } from '@whombat/core/backup';
+import { encodeBackupHeader } from '@whombat/core/backup';
 import type { BackupUploadView } from '@whombat/core/contracts';
 import { describe, expect, it } from 'vitest';
 import { createClient } from '../http/client';
@@ -148,7 +148,6 @@ describe('checking a chosen file', () => {
     const newer = backupBytes(1_000);
     newer[9] = 2; // container version 2
     await expect(checkBackupFile(sourceOf(newer))).rejects.toMatchObject({ code: 'newer_format' });
-    expect(BACKUP_HEADER_BYTES).toBe(110);
   });
 });
 
@@ -167,31 +166,10 @@ const view = (over: Partial<BackupUploadView>): BackupUploadView => ({
   ...over,
 });
 
-/** A `fetch` that answers each chunk PUT through `answer` (`network`: no answer at all). */
-function _chunkFetch(
-  answer: (put: {
-    range: string;
-    sha: string;
-    bytes: Uint8Array;
-  }) => { status: number; body: unknown } | 'network',
-) {
-  const puts: { url: string; range: string }[] = [];
-  const fetch = async (url: string, init: RequestInit) => {
-    const headers = new Headers(init.headers);
-    const range = headers.get('content-range') as string;
-    const bytes = new Uint8Array(init.body as Uint8Array);
-    puts.push({ url, range });
-    expect(init.method).toBe('PUT');
-    const a = answer({ range, sha: headers.get('x-whombat-sha256') as string, bytes });
-    if (a === 'network') throw new TypeError('Failed to fetch');
-    return new Response(JSON.stringify(a.body), { status: a.status });
-  };
-  return { fetch, puts };
-}
-
 describe('uploading a file to restore', () => {
   it('stages it and sends it through the resumable backup-file upload stream', async () => {
-    const bytes = backupBytes(300_000);
+    // Just over two chunks, with the connection dropping in the second one.
+    const bytes = backupBytes(140_000);
     const ops: string[] = [];
     let stored: Uint8Array | null = null;
     const appliance = createFakeAppliance({
@@ -222,7 +200,7 @@ describe('uploading a file to restore', () => {
         };
       },
     });
-    appliance.faults.dropUploadAfter(120_000);
+    appliance.faults.dropUploadAfter(80_000);
     const session = createSecureSession({ connector: appliance.connector, uploadChunkBytes: 64 * 1024 });
     try {
       const client = createClient({ session, validateResponses: false });

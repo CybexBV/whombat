@@ -3,7 +3,7 @@
  * contract's kinds. The first version stored `builtin`, which the app's tolerant decoding dropped from the Connections
  * list, so a box with servers showed “1 item needs a newer version of the app.” that no reload cleared.
  */
-import { api, type ConnectionView, SignInKind } from '@whombat/core';
+import { api, type ConnectionView } from '@whombat/core';
 import { decodeTolerant } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import type { CatalogConnectionRow } from '../connections/types';
@@ -48,17 +48,7 @@ function leftOut(row: CatalogConnectionRow) {
 }
 
 describe('the Servers connection in the Connections list', () => {
-  it('signs in with one of the contract’s kinds', () => {
-    expect(SignInKind.safeParse(SERVERS_SIGN_IN).success).toBe(true);
-  });
-
   it('is read whole as provisioned', () => {
     expect(leftOut(stored(SERVERS_SIGN_IN))).toEqual([]);
-  });
-
-  it('was left out with the first version’s `builtin`, which provisioning now sets right', () => {
-    expect(leftOut(stored('builtin'))).toEqual([
-      { path: ['connections', 0], value: 'builtin', action: 'dropped' },
-    ]);
   });
 });

@@ -1,7 +1,7 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { SEARCH_WORDS } from '@whombat/client';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ASSISTANT_NAME, DEFAULT_CHAT_ID } from '../../app/oneFixtures';
 import { type RecordedCall, recordingWorld } from '../../test/recordingWorld';
 import { fixtureServices, mockedServices, renderApp } from '../../test/renderApp';
@@ -22,10 +22,14 @@ async function answerCard() {
 }
 
 describe('the grouped Search (final-shell-web.md)', () => {
-  it('says what to look for under an empty query', async () => {
+  it('focuses the field and says what to look for under an empty query', async () => {
     const user = userEvent.setup();
     const app = renderApp('/search');
     expect(await screen.findByRole('heading', { name: SEARCH_WORDS.emptyTitle })).toBeTruthy();
+    // The field is the one ⌘K finds, and has the focus.
+    const input = await search();
+    expect(input.hasAttribute('data-search-input')).toBe(true);
+    await waitFor(() => expect(document.activeElement).toBe(input));
     // A suggestion searches for it.
     await user.click(
       within(screen.getByRole('group', { name: SEARCH_WORDS.suggestions })).getByRole('button', {
@@ -73,13 +77,6 @@ describe('the grouped Search (final-shell-web.md)', () => {
 });
 
 describe('SearchScreen (fixture bootstrap)', () => {
-  it('focuses the query field on mount via data-search-input (so ⌘K works)', async () => {
-    renderApp('/search');
-    const input = await search();
-    expect(input.hasAttribute('data-search-input')).toBe(true);
-    await waitFor(() => expect(document.activeElement).toBe(input));
-  });
-
   it('Escape goes back to where search was opened from (WE-12)', async () => {
     const user = userEvent.setup();
     const app = renderApp('/chat');
@@ -94,18 +91,21 @@ describe('SearchScreen (fixture bootstrap)', () => {
 });
 
 describe('asking the researcher (WE-10)', () => {
+  afterEach(() => vi.useRealTimers());
   const asks = (calls: RecordedCall[]) => calls.filter((c) => c.path.endsWith('/search/answers'));
 
   it('never asks on a pause in typing; Enter asks once', async () => {
+    // A clock the test moves on: the pause after typing passes at once, not in real time.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     const { fetch, calls } = recordingWorld();
-    const user = userEvent.setup();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const app = renderApp('/search', mockedServices(fetch));
     const input = await search();
     await user.type(input, 'rounding');
     await waitFor(() => expect(app.location()).toBe('/search?q=rounding'));
     // The ask slot offers it, but nothing was asked.
     expect(await screen.findByRole('button', { name: `Ask ${ASSISTANT_NAME}` })).toBeTruthy();
-    await new Promise((r) => setTimeout(r, 400));
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
     expect(asks(calls)).toEqual([]);
 
     await user.keyboard('{Enter}');

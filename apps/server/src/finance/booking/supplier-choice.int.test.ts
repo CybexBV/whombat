@@ -42,7 +42,8 @@ import { financeSupplierChoice } from './supplier-choice';
 
 const t = useTestServer({ seed: true });
 const kit = financeVatKit(t);
-const { db, key, apiCall, adminBody, seedParty, seedDossier, draftForDossier, pendingDraftOf } = kit;
+const { db, key, apiCall, adminBody, seedParty, seedDossier, draftForDossier, pendingDraftOf, serverToday } =
+  kit;
 
 beforeAll(() => kit.init());
 
@@ -509,7 +510,7 @@ describe('the next return’s line', () => {
     const admin = await business('ChoiceLine');
     const cloud = await seedParty(admin, 'Example Cloud Ltd', { country: 'IE', vatId: 'IE0000000AB' });
     // Dated today, so they book in the return that comes next.
-    const today = new Date().toISOString().slice(0, 10);
+    const today = await serverToday();
     for (const n of [1, 2]) {
       const d = await seedDossier({
         adminId: admin,

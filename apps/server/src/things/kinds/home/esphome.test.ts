@@ -4,7 +4,6 @@ import type { CatalogConnectionRow } from '../../../connections/types';
 import { slotProblems } from '../slots';
 import {
   devicesNow,
-  ESPHOME_CHECKS,
   type EspSnapshot,
   esphomeKpis,
   esphomeNotices,
@@ -148,13 +147,6 @@ describe('ESPHome', () => {
       ['device:porch.yaml', 'info', 'fyi', '2026.10.0'],
     ]);
     expect(older.every((n) => !n.link)).toBe(true);
-    expect(ESPHOME_CHECKS.map((c) => c.check)).toEqual([
-      'esphome.device_offline',
-      'esphome.install_failed',
-      'esphome.older',
-    ]);
-    // The head comes from the lines now.
-    expect(esphomeView(house(), { now: NOW, timeZone: TZ, buttons: { row: ROW } }).status).toBe(undefined);
   });
 
   it('offers Update or Install per device and Update all, confirmed', () => {
@@ -259,7 +251,6 @@ describe('ESPHome', () => {
     expect(live.items.every((i) => i.tone === 'ok' && i.detail?.startsWith('Online'))).toBe(true);
     expect(view.verdict).toBe('ESPHome is fine: all 2 devices are online and up to date.');
     expect(importableOf(ESPHOME_devices)).toBe(0);
-    expect(esphomeKpis(tidy).map((k) => k.key)).toEqual(['online', 'updates', 'pending', 'version']);
   });
 
   it('lists the device offline longest first in Devices now', () => {

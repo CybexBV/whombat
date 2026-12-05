@@ -121,7 +121,7 @@ describe('default `/` commands and `/code` modal in Chat’s composer', () => {
     ]);
   });
 
-  it('inserts plain-English starters for /automate, /remind, /remember and /council', async () => {
+  it('inserts the plain-English starter for /automate', async () => {
     const user = userEvent.setup();
     render(<Harness />);
     await user.type(box(), '/auto');

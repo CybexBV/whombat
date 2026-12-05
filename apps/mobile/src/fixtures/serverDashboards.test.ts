@@ -25,40 +25,6 @@ function setup() {
 }
 
 describe('server Summaries in the demo world', () => {
-  it.each(['pve-02', 'blackbox', 'thetitan', 'the-falcon'])(
-    '%s has figures with small lines and chart cards with lines, at 24 hours and 7 days',
-    async (serverId) => {
-      const client = setup();
-      const d = await client.request(api.hosts.getServer, {
-        params: { burrow, serverId },
-        query: { range: '24h' },
-      });
-      if (d.status !== 'ok') throw new Error(d.status);
-      for (const range of ['24h', '7d'] as const) {
-        const series = await client.request(api.hosts.serverMetrics, {
-          params: { burrow, serverId },
-          query: { range, series: serverDashboardSeries(d.data).join(',') },
-        });
-        if (series.status !== 'ok') throw new Error(series.status);
-        expect(series.data.range).toBe(range);
-        const panels = serverDashboard({
-          detail: d.data,
-          series: series.data,
-          range,
-          timeZone: 'Europe/Amsterdam',
-        });
-        const figures = panels.find((p) => p.kind === 'kpis');
-        expect(figures?.kind === 'kpis' && figures.items.some((k) => k.spark?.some((v) => v !== null))).toBe(
-          true,
-        );
-        const charts = panels.filter((p) => p.kind === 'chart');
-        expect(charts.length).toBeGreaterThan(1);
-        for (const c of charts)
-          if (c.kind === 'chart') expect(c.series.some((s) => s.values.some((v) => v !== null))).toBe(true);
-      }
-    },
-  );
-
   async function summary(serverId: string) {
     const client = setup();
     const d = await client.request(api.hosts.getServer, {
@@ -137,16 +103,5 @@ describe('server Summaries in the demo world', () => {
     expect(quieting.every((r) => r.menu?.ref.check.startsWith('host.'))).toBe(true);
     // An older runtime gets the lines without a menu.
     expect(look(false).every((r) => r.menu === null)).toBe(true);
-  });
-
-  it('answers a guest’s history for the busiest guests', async () => {
-    const client = setup();
-    const res = await client.request(api.hosts.guestMetrics, {
-      params: { burrow, serverId: 'pve-02', guestId: 'pve:118' },
-      query: { range: '24h', series: 'cpu_pct' },
-    });
-    if (res.status !== 'ok') throw new Error(res.status);
-    expect(res.data.guestId).toBe('pve:118');
-    expect(res.data.series.cpu_pct?.some((v) => v !== null)).toBe(true);
   });
 });

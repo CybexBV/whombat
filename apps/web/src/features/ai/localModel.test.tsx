@@ -5,14 +5,12 @@
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createWebFixtureFetch } from '../../app/fixtureFetch';
 import { pinMockDate } from '../../test/clock';
 import { fixtureServices, mockedServices, renderApp } from '../../test/renderApp';
 
 pinMockDate();
-
-afterEach(() => {});
 
 /** AI and model → AI on this Whombat (settings-groups.md). */
 const AI = '/settings?tab=ai&part=machine';
@@ -68,7 +66,7 @@ describe('custom AI model in Settings → AI and model → AI on this Whombat', 
     const key = within(section).getByLabelText('API key (optional)') as HTMLInputElement;
     expect(key.value).toBe('');
     expect(key.type).toBe('password');
-    expect(within(section).getByText('A key is saved. Type a new one to replace it.')).toBeTruthy();
+    expect(within(section).getByText(/^A key is saved/)).toBeTruthy();
     expect((within(section).getByLabelText('Address') as HTMLInputElement).value).toBe(
       'http://192.168.1.20:11434/v1',
     );
@@ -79,14 +77,6 @@ describe('custom AI model in Settings → AI and model → AI on this Whombat', 
     await user.click(within(dialog).getByRole('button', { name: 'Remove' }));
     await waitFor(() => expect(section.getAttribute('data-local-model')).toBe('none'));
     expect(await screen.findByText('Removed the custom AI model.')).toBeTruthy();
-  });
-
-  it('shows a saved one with Check again, Change and Remove, and nobody else’s words', async () => {
-    renderApp(AI, fixtureServices({ localModel: true }));
-    const section = await screen.findByRole('region', { name: SECTION });
-    expect(await within(section).findByText('Llama on the NAS')).toBeTruthy();
-    expect(within(section).getByRole('button', { name: 'Change' })).toBeTruthy();
-    expect(section.textContent).not.toMatch(/owner/i);
   });
 
   it('refuses to toast saved if the box answers ok without keeping the requested model', async () => {

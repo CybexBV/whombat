@@ -70,66 +70,39 @@ describe('where code work goes (t3code.md)', () => {
     }
   });
 
-  it('waits for the thread in a turn on a customer’s report, which can’t schedule (outsiders-turns.md OT-11)', () => {
-    const [line] = codeLines({ connections: [t3], outside: true });
-    expect(line).toContain('t3_thread_launch');
-    expect(line).not.toContain('schedule a turn');
-  });
-
-  it('waits for the thread in an automation’s step, which goes on with the reply', () => {
-    const [line] = codeLines({ connections: [t3], dispatch: { trigger: 'automation' } });
-    expect(line).toContain('t3_thread_wait');
-    expect(line).not.toContain('schedule a turn');
-    expect(line).not.toContain('Whombat wakes you');
+  it('in the person’s own turns, wakes on the thread, settles it and asks on a waiting plan; an automation or an outsider’s turn waits for it', () => {
     const [chat] = codeLines({ connections: [t3], dispatch: { trigger: 'mention' } });
-    expect(chat).toContain('Whombat wakes you');
-  });
-
-  it('promises only that the report comes in the thread, in the person’s own turns', () => {
-    const [chat] = codeLines({ connections: [t3], dispatch: { trigger: 'mention' } });
-    expect(chat).toContain('what came of it when it is done');
-    expect(chat).toContain('no updates in between');
-    // A turn that waits for its thread itself reports the result in its own reply.
-    for (const ctx of [
-      { connections: [t3], dispatch: { trigger: 'automation' as const } },
-      { connections: [t3], outside: true },
-    ])
-      expect(codeLines(ctx)[0]).not.toContain('what came of it when it is done');
-  });
-
-  it('settles a thread it started once the job is finished, in the person’s own turns', () => {
-    const [chat] = codeLines({ connections: [t3], dispatch: { trigger: 'mention' } });
-    expect(chat).toContain('t3_thread_organize');
-    expect(chat).toContain('"settle"');
-    // Whombat settles the threads of a turn that waits for them itself.
-    for (const ctx of [
-      { connections: [t3], dispatch: { trigger: 'automation' as const } },
-      { connections: [t3], outside: true },
-    ])
-      expect(codeLines(ctx)[0]).not.toContain('t3_thread_organize');
-  });
-
-  it('tells the agent to pass finishLine for changes and how to ask on a waiting plan', () => {
-    const [chat] = codeLines({ connections: [t3], dispatch: { trigger: 'dm' } });
     for (const fact of [
+      'Whombat wakes you',
+      'what came of it when it is done',
+      't3_thread_organize',
+      '"settle"',
       'finishLine',
       '"pr"',
       '"landed"',
       '"beta"',
-      'Whombat adds how to land',
       'REPLIES: Go ahead | Change something',
-      'never send it on in that turn',
-      'asked for a council',
+      'council',
     ])
       expect(chat).toContain(fact);
-    // Automation and outside turns still know finishLine, but don't get the plan-wait or council rule.
+    expect(chat).not.toContain('schedule a turn to read');
+    // A turn that waits for its thread itself reports in its own reply, and Whombat settles the thread.
     for (const ctx of [
       { connections: [t3], dispatch: { trigger: 'automation' as const } },
       { connections: [t3], outside: true },
     ]) {
-      expect(codeLines(ctx)[0]).toContain('finishLine');
-      expect(codeLines(ctx)[0]).not.toContain('REPLIES: Go ahead | Change something');
-      expect(codeLines(ctx)[0]).not.toContain('asked for a council');
+      const [line] = codeLines(ctx);
+      expect(line).toContain('t3_thread_wait');
+      expect(line).toContain('finishLine');
+      for (const fact of [
+        'schedule a turn',
+        'Whombat wakes you',
+        'what came of it when it is done',
+        't3_thread_organize',
+        'REPLIES: Go ahead | Change something',
+        'asked for a council',
+      ])
+        expect(line).not.toContain(fact);
     }
   });
 

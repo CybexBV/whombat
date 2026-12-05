@@ -10,33 +10,6 @@ describe('thingMark (AP-2204)', () => {
     expect(thingMark({ icon: 'whatever', catalogId: 'mollie' })).toBe('mollie');
   });
 
-  it('draws the connections of CM-01 by their catalog id (AP-2760)', () => {
-    const ids = [
-      'unifi_access',
-      'sabnzbd',
-      'nzbhydra',
-      'plex',
-      'overseerr',
-      'adguard',
-      'pihole',
-      'nginx_proxy_manager',
-      'truenas',
-      'esphome',
-      'pterodactyl',
-      'airtable',
-      'hubspot',
-      'pipedrive',
-      'plausible',
-      'imap',
-    ];
-    expect(ids.filter((id) => thingMark({ icon: 'plug', catalogId: id }) !== id)).toEqual([]);
-  });
-
-  it('draws Victron’s stand-in marks by catalog id', () => {
-    expect(thingMark({ icon: 'plug', catalogId: 'victron' })).toBe('victron');
-    expect(thingMark({ icon: 'plug', catalogId: 'victron_evcs' })).toBe('victron_evcs');
-  });
-
   it('leaves a generic server and a device to their glyph', () => {
     expect(thingMark({ icon: 'server' })).toBeNull();
     expect(thingMark({ icon: 'thermometer', catalogId: 'device' })).toBeNull();

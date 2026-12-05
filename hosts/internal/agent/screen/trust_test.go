@@ -256,7 +256,16 @@ func TestRootOnly(t *testing.T) {
 		t.Fatal("a file others can write")
 	}
 	os.Chmod(file, 0o755)
-	if err := agent.RootOnly(file, me+1, top); err == nil && me != 0 {
+	// Someone else's file. Root's own files are always trusted, so as root
+	// the file goes to another account first.
+	owner := me + 1
+	if me == 0 {
+		if err := os.Chown(file, 4242, -1); err != nil {
+			t.Fatal(err)
+		}
+		owner = 0
+	}
+	if err := agent.RootOnly(file, owner, top); err == nil {
 		t.Fatal("someone else's file")
 	}
 	link := filepath.Join(dir, "link")

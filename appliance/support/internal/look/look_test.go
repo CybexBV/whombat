@@ -43,7 +43,6 @@ func TestParseAcceptsTheGrammar(t *testing.T) {
 				"--grep=oom|killed", "--follow"}, "--since -2h -k -b -1 -g 'oom|killed' -f"},
 		{"logs -b whombat-server", "logs", []string{"whombat-server"},
 			[]string{"--no-pager", "-o", "short-iso", "--lines=10000", "--boot", "--unit=whombat-server"}, "-b whombat-server"},
-		{"logs --since=2026-10-21T08:00:00 -S x", "", nil, nil, ""}, // -S twice: refused below
 		{`logs --since "1 hour ago" --lines=7`, "logs", nil,
 			[]string{"--no-pager", "-o", "short-iso", "--lines=7", "--since=1 hour ago"}, `--since "1 hour ago" --lines=7`},
 		{"logs --since=@1792000000 --boot=0123456789abcdef0123456789abcdef", "logs", nil,
@@ -53,12 +52,6 @@ func TestParseAcceptsTheGrammar(t *testing.T) {
 		{"report", "report", nil, nil, ""},
 	} {
 		c, err := Parse(tc.line)
-		if tc.name == "" {
-			if err == nil {
-				t.Errorf("%q: accepted", tc.line)
-			}
-			continue
-		}
 		if err != nil {
 			t.Errorf("%q: %v", tc.line, err)
 			continue
@@ -107,7 +100,7 @@ func TestParseRefuses(t *testing.T) {
 		{"logs -fk", wire.ReasonBadArguments},
 		{"logs -f=1", wire.ReasonBadArguments},
 		{"logs --follow=yes", wire.ReasonBadArguments},
-		{"logs -b x1", wire.ReasonBadArguments}, // a unit: "x1" is fine; this checks the next case's contrast
+		{"logs --since=2026-10-21T08:00:00 -S x", wire.ReasonBadArguments}, // -S is --since again
 		{"logs --boot=x1", wire.ReasonBadArguments},
 		{"logs -u -x", wire.ReasonBadArguments},
 		{"logs 'unfinished", wire.ReasonBadArguments},
@@ -116,12 +109,6 @@ func TestParseRefuses(t *testing.T) {
 	} {
 		_, err := Parse(tc.line)
 		var r *Refusal
-		if tc.line == "logs -b x1" { // x1 is a unit name, so this one is accepted
-			if err != nil {
-				t.Errorf("%q: %v", tc.line, err)
-			}
-			continue
-		}
 		if !errors.As(err, &r) || r.Reason != tc.reason || r.Message == "" {
 			t.Errorf("%q: %v (want %s)", tc.line, err, tc.reason)
 		}

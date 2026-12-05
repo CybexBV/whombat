@@ -190,38 +190,6 @@ describe('adding to the Finance folder', () => {
     expect(await screen.findByText(copy.addedKept)).toBeTruthy();
   });
 
-  it('keeps a file added in Other documents as it is, in the business it was added in', async () => {
-    const user = userEvent.setup();
-    const services = fixtureServices({ finance: 'seeded' });
-    // A kept contract puts an Other documents folder in Voorbeeld Holding's year.
-    await services.client.request(api.finance.documentsUpload, {
-      params: { burrow: burrow.slug },
-      body: { name: 'lease-contract.pdf', size: 1200, purpose: 'keep', administrationId: HOLD },
-    });
-    const year = (await treeOf(services)).businesses
-      .find((b) => b.administrationId === HOLD)
-      ?.years.find((y) => y.folders.some((f) => f.folder === 'other'))?.year;
-    expect(year).toBeTypeOf('number');
-    const app = renderApp(financeFilesPath({ business: HOLD, year }), services);
-    await user.click(await screen.findByRole('link', { name: 'Other documents' }));
-    await waitFor(() =>
-      expect(app.location()).toBe(financeFilesPath({ business: HOLD, year, folder: 'other' })),
-    );
-    expect(await screen.findByRole('button', { name: `${copy.open} lease-contract.pdf` })).toBeTruthy();
-    expect(screen.getByText(copy.otherHint)).toBeTruthy();
-    expect(screen.getByRole('button', { name: copy.addOther })).toBeTruthy();
-    await user.upload(
-      screen.getByLabelText('Upload files to Other documents'),
-      new File(['letter'], 'letter.pdf', { type: 'application/pdf' }),
-    );
-    await waitFor(() => expect(finance.uploads).toHaveLength(1));
-    expect(finance.uploads[0]).toMatchObject({
-      name: 'letter.pdf',
-      options: { purpose: 'keep', administrationId: HOLD },
-    });
-    expect(await screen.findByText(copy.addedKept)).toBeTruthy();
-  });
-
   it('lets Finance read a file added at a business’s year', async () => {
     const user = userEvent.setup();
     const services = fixtureServices({ finance: 'seeded' });

@@ -1,8 +1,8 @@
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { verifyBurrowChain } from '../audit/verify';
 import { decideApproval } from '../commands/approvals';
-import { events, messages, plans, pullRequests } from '../db/schema/index';
+import { messages, plans, pullRequests } from '../db/schema/index';
 import { approvalByNumber, loadRun, runByNumber, toApproval } from '../read/work';
 import { IDS } from '../seed/test-world';
 import { BUSY_POOL_SIZE } from '../test/db';
@@ -41,15 +41,6 @@ async function approval12() {
 async function storylineDone() {
   const a = await approval12();
   return a.execution.state === 'succeeded' ? a : null;
-}
-
-async function _eventText(type: string, actorId: string) {
-  const rows = await t.services.db
-    .select()
-    .from(events)
-    .where(and(eq(events.type, type), eq(events.actorId, actorId)))
-    .orderBy(desc(events.seq));
-  return rows[0];
 }
 
 async function roomMessages() {

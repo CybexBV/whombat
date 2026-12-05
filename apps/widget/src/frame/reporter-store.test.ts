@@ -63,7 +63,7 @@ describe('the reporter session store', () => {
     expect(parseStoredSession({ ...SESSION, sent: 'x' }, NOW)?.sent).toEqual([]);
   });
 
-  it('storage that throws is not an error', () => {
+  it('storage that throws, or a localStorage getter that throws, is not an error', () => {
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
       throw new DOMException('denied', 'SecurityError');
     });
@@ -76,9 +76,7 @@ describe('the reporter session store', () => {
     expect(loadSession(SITE, NOW)).toBeNull();
     expect(saveSession(SITE, SESSION)).toBe(false);
     expect(() => clearSession(SITE)).not.toThrow();
-  });
 
-  it('a window whose localStorage getter throws is not an error either', () => {
     const original = Object.getOwnPropertyDescriptor(window, 'localStorage');
     Object.defineProperty(window, 'localStorage', {
       configurable: true,

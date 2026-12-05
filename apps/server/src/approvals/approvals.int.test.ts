@@ -149,8 +149,7 @@ describe('the agent asking and the person declining', () => {
       conditions: [{ kind: 'checks_pass' }],
       approverIds: [IDS.mara],
     });
-    expect(asked.status).toBe('ok');
-    if (asked.status !== 'ok') return;
+    if (asked.status !== 'ok') throw new Error(`request_approval: ${asked.status}`);
     const created = await approval(asked.result.approvalId);
     expect(created.conditions.map((c) => c.kind)).toEqual(['checks_pass', 'person_approves']);
     expect(created.messageId).toBe(asked.result.messageId);
@@ -171,9 +170,10 @@ describe('the agent asking and the person declining', () => {
       .select()
       .from(messages)
       .where(eq(messages.threadRootId, created.messageId ?? ''));
-    expect(notice?.text).toMatch(
-      /^@Dusty, I declined “Deploy feat\/invoice-pdf to production”\. Not before Friday\.$/,
-    );
+    // Who is told, what was declined and the person's own note.
+    expect(notice?.text).toMatch(/^@Dusty\b/);
+    expect(notice?.text).toContain('Deploy feat/invoice-pdf to production');
+    expect(notice?.text).toContain('Not before Friday.');
     expect(notice?.mentions).toEqual([IDS.dusty]);
     const told = await t.services.db
       .select()

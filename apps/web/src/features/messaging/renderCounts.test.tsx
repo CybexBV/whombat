@@ -1,17 +1,14 @@
 /**
  * The room doesn't re-render while an agent thinks (docs/decisions/web-messages.md WX-01): the “is thinking” line's
  * 1-second clock lives in the line itself, and the message rows are memoized. Measured by counting the rows' text
- * renders (`RichText`, one per row with words) and the React Profiler's commit time over ten ticks of the clock. Chat
+ * renders (`RichText`, one per row with words) over ten ticks of the clock. Chat
  * keeps its rows and the sidebar as they are on realtime events that don't change them.
  */
 
-import { createMemoryHistory } from '@tanstack/react-router';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import { applyRealtimeEvent, queryKeys, type TypingEntry } from '@whombat/client/query';
 import type { RealtimeEvent } from '@whombat/core';
-import { Profiler } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { App } from '../../app/App';
 import { FIRMWARE_THREAD } from '../../app/chatChannelFixtures';
 import { ASSISTANT_NAME, DEFAULT_CHAT_ID, WHOMBAT_ID } from '../../app/oneFixtures';
 import { fixtureServices, renderApp } from '../../test/renderApp';
@@ -61,20 +58,7 @@ afterEach(() => {
 describe('the agent thinking in the branch room (WX-01)', () => {
   it('re-renders only its own line, once a second', async () => {
     const services = fixtureServices();
-    const history = createMemoryHistory({ initialEntries: ['/pr/482'] });
-    let commits = 0;
-    let rendering = 0;
-    render(
-      <Profiler
-        id="app"
-        onRender={(_id, _phase, actual) => {
-          commits += 1;
-          rendering += actual;
-        }}
-      >
-        <App services={services} history={history} />
-      </Profiler>,
-    );
+    renderApp('/pr/482', services);
     await screen.findByText(/merge once it looks right/);
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
     const thinking: TypingEntry = {
@@ -86,13 +70,7 @@ describe('the agent thinking in the branch room (WX-01)', () => {
     await screen.findByText(`${ASSISTANT_NAME} is thinking`);
 
     counts.text = 0;
-    commits = 0;
-    rendering = 0;
     for (let i = 0; i < 10; i++) act(() => vi.advanceTimersByTime(1000));
-    // The measurement the decision quotes (WX-01).
-    console.info(
-      `WX-01 ten ticks: ${counts.text} row text renders, ${commits} commits, ${rendering.toFixed(1)} ms rendering`,
-    );
     expect(counts.text).toBe(0);
   });
 });

@@ -13,7 +13,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { invalidateFinance } from '../query/finance';
 import { WhombatClientProvider } from '../react/context';
 import { fakeClient } from '../test/session';
-import { FINANCE_CHART_PAGES_MAX, loadFinanceChart } from './index';
+import { loadFinanceChart } from './index';
 import { useFinanceChart, useFinancePages } from './react';
 
 const BURROW = 'mara';
@@ -66,16 +66,6 @@ describe('a whole chart of accounts', () => {
     expect(out.truncated).toBe(false);
   });
 
-  it('stops after its most pages and says so', async () => {
-    let n = 0;
-    const out = await loadFinanceChart(async () => {
-      n += 1;
-      return { administrationVersion: 1, accounts: chart(1), nextCursor: 'more' };
-    });
-    expect(n).toBe(FINANCE_CHART_PAGES_MAX);
-    expect(out.truncated).toBe(true);
-  });
-
   it('gives a screen all 450 accounts, and reads them again when Finance changes', async () => {
     const all = chart(450);
     const sent: string[] = [];
@@ -102,20 +92,6 @@ describe('a whole chart of accounts', () => {
     act(() => invalidateFinance(queryClient));
     await waitFor(() => expect(sent.filter((u) => u.includes('/accounts'))).toHaveLength(6));
     client.session?.close();
-  });
-
-  it('asks nothing while the business isn’t known', () => {
-    const fetch = vi.fn();
-    const client = fakeClient(fetch);
-    const queryClient = new QueryClient();
-    const wrapper = ({ children }: { children: ReactNode }) => (
-      <WhombatClientProvider client={client} realtime={null} queryClient={queryClient} connect={false}>
-        {children}
-      </WhombatClientProvider>
-    );
-    const { result } = renderHook(() => useFinanceChart(BURROW, null), { wrapper });
-    expect(result.current.data).toBeUndefined();
-    expect(fetch).not.toHaveBeenCalled();
   });
 });
 

@@ -7,7 +7,7 @@ vi.mock('../../connections/http', () => ({ signedConnectionFetch: net.fetch }));
 // The write's effect runs as it is: what these tests read is how its answer is judged.
 vi.mock('../../commit/scope', () => ({ externalEffect: (_name: string, run: () => unknown) => run() }));
 
-const { actAs, writeDone } = await import('./act');
+const { actAs } = await import('./act');
 const { restartHomeAssistant } = await import('./homeassistant-restart');
 const { accessWrite } = await import('./home/access');
 
@@ -24,11 +24,6 @@ const answer = (status: number, body = '{}') => ({ status, headers: {}, body: Bu
 beforeEach(() => net.fetch.mockReset());
 
 describe('a page action’s write', () => {
-  it('is done only on a 2xx', () => {
-    expect([200, 201, 204, 299].every(writeDone)).toBe(true);
-    expect([101, 199, 300, 301, 302, 303, 307, 308, 400, 500].some(writeDone)).toBe(false);
-  });
-
   it('never counts a redirect as done', async () => {
     for (const status of [301, 302, 303, 307]) {
       net.fetch.mockResolvedValueOnce(answer(status, ''));

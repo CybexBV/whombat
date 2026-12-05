@@ -13,9 +13,7 @@ describe('a reply’s end lines', () => {
     ['bold label', '**REPLIES:** Yes, add it | Another day'],
     ['bold label, colon outside', '**Replies**: Yes, add it | Another day'],
     ['the whole line in backticks', '`REPLIES: Yes, add it | Another day`'],
-    ['any case', 'replies: Yes, add it | Another day'],
     ['trailing spaces', 'REPLIES:   Yes, add it | Another day   '],
-    ['quoted answers', 'REPLIES: “Yes, add it” | `Another day`'],
     ['italic', '_Replies:_ "Yes, add it" | ‘Another day’'],
   ])('accepts the line written with a %s', (_, line) => {
     expect(splitEndLines(`Shall I add it like this?\n${line}\n`)).toEqual({

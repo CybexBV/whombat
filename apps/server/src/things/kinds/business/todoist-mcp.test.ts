@@ -5,7 +5,6 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ThingPagePanel } from '@whombat/core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Services } from '../../../services';
 import { answerJson } from '../mcp-tools';
@@ -133,19 +132,10 @@ describe('Todoist’s page signed in with Todoist', () => {
       ['Pay the VAT return', 'Work · Today'],
     ]);
     expect(tasks.items.some((i) => i.actions?.length)).toBe(false);
-    const counts = view.panels.find((p) => p.id === 'coming');
-    if (counts?.kind !== 'list') throw new Error('no counts');
-    expect(counts.items.map((i) => [i.title, i.figure?.value])).toEqual([
-      ['Today', '2'],
-      ['Overdue', '2'],
-      ['Tomorrow', '1'],
-      ['Next 7 days', '3'],
-    ]);
     const week = view.panels.find((p) => p.id === 'week');
     if (week?.kind !== 'chart') throw new Error('no week');
     // 15, 16 (two), 20 and today's two; the 9th is before the week.
     expect(week.series[0]?.values).toEqual([1, 2, 0, 0, 0, 1, 2]);
-    for (const p of view.panels) expect(ThingPagePanel.safeParse(p).success).toBe(true);
     expect(new Set(fake.calls.map((c) => c.tool))).toEqual(new Set(READS));
     expect(fake.calls.find((c) => c.tool === TODOIST_TOOLS.tasks)?.args).toMatchObject({
       startDate: 'today',

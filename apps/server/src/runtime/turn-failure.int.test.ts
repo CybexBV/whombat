@@ -295,12 +295,8 @@ describe('Try again', () => {
       reason: failed.failure?.reason,
     });
     await complete(dispatchId, { outcome: 'done' });
-  });
-
-  it('a turn that didn’t fail can’t be tried again', async () => {
-    const ctx = await turn();
-    await complete(ctx.dispatch.id, { outcome: 'done' });
-    expect((await retry(ctx.dispatch.id)).statusCode).toBe(409);
+    // A turn that didn't fail can't be tried again.
+    expect((await retry(dispatchId)).statusCode).toBe(409);
   });
 
   it('a personal agent’s failed turn: its owner may try again', async () => {

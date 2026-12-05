@@ -7,7 +7,6 @@ import {
   billingRedirectUrl,
   billingStateLine,
   billingTone,
-  CHECKOUT_POLL_EVERY_MS,
   CHECKOUT_POLL_FOR_MS,
   canClaimMore,
   checkoutPollStep,
@@ -112,8 +111,6 @@ describe('the Billing page', () => {
 
   it('polls after checkout until the subscription shows, for at most a minute', () => {
     const waiting = view({ setupRequired: true, plan: null, state: 'cancelled' });
-    expect(CHECKOUT_POLL_EVERY_MS).toBe(2_000);
-    expect(CHECKOUT_POLL_FOR_MS).toBe(60_000);
     expect(checkoutPollStep(waiting, 0)).toBe('wait');
     expect(checkoutPollStep(null, 10_000)).toBe('wait');
     expect(checkoutPollStep(waiting, 58_000)).toBe('wait');
@@ -229,20 +226,12 @@ describe('refusals', () => {
   });
 
   it('maps billing and waitlist refusals to their words', () => {
-    expect(billingErrorText(new ControlError('subscription_exists', 'x'))).toBe(
-      'You already have a subscription. Change it with Manage billing.',
-    );
-    expect(billingErrorText(new ControlError('billing_provider_error', 'x'))).toBe(
-      'Our payment provider didn’t answer. Try again in a moment.',
-    );
-    expect(billingErrorText(new ControlError('forbidden', 'x'))).toBe('That didn’t work. Try again.');
-    expect(billingErrorText(new ControlError('claim_invalid', 'x'))).toBe('That didn’t work. Try again.');
-    expect(waitlistErrorText(new ControlError('waitlist_closed', 'x'))).toBe(
-      'The waitlist is closed right now.',
-    );
-    expect(waitlistErrorText(new ControlError('invalid_link', 'x'))).toBe(
-      'That email address doesn’t look right. Check it and try again.',
-    );
+    const fallback = billingErrorText(new ControlError('forbidden', 'x'));
+    expect(billingErrorText(new ControlError('subscription_exists', 'x'))).toContain('Manage billing');
+    expect(billingErrorText(new ControlError('billing_provider_error', 'x'))).toContain('payment provider');
+    expect(billingErrorText(new ControlError('claim_invalid', 'x'))).toBe(fallback);
+    expect(waitlistErrorText(new ControlError('waitlist_closed', 'x'))).toContain('closed');
+    expect(waitlistErrorText(new ControlError('invalid_link', 'x'))).toContain('email address');
   });
 
   it('sends the browser on only to Stripe’s Checkout and portal (AP-160)', () => {

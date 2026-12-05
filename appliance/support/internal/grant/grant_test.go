@@ -213,8 +213,8 @@ func TestHelpCodes(t *testing.T) {
 	if err != nil || g.HelpCode == nil || *g.HelpCode != "KQ72MX" {
 		t.Fatalf("%+v %v", g, err)
 	}
-	// Normalised: the way people type it.
-	for _, typed := range []string{"KQ72MX", "kq7·2mx", "KQ7-2MX", "kq7 2mx", "KQ7.2MX"} {
+	// Normalised the way people type it (wire's tests hold the forms; this only proves the store uses them).
+	for _, typed := range []string{"KQ72MX", "kq7·2mx"} {
 		if !s.CheckCode(typed) {
 			t.Fatalf("%q refused", typed)
 		}

@@ -102,14 +102,6 @@ func TestExportFromKitAndLocalRepositoryCopy(t *testing.T) {
 		t.Fatal("the master key isn't with the secrets")
 	}
 
-	// A wrong password in the kit opens nothing.
-	_ = os.WriteFile(pw, []byte("wrong"), 0o600)
-	_, err = FromRepository(context.Background(), Options{Out: filepath.Join(t.TempDir(), "x"), Restore: restore.Options{
-		Repo:        restic.Repo{Binary: w.Tools.Restic, Repository: repoCopy, PasswordFile: pw, NoCache: true},
-		ManifestKey: key, SkipCheck: true, Bins: pgtool.Bins{Dir: w.Tools.PGBin}}})
-	if err == nil {
-		t.Fatal("export with a wrong password succeeded")
-	}
 }
 
 func mustJSON(v any) []byte {

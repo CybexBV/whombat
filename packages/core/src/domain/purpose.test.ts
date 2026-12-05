@@ -1,10 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { Burrow } from './burrow.js';
 import { CATALOG_IDS } from './connections-catalog/ids.js';
 import {
-  BURROW_ACCENTS,
   BURROW_PURPOSE_LIST,
-  BURROW_PURPOSES,
   burrowAccentOf,
   burrowAutoLanScanOn,
   burrowIsolationRisk,
@@ -13,13 +10,6 @@ import {
 } from './purpose.js';
 
 describe('Whombat purpose and identity accents', () => {
-  it('defines presets for all six purposes with distinct default accents', () => {
-    expect(BURROW_PURPOSES).toEqual(['home', 'homelab', 'helpdesk', 'software', 'finance', 'general']);
-    expect(BURROW_PURPOSE_LIST).toHaveLength(6);
-    const accents = new Set(BURROW_PURPOSE_LIST.map((p) => p.defaultAccent));
-    expect(accents.size).toBe(BURROW_ACCENTS.length);
-  });
-
   it('isolates helpdesk, software and finance from automatic LAN discovery and LAN reach by default', () => {
     for (const id of ['helpdesk', 'software', 'finance'] as const) {
       const preset = purposePreset(id);
@@ -73,20 +63,5 @@ describe('Whombat purpose and identity accents', () => {
     expect(splitSuggestionFor('homelab', { catalogId: 't3code' })).toBeNull();
     expect(splitSuggestionFor('helpdesk', { catalogId: 'homeassistant' })).toBe('home');
     expect(splitSuggestionFor('finance', { catalogId: 'frigate' })).toBe('home');
-  });
-
-  it('parses optional purpose and accent on Burrow while tolerating older burrows without them', () => {
-    const base = {
-      id: 'bur_1',
-      name: 'Helpdesk',
-      slug: 'helpdesk',
-      timeZone: 'Europe/Amsterdam',
-      createdAt: '2026-12-05T10:00:00.000Z',
-    };
-    expect(Burrow.parse(base)).toMatchObject({ name: 'Helpdesk' });
-    expect(Burrow.parse({ ...base, purpose: 'helpdesk', accent: 'amber' })).toMatchObject({
-      purpose: 'helpdesk',
-      accent: 'amber',
-    });
   });
 });

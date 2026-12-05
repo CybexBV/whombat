@@ -2,14 +2,7 @@ import { TAILSCALE_HEADSCALE, TAILSCALE_STATES_FIXTURE } from '@whombat/fixtures
 import { TAILSCALE_POLL_MS } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { OperationError } from '../session/managed-ops';
-import {
-  loginServerHost,
-  readLoginServer,
-  tailscaleErrorText,
-  tailscaleText,
-  tailscaleView,
-} from './tailscale';
-import { createFakeTailscale } from './tailscale-fake';
+import { loginServerHost, readLoginServer, tailscaleErrorText, tailscaleView } from './tailscale';
 
 const S = TAILSCALE_STATES_FIXTURE;
 
@@ -43,18 +36,6 @@ describe('Tailscale on This Whombat (AP-5305)', () => {
       ),
     ).toContain('busy');
   });
-
-  it('the fake turns on, gives a link, comes on once signed in, and off again', () => {
-    const t = createFakeTailscale();
-    expect(t.call('host.tailscale.on', {})?.body).toMatchObject({
-      tailscale: { state: 'needs_sign_in' },
-    });
-    t.signedIn();
-    expect(t.status().state).toBe('on');
-    t.call('host.tailscale.off', {});
-    expect(t.status().state).toBe('off');
-    expect(t.call('host.network', {})).toBeNull();
-  });
 });
 
 describe('Tailscale’s own login server (AP-5404)', () => {
@@ -78,28 +59,7 @@ describe('Tailscale’s own login server (AP-5404)', () => {
       plainHttp: false,
     });
     expect(readLoginServer('http://10.0.0.5:8080')).toMatchObject({ ok: true, plainHttp: true });
-    expect(readLoginServer('ftp://hs.example.org')).toEqual({
-      ok: false,
-      problem: tailscaleText('en').problems_server.scheme,
-    });
+    expect(readLoginServer('ftp://hs.example.org')).toMatchObject({ ok: false, problem: expect.any(String) });
     expect(loginServerHost('https://hs.lumio.example.org:8080/x')).toBe('hs.lumio.example.org');
-  });
-
-  it('the fake moves to another server with a fresh sign-in there, and keeps it', () => {
-    const t = createFakeTailscale('on');
-    const moved = t.call('host.tailscale.on', { loginServer: 'https://hs.lumio.example.org' })?.body as {
-      tailscale: { state: string; loginUrl: string; loginServer?: string };
-    };
-    expect(moved.tailscale).toMatchObject({
-      state: 'needs_sign_in',
-      loginServer: 'https://hs.lumio.example.org',
-    });
-    expect(moved.tailscale.loginUrl.startsWith('https://hs.lumio.example.org/')).toBe(true);
-    t.signedIn();
-    expect(t.status()).toMatchObject({ state: 'on', loginServer: 'https://hs.lumio.example.org' });
-    t.call('host.tailscale.off', {});
-    expect(t.status().loginServer).toBe('https://hs.lumio.example.org');
-    t.call('host.tailscale.on', { loginServer: null });
-    expect(t.status().loginServer).toBeUndefined();
   });
 });

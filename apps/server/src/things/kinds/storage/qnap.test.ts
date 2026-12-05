@@ -204,7 +204,6 @@ describe('QNAP’s lines as Whombat watches them (quiet-notices.md QN-01…QN-04
     const s = await snapshot();
     const warm = { ...s, disks: [], system: { ...(s.system as QnapSystem), systemC: 72 } };
     const checks = new Set(QNAP_CHECKS.map((c) => c.check));
-    expect(QNAP_KIND.checks).toBe(QNAP_CHECKS);
     for (const n of [...lines(s), ...lines(warm), ...lines({ ...s, disks: [] })]) {
       expect(checks.has(n.check)).toBe(true);
       expect(n.ignore?.words.length).toBeLessThanOrEqual(60);

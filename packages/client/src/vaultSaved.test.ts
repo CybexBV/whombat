@@ -1,4 +1,3 @@
-import { VAULT_BLANKED } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { vaultSavedRows } from './vaultSaved';
 
@@ -16,10 +15,7 @@ describe('vaultSavedRows (AP-4007)', () => {
     expect(rows[0]?.text).toContain('Plex');
     expect(rows[1]?.text).toContain('web-1');
     expect(new Set(rows.map((r) => r.key)).size).toBe(2);
-  });
-
-  it('is empty for a message the Vault didn’t touch (and from an older server)', () => {
+    // Empty for a message the Vault didn't touch (and from an older server).
     expect(vaultSavedRows({})).toEqual([]);
-    expect(VAULT_BLANKED).toBe('••••••');
   });
 });

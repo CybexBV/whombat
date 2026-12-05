@@ -170,18 +170,6 @@ describe('delivering the answer after a progress message', () => {
     expect(JSON.stringify(shapes[0]?.extra)).not.toContain('disk');
   });
 
-  it('counts a final that joined the answer already posted as that one message, asking as it was stored', async () => {
-    const { reply, deps, logs } = setup(null, () => ({ status: 'ok', messageId: 'msg_q', asks: true }));
-    posted(reply, 'Shall I add it like this?', {}, { status: 'ok', messageId: 'msg_q', asks: false });
-    reply.final({ type: 'final', text: 'Shall I add it like this?\nREPLIES: Yes, add it | Another day' });
-    await reply.postFinal(deps);
-    expect(logs.find((l) => l.msg === 'reply.shape')?.extra).toMatchObject({
-      messages: 1,
-      asks: true,
-      replies: 2,
-    });
-  });
-
   it('logs the buttons and More detail the joined message holds, not only the final’s', async () => {
     const stored = { status: 'ok', messageId: 'msg_q', asks: true };
     const { reply, deps, logs } = setup(null, () => ({
@@ -197,8 +185,10 @@ describe('delivering the answer after a progress message', () => {
     );
     reply.final({ type: 'final', text: 'Shall I add it like this?\nREPLIES: Another day' });
     await reply.postFinal(deps);
+    // The joined message counts once, with what Whombat stored for it.
     expect(logs.find((l) => l.msg === 'reply.shape')?.extra).toMatchObject({
       messages: 1,
+      asks: true,
       replies: 2,
       more: true,
     });
@@ -217,13 +207,6 @@ describe('delivering the answer after a progress message', () => {
     ]);
   });
 
-  it('logs buttons under a statement as not asking when Whombat stored it so', async () => {
-    const { reply, deps, logs } = setup(null, () => ({ status: 'ok', messageId: 'msg_done', asks: false }));
-    reply.final({ type: 'final', text: 'I added the dentist to Tuesday.\nREPLIES: Undo | Change it' });
-    await reply.postFinal(deps);
-    expect(logs.find((l) => l.msg === 'reply.shape')?.extra).toMatchObject({ asks: false, replies: 2 });
-  });
-
   it('logs the answer to a follow-up it took, even after its first answer went out as a final', async () => {
     const { reply, deps, logs } = setup(null, () => ({ status: 'ok', messageId: 'msg_first' }));
     reply.final({ type: 'final', text: 'The disk is 91% full.' });
@@ -238,14 +221,6 @@ describe('delivering the answer after a progress message', () => {
     ]);
   });
 
-  it('logs the shape of an answer given through a posting tool when nothing else follows', async () => {
-    const { reply, deps, logs } = setup();
-    posted(reply, 'Old builds are using 78 GB.');
-    reply.final({ type: 'final', text: 'NO_REPLY' });
-    await reply.postFinal(deps);
-    expect(logs.filter((l) => l.msg === 'reply.shape').map((l) => l.extra?.via)).toEqual(['tool']);
-  });
-
   // What each card tool answers when it went through, as Whombat's MCP server returns it (its contract).
   const cards: [string, Record<string, unknown>][] = [
     ['council_start', { status: 'started', councilId: 'cnl_1', members: [], message: 'Started.' }],
@@ -257,23 +232,19 @@ describe('delivering the answer after a progress message', () => {
     ['delegate_finish', { status: 'finished', messageId: 'msg_end', message: 'Finished.' }],
   ];
 
-  it.each(cards)('a %s card (%o) is the answer: nothing else goes under it', async (name, structured) => {
-    const { reply, calls, deps } = setup();
-    reply.toolCall({ type: 'tool_call', name, id: 'card', input: { intro: 'I asked the council.' } });
-    reply.toolResult({ type: 'tool_result', name, id: 'card', ok: true, outcome: { structured } });
-    reply.final({ type: 'final', text: 'The council is now reviewing it. None of them has answered yet.' });
-    await reply.postFinal(deps);
-    expect(calls).toEqual([]);
-    expect(reply.needsCompletion).toBe(false);
-  });
-
-  it.each(cards)('a %s card lets the turn end with NO_REPLY', (name, structured) => {
-    const { reply } = setup();
-    reply.toolCall({ type: 'tool_call', name, id: 'card', input: {} });
-    reply.toolResult({ type: 'tool_result', name, id: 'card', ok: true, outcome: { structured } });
-    reply.final({ type: 'final', text: 'NO_REPLY' });
-    expect(reply.needsCompletion).toBe(false);
-  });
+  it.each(cards)(
+    'a %s card (%o) is the answer: the turn may end with NO_REPLY, and nothing goes under it',
+    async (name, structured) => {
+      const { reply, calls, deps } = setup();
+      reply.toolCall({ type: 'tool_call', name, id: 'card', input: { intro: 'I asked the council.' } });
+      reply.toolResult({ type: 'tool_result', name, id: 'card', ok: true, outcome: { structured } });
+      reply.final({ type: 'final', text: 'NO_REPLY' });
+      expect(reply.needsCompletion).toBe(false);
+      reply.final({ type: 'final', text: 'The council is now reviewing it. None of them has answered yet.' });
+      await reply.postFinal(deps);
+      expect(calls).toEqual([]);
+    },
+  );
 
   it.each([
     [

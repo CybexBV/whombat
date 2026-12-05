@@ -115,6 +115,9 @@ type Daemon struct {
 	Outbox        *outbox.Outbox
 	// DrainTimeout bounds how long Run waits for its loops once it stops (SR-02); 0: 20 s.
 	DrainTimeout time.Duration
+	// Notify sends one systemd notification (READY=1, STATUS=…, WATCHDOG=1); nil sends it to $NOTIFY_SOCKET. Tests give
+	// each daemon its own, so they can run side by side instead of sharing the process's environment.
+	Notify func(state string) error
 	// statusMu guards outboxProblem, the outbox's write failure shown in the unit's status line (SR-08).
 	statusMu      sync.Mutex
 	outboxProblem string
@@ -235,7 +238,7 @@ func New(cfg *config.Config, recovery bool, log *slog.Logger) (*Daemon, error) {
 	}
 	if wd := sdnotify.WatchdogInterval(); wd > 0 {
 		// The step that waits for the store collection after an update keeps the watchdog fed (UP-X19).
-		d.Engine.Heartbeat, d.Engine.HeartbeatEvery = func() { _ = sdnotify.Watchdog() }, wd/2
+		d.Engine.Heartbeat, d.Engine.HeartbeatEvery = func() { _ = d.notify("WATCHDOG=1") }, wd/2
 	}
 	applyPolicy(&d.Engine.Policy, cfg)
 	if cfg.Network.CandidatesDir != "" {
@@ -470,7 +473,7 @@ func (d *Daemon) outboxHealth(err error) {
 	} else {
 		d.Log.Info("update.progress outbox written again")
 	}
-	_ = sdnotify.Status(d.statusLineLocked())
+	_ = d.notify("STATUS=" + d.statusLineLocked())
 }
 
 func (d *Daemon) statusLineLocked() string {
@@ -609,7 +612,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	d.statusMu.Unlock()
 	// The runtime's facts and claim window are handed over by runtimeSyncLoop (first probe right away).
 	if run.Err() == nil { // not when the local API failed already
-		if err := sdnotify.Ready(status); err != nil {
+		if err := d.notify("READY=1\nSTATUS=" + status); err != nil {
 			d.Log.Warn("systemd notify (READY=1)", "err", err)
 		}
 		d.Log.Info("manager ready", "status", status, "api", d.Cfg.APISocket)
@@ -620,9 +623,9 @@ func (d *Daemon) Run(ctx context.Context) error {
 	if failure != nil {
 		d.Log.Error("manager stops after a failure; systemd restarts it (SR-02)", "err", failure)
 		// No STOPPING=1: the exit status alone tells systemd this is a failure (Restart=on-failure, OnFailure=).
-		_ = sdnotify.Status("stopping after a failure: " + failure.Error())
+		_ = d.notify("STATUS=stopping after a failure: " + failure.Error())
 	} else {
-		_ = sdnotify.Notify("STOPPING=1")
+		_ = d.notify("STOPPING=1")
 	}
 	timeout := d.DrainTimeout
 	if timeout <= 0 {
@@ -637,7 +640,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 		t := time.NewTicker(wd)
 		defer t.Stop()
 		ping = t.C
-		_ = sdnotify.Watchdog()
+		_ = d.notify("WATCHDOG=1")
 	}
 	deadline := time.After(timeout)
 	for draining := true; draining; {
@@ -649,10 +652,18 @@ func (d *Daemon) Run(ctx context.Context) error {
 			d.Log.Error("loops did not stop in time", "timeout", timeout)
 			draining = false
 		case <-ping:
-			_ = sdnotify.Watchdog()
+			_ = d.notify("WATCHDOG=1")
 		}
 	}
 	return failure
+}
+
+// notify sends a systemd notification through Notify, or to $NOTIFY_SOCKET.
+func (d *Daemon) notify(state string) error {
+	if d.Notify != nil {
+		return d.Notify(state)
+	}
+	return sdnotify.Notify(state)
 }
 
 // failureOf is why run (a child of ctx) ended: its failure, or nil when ctx ended first (a normal stop). A failure
@@ -676,7 +687,7 @@ func (d *Daemon) engineLoop(ctx context.Context) {
 		} else {
 			d.clearErr("engine step")
 		}
-		_ = sdnotify.Watchdog()
+		_ = d.notify("WATCHDOG=1")
 		if wd > 0 && wait > wd {
 			wait = wd
 		}

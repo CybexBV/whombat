@@ -26,7 +26,6 @@ import {
   comparisonState,
   type DraftRow,
   daysLate,
-  documentQuery,
   dossierChip,
   draftRows,
   fieldsInCurrency,
@@ -46,7 +45,6 @@ import {
   rowsWithAccount,
   rowsWithAmount,
   rowsWithVat,
-  sourceMark,
   typedAmount,
   VAT_CHOICES,
   vatCoverage,
@@ -103,9 +101,7 @@ describe('what waits in a business', () => {
     ]);
     expect(rows.find((r) => r.tab === 'todo')?.warn).toBe(true);
     expect(rows.find((r) => r.tab === 'bank')?.warn).toBe(false);
-  });
-
-  it('has no rows when nothing waits (the card says so)', () => {
+    // Nothing waits: no rows, and the card says so.
     expect(waitingRows(counts())).toEqual([]);
   });
 });
@@ -131,9 +127,7 @@ describe('a document’s status', () => {
     });
     expect(dossierChip({ status: 'needs_review', administrationId: null }).key).toBe('fin.st.business');
     expect(dossierChip({ status: 'new', administrationId: null }).tone).toBe('plain');
-  });
-
-  it('says what Whombat put aside by itself apart from what the owner marked', () => {
+    // What Whombat put aside by itself reads apart from what the owner marked.
     expect(dossierChip({ status: 'not_invoice', administrationId: null, setAside: true })).toEqual({
       tone: 'off',
       key: 'fin.st.aside',
@@ -146,16 +140,6 @@ describe('a document’s status', () => {
     expect(isToDo({ status: 'proposed' })).toBe(true);
     expect(isToDo({ status: 'booked' })).toBe(false);
     expect(isToDo({ status: 'not_invoice' })).toBe(false);
-  });
-});
-
-describe('the Documents filter', () => {
-  it('asks the box for each chip’s documents before it cuts the pages', () => {
-    expect(documentQuery('todo')).toEqual({ todo: true });
-    expect(documentQuery('booked')).toEqual({ status: 'booked' });
-    expect(documentQuery('not')).toEqual({ status: 'not_invoice' });
-    expect(documentQuery('aside')).toEqual({ aside: true });
-    expect(documentQuery('all')).toEqual({});
   });
 });
 
@@ -240,15 +224,6 @@ describe('questions', () => {
 });
 
 describe('a dossier', () => {
-  it('marks where a field came from', () => {
-    const at = { documentId: null, page: null, path: null, text: null };
-    expect(sourceMark({ ...at, source: 'ubl' })).toBe('ubl');
-    expect(sourceMark({ ...at, source: 'pdf_text' })).toBe('pdf');
-    expect(sourceMark({ ...at, source: 'person' })).toBe('you');
-    expect(sourceMark({ ...at, source: 'assistant' })).toBe('assistant');
-    expect(sourceMark(undefined)).toBeNull();
-  });
-
   it('reads its checks as lines with their amounts', () => {
     const lines = checkLines(
       {
@@ -947,22 +922,18 @@ describe('months', () => {
     month('2027-04', 'open'),
   ];
 
-  it('offers the first open month that is over to close next', () => {
+  it('offers the first open month that is over to close next, and names the last closed one', () => {
     expect(nextToClose(months, '2027-04-14')?.period).toBe('2027-03');
     expect(nextToClose(months, '2027-03-14')).toBeNull();
-  });
-
-  it('says the last closed month', () => {
+    // And says the last closed month.
     expect(lastClosed(months)?.period).toBe('2027-02');
     expect(lastClosed([month('2027-01', 'open')])).toBeNull();
   });
 });
 
 describe('refusals', () => {
-  it('has words for each Finance code, then for the HTTP answer', () => {
+  it('has words for each Finance code, its reason first, then for the HTTP answer', () => {
     expect(refusalKey({ code: 'stale', status: 409 })).toBe('fin.err.stale');
-    expect(refusalKey({ code: 'closed_period', status: 409 })).toBe('fin.err.closed_period');
-    expect(refusalKey({ code: 'needs_look', status: 409 })).toBe('fin.err.needs_look');
     expect(refusalKey({ code: 'look_timeout', status: 503 })).toBe('fin.err.look_timeout');
     expect(refusalKey({ code: 'proposal_problems', status: 409, reason: 'before_start' })).toBe(
       'fin.err.before_start',
@@ -970,40 +941,20 @@ describe('refusals', () => {
     expect(refusalKey({ code: 'closed_period', status: 409, reason: 'closed_period' })).toBe(
       'fin.err.closed_month',
     );
+    // The same own-account reason reads differently for an answer and for Whombat's draft.
     expect(refusalKey({ code: 'in_use', status: 409, reason: 'own_account_line' })).toBe(
       'fin.err.own_account_line_answer',
     );
     expect(refusalKey({ code: 'draft_outdated', status: 409, reason: 'own_account_line' })).toBe(
       'fin.err.own_account_line',
     );
-    // Whombat's draft for an invoice dated after its business stopped.
-    expect(refusalKey({ code: 'draft_outdated', status: 409, reason: 'business_stopped' })).toBe(
-      'fin.err.business_stopped',
-    );
-    expect(refusalKey({ code: 'bad_request', status: 400, reason: 'vat_period_mismatch' })).toBe(
-      'fin.err.vat_period_mismatch',
-    );
-    expect(refusalKey({ code: 'bad_request', status: 400, reason: 'obligation_not_applicable' })).toBe(
-      'fin.err.obligation_not_applicable',
+    // A receipt's refusal by its reason, whatever its code.
+    expect(refusalKey({ code: 'conflict', status: 409, reason: 'line_has_receipt' })).toBe(
+      'fin.err.line_has_receipt',
     );
     expect(refusalKey({ code: 'not_found', status: 404 })).toBe('fin.err.not_found');
     expect(refusalKey({ code: 'validation_failed', status: 400 })).toBe('fin.err.invalid');
     expect(refusalKey({ code: 'internal', status: 500 })).toBe('fin.err.failed');
     expect(refusalKey(null)).toBe('fin.err.failed');
-  });
-
-  it('has words for each receipt refusal by its reason, whatever its code', () => {
-    expect(refusalKey({ code: 'validation_failed', status: 400, reason: 'receipt_typed' })).toBe(
-      'fin.err.receipt_typed',
-    );
-    expect(refusalKey({ code: 'conflict', status: 409, reason: 'line_has_receipt' })).toBe(
-      'fin.err.line_has_receipt',
-    );
-    expect(refusalKey({ code: 'conflict', status: 409, reason: 'already_in_finance' })).toBe(
-      'fin.err.already_in_finance',
-    );
-    expect(refusalKey({ code: 'validation_failed', status: 400, reason: 'currency_needed' })).toBe(
-      'fin.err.currency_needed',
-    );
   });
 });

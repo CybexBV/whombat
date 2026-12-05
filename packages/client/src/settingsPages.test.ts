@@ -3,7 +3,6 @@ import {
   matchSettingsPages,
   olderSettingsPlace,
   SETTINGS_PAGE_IDS,
-  SETTINGS_PAGE_LIST,
   settingsDetailsHere,
   settingsDetailWords,
   settingsHeadingWords,
@@ -12,18 +11,9 @@ import {
 } from './settingsPages';
 
 describe('Settings as one list of pages', () => {
-  it('puts every page under one heading, in order', () => {
-    expect(SETTINGS_PAGE_LIST.map((p) => p.heading)).toEqual([
-      ...Array(5).fill('you'),
-      ...Array(5).fill('assistant'),
-      ...Array(2).fill('connected'),
-      ...Array(9).fill('whombat'),
-    ]);
+  it('names every page in English and Dutch, the assistant by its name', () => {
     expect(new Set(SETTINGS_PAGE_IDS).size).toBe(SETTINGS_PAGE_IDS.length);
     expect(settingsHeadingWords('neo').assistant).toBe('Neo');
-  });
-
-  it('names every page in English and Dutch, the assistant by its name', () => {
     for (const locale of ['en', 'nl']) {
       const words = settingsPageWords('neo', locale);
       for (const id of SETTINGS_PAGE_IDS) {

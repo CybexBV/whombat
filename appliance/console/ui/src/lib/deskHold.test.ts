@@ -182,6 +182,11 @@ describe('lockedDesk', () => {
     expect(summary.glance?.status.text).toContain('2 things');
     expect(summary.glance?.status.more).toBeNull();
     expect(summary.glance?.servers).toHaveLength(1);
+    // What an unlock that lapsed shows: locked, no talk, no ask's words anywhere.
+    const shown = lockedDesk(desk({}, 'summary'));
+    expect(shown.lock.state).toBe('locked');
+    expect(shown.talk).toBeNull();
+    expect(JSON.stringify(shown)).not.toContain('Plex stopped answering');
   });
 
   it('keeps titles but no ask words for “Everything”, only the line for “Only the time”', () => {
@@ -311,13 +316,5 @@ describe('an unlock the page can’t vouch for (CG-51)', () => {
     const locked = { state: 'locked', until: null, retryAt: null, expiresAt: null } as const;
     expect(unlockLapsed(locked, at, true)).toBe(false);
     expect(unlockLapsed({ ...locked, state: 'phone' }, at, true)).toBe(false);
-  });
-
-  it('is then shown as the locked screen shows it: no ask words, no talk', () => {
-    const shown = lockedDesk(desk({}, 'summary'));
-    expect(shown.lock.state).toBe('locked');
-    expect(shown.talk).toBeNull();
-    expect(shown.glance?.needsYou.items).toEqual([]);
-    expect(JSON.stringify(shown)).not.toContain('Plex stopped answering');
   });
 });

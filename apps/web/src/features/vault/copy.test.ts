@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { liveWordsGaps } from '../../i18n/live';
 import { webTranslator } from '../../i18n/provider';
-import { portsText, signsInText, VAULT_TEXT, VAULT_TEXT_EN, VAULT_TEXT_PARAMS } from './copy';
+import { portsText, signsInText, VAULT_TEXT_EN, VAULT_TEXT_PARAMS } from './copy';
 
 /** Words that stay as they are in every language: examples of addresses, ports and keys. */
 const VAULT_TEXT_KEEP: readonly string[] = [
@@ -27,12 +27,7 @@ describe('the Vault page’s words', () => {
     ).toEqual([]);
   });
 
-  it('reads them in English by default', () => {
-    expect(VAULT_TEXT.added('Printer')).toBe(VAULT_TEXT_EN.added('Printer'));
-    expect(VAULT_TEXT.ssh.keyIntro.generated).toBe(VAULT_TEXT_EN.ssh.keyIntro.generated);
-    expect(VAULT_TEXT.addressHint([])).toBe(VAULT_TEXT_EN.addressHint([]));
-    const nets = [{ cidr: '10.100.0.0/16', ports: [80, 8123] }];
-    expect(VAULT_TEXT.addressHint(nets)).toBe(VAULT_TEXT_EN.addressHint(nets));
+  it('says ports and how an entry signs in', () => {
     expect(portsText([443])).toBe('port 443');
     expect(signsInText({ type: 'basic', username: 'admin' } as never)).toBe(
       'Signs in as admin with a password',

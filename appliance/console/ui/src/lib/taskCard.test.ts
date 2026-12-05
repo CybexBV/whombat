@@ -15,7 +15,6 @@ function body(source: string, name: string): string {
 describe('the copied task card helpers (core task-card.ts, 0.116)', () => {
   it('know every state the contracts name', () => {
     expect(TASK_STATES).toEqual(constList(taskCardSource, 'TASK_CARD_STATES'));
-    for (const state of TASK_STATES) expect(DESK_WORDS.tasks[state]).toBeTruthy();
   });
 
   it('are core’s own, line for line', () => {

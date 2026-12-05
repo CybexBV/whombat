@@ -1,7 +1,7 @@
 import { CouncilCard } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import type { CouncilMemberRow, CouncilRow, CouncilShotRow } from '../db/schema/councils';
-import { councilCard, listOf, roundResult } from './card';
+import { councilCard, roundResult } from './card';
 
 const at = (min: number) => new Date(Date.UTC(2026, 10, 5, 12, min));
 
@@ -188,17 +188,5 @@ describe('the council card from its rows', () => {
         notes: [{ n: 1, text: 'The buttons are taller.' }],
       }),
     ]);
-  });
-
-  it('carries the agent’s words under the card, none until it writes some', () => {
-    expect(councilCard(council(), [member()], []).note).toBeNull();
-    const card = councilCard(council(), [member()], [], 'Claude gives it 7.');
-    expect(CouncilCard.safeParse(card).success).toBe(true);
-    expect(card.note).toBe('Claude gives it 7.');
-  });
-
-  it('lists names as a person says them', () => {
-    expect(listOf(['Claude', 'GPT 6.1 Sol', 'Muse'])).toBe('Claude, GPT 6.1 Sol and Muse');
-    expect(listOf(['Claude', 'Codex'])).toBe('Claude and Codex');
   });
 });

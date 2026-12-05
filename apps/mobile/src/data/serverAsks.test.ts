@@ -29,28 +29,13 @@ const row = (over: Partial<Parameters<typeof serverAsksRow>[0]> = {}) =>
   });
 
 describe('the “Asks you first” row (SA-08)', () => {
-  it('is Never when the server has no setting, with its hint', () => {
-    // The hint names updates since contracts 0.98.0 (Whombat server-updates.md SWU-09).
-    expect(HOST_ASKS_FIRST_WORDS.hint.risky).toContain('updates');
-    expect(row()).toEqual({
-      label: HOST_ASKS_FIRST_WORDS.label,
-      value: 'never',
-      options: [
-        { value: 'risky', label: 'Ask me first' },
-        { value: 'never', label: 'Go ahead' },
-      ],
-      hint: HOST_ASKS_FIRST_WORDS.hint.never,
-      selfNote: null,
-      accessibilityLabel: HOST_ASKS_FIRST_WORDS.labelOn('thetitan'),
-    });
-  });
-
-  it('says Whombat acts on its own on Never', () => {
-    expect(row({ asksFirst: 'never' })).toMatchObject({
-      value: 'never',
-      hint: HOST_ASKS_FIRST_WORDS.hint.never,
-      selfNote: null,
-    });
+  it('is Never when the server has no setting, with its hint; none on a Whombat without hosts.asks', () => {
+    const never = row();
+    expect(never).toMatchObject({ value: 'never', hint: HOST_ASKS_FIRST_WORDS.hint.never, selfNote: null });
+    expect(never?.options.map((o) => o.value)).toEqual(['risky', 'never']);
+    expect(never?.accessibilityLabel).toContain('thetitan');
+    expect(row({ asksFirst: 'never' })).toEqual(never);
+    expect(row({ available: false })).toBeNull();
   });
 
   it('adds that it still asks before restarting the server this Whombat runs on (SA-03)', () => {
@@ -59,33 +44,16 @@ describe('the “Asks you first” row (SA-08)', () => {
     expect(note).toContain('thetitan');
     expect(row({ asksFirst: 'risky', hostsThisWhombat: true })?.selfNote).toBeNull();
   });
-
-  it('is for a Whombat with hosts.asks only (SA-05)', () => {
-    expect(row({ available: false })).toBeNull();
-  });
 });
 
 describe('changing it (SA-08)', () => {
-  it('asks before Never, in core’s words', () => {
-    expect(serverAsksChange('thetitan', 'risky', 'never')).toEqual({
-      confirm: {
-        title: HOST_ASKS_FIRST_WORDS.confirmTitle('thetitan'),
-        body: HOST_ASKS_FIRST_WORDS.confirmBody('thetitan'),
-        confirm: HOST_ASKS_FIRST_WORDS.confirm,
-        cancel: 'Cancel',
-      },
-      toast: HOST_ASKS_FIRST_WORDS.changed('thetitan', 'never'),
-    });
-  });
-
-  it('goes back to Before risky actions without a question', () => {
-    expect(serverAsksChange('thetitan', 'never', 'risky')).toEqual({
-      confirm: null,
-      toast: HOST_ASKS_FIRST_WORDS.changed('thetitan', 'risky'),
-    });
-  });
-
-  it('does nothing when the choice is the same', () => {
+  it('asks before Never only; going back to Before risky actions needs no question; the same choice does nothing', () => {
+    const never = serverAsksChange('thetitan', 'risky', 'never');
+    expect(never?.confirm?.title).toContain('thetitan');
+    expect(never?.toast).toContain('thetitan');
+    const risky = serverAsksChange('thetitan', 'never', 'risky');
+    expect(risky?.confirm).toBeNull();
+    expect(risky?.toast).toContain('thetitan');
     expect(serverAsksChange('thetitan', 'never', 'never')).toBeNull();
   });
 });
@@ -123,9 +91,7 @@ describe('“Don’t ask again on thetitan” on a Servers approval (SA-07)', ()
 
   it('says so when it went through', () => {
     const approval = serverAsksApproval();
-    expect(scopedApproveToast(approval, 'agent', worldContext())).toBe(
-      'Approved. Whombat won’t ask again on thetitan.',
-    );
+    expect(scopedApproveToast(approval, 'agent', worldContext())).toContain('thetitan');
   });
 
   it('isn’t offered on a Servers call without a server (an older Whombat), or on other approvals', () => {
@@ -154,9 +120,7 @@ describe('“Don’t ask again on thetitan” on a Servers approval (SA-07)', ()
         error: null,
       },
     });
-    expect(approvalScreen(decided, worldContext()).message).toContain(
-      'From now on Whombat acts on thetitan without asking.',
-    );
+    expect(approvalScreen(decided, worldContext()).message).toContain('without asking');
   });
 });
 
@@ -186,11 +150,6 @@ describe('the approval page’s byline and conditions', () => {
     expect(approvalByline('Neo', 'Neo', '14:03')).toBe('Neo · 14:03');
     expect(approvalByline('Neo', '#billing-v2', '14:03')).toBe('Neo · #billing-v2 · 14:03');
     expect(approvalByline('Neo', undefined, '14:03')).toBe('Neo · 14:03');
-  });
-
-  it('leaves out the card when an everyday ask waits only for the person’s yes', () => {
-    const model = approvalScreen(serverAsksApproval(), worldContext(), 'Neo');
-    expect(model.conditions).toEqual([]);
   });
 });
 

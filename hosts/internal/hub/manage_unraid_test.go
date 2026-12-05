@@ -168,7 +168,7 @@ func TestUnraidDetail(t *testing.T) {
 }
 
 func TestUnraidManageRoutes(t *testing.T) {
-	e, admin := adminEnv(t, func(c *Config) { c.TaskPollInterval = 50 * time.Millisecond })
+	e, admin := adminEnv(t, func(c *Config) { c.TaskPollInterval = 10 * time.Millisecond })
 	fa := setupBlackbox(t, e, admin)
 	sub, _, _ := e.h.bus.Subscribe(0, store.RoleRank(store.RoleViewer), 0)
 	defer e.h.bus.Unsubscribe(sub)

@@ -41,14 +41,14 @@ func TestRenderStart(t *testing.T) {
 		p    Start
 		want string
 	}{
-		{Start{StartReleaseMissing, "whombat-20261120.15"}, "This Whombat can’t find its version, whombat-20261120.15, on the update server. Install it again with the newest Whombat installer."},
+		{Start{StartReleaseMissing, "whombat-20261120.15"}, "its version, whombat-20261120.15, on the update server"},
 		{Start{StartReleaseMissing, ""}, wordStartReleaseMissingNoID},
-		{Start{StartOffline, ""}, "This Whombat can’t reach the update server. Check the network cable."},
-		{Start{StartFailed, "whombat-20261120.15"}, "Something went wrong while this Whombat set itself up."},
+		{Start{StartOffline, ""}, "can’t reach the update server"},
+		{Start{StartFailed, "whombat-20261120.15"}, "Something went wrong"},
 	} {
 		p := c.p
 		f := Render(Screen{State: Starting, Start: &p}, now, 200, 0, nil)
-		for _, w := range []string{"Whombat can’t start yet", c.want, "It tries again by itself. To try now, restart it."} {
+		for _, w := range []string{"Whombat can’t start yet", c.want, "tries again by itself"} {
 			if !strings.Contains(f, w) {
 				t.Errorf("%+v: %q missing from\n%s", p, w, f)
 			}

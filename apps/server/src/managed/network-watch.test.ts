@@ -7,16 +7,9 @@ import type { HostNetwork } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import type { CatalogConnectionRow } from '../connections/types';
 import type { ConnectionGlance } from '../home/types';
-import { checkStartsOn } from '../things/quiet/defaults';
 import { FakeHost } from './fake-host';
 import { boxNetworkStateOf } from './network-move-store';
-import {
-  BOX_NETWORK_CHECKS,
-  boxNetworkItems,
-  NETWORK_HREF,
-  nextState,
-  type PassInput,
-} from './network-watch';
+import { boxNetworkItems, NETWORK_HREF, nextState, type PassInput } from './network-watch';
 
 const T0 = Date.parse('2026-11-03T12:00:00.000Z');
 const at = (ms: number) => new Date(T0 + ms);
@@ -209,9 +202,5 @@ describe('the Inbox items', () => {
     expect(boxNetworkItems(state, { name: null, burrowId: 'b2', now: at(3_000) })[0]?.title).toContain(
       'Your Whombat',
     );
-  });
-
-  it('starts on: all three checks are watched from the start', () => {
-    for (const c of BOX_NETWORK_CHECKS) expect(checkStartsOn(c.check)).toBe(true);
   });
 });

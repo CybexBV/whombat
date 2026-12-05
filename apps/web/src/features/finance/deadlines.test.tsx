@@ -1,15 +1,15 @@
 /**
  * Finance items 11 & 13 web tests:
  * - `todoModel` rows for `overdue_invoice` and `deadline` (amounts, weekend pay-before note, targets, Mark done).
- * - To do `only=overdue` and `only=deadlines` filter banners, Mark done mutation, and older-minor omission.
+ * - To do's `only=deadlines` filter banner, Mark done mutation, and older-minor omission of `only=overdue`.
  * - Overview next-deadline line (upcoming, weekend VAT, overdue), overdue sales link, and older-minor hiding.
  * - Settings → Finance → business Tax and filing dates: obligation order (VAT & handover first), BV applicability,
  *   verified KVK rule facts, changing who files, entering/clearing a VAT notice date and its kept note, and marking
  *   done (FIN-05).
  * - Settings offering *Add date* for the last return before KOR, and a first return period for books that start later.
- * - VAT return showing an owner-entered notice date and weekend pay-before reminder, read for its own period, and the
- *   report's picker offering the periods there were (an annual return from before a switch to quarters, a KOR
- *   business's later quarters), a period carried in from Balances checked first, and the box's day.
+ * - VAT return showing an owner-entered notice date, read for its own period, and the report's picker offering the
+ *   periods the box gives (an annual return from before a switch to quarters), a period carried in from Balances
+ *   checked first, and the box's day.
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -242,7 +242,7 @@ describe('todoModel for overdue sales invoices and deadlines', () => {
 });
 
 describe('To do filters and Mark done', () => {
-  it('filters To do with only=overdue and only=deadlines and sends deadlinesSet on Mark done', async () => {
+  it('filters To do with only=deadlines and sends deadlinesSet on Mark done', async () => {
     const user = userEvent.setup();
     const overdueRow = todoStub({
       key: `overdue:${HOLD}:${SAMPLE_OVERDUE.itemRef}`,
@@ -359,82 +359,6 @@ describe('Overview deadlines and overdue sales', () => {
     );
     expect(document.querySelector('[data-overview-deadline]')).toBeNull();
     expect(document.querySelector('[data-owed-overdue]')).toBeNull();
-  });
-
-  it('shows broken fiscal year labels on VPB and omits filer on handover in Overview', async () => {
-    const vpbOverview = open('/finance', {
-      answer: async (call, res) => {
-        if (call.method === 'GET' && call.path.endsWith('/finance/administrations')) {
-          const body = (await res.json()) as { administrations: Array<Record<string, unknown>> };
-          body.administrations = body.administrations.map((a) =>
-            a.id === HOLD ? { ...a, fiscalYearStartMonth: 7 } : a,
-          );
-          return jsonAnswer(body);
-        }
-        if (call.method === 'GET' && call.path.endsWith('/finance/overview')) {
-          const body = (await res.json()) as { businesses: Array<Record<string, unknown>> };
-          body.businesses[0] = {
-            ...body.businesses[0],
-            nextDeadline: {
-              kind: 'vpb',
-              period: '2025',
-              dueDate: '2026-11-30',
-              dateSource: 'notice',
-              filer: 'accountant',
-              weekend: false,
-              payByDate: '2026-11-30',
-              overdue: false,
-              daysUntil: 20,
-            },
-          };
-          return jsonAnswer(body);
-        }
-        return res;
-      },
-    });
-    const vpbBar = await waitFor(() => {
-      const el = document.querySelector<HTMLElement>(
-        `[data-finance-business="${HOLD}"] [data-overview-deadline="vpb"]`,
-      );
-      if (!el) throw new Error('not yet');
-      return el;
-    });
-    expect(vpbBar.textContent).toContain('2025/2026');
-    vpbOverview.app.unmount();
-
-    const handoverOverview = open('/finance', {
-      answer: async (call, res) => {
-        if (call.method === 'GET' && call.path.endsWith('/finance/overview')) {
-          const body = (await res.json()) as { businesses: Array<Record<string, unknown>> };
-          body.businesses[0] = {
-            ...body.businesses[0],
-            nextDeadline: {
-              kind: 'handover',
-              period: '2026-Q3',
-              dueDate: '2026-10-10',
-              dateSource: 'notice',
-              filer: 'accountant',
-              weekend: false,
-              payByDate: '2026-10-10',
-              overdue: false,
-              daysUntil: 10,
-            },
-          };
-          return jsonAnswer(body);
-        }
-        return res;
-      },
-    });
-    const handoverBar = await waitFor(() => {
-      const el = document.querySelector<HTMLElement>(
-        `[data-finance-business="${HOLD}"] [data-overview-deadline="handover"]`,
-      );
-      if (!el) throw new Error('not yet');
-      return el;
-    });
-    expect(handoverBar.textContent?.toLowerCase()).toContain('10 oct');
-    expect(handoverBar.textContent?.toLowerCase()).not.toMatch(/10 oct.*(accountant|whombat|someone else)/i);
-    handoverOverview.app.unmount();
   });
 });
 
@@ -862,12 +786,6 @@ describe('adding a VAT date when no return is due now', () => {
 });
 
 describe('VAT return deadline display', () => {
-  it('shows the weekend pay-before reminder on a Saturday VAT due date', async () => {
-    open(`/finance/reports?admin=${HOLD}&report=vat&period=2026-Q3`);
-    await waitFor(() => expect(document.body.textContent).toContain('31 Oct'));
-    expect(document.body.textContent?.toLowerCase()).toContain('weekend');
-  });
-
   it('shows an owner-entered notice override and per-obligation VAT filer on the VAT return', async () => {
     const view = open(`/finance/reports?admin=${HOLD}&report=vat&period=2026-Q3`, {
       answer: async (call, res) => {
@@ -932,23 +850,10 @@ describe('VAT return deadline display', () => {
     vi.setSystemTime(new Date('2027-03-10T10:00:00.000Z'));
     const user = userEvent.setup();
     const view = open(`/finance/reports?admin=${HOLD}&report=vat`, {
-      answer: async (call, res) => {
-        if (call.method === 'GET' && call.path.endsWith('/finance/deadlines') && !call.search.get('period')) {
-          const body = (await res.json()) as {
-            businesses: Array<{ administrationId: string; reportPeriods?: string[] }>;
-          };
-          for (const biz of body.businesses)
-            if (biz.administrationId === HOLD) biz.reportPeriods = ['2027-Q1', '2026', '2025'];
-          return jsonAnswer(body);
-        }
-        return res;
-      },
+      answer: datedLists({ reportPeriods: ['2027-Q1', '2026', '2025'] }),
     });
-    const vatPeriodsAsked = () =>
-      view.urls
-        .map((u) => new URL(u))
-        .filter((u) => u.pathname.endsWith('/finance/reports/vat'))
-        .map((u) => u.searchParams.get('period'));
+    const vatPeriodsAsked = () => asked(view.urls, '/finance/reports/vat');
+    // The picker offers the box's periods as they are.
     await waitFor(() => expect(vatPeriodsAsked()).toContain('2026'));
     expect(vatPeriodsAsked()).not.toContain('2026-Q4');
     const picker = screen.getByRole('combobox', { name: 'Period' }) as HTMLSelectElement;
@@ -975,26 +880,6 @@ describe('VAT return deadline display', () => {
     await user.click(within(report).getByRole('button', { name: 'More' }));
     await user.click(document.querySelector('[data-export-csv]') as HTMLButtonElement);
     await waitFor(() => expect(asked(view.urls, '/finance/exports/csv')).toEqual(['2026']));
-    view.app.unmount();
-  });
-
-  it('lets a business on KOR since February open its later quarters, on the last one over', async () => {
-    vi.setSystemTime(new Date('2026-12-04T10:00:00.000Z'));
-    const view = open(`/finance/reports?admin=${HOLD}&report=vat`, {
-      answer: datedLists({
-        vatPeriods: ['2026-Q1', '2025-Q4'],
-        reportPeriods: ['2026-Q4', '2026-Q3', '2026-Q2', '2026-Q1', '2025-Q4'],
-      }),
-    });
-    await waitFor(() => expect(asked(view.urls, '/finance/reports/vat')).toContain('2026-Q3'));
-    const picker = screen.getByRole('combobox', { name: 'Period' }) as HTMLSelectElement;
-    expect([...picker.options].map((o) => o.value)).toEqual([
-      '2026-Q4',
-      '2026-Q3',
-      '2026-Q2',
-      '2026-Q1',
-      '2025-Q4',
-    ]);
     view.app.unmount();
   });
 

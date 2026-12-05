@@ -386,14 +386,6 @@ describe('a passkey’s backup key', () => {
     expect(m.manager.kitPushes).toHaveLength(before + 1);
   });
 
-  it('pushes carry the Whombat’s own name', async () => {
-    const name = await loadOwnName(m.t.services.db);
-    expect(name).toBeTruthy();
-    expect(
-      m.manager.kitPushes.filter((p) => p.envelopes.length > 0).every((p) => p.applianceName === name),
-    ).toBe(true);
-  });
-
   it('the job locks again after a backup the manager’s report doesn’t carry, from the service’s own status', async () => {
     const c = await m.client(owner);
     await c.request('passkey.remove', { id: CREDENTIAL }).catch(() => {});
@@ -434,7 +426,12 @@ describe('a passkey’s backup key', () => {
     }
   });
 
-  it('a manager from before names takes the push without one', async () => {
+  it('pushes carry the Whombat’s own name, and a manager from before names takes the push without one', async () => {
+    const name = await loadOwnName(m.t.services.db);
+    expect(name).toBeTruthy();
+    expect(
+      m.manager.kitPushes.filter((p) => p.envelopes.length > 0).every((p) => p.applianceName === name),
+    ).toBe(true);
     m.manager.refusesNames = true;
     const before = m.manager.kitPushes.length;
     material = { ...material, head: { seq: 13, manifestSha256: 'e'.repeat(64), at: '2026-11-05T09:00:00Z' } };

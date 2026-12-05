@@ -4,12 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   BLUETOOTH_ERROR_STATUS,
   BLUETOOTH_ERRORS,
-  BLUETOOTH_KINDS,
   BLUETOOTH_PAIRING_PHASES,
-  BLUETOOTH_PAIRING_S,
-  BLUETOOTH_POLL_MS,
-  BLUETOOTH_RESULT_KEEP_S,
-  BLUETOOTH_SCAN_S,
   BluetoothAuditPayload,
   BluetoothDevice,
   type BluetoothPairing,
@@ -24,7 +19,6 @@ import {
 import { APP_ERROR_CODES, SessionErrorCode } from './errors.js';
 import { operationSafety, resendAfterNotFound } from './operation-safety.js';
 import { createOperationAllowlist, SESSION_OPERATIONS } from './operations.js';
-import { APPLIANCE_EVENT_TYPES, ApplianceEventType } from './providers.js';
 import { decodeTolerant } from './tolerant.js';
 
 const READS = ['host.bluetooth', 'host.bluetooth.scan'];
@@ -75,7 +69,7 @@ const state: BluetoothState = {
 };
 
 describe('the box’s Bluetooth over the session (CT-676, CT-678)', () => {
-  it('has eight session-native app ops, none secret', () => {
+  it('has eight session-native app ops, none secret; reads safely and never resends a change by itself', () => {
     const allow = createOperationAllowlist();
     for (const op of [...READS, ...CHANGES]) {
       const spec = SESSION_OPERATIONS.get(op);
@@ -86,9 +80,6 @@ describe('the box’s Bluetooth over the session (CT-676, CT-678)', () => {
       expect(spec?.mutating, op).toBe(!READS.includes(op));
       expect(spec?.ephemeral, op).toBe(false);
     }
-  });
-
-  it('reads safely and never resends a change by itself', () => {
     for (const op of READS) expect(operationSafety(op), op).toEqual({ destructive: false, retry: 'safe' });
     const removals = ['host.bluetooth.disconnect', 'host.bluetooth.forget'];
     for (const op of CHANGES) {
@@ -135,13 +126,6 @@ describe('the box’s Bluetooth over the session (CT-676, CT-678)', () => {
       // Its own description, or the generic code of the same name it rides on.
       if (status !== code) expect(APP_ERROR_CODES, code).toHaveProperty(code);
     }
-    expect(BLUETOOTH_ERROR_STATUS).toEqual({
-      no_bluetooth: 'not_allowed',
-      busy: 'conflict',
-      not_found: 'not_found',
-      not_paired: 'conflict',
-      unavailable: 'unavailable',
-    });
   });
 
   it('lets an older app read a newer kind, phase or reason without failing the answer', () => {
@@ -162,21 +146,9 @@ describe('the box’s Bluetooth over the session (CT-676, CT-678)', () => {
 });
 
 describe('devices, looking and bars (CT-670, CT-671)', () => {
-  it('knows the kinds the box pairs, and no phone or computer', () => {
-    expect(BLUETOOTH_KINDS).toEqual([
-      'keyboard',
-      'mouse',
-      'headphones',
-      'headset',
-      'speaker',
-      'gamepad',
-      'other',
-    ]);
+  it('pairs no phone or computer, and carries a name of one line and a battery in percent', () => {
     expect(BluetoothDevice.safeParse({ ...mouse, kind: 'phone' }).success).toBe(false);
     expect(BluetoothDevice.safeParse({ ...mouse, kind: 'computer' }).success).toBe(false);
-  });
-
-  it('carries a name of one line and a battery in percent', () => {
     expect(BluetoothDevice.safeParse({ ...keyboard, name: 'Keychron\nK3' }).success).toBe(false);
     expect(BluetoothDevice.safeParse({ ...keyboard, name: 'x'.repeat(81) }).success).toBe(false);
     expect(BluetoothDevice.safeParse({ ...keyboard, name: 'Clavier “sans fil” 無線 ⌨' }).success).toBe(true);
@@ -188,11 +160,6 @@ describe('devices, looking and bars (CT-670, CT-671)', () => {
     expect([-40, -60, -61, -70, -71, -80, -81, -90, -91].map(bluetoothSignalFromDbm)).toEqual([
       4, 4, 3, 3, 2, 2, 1, 1, 0,
     ]);
-  });
-
-  it('times looking and pairing as BT-07 says', () => {
-    expect([BLUETOOTH_SCAN_S, BLUETOOTH_PAIRING_S, BLUETOOTH_RESULT_KEEP_S]).toEqual([60, 90, 60]);
-    expect(BLUETOOTH_POLL_MS).toBe(1_000);
   });
 });
 
@@ -251,14 +218,6 @@ describe('a pairing and the state (CT-672, CT-673)', () => {
 });
 
 describe('Bluetooth in the audit log (CT-677)', () => {
-  it('records pairings and removals by name and kind, and where they came from', () => {
-    expect(APPLIANCE_EVENT_TYPES).toContain('bluetooth.device_paired');
-    expect(ApplianceEventType.parse('bluetooth.device_removed')).toBe('bluetooth.device_removed');
-    const p = { name: 'Keychron K3', kind: 'keyboard', via: 'screen' };
-    expect(BluetoothAuditPayload.parse(p)).toEqual(p);
-    expect(BluetoothAuditPayload.safeParse({ ...p, via: 'console' }).success).toBe(false);
-  });
-
   it('never keeps an address: parsing before writing strips it', () => {
     const parsed = BluetoothAuditPayload.parse({
       name: 'Keychron K3',

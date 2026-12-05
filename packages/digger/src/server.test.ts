@@ -13,6 +13,7 @@ import {
   parseDiggerServerLine,
 } from '@whombat/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { bundleForTest } from '../../../scripts/vitest-bundle.js';
 import { attachLineReader, writeDiggerMessage } from './framing';
 import type { TurnContext, TurnResult, TurnRunner } from './runner';
 import { DEFAULT_MAX_CONCURRENT_TURNS, DIGGER_VERSION, DiggerServer, MAX_CONCURRENT_TURNS } from './server';
@@ -384,15 +385,15 @@ describe('DiggerServer over a unix socket', () => {
     });
   });
 
-  // 30 s instead of the default 5 s: starting main.ts through tsx transpiles Digger's whole import graph first, about
-  // 1.3 s on an idle machine with tsx's cache cold (as on every CI run, which starts with an empty temporary folder)
-  // and 4 to 6 s with the cores busy, as on a CI runner whose few cores also run the other test workers.
+  // main.ts runs bundled, as a release ships it, so the child starts in a fraction of a second; the long timeout only
+  // bounds a hung child, so a busy machine can never fail this by being slow.
   it('starts via main.ts subprocess, prints ready, serves a turn and stops cleanly on SIGTERM', async () => {
     const socketPath = join(dir, 'main.sock');
     const profileDir = join(dir, 'profile');
+    const main = await bundleForTest(MAIN_TS);
     const child = spawn(
       process.execPath,
-      ['--import', 'tsx', MAIN_TS, '--socket', socketPath, '--profile', profileDir, '--max-turns', '2'],
+      [main, '--socket', socketPath, '--profile', profileDir, '--max-turns', '2'],
       {
         stdio: ['ignore', 'pipe', 'pipe'],
         env: { ...process.env, WHOMBAT_DIGGER_ALLOW_SCRIPTED: '1' },

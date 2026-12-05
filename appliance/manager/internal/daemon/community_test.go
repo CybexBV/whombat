@@ -13,6 +13,7 @@ import (
 
 	"github.com/CybexBV/whombat/appliance/manager/internal/config"
 	"github.com/CybexBV/whombat/appliance/manager/internal/controlapi/fakecontrol"
+	"github.com/CybexBV/whombat/appliance/manager/internal/daemon"
 	"github.com/CybexBV/whombat/appliance/manager/internal/testworld"
 	"github.com/CybexBV/whombat/appliance/manager/internal/update"
 	"github.com/CybexBV/whombat/appliance/release-tools/devtuf"
@@ -94,7 +95,9 @@ func TestCommunityDaemon(t *testing.T) {
 func TestCommunityNewerWhileInstalling(t *testing.T) {
 	t.Parallel()
 	const newer = "rt-20-newer"
-	h := startDaemon(t, map[string]any{"edition": "community", "control": map[string]any{"url": ""}, "refreshSec": 3600},
+	// The engine asks a busy runtime again every probe interval (30 s on a box), here soon after the work ends.
+	quickProbe := func(d *daemon.Daemon) { d.Engine.Policy.ProbeInterval = 200 * time.Millisecond }
+	h := startDaemonWith(t, map[string]any{"edition": "community", "control": map[string]any{"url": ""}, "refreshSec": 3600}, quickProbe,
 		func(w *testworld.World, _ *fakecontrol.Control, c *config.Config) {
 			w.SetEdition("community")
 			w.Keep(testworld.Factory, testworld.RuntimeGood)

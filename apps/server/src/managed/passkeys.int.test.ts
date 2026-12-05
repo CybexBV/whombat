@@ -422,7 +422,7 @@ describe('seeing and removing passkeys (PK-08)', () => {
     });
   });
 
-  it('lists each with the person', async () => {
+  it('lists each with the person, removes one, recorded; again is not found', async () => {
     const all = output<{ passkeys: { id: string; accountId: string; personName: string }[] }>(
       await (await m.client(owner)).request('passkeys.list', {}),
     );
@@ -431,9 +431,7 @@ describe('seeing and removing passkeys (PK-08)', () => {
       accountId: owner.accountId,
       personName: mara?.name || mara?.email,
     });
-  });
 
-  it('removes one, recorded; again is not found', async () => {
     expect(await (await m.client(owner)).request('passkey.remove', { id: laptopKey.id })).toMatchObject({
       t: 'result',
       output: { ok: true },

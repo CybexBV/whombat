@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { collectCompletion, type ModelEvent, ModelTransportError } from '../../model/types.js';
+import { collectCompletion, type ModelEvent } from '../../model/types.js';
 import {
   type FakeHttpServer,
   startFakeHttpServer,
@@ -179,23 +179,18 @@ describe('OpenAiResponsesModelTransport', () => {
     expect(rateLimit?.type === 'rate_limit' && rateLimit.reading.resetsAt).toBe('2026-11-30T18:00:10Z');
   });
 
-  it('handles 401, 429 (quota & transient with reset), 529, refusal, and abort', async () => {
+  // What each status means is errors.test.ts's; this checks the SDK's errors and the stream's refusal reach it.
+  it('maps a quota 429 with its reset and a streamed refusal', async () => {
     let call = 0;
     const server = await startFakeHttpServer((_req, res) => {
       call++;
       if (call === 1) {
-        writeJsonResponse(res, 401, {
-          error: { code: 'invalid_api_key', message: 'Incorrect API key provided' },
-        });
-      } else if (call === 2) {
         writeJsonResponse(
           res,
           429,
           { error: { code: 'insufficient_quota', message: 'You exceeded your current quota' } },
           { 'retry-after': '60' },
         );
-      } else if (call === 3) {
-        writeJsonResponse(res, 529, { error: { type: 'server_error', message: 'Engine overloaded' } });
       } else {
         writeSseResponse(res, [
           { type: 'response.created', response: { id: 'resp_ref', status: 'in_progress' } },
@@ -227,13 +222,6 @@ describe('OpenAiResponsesModelTransport', () => {
     const req = { model: 'gpt-6-sol', messages: [{ role: 'user' as const, content: 'hi' }] };
 
     await expect(collectCompletion(transport.stream(req))).rejects.toMatchObject({
-      code: 'authentication_failed',
-      statusCode: 401,
-      credentialState: 'auth_revoked',
-      retryable: false,
-    });
-
-    await expect(collectCompletion(transport.stream(req))).rejects.toMatchObject({
       code: 'rate_limit',
       statusCode: 429,
       credentialState: 'quota_exhausted',
@@ -241,62 +229,9 @@ describe('OpenAiResponsesModelTransport', () => {
       retryable: false,
     });
 
-    await expect(collectCompletion(transport.stream(req))).rejects.toMatchObject({
-      code: 'overloaded',
-      statusCode: 529,
-      credentialState: 'outage',
-      retryable: true,
-    });
-
     const refused = await collectCompletion(transport.stream(req));
     expect(refused.stopReason).toBe('refusal');
     expect(refused.refusal).toContain('cannot help');
-  });
-
-  it('cancels an in-flight OpenAI Responses stream on AbortSignal', async () => {
-    let releaseServer!: () => void;
-    const hold = new Promise<void>((r) => {
-      releaseServer = r;
-    });
-    let arrivedResolve!: () => void;
-    const arrived = new Promise<void>((r) => {
-      arrivedResolve = r;
-    });
-
-    const server = await startFakeHttpServer(async (_req, res) => {
-      res.writeHead(200, { 'content-type': 'text/event-stream' });
-      res.write(`data: ${JSON.stringify({ type: 'response.created', response: { id: 'resp_abort' } })}\n\n`);
-      arrivedResolve();
-      await hold;
-      res.end();
-    });
-    servers.push(server);
-
-    const ac = new AbortController();
-    const transport = new OpenAiResponsesModelTransport({
-      apiKey: 'sk-openai-test',
-      baseUrl: `${server.baseUrl}/v1`,
-    });
-
-    const run = collectCompletion(
-      transport.stream({
-        model: 'gpt-6-sol',
-        messages: [{ role: 'user', content: 'wait' }],
-        signal: ac.signal,
-      }),
-    );
-
-    await arrived;
-    ac.abort();
-    try {
-      await run;
-      expect.unreachable('should have aborted');
-    } catch (err) {
-      expect(err).toBeInstanceOf(ModelTransportError);
-      expect((err as ModelTransportError).code).toBe('cancelled');
-    } finally {
-      releaseServer();
-    }
   });
 });
 
@@ -339,8 +274,6 @@ describe('the model that answered on the Responses API', () => {
   it('reports the model the response names, the finished response’s name first', async () => {
     expect(await answeredModel('gpt-5.5', 'gpt-5.5-2026-10-01')).toBe('gpt-5.5-2026-10-01');
     expect(await answeredModel('gpt-5.5', undefined)).toBe('gpt-5.5');
-    expect(await answeredModel(undefined, 'two words')).toBeUndefined();
-    expect(await answeredModel(undefined, undefined)).toBeUndefined();
   });
 });
 

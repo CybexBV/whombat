@@ -16,12 +16,9 @@ import {
 const at = (iso: string) => Date.parse(iso);
 
 describe('remote help on the desk (CG-290, CG-295)', () => {
-  it('copies the contracts’ desk words under the same keys', () => {
+  it('copies the contracts’ desk, title and level words under the same keys (CG-296)', () => {
     for (const [key, word] of Object.entries(REMOTE_HELP_DESK_WORDS))
       expect(domainCatalog.get(`remoteHelp.desk.${key}`)).toBe(word);
-  });
-
-  it('copies the contracts’ title and level words (CG-296)', () => {
     expect(domainCatalog.get('remoteHelp.title')).toBe(REMOTE_HELP_TITLE);
     for (const [level, { label, hint }] of Object.entries(REMOTE_HELP_LEVEL_WORDS)) {
       expect(domainCatalog.get(`remoteHelp.levels.${level}.label`)).toBe(label);

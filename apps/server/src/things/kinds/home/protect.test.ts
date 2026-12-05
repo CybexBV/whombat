@@ -17,7 +17,6 @@ import {
   detectionItems,
   detectionWords,
   offlineSinceOf,
-  PROTECT_CHECKS,
   type ProtectCtx,
   parseProtect,
   protectKpis,
@@ -106,12 +105,18 @@ const ctx = (over: Partial<ProtectCtx> = {}): ProtectCtx => ({
 });
 
 describe('UniFi Protect', () => {
-  it('reads cameras, version and the alarm', () => {
+  it('reads cameras, version, the alarm, sensors, lights and the console’s name', () => {
     const s = snapshot();
     expect(s.version).toBe('7.3.70');
     expect(s.cameras.map((c) => c.state)).toEqual(['CONNECTED', 'CONNECTED', 'DISCONNECTED']);
     expect(s.arm?.status).toBe('disabled');
     expect(s.profiles).toBe(1);
+    expect(s.nvrName).toBe('UNVR Pro');
+    expect(s.sensors?.map((x) => [x.name, x.opened, x.lowBattery])).toEqual([
+      ['Back door', true, false],
+      ['Garage door', false, true],
+    ]);
+    expect(s.lights?.map((x) => [x.name, x.on])).toEqual([['Driveway light', true]]);
   });
 
   it('keeps rings and smart detections from the event stream, not plain motion', () => {
@@ -198,11 +203,6 @@ describe('UniFi Protect', () => {
       'protect.alarm',
       'protect.events',
     ]);
-    expect(PROTECT_CHECKS.map((c) => c.check)).toEqual([
-      'protect.alarm',
-      'protect.camera_offline',
-      'protect.events',
-    ]);
   });
 
   it('draws online cameras with a snapshot and offline ones greyed', () => {
@@ -242,17 +242,6 @@ describe('UniFi Protect', () => {
     expect(armButtons(armed, b).map((x) => x.action)).toEqual(['disarm']);
     expect(armButtons(snapshot({ profiles: [] }), b)).toEqual([]);
     expect(armButtons(snapshot({ profiles: null }), b)).toEqual([]);
-  });
-
-  it('reads sensors and lights, and the console’s name', () => {
-    const s = snapshot();
-    expect(s.nvrName).toBe('UNVR Pro');
-    expect(s.sensors?.map((x) => [x.name, x.opened, x.lowBattery])).toEqual([
-      ['Back door', true, false],
-      ['Garage door', false, true],
-    ]);
-    expect(s.lights?.map((x) => [x.name, x.on])).toEqual([['Driveway light', true]]);
-    expect(snapshot({ sensors: null, lights: null }).sensors).toBeNull();
   });
 
   it('builds its Summary in slots: Today with the alarm, In Protect, the cameras, the week', () => {

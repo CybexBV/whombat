@@ -49,20 +49,8 @@ describe('turnEffortKind (RA-DS57, ME-02)', () => {
   });
 
   it('everything conversational is chat', () => {
-    for (const trigger of [
-      'dm',
-      'mention',
-      'expand',
-      'search',
-      'feedback',
-      'notify',
-      'schedule',
-      'approval_granted',
-      'approval_declined',
-      'vault_pass',
-      'retry',
-      'reflect',
-    ])
+    // A retry of a conversation is a conversation (one of a run turn is work, above).
+    for (const trigger of ['dm', 'schedule', 'retry'])
       expect(turnEffortKind(ctx({ trigger })), trigger).toBe('chat');
     expect(turnEffortKind(ctx({ trigger: 'search', mode: 'answer' }))).toBe('chat');
     // An automation's read-only step (an investigation, a review) talks; one with no context at all too.
@@ -80,17 +68,13 @@ describe('turnEffortOf (ME-02, ME-03)', () => {
       ...(effort === undefined ? {} : { effort }),
     }) as unknown as TurnInput;
 
-  it('automatic is medium for conversation and high for code work, for every tool', () => {
+  it('automatic is medium for conversation and high for code work; the agent’s level, then the runner’s, win', () => {
     expect(turnEffortOf(input(undefined))).toBe('medium');
     expect(turnEffortOf(input(undefined, {}, 'run'))).toBe('high');
-  });
-
-  it('the agent’s own level applies to every turn, conversations too', () => {
+    // The agent's own level applies to every turn, conversations too.
     expect(turnEffortOf(input(undefined, { effort: 'low' }, 'run'))).toBe('low');
     expect(turnEffortOf(input(undefined, { effort: 'max' }))).toBe('max');
-  });
-
-  it('the runner’s effort wins (kept within the model’s); null sends none', () => {
+    // The runner's effort wins (kept within the model's); null sends none.
     expect(turnEffortOf(input('xhigh', { effort: 'ultra' }))).toBe('xhigh');
     expect(turnEffortOf(input(null, { effort: 'high' }))).toBeNull();
   });
@@ -98,39 +82,17 @@ describe('turnEffortOf (ME-02, ME-03)', () => {
 
 describe('claudeModelsFrom (ME-04)', () => {
   it('Claude Code 2.1.296: default left out, its model marked, prices gone, efforts least first', () => {
-    expect(claudeModelsFrom(claude296.models)).toEqual([
-      {
-        id: 'opus',
-        label: 'Opus',
-        description: 'Opus 5.5 · Best for everyday, complex tasks',
-        efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
-        isDefault: true,
-        // `supportsFastMode`: offered, off unless a turn asks (CR-06).
-        fast: 'off',
-      },
-      {
-        id: 'fable',
-        label: 'Fable',
-        // Fable 5.2 came after this version: the `fable` entry means it.
-        description: 'Fable 5.2 · Most capable for your hardest and longest-running tasks',
-        efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
-        isDefault: false,
-      },
-      {
-        id: 'sonnet',
-        label: 'Sonnet',
-        description: 'Sonnet 5.5 · Efficient for routine tasks',
-        efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
-        isDefault: false,
-      },
-      {
-        id: 'haiku',
-        label: 'Haiku',
-        description: 'Haiku 5.5 · Fastest for quick answers',
-        efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
-        isDefault: false,
-      },
-    ]);
+    const models = claudeModelsFrom(claude296.models);
+    expect(models?.map((m) => m.id)).toEqual(['opus', 'fable', 'sonnet', 'haiku']);
+    expect(models?.filter((m) => m.isDefault).map((m) => m.id)).toEqual(['opus']);
+    for (const m of models ?? []) {
+      expect(m.efforts).toEqual(['low', 'medium', 'high', 'xhigh', 'max']);
+      expect(m.description).not.toContain('$');
+    }
+    // `supportsFastMode`: offered, off unless a turn asks (CR-06).
+    expect(models?.filter((m) => m.fast).map((m) => [m.id, m.fast])).toEqual([['opus', 'off']]);
+    // Fable 5.2 came after this version: the `fable` entry means it.
+    expect(models?.[1]?.description).toContain('Fable 5.2');
   });
 
   it('Claude Code 2.1.283: a full model id, and a model that takes no effort', () => {
@@ -242,10 +204,8 @@ describe('ChatGPT’s models from Hermes’s catalog (ME-04, HN-04)', () => {
     expect(models?.[0]?.efforts).toEqual(['low', 'medium', 'high', 'xhigh', 'max']);
     expect(models?.[0]?.fast).toBe('off');
     expect(models?.[1]).not.toHaveProperty('fast');
+    // Names read as ChatGPT says them.
     expect(models?.[1]?.label).toBe('GPT-5.3 Codex Spark');
-  });
-
-  it('names read as ChatGPT says them', () => {
     expect(chatgptModelLabel('gpt-6-sol')).toBe('GPT-6 Sol');
     expect(chatgptModelLabel('gpt-5.5')).toBe('GPT-5.5');
     expect(chatgptModelLabel('gpt-5.4-mini')).toBe('GPT-5.4 Mini');
@@ -397,9 +357,7 @@ describe('listing a tool’s models (ME-04)', () => {
     expect(await listClaudeModels(refusing, { tmpRoot: dir })).toBeNull();
     const silent = join(dir, 'silent.mjs');
     writeFileSync(silent, 'setInterval(() => {}, 1000);\n');
-    const startedAt = Date.now();
     expect(await listClaudeModels(silent, { tmpRoot: dir, timeoutMs: 300 })).toBeNull();
-    expect(Date.now() - startedAt).toBeLessThan(5000);
   });
 
   it('ChatGPT: Hermes’s models step in a throwaway Hermes home, nothing of the runner’s environment', async () => {

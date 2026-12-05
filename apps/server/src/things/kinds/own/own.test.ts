@@ -74,13 +74,10 @@ describe('a report tracker’s page', () => {
     },
   };
 
-  it('is registered and lays its slots out right', () => {
-    expect(KIND_MODULES.tracker).toBe(TRACKER_KIND);
-    expect(slotProblems(trackerView(snapshot, NOW, TZ))).toEqual([]);
-  });
-
   it('shows the fixes on their way, the open reports, the week and who reports most', () => {
+    expect(KIND_MODULES.tracker).toBe(TRACKER_KIND);
     const view = trackerView(snapshot, NOW, TZ);
+    expect(slotProblems(view)).toEqual([]);
     expect(view.panels.map((p) => p.id)).toEqual(['fixes', 'reports', 'week', 'people']);
     expect(listItems(view, 'fixes').map((i) => [i.title, i.detail, i.url])).toEqual([
       ['#31 Login loops', 'Pull request open', 'https://example.com/pr/7'],
@@ -125,13 +122,10 @@ describe('an AI gateway’s page', () => {
     models: ['claude-sonnet', 'gpt-5', 'claude-opus', 'local'],
   };
 
-  it('is registered and lays its slots out right', () => {
-    expect(KIND_MODULES.ai_gateway).toBe(AI_GATEWAY_KIND);
-    expect(slotProblems(gatewayView(snapshot, NOW, TZ))).toEqual([]);
-  });
-
   it('says what goes through it, today’s turns, its models and the week', () => {
+    expect(KIND_MODULES.ai_gateway).toBe(AI_GATEWAY_KIND);
     const view = gatewayView(snapshot, NOW, TZ);
+    expect(slotProblems(view)).toEqual([]);
     const through = view.panels.find((p) => p.id === 'through');
     expect(
       through?.kind === 'list' && through.items.map((i) => [i.id, i.figure?.value, i.figure?.note]),

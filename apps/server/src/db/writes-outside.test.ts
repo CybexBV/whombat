@@ -66,9 +66,10 @@ function sources(dir: string, out: string[] = []): string[] {
  * hides real code, and a `//` in a string can't hide the rest of its line. A template's `${…}` stays code.
  */
 function codeOnly(text: string): string {
-  const out = text.split('');
+  // It reads every server source on each run, so it notes the ranges to blank and builds the result once.
+  const blanks: number[] = [];
   const blank = (from: number, to: number) => {
-    for (let i = from; i < to; i++) if (out[i] !== '\n') out[i] = ' ';
+    if (to > from) blanks.push(from, to);
   };
   /** For each open `${`: how many `{` are open inside it. */
   const templates: number[] = [];
@@ -158,15 +159,43 @@ function codeOnly(text: string): string {
         }
         templates[templates.length - 1] = (templates.at(-1) as number) - 1;
       }
-      if (!/\s/.test(c)) {
-        if (/[\w$]/.test(c)) lastWord = /[\w$]/.test(text[i - 1] ?? '') ? lastWord + c : c;
+      if (!isSpace(text, i)) {
+        if (isWordChar(text, i)) lastWord = isWordChar(text, i - 1) ? lastWord + c : c;
         else lastWord = '';
         last = c;
       }
       i++;
     }
   }
-  return out.join('');
+  const parts: string[] = [];
+  let at = 0;
+  for (let k = 0; k < blanks.length; k += 2) {
+    const from = blanks[k] as number;
+    const to = blanks[k + 1] as number;
+    parts.push(text.slice(at, from), text.slice(from, to).replace(/[^\n]/g, ' '));
+    at = to;
+  }
+  parts.push(text.slice(at));
+  return parts.join('');
+}
+
+/** `/\s/` for the character at `i`, without a regular expression for the common ASCII ones. */
+function isSpace(text: string, i: number): boolean {
+  const code = text.charCodeAt(i);
+  if (code < 128) return code === 32 || (code >= 9 && code <= 13);
+  return /\s/.test(text[i] as string);
+}
+
+/** `/[\w$]/` for the character at `i` (false past either end). */
+function isWordChar(text: string, i: number): boolean {
+  const code = text.charCodeAt(i);
+  return (
+    (code >= 48 && code <= 57) ||
+    (code >= 65 && code <= 90) ||
+    (code >= 97 && code <= 122) ||
+    code === 95 ||
+    code === 36
+  );
 }
 
 /**
@@ -430,8 +459,7 @@ function poolParamWrites(text: string, clean: string): Found[] {
 }
 
 /** Raw client calls that may write: on the client as a member, and on a helper's parameter typed as the client. */
-function rawWrites(text: string): Found[] {
-  const clean = codeOnly(text);
+function rawWrites(text: string, clean = codeOnly(text)): Found[] {
   const found: Found[] = [];
   for (const m of clean.matchAll(RAW)) {
     const f = rawAt(text, clean, m);
@@ -452,8 +480,7 @@ function rawWrites(text: string): Found[] {
   return found.sort((a, b) => a.line - b.line);
 }
 
-function directWrites(text: string): Found[] {
-  const clean = codeOnly(text);
+function directWrites(text: string, clean = codeOnly(text)): Found[] {
   const found: Found[] = [];
   for (const m of clean.matchAll(DIRECT)) {
     const f = writeAt(text, clean, m);
@@ -462,8 +489,8 @@ function directWrites(text: string): Found[] {
   return found;
 }
 
-function noWaitWrites(text: string): number {
-  return [...codeOnly(text).matchAll(NOW)].length;
+function noWaitWrites(text: string, clean = codeOnly(text)): number {
+  return [...clean.matchAll(NOW)].length;
 }
 
 describe('writes outside the commit pipeline wait at the write barrier', () => {
@@ -491,7 +518,7 @@ describe('writes outside the commit pipeline wait at the write barrier', () => {
     ]);
   });
 
-  it('sees code after strings that look like comments, and none inside strings', () => {
+  it('sees code after strings that look like comments or divisions, and none inside strings', () => {
     const text = [
       "const headers = { Accept: '*/*' };",
       'await db.update(t).set({ a: 1 });',
@@ -513,15 +540,13 @@ describe('writes outside the commit pipeline wait at the write barrier', () => {
       [8, 'update'],
       [9, 'insert'],
     ]);
-  });
-
-  it('sees a write after a division that follows a string, a template or a regular expression', () => {
-    const text = [
+    // A division after a string, a template or a regular expression starts no regular expression.
+    const division = [
       "return 'x' / 2; db.update(t);",
       'return `x` / 2; db.delete(t);',
       'return /x/ / 2; db.insert(t);',
     ].join('\n');
-    expect(directWrites(text).map((f) => [f.line, f.method])).toEqual([
+    expect(directWrites(division).map((f) => [f.line, f.method])).toEqual([
       [1, 'update'],
       [2, 'delete'],
       [3, 'insert'],
@@ -566,6 +591,30 @@ describe('writes outside the commit pipeline wait at the write barrier', () => {
       [2, 'tx', 'execute'],
       [9, 'tx', 'insert'],
       [11, 'pool', 'delete'],
+    ]);
+    // The helper's body is found past its return type, an inline object type too.
+    const typed = [
+      'async function a(tx: Tx | Db): Promise<{ ok: boolean }> {',
+      '  await tx.delete(t);',
+      '}',
+      'function b(tx: Db): { ok: boolean } {',
+      '  tx.update(t);',
+      '  return { ok: true };',
+      '}',
+      'const c = (tx: Db): { n: number }[] => tx.insert(t);',
+      "function d(tx: Db): 'a' | { b: [number, string] } | (() => void) {",
+      '  tx.execute(sql`delete from t`);',
+      '}',
+      'function e(tx: Db): tx is Db { return tx.delete(t); }',
+      'interface F { g(tx: Db): { ok: boolean }; }',
+      'function h(tx: Tx) { return tx.delete(t); }',
+    ].join('\n');
+    expect(poolParamWrites(typed, codeOnly(typed)).map((f) => [f.line, f.method])).toEqual([
+      [2, 'delete'],
+      [5, 'update'],
+      [8, 'insert'],
+      [10, 'execute'],
+      [12, 'delete'],
     ]);
   });
 
@@ -632,32 +681,6 @@ describe('writes outside the commit pipeline wait at the write barrier', () => {
     ]);
   });
 
-  it('finds a helper’s body past a return type, an inline object type too', () => {
-    const text = [
-      'async function a(tx: Tx | Db): Promise<{ ok: boolean }> {',
-      '  await tx.delete(t);',
-      '}',
-      'function b(tx: Db): { ok: boolean } {',
-      '  tx.update(t);',
-      '  return { ok: true };',
-      '}',
-      'const c = (tx: Db): { n: number }[] => tx.insert(t);',
-      "function d(tx: Db): 'a' | { b: [number, string] } | (() => void) {",
-      '  tx.execute(sql`delete from t`);',
-      '}',
-      'function e(tx: Db): tx is Db { return tx.delete(t); }',
-      'interface F { g(tx: Db): { ok: boolean }; }',
-      'function h(tx: Tx) { return tx.delete(t); }',
-    ].join('\n');
-    expect(poolParamWrites(text, codeOnly(text)).map((f) => [f.line, f.method])).toEqual([
-      [2, 'delete'],
-      [5, 'update'],
-      [8, 'insert'],
-      [10, 'execute'],
-      [12, 'delete'],
-    ]);
-  });
-
   it('tells a read-only transaction from one that may write', () => {
     const text = [
       'await db.transaction((tx) => load(tx));',
@@ -670,7 +693,6 @@ describe('writes outside the commit pipeline wait at the write barrier', () => {
     expect(directWrites(text).map((f) => f.readOnly)).toEqual([false, true, true, false, false, false]);
   });
 
-  // It parses every server source file: about 2 s here, four times that on a slow CI runner.
   it('refuses a direct write outside the lists', () => {
     const offenders: string[] = [];
     const transactions = new Map<string, number>();
@@ -681,17 +703,18 @@ describe('writes outside the commit pipeline wait at the write barrier', () => {
       if (isTestSource(rel)) continue;
       const key = rel.split(sep).join('/');
       const text = readFileSync(path, 'utf8');
-      if (key !== 'db/writes.ts') noWait.set(key, noWaitWrites(text));
-      for (const f of poolParamWrites(text, codeOnly(text)))
+      const clean = codeOnly(text);
+      if (key !== 'db/writes.ts') noWait.set(key, noWaitWrites(text, clean));
+      for (const f of poolParamWrites(text, clean))
         offenders.push(`${key}:${f.line} ${f.via}.${f.method}(…) on a parameter that may be the pool`);
-      for (const f of directWrites(text)) {
+      for (const f of directWrites(text, clean)) {
         if (f.method === 'transaction' && READ_ONLY[key]) {
           transactions.set(key, (transactions.get(key) ?? 0) + 1);
           if (!f.readOnly)
             offenders.push(`${key}:${f.line} db.transaction(…) without { accessMode: 'read only' }`);
         } else offenders.push(`${key}:${f.line} db.${f.method}(…)`);
       }
-      for (const f of rawWrites(text)) {
+      for (const f of rawWrites(text, clean)) {
         if (RAW_ALLOWED[key]) raw.set(key, (raw.get(key) ?? 0) + 1);
         else offenders.push(`${key}:${f.line} ${f.via ?? 'the raw client'}: ${f.method} that may write`);
       }

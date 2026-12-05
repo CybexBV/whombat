@@ -1,8 +1,8 @@
 /**
  * Crash-recovery tests: kill a real child Digger process with SIGKILL after a write tool's side effect
  * has landed on disk (both before and after its result is recorded), restart in a fresh child process,
- * and verify that retries refuse uncertain outside changes with `provider.uncertain_write`, carry on after a cut-off
- * file edit or read-only command, and never run the write twice.
+ * and verify that retries refuse uncertain outside changes with `provider.uncertain_write` and never run the write twice.
+ * A retry after a cut-off file edit or read-only command carries on.
  */
 import { type ChildProcessByStdio, spawn } from 'node:child_process';
 import { mkdtemp, readFile } from 'node:fs/promises';
@@ -12,13 +12,20 @@ import { createInterface } from 'node:readline';
 import type { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { isDiggerSessionId } from '@whombat/core';
-import { describe, expect, it } from 'vitest';
-import type { ModelRequest } from '../model/index.js';
-import { UNCERTAIN_WRITE_ERROR_CODE, WriteRecordStore } from '../writes/index.js';
-import type { DiggerLoopResult, LoopTurnEvent } from './index.js';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { bundleForTest } from '../../../../scripts/vitest-bundle.js';
+import { FakeModelTransport, fakeTextReply, type ModelRequest } from '../model/index.js';
+import { SessionStore } from '../session/index.js';
+import { digestToolInput, UNCERTAIN_WRITE_ERROR_CODE, WriteRecordStore } from '../writes/index.js';
+import { type DiggerLoopResult, type LoopTurnEvent, runDiggerLoop } from './index.js';
 
 const WORKER_SCRIPT = fileURLToPath(new URL('./testing/crash-worker.ts', import.meta.url));
 const WORKER_CWD = fileURLToPath(new URL('../..', import.meta.url));
+let workerBundle: string;
+
+beforeAll(async () => {
+  workerBundle = await bundleForTest(WORKER_SCRIPT);
+});
 
 interface WorkerCompletedMessage {
   kind: 'completed';
@@ -40,8 +47,8 @@ function spawnCrashWorker(config: Record<string, unknown>): {
   nextMessage: () => Promise<WorkerMessage>;
   exited: Promise<{ code: number | null; signal: NodeJS.Signals | null }>;
 } {
-  // Run Node directly with `--import tsx` so SIGKILL terminates the worker itself (no wrapper process).
-  const child = spawn(process.execPath, ['--import', 'tsx', WORKER_SCRIPT, JSON.stringify(config)], {
+  // Run Node directly on the bundled worker so SIGKILL terminates the worker itself (no wrapper process).
+  const child = spawn(process.execPath, [workerBundle, JSON.stringify(config)], {
     cwd: WORKER_CWD,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -101,10 +108,8 @@ async function readSideEffects(filePath: string): Promise<string[]> {
     .filter(Boolean);
 }
 
-// 30 s instead of the default 5 s: each test starts two Node processes through tsx, which transpiles the worker's
-// import graph first. tsx keeps that in the temporary folder, new for every test run, so the first start is cold:
-// 1.2 s against 0.5 s on an idle machine. With the cores busy, as on a CI runner whose few cores also run the other
-// test workers, each test took 4 to 5 s and the first one up to 7 s.
+// Each test starts two Node processes. They run the bundled worker, a tenth of a second each when idle; the long
+// timeout only bounds a hung worker, so a busy machine can never fail them by being slow.
 describe('Digger crash recovery (child process SIGKILL)', { timeout: 30_000 }, () => {
   it('refuses with provider.uncertain_write on retry after a kill between write side effect and result save, executing the write exactly once', async () => {
     const profileDir = await mkdtemp(join(tmpdir(), 'digger-crash-uncertain-'));
@@ -222,60 +227,88 @@ describe('Digger crash recovery (child process SIGKILL)', { timeout: 30_000 }, (
     expect(completed.events.some((e) => e.type === 'answered')).toBe(true);
     expect(await readSideEffects(sideEffectFile)).toEqual(['effect:v1:attempt=1']);
   });
+});
 
-  /** Kills a worker mid-way through `tool`, then retries the dispatch on the kept session in a fresh worker. */
-  async function crashThenRetry(tool: 'Edit' | 'Bash', dispatchId: string) {
-    const profileDir = await mkdtemp(join(tmpdir(), `digger-crash-${tool.toLowerCase()}-`));
-    const sideEffectFile = join(profileDir, 'side-effects.log');
-    const proc1 = spawnCrashWorker({
-      mode: 'crash_mid_write',
+// The two kills above prove the engine's start record reaches disk before the side effect. What a retry does with
+// a cut-off file edit or a command that only reads depends only on what is on disk then, so these build that state
+// directly instead of paying for two more child processes each.
+describe('a retry after a crash cut off a call', () => {
+  async function retryAfterCutOff(tool: 'Edit' | 'Bash', input: Record<string, unknown>) {
+    const profileDir = await mkdtemp(join(tmpdir(), `digger-cut-off-${tool.toLowerCase()}-`));
+    const sessionStore = new SessionStore(profileDir);
+    const writeStore = new WriteRecordStore(profileDir);
+    const dispatchId = `dsp_cut_off_${tool.toLowerCase()}`;
+    const session = await sessionStore.create();
+    await session.append({ role: 'user', content: 'Apply change v1.' }, { dispatchId });
+    await session.append(
+      { role: 'assistant', content: null, toolCalls: [{ id: 'call_write_1', name: tool, input }] },
+      { dispatchId },
+    );
+    await writeStore.recordStart(dispatchId, {
+      callId: 'call_write_1',
       tool,
-      profileDir,
-      sideEffectFile,
-      dispatchId,
+      input,
+      inputDigest: digestToolInput(input),
       attempt: 1,
     });
-    const ready = (await proc1.nextMessage()) as WorkerReadyMessage;
-    expect(ready.kind).toBe('ready_for_kill');
-    proc1.child.kill('SIGKILL');
-    expect((await proc1.exited).signal).toBe('SIGKILL');
-    expect((await new WriteRecordStore(profileDir).inspect(dispatchId)).uncertain).toHaveLength(1);
-
-    const proc2 = spawnCrashWorker({
-      mode: 'retry',
-      tool,
-      profileDir,
-      sideEffectFile,
+    let runs = 0;
+    const transport = new FakeModelTransport([fakeTextReply('Checked it and carried on.')]);
+    const events: LoopTurnEvent[] = [];
+    const result = await runDiggerLoop({
+      transport,
+      sessionStore,
+      writeStore,
       dispatchId,
       attempt: 2,
-      resumeSessionId: ready.sessionId,
+      resumeSessionId: session.id,
+      model: 'claude-sonnet-5-5',
+      tools: [
+        {
+          name: tool,
+          description: 'Changes a file',
+          inputSchema: { type: 'object' },
+          readOnly: false,
+          ...(tool === 'Bash' ? { managesWriteRecord: true } : {}),
+          run: () => {
+            runs += 1;
+            return { content: 'ran again' };
+          },
+        },
+      ],
+      prompt: 'Apply change v1.',
+      emit: (ev) => {
+        events.push(ev);
+      },
     });
-    const completed = (await proc2.nextMessage()) as WorkerCompletedMessage;
-    expect((await proc2.exited).code, proc2.stderr()).toBe(0);
-    return { completed, sessionId: ready.sessionId, sideEffects: await readSideEffects(sideEffectFile) };
+    return {
+      result,
+      events,
+      runs,
+      sessionId: session.id,
+      requests: transport.requests.map((r) => r.request),
+    };
   }
 
-  it('carries on after a kill during a file edit, telling the model to check the file first', async () => {
-    const { completed, sessionId, sideEffects } = await crashThenRetry('Edit', 'dsp_crash_mid_edit');
+  it('carries on after a cut-off file edit, telling the model to check the file first', async () => {
+    const edit = { file_path: 'notes.txt', old_string: 'draft', new_string: 'final' };
+    const { result, events, runs, sessionId, requests } = await retryAfterCutOff('Edit', edit);
 
-    expect(completed.result.status).toBe('done');
-    expect(completed.result.sessionId).toBe(sessionId);
-    expect(completed.result.finalText).toBe('Checked it and carried on.');
-    expect(completed.events.some((e) => e.type === 'error')).toBe(false);
-    const closed = completed.modelRequests[0]?.messages.find(
-      (m) => m.role === 'tool' && m.toolCallId === 'call_write_1',
-    );
+    expect(result.status).toBe('done');
+    expect(result.sessionId).toBe(sessionId);
+    expect(result.finalText).toBe('Checked it and carried on.');
+    expect(events.some((e) => e.type === 'error')).toBe(false);
+    const closed = requests[0]?.messages.find((m) => m.role === 'tool' && m.toolCallId === 'call_write_1');
     expect(String(closed?.content)).toContain('notes.txt');
     expect(String(closed?.content)).toMatch(/may or may not/i);
-    expect(sideEffects).toEqual(['effect:notes.txt:attempt=1']);
+    expect(runs).toBe(0);
   });
 
-  it('carries on after a kill during a command that only reads, as if nothing was written', async () => {
-    const { completed, sideEffects } = await crashThenRetry('Bash', 'dsp_crash_mid_read');
+  it('carries on after a cut-off command that only reads, as if nothing was written', async () => {
+    const { result, runs, requests } = await retryAfterCutOff('Bash', { command: 'ls -la' });
 
-    expect(completed.result.status).toBe('done');
-    expect(completed.result.finalText).toBe('Checked it and carried on.');
-    expect(completed.modelRequests).toHaveLength(1);
-    expect(sideEffects).toEqual(['effect:ls -la:attempt=1']);
+    expect(result.status).toBe('done');
+    expect(result.finalText).toBe('Checked it and carried on.');
+    expect(requests).toHaveLength(1);
+    expect(runs).toBe(0);
   });
 });

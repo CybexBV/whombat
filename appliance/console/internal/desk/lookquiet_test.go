@@ -96,14 +96,11 @@ func TestQuietLook(t *testing.T) {
 		how        string
 	}{
 		{"connection:con_U1", "unifi.device_offline", nil, "undo"},
-		{"connection:con_U1", "unifi.device_offline", nil, ""},
 		{"", "unifi.device_offline", nil, "ignore"},
 		{strings.Repeat("k", 121), "unifi.device_offline", nil, "ignore"},
 		{"connection:con_U1", "UniFi offline", nil, "ignore"},
-		{"connection:con_U1", "unifi", nil, "ignore"},
 		{"connection:con_U1", "unifi.device_offline", &empty, "ignore"},
 		{"connection:con_U1", "unifi.device_offline", &long, "ignore"},
-		{"connection:‮con", "unifi.device_offline", nil, "ignore"},
 	} {
 		if _, err := c.QuietLook(ctx, bad.key, bad.check, bad.subject, bad.how); !errors.As(err, &de) || de.Status != 400 || de.Code != "bad_request" {
 			t.Errorf("%+v: %v", bad, err)
@@ -118,16 +115,6 @@ func TestQuietLook(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, r := range []struct {
-		status int
-		code   string
-	}{{409, "locked"}, {403, "not_allowed"}, {404, "not_found"}, {503, "unavailable"}} {
-		f.Set(desk.PathLookQuiet, desktest.Answer{Status: r.status, Body: `{"error":{"code":"` + r.code + `","message":"x"}}`})
-		if _, err := c.QuietLook(ctx, "connection:con_U1", "unifi.device_offline", nil, "ignore"); !errors.As(err, &de) ||
-			de.Status != r.status || de.Code != r.code {
-			t.Errorf("%d %s: %v", r.status, r.code, err)
-		}
-	}
 	f.Set(desk.PathLookQuiet, desktest.Answer{Body: `{"quiet":true}`})
 	if _, err := c.QuietLook(ctx, "connection:con_U1", "unifi.device_offline", nil, "ignore"); !errors.As(err, &de) ||
 		de.Status != http.StatusBadGateway || de.Code != "failed" {

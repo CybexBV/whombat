@@ -20,22 +20,7 @@ describe('one sign-in per provider (OP-09, CT-1503)', () => {
     ).not.toHaveProperty('onBehalfOfAccountId');
   });
 
-  it('types every sign-in method, none of them with an owner', () => {
-    expect(Object.keys(SIGNIN_METHODS).sort()).toEqual(
-      [
-        'cancel',
-        'consoleInput',
-        'consoleResize',
-        'consoleStart',
-        'consoleStop',
-        'githubToken',
-        'list',
-        'logout',
-        'startDevice',
-        'submitSecret',
-        'usageProbe',
-      ].sort(),
-    );
+  it('drops an owner smuggled into a submitted secret', () => {
     const job = {
       loginId: 'plg_12345678abcd',
       provider: 'claude',
@@ -48,15 +33,5 @@ describe('one sign-in per provider (OP-09, CT-1503)', () => {
     expect(SIGNIN_METHODS.submitSecret.params.parse({ ...job, owner: { kind: 'org' } })).not.toHaveProperty(
       'owner',
     );
-    expect(SIGNIN_METHODS.list.params.parse({})).toEqual({});
-    expect(SIGNIN_METHODS.logout.params.parse({ provider: 'codex' })).toEqual({ provider: 'codex' });
-    expect(SIGNIN_METHODS.usageProbe.params.parse({ provider: 'claude' })).toEqual({ provider: 'claude' });
-    expect(
-      SIGNIN_METHODS.submitSecret.result.safeParse({
-        ok: false,
-        code: 'provider.secret_invalid',
-        message: 'no',
-      }).success,
-    ).toBe(true);
   });
 });

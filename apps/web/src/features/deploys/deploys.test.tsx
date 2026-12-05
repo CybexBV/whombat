@@ -2,7 +2,6 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { renderApp } from '../../test/renderApp';
-import { howText, previousText, versionText } from './deploysModel';
 
 describe('Deploys (WE-17, AP-850)', () => {
   it('shows what runs where: the live version, a newer failed attempt and the previous one', async () => {
@@ -39,12 +38,5 @@ describe('Deploys (WE-17, AP-850)', () => {
     expect(await screen.findByRole('heading', { name: 'Deploys', level: 1 })).toBeTruthy();
     const old = renderApp('/burrow-hq/work/deploys');
     await waitFor(() => expect(old.location()).toBe('/deploys'));
-  });
-
-  it('says versions, how and the previous version in the board’s words', () => {
-    expect(versionText({ sha: '7be20f3a9c1d4e8b2f6a', ref: 'main' })).toBe('7be20f · main');
-    expect(versionText({ sha: null, ref: null })).toBe('—');
-    expect(howText({ how: 'ssh', ref: null })).toBe('SSH');
-    expect(previousText(null)).toBeNull();
   });
 });

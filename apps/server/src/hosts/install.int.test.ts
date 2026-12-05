@@ -4,8 +4,8 @@
  * (keyboard-interactive only), a Vault key with passwordless sudo, sudo wanting a password, a wrong password, sudo
  * refused, a host key that differs from the Vault's trusted one, a server that can't reach Whombat, another Whombat's
  * agent, an agent already there (kept), a first report that doesn't come, SI-09's key left behind, the routes (limits,
- * refused addresses), pre-approved enrollments, and `server_add`'s card through `/mcp`. The password
- * appears nowhere but on the server's stdin.
+ * refused addresses), pre-approved enrollments, `server_add`'s card through `/mcp`, and pointing servers at this
+ * Whombat after its address changed. The password appears nowhere but on the server's stdin.
  */
 import { and, desc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -18,16 +18,20 @@ import {
   vaultSshServers,
 } from '../db/schema/index';
 import type { BusFrame } from '../realtime/bus';
-import { IDS } from '../seed/test-world';
+import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { setConnectionKeys } from '../test/connections';
 import { useTestServer } from '../test/harness';
 import { mcpClient } from '../test/mcp';
 import { addPersonalAgent } from '../test/personal';
 import { accountOf, agentTokenFor, sessionFor } from '../test/tokens';
 import { useVaultNetForTests } from '../vault/net';
+import { addVaultSshServer } from '../vault/ssh-commands';
 import { startHosts } from './index';
 import { INSTALL_TIMING, installsFor } from './install';
 import { ensureServersConnection } from './provision';
+import { RepointBusy, repointsFor } from './repoint';
+import { hostsFor } from './service';
+import { hostsNeedsYou } from './sources';
 import { FakeHostsService } from './testing/fake';
 import { type FakeInstallRun, type FakeInstallSsh, fakeInstallSsh } from './testing/fake-install-ssh';
 
@@ -654,9 +658,7 @@ describe('the routes', () => {
     const body = { username: 'root', auth: { kind: 'password', password: 'x' }, control: 'full' };
     const bad = await as('POST', '/installs', { ...body, address: 'not an address' });
     expect(bad.status).toBe(400);
-    expect(bad.body.error?.fields?.address).toEqual([
-      'Type the server’s address, like 10.100.0.14 or pve-03.lan:2222.',
-    ]);
+    expect(bad.body.error?.fields?.address).toHaveLength(1);
     const loop = await as('POST', '/installs', { ...body, address: '127.0.0.1' });
     expect(loop.status).toBe(403);
     expect(loop.body.error?.code).toBe('not_allowed');
@@ -682,13 +684,11 @@ describe('the routes', () => {
     expect(a.status).toBe(202);
     const same = await as('POST', '/installs', body(40));
     expect(same.status).toBe(429);
-    expect(same.body.error?.message).toBe(`Whombat is adding ${at(40)} already. Wait for it to finish.`);
+    expect(same.body.error?.message).toContain(at(40));
     expect((await as('POST', '/installs', body(41))).status).toBe(202);
     const third = await as('POST', '/installs', body(42));
     expect(third.status).toBe(429);
-    expect(third.body.error?.message).toBe(
-      'You’re adding two servers already. Wait for one of them to finish.',
-    );
+    expect(third.body.error?.message).toMatch(/two servers/);
     release();
     await waitFor(() => installsFor(t.services).running().length === 0);
   });
@@ -819,18 +819,141 @@ describe('server_add (SI-10)', () => {
       .orderBy(desc(messages.createdAt))
       .limit(1);
     expect(posted?.authorId).toBe(mara.agentId);
-    expect(posted?.card).toMatchObject({
-      kind: 'guide',
-      guide: 'add_server',
-      title: 'Add 10.100.0.40 as a server',
-      blocks: [
-        {
-          type: 'actions',
-          actions: [
-            { label: 'Sign in…', href: '/things/servers?add=1&address=10.100.0.40&user=root&control=full' },
-          ],
-        },
-      ],
+    // The card itself is the unit test's; here, that it is the one for this address.
+    expect(posted?.card).toMatchObject({ kind: 'guide', guide: 'add_server' });
+    expect(JSON.stringify(posted?.card)).toContain('address=10.100.0.40');
+  });
+});
+
+describe('pointing servers here', () => {
+  // Pointing servers at this Whombat after its address changed: a server with a Vault SSH key for its address is
+  // signed in to and its agent updated in place (no level, the hub's switches left as they are, signed as a repoint);
+  // one without a key is `no_key`; one whose sign-in is refused fails with its reason; one that found the Whombat
+  // itself is `pointed` at once. And the Needs you item: only after five minutes, gone when the servers are back.
+  type Card = Record<string, unknown>;
+  const card = (id: string) => (hub.fleet.servers as Card[]).find((s) => s.id === id) as Card;
+  /** The server stopped reporting (it dials the old address) and reported its own address before. */
+  const lost = (id: string, address: string) =>
+    Object.assign(card(id), { agent_connected: false, status: 'offline', address });
+
+  async function vaultKey(name: string, host: string): Promise<{ id: string; publicKey: string }> {
+    const key = await newVaultKey(name);
+    const added = await t.commit(IDS.mara, addVaultSshServer, {
+      entryId: key.id,
+      name: `${name} server`,
+      host,
+      port: ssh.port,
+      username: 'root',
     });
+    expect(added.status).toBe('ok');
+    return key;
+  }
+
+  const plan = (servers: string[]) => ({
+    burrowId: TEST_BURROW_ID,
+    personId: IDS.mara,
+    actor: { id: IDS.mara, name: 'Mara', role: 'admin' as const },
+    servers,
+  });
+
+  beforeAll(() => {
+    hub.agents.serve = true;
+  });
+
+  it('signs in with the Vault key for each address, updates the agent in place and says how each went', async () => {
+    lost('basalt', '10.100.0.31');
+    lost('shale', '10.100.0.32');
+    lost('blackbox', '10.100.0.33');
+    const key = await vaultKey('Repoint', '10.100.0.31');
+    await vaultKey('Blackbox', '10.100.0.33');
+    (ssh.users.get('root') as { authorized: string[] }).authorized.push(key.publicKey);
+    // The blackbox key isn't on the server, so the sign-in is refused; basalt's agent is updated in place.
+    ssh.installer = () => {
+      hub.report('basalt');
+      return { stdout: 'whombat-agent: os Ubuntu 24.04 LTS · amd64\nwhombat-agent: kept basalt\n', code: 0 };
+    };
+    const patchesBefore = hub.calls('PATCH', '/api/v1/servers/basalt').length;
+    const started = await repointsFor(t.services).start(plan(['basalt', 'shale', 'blackbox', 'quartz']));
+    expect(started.state).toBe('running');
+    await expect(repointsFor(t.services).start(plan(['basalt']))).rejects.toThrow(RepointBusy);
+    const done = await repointsFor(t.services).finished(started.id);
+    const by = Object.fromEntries((done?.servers ?? []).map((s) => [s.id, s]));
+    expect(done?.state).toBe('done');
+    expect(done?.to).toBe('10.100.0.2');
+    expect(by.basalt).toMatchObject({ state: 'pointed', error: null, address: '10.100.0.31' });
+    expect(by.shale).toMatchObject({ state: 'no_key', address: '10.100.0.32' });
+    expect(by.blackbox?.state).toBe('failed');
+    expect(by.blackbox?.error?.code).toBe('sign_in_failed');
+    // Found this Whombat by itself: nothing to sign in to.
+    expect(by.quartz?.state).toBe('pointed');
+    expect(by.quartz?.installId).toBeNull();
+
+    // The installer ran without a level (the agent's own lock stays) and the hub's switches weren't touched.
+    expect(ssh.runs.at(-1)?.control).toBe('');
+    expect(hub.calls('PATCH', '/api/v1/servers/basalt')).toHaveLength(patchesBefore);
+    const [signed] = await t.services.db
+      .select()
+      .from(events)
+      .where(eq(events.type, 'hosts.change'))
+      .orderBy(desc(events.seq))
+      .limit(1);
+    expect(signed?.text).toContain('Pointed basalt');
+    expect((signed?.payload as { op?: string } | undefined)?.op).toBe('repoint');
+
+    expect(repointsFor(t.services).get(started.id, IDS.mara)?.servers).toHaveLength(4);
+  });
+
+  it('starts a repoint for the person on its route and answers the job', async () => {
+    const started = await as('POST', '/repoints', { servers: ['shale'] });
+    expect(started.status).toBe(202);
+    expect(started.body).toMatchObject({ state: 'running', to: '10.100.0.2' });
+    expect(started.body).not.toHaveProperty('servers.0.installId');
+    const id = String(started.body.id);
+    await repointsFor(t.services).finished(id);
+    const read = await as('GET', `/repoints/${id}`);
+    expect(read.status).toBe(200);
+    expect(read.body).toMatchObject({ state: 'done', servers: [{ id: 'shale', state: 'no_key' }] });
+    expect((await as('GET', '/repoints/hrp_unknown')).status).toBe(404);
+    // Nothing changed address: nothing to say.
+    expect((await as('GET', '/address-change')).body).toBeNull();
+  });
+
+  it('asks the person to point the servers here five minutes after an address change, and is gone when they are back', async () => {
+    const ctx = (personId: string) => ({
+      db: t.services.db,
+      burrowId: TEST_BURROW_ID,
+      personId,
+      now: new Date(),
+      services: t.services,
+    });
+    lost('shale', '10.100.0.32');
+    lost('marble', '10.100.0.34');
+    hub.moveHub('wss://10.100.0.9:8443', new Date(Date.now() - 60_000));
+    hostsFor(t.services).forget();
+    // Not yet: agents get five minutes to find it themselves.
+    expect((await hostsNeedsYou(ctx(IDS.mara))).some((i) => i.ref.kind === 'address_change')).toBe(false);
+
+    const changedAt = new Date(Date.now() - 6 * 60_000);
+    hub.hubMeta.agent_url_changed_at = changedAt.toISOString();
+    hostsFor(t.services).forget();
+    const items = await hostsNeedsYou(ctx(IDS.mara));
+    const item = items.find((i) => i.ref.kind === 'address_change');
+    expect(item?.ref.id).toBe(changedAt.toISOString());
+    expect(item?.title).toContain('10.100.0.2');
+    expect(item?.title).toContain('10.100.0.9');
+    expect(item?.actions[0]).toMatchObject({ kind: 'open', href: '/things/servers?repoint=1' });
+
+    // The app reads the same change to point them here.
+    const change = (await as('GET', '/address-change')).body as unknown as {
+      from: string;
+      to: string;
+      waiting: { id: string; address: string | null }[];
+    };
+    expect(change).toMatchObject({ from: '10.100.0.2', to: '10.100.0.9' });
+    expect(change.waiting.find((w) => w.id === 'shale')?.address).toBe('10.100.0.32');
+
+    for (const s of hub.fleet.servers as Card[]) hub.report(String(s.id));
+    hostsFor(t.services).forget();
+    expect((await hostsNeedsYou(ctx(IDS.mara))).some((i) => i.ref.kind === 'address_change')).toBe(false);
   });
 });

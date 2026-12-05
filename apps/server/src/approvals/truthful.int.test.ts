@@ -84,17 +84,10 @@ const DEPLOY = {
 };
 
 describe('actions nobody here carries out', () => {
+  // The sentences themselves are unavailable.test.ts's: here, that both ways in refuse before any approval exists.
   it.each([
-    [
-      'a refund',
-      REFUND,
-      'Whombat can’t issue refunds here: no payment system is connected. Ask a person to do it, and say what exactly.',
-    ],
-    [
-      'an outside message',
-      MESSAGE,
-      'Whombat can’t send messages outside this Whombat here: nothing is connected to send them. Ask a person to send it, and say what exactly.',
-    ],
+    ['a refund', REFUND, expect.stringContaining('can’t issue refunds')],
+    ['an outside message', MESSAGE, expect.stringContaining('can’t send messages outside')],
     ['a deploy without a workflow', DEPLOY, expect.stringContaining('no deploy workflow')],
   ])('%s is refused up front, asked or performed', async (_what, action, sentence) => {
     const before = (await t.services.db.select().from(approvals)).length;
@@ -118,12 +111,9 @@ describe('actions nobody here carries out', () => {
     const done = await load(approvalId);
     expect(done.execution.state).toBe('failed');
     expect(done.executedAt).toBeNull();
-    const texts = (await eventsOf(approvalId)).map((e) => [e.type, e.text]);
-    expect(texts).toContainEqual([
-      'approval.failed',
-      'Couldn’t refund €24,00 on account 3310: no payment system is connected to Whombat, so no refund was issued.',
-    ]);
-    expect(texts.map(([type]) => type)).not.toContain('approval.executed');
+    const signed = await eventsOf(approvalId);
+    expect(signed.find((e) => e.type === 'approval.failed')?.text).toContain('no refund was issued');
+    expect(signed.map((e) => e.type)).not.toContain('approval.executed');
   });
 
   it('an old approval of a command this Whombat no longer has (a pack tool call) fails: nothing happened (SST-12)', async () => {
@@ -185,9 +175,7 @@ describe('actions nobody here carries out', () => {
     const done = await load('apr_staging-482');
     expect(done.execution.state).toBe('failed');
     expect(done.executedAt).toBeNull();
-    expect((await eventsOf(done.id)).map((e) => e.text)).toContain(
-      'Couldn’t deploy feat/invoice-pdf to staging: no deploy workflow is set up on this Whombat, so nothing was deployed.',
-    );
+    expect((await eventsOf(done.id)).some((e) => e.text?.includes('nothing was deployed'))).toBe(true);
   });
 });
 
@@ -199,11 +187,7 @@ describe('perform_action runs only what Whombat does', () => {
         action: { type: 'custom', params: { name: 'Run CI', keyId: 'ci.run', data: {} } },
         reason: '',
       }),
-    ).rejects.toMatchObject({
-      code: 'bad_request',
-      message:
-        'Whombat has nothing to run for “Run CI”. If you hold its key, do it yourself; if it needs a person’s yes, ask with request_approval.',
-    });
+    ).rejects.toMatchObject({ code: 'bad_request', message: expect.stringContaining('“Run CI”') });
     await expect(
       t.commit(IDS.dusty, performAction, {
         conversationId: IDS.billing,
@@ -252,9 +236,7 @@ describe('custom', () => {
     // RA-10: the runner's builder, which names a person by first name).
     const ctx = await buildDispatchContext(t.services, woken[0] as NonNullable<(typeof woken)[number]>);
     expect(ctx.grantedApproval).toMatchObject({ id: approvalId, state: 'approved', decidedById: IDS.mara });
-    expect(turnPrompt(ctx)).toContain(
-      `Mara approved: Restart the billing worker (request #${number}). You may do it yourself now`,
-    );
+    expect(turnPrompt(ctx)).toContain(`Mara approved: Restart the billing worker (request #${number})`);
     await t.services.db
       .update(dispatches)
       .set({ state: 'done' })
@@ -401,8 +383,8 @@ describe('push_shared_branch', () => {
     }
     const lapsed = await load(approvalId);
     expect(lapsed.execution.state).toBe('failed');
-    expect((await eventsOf(approvalId)).find((e) => e.type === 'approval.failed')?.text).toBe(
-      'Couldn’t push c0ffee to release/2.2: Dusty didn’t push c0ffee to release/2.2 within a day of the yes, so nothing was pushed. Ask Dusty again.',
-    );
+    const failed = (await eventsOf(approvalId)).find((e) => e.type === 'approval.failed')?.text;
+    expect(failed).toContain('release/2.2');
+    expect(failed).toContain('nothing was pushed');
   });
 });

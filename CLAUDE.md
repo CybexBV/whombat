@@ -43,7 +43,9 @@ Read before changing anything:
   a real Postgres in a throwaway database. UI work is verified visually against the reference (see below).
   Check the facts a prompt or message must carry (names, ids, paths, tool names, a short key phrase), not its
   sentences: no assertions on long literal text, so rewording doesn't mean editing tests. Wait on events or
-  inject short timeouts instead of sleeping, and give a new integration test file a reason to need Postgres
+  inject short timeouts instead of sleeping, and give a new integration test file a reason to need Postgres.
+  Test a behaviour once, at the lowest layer that owns it (core, client, then the app); test a fake or fixture
+  world only for keeping to the contract; start our own TypeScript in a child process bundled, never through tsx
   (`docs/decisions/test-speed.md`).
 - Accessibility: real buttons/links, visible focus rings, labels for avatars and status dots, 44px touch
   targets on mobile.

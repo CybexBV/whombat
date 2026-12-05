@@ -21,9 +21,9 @@ describe('approveToastFor', () => {
   };
 
   it('says the row is On after “Always allow”, and the usual toast otherwise', () => {
-    expect(approveToastFor(deployApproval, 'agent', ctx)).toBe(
-      'Approved. From now on Dusty may deploy without asking.',
-    );
+    const always = approveToastFor(deployApproval, 'agent', ctx);
+    expect(always).toContain('From now on');
+    expect(always).toContain('Dusty');
     expect(approveToastFor(deployApproval, undefined, ctx)).not.toContain('From now on');
   });
 });
@@ -55,7 +55,9 @@ describe('“Don’t ask again on {server}” (Whombat server-asks.md SA-07; AP-
   });
 
   it('says Whombat won’t ask again on that server', () => {
-    expect(approveToastFor(restart, 'agent', ctx)).toBe('Approved. Whombat won’t ask again on The Titan.');
+    const always = approveToastFor(restart, 'agent', ctx);
+    expect(always).toContain('won’t ask again');
+    expect(always).toContain('The Titan');
     expect(approveToastFor(restart, undefined, ctx)).not.toContain('won’t ask again');
   });
 });

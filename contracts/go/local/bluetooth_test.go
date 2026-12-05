@@ -54,22 +54,14 @@ func TestBluetoothVectors(t *testing.T) {
 	}
 }
 
-// A name cleaned with HostText passes the Bluetooth schema (CT-670), and each error code has its HTTP status (CT-682).
-func TestBluetoothNamesAndStatuses(t *testing.T) {
+// A name cleaned with HostText passes the Bluetooth schema.
+func TestBluetoothNamesAndPairingDone(t *testing.T) {
 	name := HostText("  JBL\tFlip 6​ "+strings.Repeat("x", 100), BluetoothNameMax)
 	r := BluetoothDeviceAnswer{V: 1, Device: protocol.BluetoothDevice{
 		Address: "7C:96:D2:AA:BB:CC", Name: name, Kind: protocol.BluetoothKindSpeaker,
 	}}
 	if err := r.Validate(); err != nil {
 		t.Errorf("cleaned name refused: %v", err)
-	}
-	for _, code := range []string{
-		BluetoothErrorBadRequest, BluetoothErrorTooLarge, BluetoothErrorNoBluetooth, BluetoothErrorBusy,
-		BluetoothErrorNotFound, BluetoothErrorNotPaired, BluetoothErrorUnavailable,
-	} {
-		if BluetoothSocketErrorStatus[code] == 0 {
-			t.Errorf("no status for %s", code)
-		}
 	}
 	if !BluetoothPairingDone(protocol.BluetoothPairingPhaseFailed) || BluetoothPairingDone(protocol.BluetoothPairingPhaseConfirm) {
 		t.Error("BluetoothPairingDone")

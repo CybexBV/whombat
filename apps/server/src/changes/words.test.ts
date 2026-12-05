@@ -6,7 +6,7 @@ describe('a change’s words', () => {
     const version = { k: 'version' as const, name: 'Immich', from: '2.3.0', to: '2.4.0' };
     expect(changeWords(version)).toContain('2.4.0');
     expect(changeWords(version, 'nl')).toContain('2.4.0');
-    expect(changeWords(version, 'nl')).not.toBe(changeWords(version));
+    expect(changeWords(version, 'nl')).toContain('naar');
     const route = {
       k: 'route' as const,
       via: 'proxy' as const,

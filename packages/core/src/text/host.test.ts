@@ -44,23 +44,19 @@ describe('hostDiskUsedPct', () => {
 });
 
 describe('hostDiskAlertDue', () => {
-  it('alerts 85 then 95 once each', () => {
+  it('alerts 85 then 95 once each, straight to 95 when it jumps', () => {
     expect(hostDiskAlertDue(84.9, 0)).toEqual({ alert: null, keep: 0 });
     expect(hostDiskAlertDue(86, 0)).toEqual({ alert: 85, keep: 85 });
     expect(hostDiskAlertDue(90, 85)).toEqual({ alert: null, keep: 85 });
     expect(hostDiskAlertDue(96, 85)).toEqual({ alert: 95, keep: 95 });
     expect(hostDiskAlertDue(97, 95)).toEqual({ alert: null, keep: 95 });
-  });
-  it('jumps straight to 95', () => {
     expect(hostDiskAlertDue(99, 0)).toEqual({ alert: 95, keep: 95 });
   });
   it('re-arms 5 points below a level', () => {
     expect(hostDiskAlertDue(84, 85)).toEqual({ alert: null, keep: 85 });
     expect(hostDiskAlertDue(79, 85)).toEqual({ alert: null, keep: 0 });
-    expect(hostDiskAlertDue(86, 0)).toEqual({ alert: 85, keep: 85 });
     expect(hostDiskAlertDue(91, 95)).toEqual({ alert: null, keep: 95 });
     expect(hostDiskAlertDue(88, 95)).toEqual({ alert: null, keep: 85 });
-    expect(hostDiskAlertDue(96, 85)).toEqual({ alert: 95, keep: 95 });
   });
 });
 
@@ -76,10 +72,9 @@ describe('hostDiskAlertText', () => {
     );
     expect(full).toContain('86 % full');
     expect(full).toContain('12.4 GB left');
-    expect(full).toContain('the agent’s containers (22.9 GB)');
+    expect(full).toContain('22.9 GB');
     const almost = nb(hostDiskAlertText({ level: 95, usedPct: 96, freeBytes: 4_100_000_000 }));
-    expect(almost).toContain('almost full: 4.1 GB left');
-    expect(almost).toContain('the agent can’t work');
+    expect(almost).toContain('4.1 GB left');
   });
 });
 
@@ -90,6 +85,5 @@ describe('HOST_STATUS_COPY', () => {
     );
     expect(nb(HOST_STATUS_COPY.tokensToday(3_400_000, 94.2))).toBe('3.4M today · 94 % read from cache');
     expect(HOST_STATUS_COPY.tokensToday(0, null)).toBe('0 today');
-    expect(HOST_STATUS_COPY.processorHint(4)).toBe('How busy the Whombat was, in percent of all 4 cores');
   });
 });

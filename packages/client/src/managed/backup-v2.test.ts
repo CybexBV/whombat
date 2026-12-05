@@ -174,10 +174,6 @@ describe('the top card', () => {
       title: T.notYet,
     });
   });
-
-  it('keeps “Can’t be deleted from here” out of the chips (it is a detail)', () => {
-    expect(hero().chips.map((c) => c.text)).not.toContain(T.details.noDelete);
-  });
 });
 
 describe('which Backups page shows', () => {

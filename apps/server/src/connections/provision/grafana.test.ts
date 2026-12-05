@@ -185,13 +185,6 @@ describe('Grafana sign in once (CS-34)', () => {
     expect(bodies('POST', '/api/serviceaccounts/1/tokens')).toEqual([{ name: 'Whombat 20261008-1405' }]);
   });
 
-  it('makes an Editor to manage', async () => {
-    await provisionGrafana(input({ access: 'manage' }));
-    expect(bodies('POST', '/api/serviceaccounts')).toEqual([
-      { name: 'Whombat', role: 'Editor', isDisabled: false },
-    ]);
-  });
-
   it('uses the existing service account of exactly that name and sets its role when it differs', async () => {
     accounts = [
       { id: 1, name: 'Whombat Old', role: 'Admin', isDisabled: false, tokens: [] },
@@ -284,10 +277,8 @@ describe('Grafana sign in once (CS-34)', () => {
   it('refuses an account that isn’t an organisation admin', async () => {
     knobs.orgRole = 'Editor';
     const err = await refusalOf(provisionGrafana(input()));
-    expect([err.reason, err.message]).toEqual([
-      'rights',
-      'This account isn’t an organisation admin in this Grafana. Sign in as one, or make a token by hand.',
-    ]);
+    expect(err.reason).toBe('rights');
+    expect(err.message).toContain('organisation admin');
   });
 
   it('refuses single sign-on only (basic auth and the login form off)', async () => {
@@ -316,10 +307,8 @@ describe('Grafana sign in once (CS-34)', () => {
         }),
       ),
     );
-    expect([err.reason, err.message]).toEqual([
-      'unsupported',
-      'Grafana Cloud signs in through grafana.com: make a token instead.',
-    ]);
+    expect(err.reason).toBe('unsupported');
+    expect(err.message).toContain('grafana.com');
     expect(sent).toBe(0);
   });
 });

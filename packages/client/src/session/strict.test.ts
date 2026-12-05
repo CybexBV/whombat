@@ -91,17 +91,14 @@ describe('security views are decoded strictly (AP-266)', () => {
     expect(EndpointsListOutput.safeParse(body).success).toBe(false);
     await expect(sessionOps.endpointsList(session)).rejects.toBeInstanceOf(NeedsNewerAppError);
     expect(leftOut.get()).toEqual({ items: 0, needsNewer: true });
+    // Leaving its screen stops counting it; coming back counts it again.
+    leftOut.clearStrict();
+    expect(leftOut.get()).toEqual({ items: 0, needsNewer: false });
+    await expect(sessionOps.endpointsList(session)).rejects.toBeInstanceOf(NeedsNewerAppError);
+    expect(leftOut.get().needsNewer).toBe(true);
     // Once it reads (a newer app, or the device gone), the notice goes.
     platform = 'android';
     expect((await sessionOps.endpointsList(session)).endpoints).toHaveLength(2);
-    expect(leftOut.get()).toEqual({ items: 0, needsNewer: false });
-  });
-
-  it('a security view it couldn’t read stops counting when its screen is left (AP-701)', async () => {
-    const session = await applianceAnswering(() => ({ endpoints: [device('end_two', 'visionos')] }));
-    await expect(sessionOps.endpointsList(session)).rejects.toBeInstanceOf(NeedsNewerAppError);
-    expect(leftOut.get().needsNewer).toBe(true);
-    leftOut.clearStrict();
     expect(leftOut.get()).toEqual({ items: 0, needsNewer: false });
   });
 

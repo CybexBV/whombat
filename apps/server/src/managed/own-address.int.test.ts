@@ -92,6 +92,18 @@ const ct = (certs: { spkiSha256: string; dnsNames: string[] }[], ordered = [] as
 });
 m.manager.ownAddressWatch = ct([{ spkiSha256: META.spkiSha256, dnsNames: [HOST] }]);
 
+/** The ways in besides the own address that the console may name. */
+const LAN_WAY = {
+  way: 'lan' as const,
+  socket: 'ws://10.100.0.5:4480/v1/direct',
+  web: 'http://10.100.0.5:4480/',
+};
+const TAILNET_WAY = {
+  way: 'tailscale' as const,
+  socket: 'wss://home.tail1234.ts.net:4480/v1/direct',
+  web: 'https://home.tail1234.ts.net:4480/',
+};
+
 type Answer = { t: string; code?: string; output?: Record<string, unknown>; details?: { code?: string } };
 const out = <T = Record<string, unknown>>(r: unknown) => (r as { output: T }).output;
 const codeOf = (r: unknown) => (r as Answer).details?.code;
@@ -171,17 +183,7 @@ describe('claiming a box inside A3', () => {
     expect((await lan.request('enroll.claim.local.start', {})) as Answer).toMatchObject({ t: 'result' });
   });
 
-  it('points at its Tailscale name while it waits for its address, not at the local network', async () => {
-    const lan = {
-      way: 'lan' as const,
-      socket: 'ws://10.100.0.5:4480/v1/direct',
-      web: 'http://10.100.0.5:4480/',
-    };
-    const tailnet = {
-      way: 'tailscale' as const,
-      socket: 'wss://home.tail1234.ts.net:4480/v1/direct',
-      web: 'https://home.tail1234.ts.net:4480/',
-    };
+  it('points at its Tailscale name while it waits for its address, then names it as a second way in under its claim link', async () => {
     const ways = m.runtime.trust.ways;
     const was = m.manager.ownAddress;
     try {
@@ -189,47 +191,35 @@ describe('claiming a box inside A3', () => {
       m.manager.ownAddress = null;
       await own().poll();
       expect(own().claimUrl()).toBeNull();
-      m.runtime.trust.ways = () => [lan, tailnet];
-      expect(m.runtime.trust.ceremony.consoleState()?.url).toBe(tailnet.web);
+      m.runtime.trust.ways = () => [LAN_WAY, TAILNET_WAY];
+      expect(m.runtime.trust.ceremony.consoleState()?.url).toBe(TAILNET_WAY.web);
       // Without a secure way the local network's address is what there is.
-      m.runtime.trust.ways = () => [lan];
-      expect(m.runtime.trust.ceremony.consoleState()?.url).toBe(lan.web);
+      m.runtime.trust.ways = () => [LAN_WAY];
+      expect(m.runtime.trust.ceremony.consoleState()?.url).toBe(LAN_WAY.web);
     } finally {
       m.runtime.trust.ways = ways;
       m.manager.ownAddress = was;
       await own().poll();
     }
     expect(m.runtime.trust.ceremony.consoleState()?.url).toBe(`${ORIGIN}/c/${own().claimLink.current}`);
-  });
 
-  it('names a second way in under its claim link: the Tailscale page, else the local network’s address', async () => {
-    const lan = {
-      way: 'lan' as const,
-      socket: 'ws://10.100.0.5:4480/v1/direct',
-      web: 'http://10.100.0.5:4480/',
-    };
-    const tailnet = {
-      way: 'tailscale' as const,
-      socket: 'wss://home.tail1234.ts.net:4480/v1/direct',
-      web: 'https://home.tail1234.ts.net:4480/',
-    };
+    // Under its claim link it names a second way in: the Tailscale page, else the local network's address.
     const shown = () => m.runtime.trust.ceremony.consoleState();
-    const ways = m.runtime.trust.ways;
     try {
-      m.runtime.trust.ways = () => [lan, tailnet];
+      m.runtime.trust.ways = () => [LAN_WAY, TAILNET_WAY];
       expect(shown()).toMatchObject({
         state: 'claimable',
         url: `${ORIGIN}/c/${own().claimLink.current}`,
-        fallbackUrl: tailnet.web,
+        fallbackUrl: TAILNET_WAY.web,
       });
-      m.runtime.trust.ways = () => [lan];
-      expect(shown()?.fallbackUrl).toBe(lan.web);
+      m.runtime.trust.ways = () => [LAN_WAY];
+      expect(shown()?.fallbackUrl).toBe(LAN_WAY.web);
       // No other way, or no claim link on the screen (the owner switched the address off): nothing to add.
       m.runtime.trust.ways = () => [];
       expect(shown()?.fallbackUrl).toBeUndefined();
-      m.runtime.trust.ways = () => [lan];
+      m.runtime.trust.ways = () => [LAN_WAY];
       await own().setReach(false);
-      expect(shown()).toMatchObject({ url: lan.web });
+      expect(shown()).toMatchObject({ url: LAN_WAY.web });
       expect(shown()?.fallbackUrl).toBeUndefined();
     } finally {
       m.runtime.trust.ways = ways;
@@ -574,29 +564,19 @@ describe('the owner’s switch and the certificate watch', () => {
   });
 
   it('names the address only while browsers are let in there: Tailscale, then the local network, while it is off', async () => {
-    const lan = {
-      way: 'lan' as const,
-      socket: 'ws://10.100.0.5:4480/v1/direct',
-      web: 'http://10.100.0.5:4480/',
-    };
-    const tailnet = {
-      way: 'tailscale' as const,
-      socket: 'wss://home.tail1234.ts.net:4480/v1/direct',
-      web: 'https://home.tail1234.ts.net:4480/',
-    };
     const trust = m.runtime.trust;
     const ways = trust.ways;
     const shown = () => trust.ceremony.consoleState()?.url;
     try {
-      trust.ways = () => [lan, tailnet];
+      trust.ways = () => [LAN_WAY, TAILNET_WAY];
       expect(shown()).toBe(`${ORIGIN}/`);
       await owner.request('ownAddress.reach.set', { on: false });
       // The certificate is still valid, but nothing answers at the address: the screen and the links name what does.
       expect(own().ready()).toBe(true);
-      expect(shown()).toBe(tailnet.web);
+      expect(shown()).toBe(TAILNET_WAY.web);
       expect(trust.localLink('device', 'secret-of-a-device-link')).not.toContain(HOST);
-      trust.ways = () => [lan];
-      expect(shown()).toBe(lan.web);
+      trust.ways = () => [LAN_WAY];
+      expect(shown()).toBe(LAN_WAY.web);
       await owner.request('ownAddress.reach.set', { on: true });
       expect(shown()).toBe(`${ORIGIN}/`);
     } finally {

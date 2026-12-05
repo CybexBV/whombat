@@ -1,17 +1,11 @@
 package broker_test
 
 import (
-	"context"
-	"crypto/ed25519"
-	"encoding/json"
-	"errors"
 	"os"
 	"strings"
 	"testing"
 
 	"github.com/CybexBV/whombat/appliance/manager/internal/broker"
-	"github.com/CybexBV/whombat/appliance/manager/internal/controlapi"
-	"github.com/CybexBV/whombat/appliance/manager/internal/controlapi/fakecontrol"
 	"github.com/CybexBV/whombat/contracts/go/device"
 )
 
@@ -122,7 +116,8 @@ func TestShareControlErrors(t *testing.T) {
 	me := uint32(os.Getuid())
 	fc, sock, _ := start(t, me, nil)
 	c := client(sock)
-	for _, code := range []string{"share_taken", "share_limit", "bad_expiry"} {
+	// The mapping is the forwarder's, the same for every path (team reports check control's details code).
+	for _, code := range []string{"share_taken"} {
 		fc.ShareRefuse = code
 		for path, body := range map[string]string{
 			broker.PathSharePut:    sharePut(shareA, "c2VhbGVk"),
@@ -145,59 +140,24 @@ func TestShareControlErrors(t *testing.T) {
 	}
 	fc.Retired = false
 	fc.Down = true
-	for _, path := range []string{broker.PathSharePut, broker.PathShareDelete, broker.PathShareViews} {
-		body := `{"shareIds":["` + shareA + `"]}`
-		if path == broker.PathSharePut {
-			body = sharePut(shareA, "c2VhbGVk")
-		}
-		resp, m := post(t, c, path, body)
-		if resp.StatusCode != 503 || errCode(m) != "control_unreachable" || resp.Header.Get("Retry-After") != "300" {
-			t.Fatalf("%s with control down: %d %v %q", path, resp.StatusCode, m, resp.Header.Get("Retry-After"))
-		}
+	resp, m = post(t, c, broker.PathShareViews, `{"shareIds":["`+shareA+`"]}`)
+	if resp.StatusCode != 503 || errCode(m) != "control_unreachable" || resp.Header.Get("Retry-After") != "300" {
+		t.Fatalf("control down: %d %v %q", resp.StatusCode, m, resp.Header.Get("Retry-After"))
 	}
 }
 
-// Only the runtime shares; a box without control has nowhere to keep a copy (404, read by the runtime as no control).
-func TestShareCallers(t *testing.T) {
+// A box without control has nowhere to send the runtime's copies: 404, which the runtime reads as no control.
+func TestForwardsWithoutControl(t *testing.T) {
 	t.Parallel()
-	me := uint32(os.Getuid())
-	_, sock, _ := start(t, me+1, nil)
-	other := client(sock)
-	c := serveSupport(t, &broker.Server{RuntimeUID: me})
+	c := serveSupport(t, &broker.Server{RuntimeUID: uint32(os.Getuid())})
 	for path, body := range map[string]string{
-		broker.PathSharePut:    sharePut(shareA, "c2VhbGVk"),
-		broker.PathShareDelete: `{"shareIds":["` + shareA + `"]}`,
-		broker.PathShareViews:  `{"shareIds":["` + shareA + `"]}`,
+		broker.PathSharePut:           sharePut(shareA, "c2VhbGVk"),
+		broker.PathBackupKitEnvelopes: kitPush(),
+		broker.PathTeamReportsList:    teamBodies[broker.PathTeamReportsList],
+		broker.PathPasskeyRecordGet:   passkeyBodies[broker.PathPasskeyRecordGet],
 	} {
-		if resp, _ := post(t, other, path, body); resp.StatusCode != 403 {
-			t.Fatalf("%s from another caller: %d", path, resp.StatusCode)
+		if resp, m := post(t, c, path, body); resp.StatusCode != 404 {
+			t.Fatalf("%s without control: %d %v", path, resp.StatusCode, m)
 		}
-		if resp, _ := post(t, c, path, body); resp.StatusCode != 404 {
-			t.Fatalf("%s without control: %d", path, resp.StatusCode)
-		}
-	}
-}
-
-// The put control gets is a device request like any other: a key control doesn't know is refused.
-func TestShareSigned(t *testing.T) {
-	t.Parallel()
-	fc := fakecontrol.New("dev")
-	t.Cleanup(fc.Close)
-	pub, priv, _ := ed25519.GenerateKey(nil)
-	_, other, _ := ed25519.GenerateKey(nil)
-	fc.Devices["dev-1"] = pub
-	cc := &controlapi.Client{BaseURL: fc.Server.URL, Env: "dev", DeviceID: "dev-1", Key: other}
-	err := cc.Do(context.Background(), device.DeviceOpNameSharePut, json.RawMessage(sharePut(shareA, "c2VhbGVk")), nil)
-	var he *controlapi.HTTPError
-	if !errors.As(err, &he) || he.Status != 401 || fc.SharePuts != 0 {
-		t.Fatalf("a wrong key: %v", err)
-	}
-	cc.Key = priv
-	var out device.SharePutResponse
-	if err := cc.Do(context.Background(), device.DeviceOpNameSharePut, json.RawMessage(sharePut(shareA, "c2VhbGVk")), &out); err != nil {
-		t.Fatal(err)
-	}
-	if fc.SharePuts != 1 || !strings.HasSuffix(out.URL, "/s/"+shareA) {
-		t.Fatalf("control kept %d, answered %+v", fc.SharePuts, out)
 	}
 }

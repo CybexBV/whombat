@@ -1,7 +1,7 @@
 /**
  * Whombat Finance release B web tests (legal form, VAT filing, roles, own transfers):
  * - To do setup strip (Step 1 form + VAT filing with no preselect, 0700 balance, KOR warning, held-draft count & link;
- *   Step 2 roles with exact-match prefill, add-template / add-new / skip, sequential version chaining, gated box).
+ *   Step 2 roles with exact-match prefill, add-template / add-new / skip, sequential version chaining).
  * - KOR/exempt purchase edited to full gross with VAT = none and booked from the web alone.
  * - BusinessForm (required form/VAT on create, legalForm sync, hiding cadence on KOR/exempt, cash-scheme tick,
  *   "It changed on" vs "It was always so" effectiveFrom on leaving KOR/exempt).
@@ -369,36 +369,6 @@ describe('To do business setup strip', () => {
       expectedVersion: 12,
       changes: { skippedRoles: ['vpb_payable'] },
     });
-  });
-
-  it('shows waiting message on a gated box when rolesReady is false', async () => {
-    const gatedStrip: FinanceTodoStrip = {
-      administrationId: HOLD,
-      name: 'Holding',
-      needsForm: false,
-      vatHeldCount: 0,
-      missingRoles: ['transit', 'vat_settlement', 'vpb_payable'],
-      rolesReady: false,
-      bankMappedCodes: ['1100'],
-      vatBlockedCodes: [],
-      balance0700: null,
-    };
-    open('/finance/todo', {
-      answer: async (call, res) => {
-        if (call.method === 'GET' && call.path.endsWith('/todo')) {
-          const data = (await res.clone().json()) as Record<string, unknown>;
-          return jsonAnswer({ ...data, strips: [gatedStrip] });
-        }
-        return res;
-      },
-    });
-    const gated = await waitFor(() => {
-      const el = document.querySelector('[data-strip-gated]') as HTMLElement | null;
-      if (!el) throw new Error('gated note not rendered');
-      return el;
-    });
-    expect(gated.textContent).toContain('next update');
-    expect(document.querySelector('[data-strip-role="transit"] select')).toBeNull();
   });
 });
 

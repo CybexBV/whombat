@@ -3,13 +3,13 @@
  * members' rows with their answers and buttons from the shared view, the plan folded, a builder's row of an older
  * Whombat, and the final card's scores and pictures — whose attachments the message's own row leaves out.
  */
-import { ApiError, COUNCIL_WORDS, PROBLEM_WORDS } from '@whombat/client';
+import { COUNCIL_WORDS } from '@whombat/client';
 import type { Attachment, CouncilCard, Message } from '@whombat/core';
 import { DM_DUSTY_MESSAGES } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
 import { COUNCIL_ROOTS, COUNCIL_SHOT_ATTACHMENT, councilThreads } from '../fixtures/council';
 import { worldContext } from '../test/world';
-import { councilActionProblem, councilItem, councilNextTick } from './council';
+import { councilItem, councilNextTick } from './council';
 import { cardSummary, chatItems } from './messages';
 
 const base = DM_DUSTY_MESSAGES[1] as Message;
@@ -159,25 +159,5 @@ describe('the final council card (CNL-42)', () => {
     if (message.card?.kind !== 'council') throw new Error('no card');
     const [picture] = councilItem(message.card, [], made).pictures;
     expect(picture?.attachment).toBeNull();
-  });
-});
-
-describe('when Stop didn’t go through', () => {
-  it('says a Whombat from before the council needs an update', () => {
-    const older = new ApiError(
-      404,
-      'unknown',
-      'No operation councils.stop',
-      {
-        error: { code: 'unknown_op', message: 'No operation councils.stop' },
-      },
-      'councils.stop',
-    );
-    expect(councilActionProblem(older)).toBe(PROBLEM_WORDS.whombatUpdate);
-  });
-
-  it('keeps the server’s own words for a refusal', () => {
-    const ended = new ApiError(409, 'conflict', 'This council has ended.', null, 'councils.stop');
-    expect(councilActionProblem(ended)).toBe('This council has ended.');
   });
 });

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { AGENT_LOOKS, DEFAULT_AGENT_LOOK } from '@whombat/core/domain';
 import { describe, expect, it } from 'vitest';
@@ -17,7 +17,6 @@ const LOOKS_DIR = join(import.meta.dirname, '../art/looks');
 const SUMS = join(import.meta.dirname, '../art/looks/SHA256SUMS');
 
 function filesUnder(dir: string): string[] {
-  if (!existsSync(dir)) return [];
   return readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
     return statSync(path).isDirectory() ? filesUnder(path) : [path];
@@ -73,7 +72,7 @@ describe('looks', () => {
 
   it('have every exported file byte for byte as export-art.sh wrote it', () => {
     const files = filesUnder(LOOKS_DIR).filter((f) => f.endsWith('.webp'));
-    if (files.length === 0) return;
+    expect(files.length).toBeGreaterThan(0);
     const sums = new Map(
       readFileSync(SUMS, 'utf8')
         .trim()

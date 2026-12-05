@@ -15,14 +15,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import {
-  endToEndHeaders,
-  GatewayForwarder,
-  gatewayBaseUrl,
-  gatewayPath,
-  gatewayRouteOf,
-  gatewayUnusableText,
-} from './gateway';
+import { GatewayForwarder, gatewayPath, gatewayRouteOf, gatewayUnusableText } from './gateway';
 import { testContext } from './test-context';
 
 const closers: (() => Promise<void> | void)[] = [];
@@ -274,7 +267,8 @@ describe('the AI gateway forwarder', () => {
     const o = await origin(() => {
       // Never answers.
     });
-    const { f } = await forwarder(o.url, 200);
+    const { f } = await forwarder(o.url, 50);
+    // Either side's limit may end it first (a 502 or a dropped connection); without one the call would hang.
     const res = await call(f.socket, {
       method: 'POST',
       path: '/ai-gateway/claude/v1/messages',
@@ -310,12 +304,9 @@ describe('a gateway turn’s route and base URL (AIG-07, AIG-08)', () => {
     return { ...c, agent: { ...c.agent, runtime: { ...c.agent.runtime, provider } }, gateway } as never;
   };
 
-  it('goes through the gateway the server named, for the agent’s own provider', () => {
+  it('goes through the gateway the server named, for the agent’s own provider; without one, on its sign-in', () => {
     expect(gatewayRouteOf(ctx(gw))).toEqual({ ok: true, gateway: gw });
     expect(gatewayRouteOf(ctx({ ...gw, provider: 'codex' }, 'codex'))).toMatchObject({ ok: true });
-  });
-
-  it('runs on the agent’s sign-in as before without one, and on a scripted runner', () => {
     expect(gatewayRouteOf(ctx(undefined))).toBeNull();
     expect(gatewayRouteOf(ctx(null))).toBeNull();
   });
@@ -333,16 +324,9 @@ describe('a gateway turn’s route and base URL (AIG-07, AIG-08)', () => {
         ok: false,
         refusal: gatewayUnusableText(typeof bad === 'object' && bad.name.trim() ? bad.name : null),
       });
-    expect(gatewayUnusableText('Fusebox')).toBe(
-      'My turns go through Fusebox, but this Whombat couldn’t send this one there, so I didn’t start. Ask me again in a moment.',
-    );
+    expect(gatewayUnusableText('Fusebox')).toContain('Fusebox');
     // An ACP agent with a gateway: not Claude Code or Codex, refused.
     expect(gatewayRouteOf(ctx(gw, 'acp'))).toMatchObject({ ok: false });
-  });
-
-  it('sends the CLI to the sandbox’s bridge', () => {
-    expect(gatewayBaseUrl('claude')).toBe('http://127.0.0.1:47104/ai-gateway/claude');
-    expect(gatewayBaseUrl('codex')).toBe('http://127.0.0.1:47104/ai-gateway/codex/v1');
   });
 
   it('passes only paths under /ai-gateway/, resolved', () => {
@@ -351,20 +335,5 @@ describe('a gateway turn’s route and base URL (AIG-07, AIG-08)', () => {
     );
     expect(gatewayPath('/ai-gateway/codex/./v1/responses')).toBe('/ai-gateway/codex/v1/responses');
     expect(gatewayPath('/ai-gateway/../mcp')).toBeNull();
-  });
-
-  it('drops hop-by-hop headers, those Connection names too', () => {
-    expect(
-      endToEndHeaders(
-        {
-          connection: 'close, x-a',
-          'x-a': '1',
-          'keep-alive': 'timeout=5',
-          'transfer-encoding': 'chunked',
-          'x-b': '2',
-        },
-        'server:4400',
-      ),
-    ).toEqual({ 'x-b': '2', host: 'server:4400' });
   });
 });

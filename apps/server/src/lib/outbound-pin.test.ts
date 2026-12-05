@@ -66,15 +66,12 @@ async function refusal(promise: Promise<unknown>): Promise<OutboundError> {
 }
 
 describe('pinned certificates (CX-60)', () => {
-  it('accepts the pinned self-signed certificate', async () => {
+  it('accepts the pinned self-signed certificate, its fingerprint in either case, with or without colons', async () => {
     const res = await outboundRequest(url(), init, policy(PIN_A));
     expect(res.status).toBe(200);
     expect(JSON.parse(res.body.toString())).toMatchObject({ data: { version: '8.2' } });
-  });
-
-  it('takes the fingerprint in either case, with or without colons', async () => {
-    const res = await outboundRequest(url(), init, policy(PIN_A.replace(/:/g, '').toLowerCase()));
-    expect(res.status).toBe(200);
+    const bare = await outboundRequest(url(), init, policy(PIN_A.replace(/:/g, '').toLowerCase()));
+    expect(bare.status).toBe(200);
     expect(normalisedPin(PIN_A.toLowerCase())).toBe(PIN_A.replace(/:/g, ''));
   });
 
@@ -110,14 +107,11 @@ describe('pinned certificates (CX-60)', () => {
 });
 
 describe('the presented certificate (CX-D33)', () => {
-  it('reads the fingerprint a home-network server presents, without sending a request', async () => {
+  it('reads the fingerprint a home-network server presents, without sending a request or minding a pin', async () => {
     const before = seen;
     expect(await presentedCertSha256(url(), policy(undefined))).toBe(PIN_A);
-    expect(seen).toBe(before);
-  });
-
-  it('ignores a pin in the policy: it reads what is there', async () => {
     expect(await presentedCertSha256(url(), policy(PIN_B))).toBe(PIN_A);
+    expect(seen).toBe(before);
   });
 
   it('holds only for home-network addresses over https', async () => {

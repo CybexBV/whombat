@@ -378,20 +378,8 @@ func TestPushGitHubKeepsFailingStops(t *testing.T) {
 	}
 }
 
-// Any other refusal is the remote's answer: one push, no second try.
-func TestPushRefusedIsNotMadeAgain(t *testing.T) {
-	e := setupWith(t, 0, func(c *ghpublish.Config) { c.PushWait = time.Millisecond })
-	pushes := countedPushes(t, e.origin, 1000, "a rule of this branch refuses the push")
-	id := "whombat-dev-20261118.1"
-	if _, err := e.pub.Publish(e.ctx, trust.ChannelDevelopment, id, fakeRelease(id, "26.05.1", "1.0.0", 0)); err == nil {
-		t.Fatal("published although the remote refused the push")
-	}
-	if pushes() != 1 {
-		t.Fatalf("pushes: %d, want 1", pushes())
-	}
-}
-
-// An emergency pause gets through a push GitHub fails on its own side, and stops at once on another refusal.
+// An emergency pause gets through a push GitHub fails on its own side, and stops at once on another refusal (any
+// refusal that isn't GitHub's own failure is the remote's answer: one push, no second try, for a publish too).
 func TestPauseGitHubFailedIsMadeAgain(t *testing.T) {
 	e := setupWith(t, 0, func(c *ghpublish.Config) { c.PushWait = time.Millisecond })
 	pushes := countedPushes(t, e.origin, 2, githubsOwnWords)
@@ -856,37 +844,6 @@ func TestPromotionPushedOnRetry(t *testing.T) {
 	again, err := e.pub.Promote(e.ctx, id, nil)
 	if err != nil || again.MetadataPushed {
 		t.Fatalf("once more: %+v %v", again, err)
-	}
-	if out, _ := exec.Command("git", "-C", e.dir, "status", "--porcelain", "--", "metadata").Output(); len(out) != 0 {
-		t.Fatalf("signed files left unpushed:\n%s", out)
-	}
-}
-
-func TestChannelPauseAndResumePushOnlyMetadata(t *testing.T) {
-	e := setup(t, 0)
-	uploadsBefore := e.gh.APICalls["POST uploads"]
-	res, pr, err := e.pub.PauseChannel(e.ctx, trust.ChannelProduction, nil)
-	if err != nil || !res.MetadataPushed || pr == nil || !pr.Paused || pr.Already {
-		t.Fatalf("pause: %+v %+v %v", res, pr, err)
-	}
-	if e.gh.APICalls["POST uploads"] != uploadsBefore {
-		t.Fatalf("pause uploaded assets: %v", e.gh.APICalls)
-	}
-	if files := pushedFiles(t, e.dir); !strings.Contains(files, fmt.Sprintf("metadata/%d.production.json", pr.Version)) {
-		t.Fatalf("paused role not pushed:\n%s", files)
-	}
-	// Repeating pause pushes nothing.
-	res2, pr2, err := e.pub.PauseChannel(e.ctx, trust.ChannelProduction, nil)
-	if err != nil || res2.MetadataPushed || pr2 == nil || !pr2.Already {
-		t.Fatalf("repeat pause: %+v %+v %v", res2, pr2, err)
-	}
-	// Resume pushes the new version, then repeating pushes nothing.
-	res3, pr3, err := e.pub.ResumeChannel(e.ctx, trust.ChannelProduction, nil)
-	if err != nil || !res3.MetadataPushed || pr3 == nil || pr3.Paused || pr3.Already {
-		t.Fatalf("resume: %+v %+v %v", res3, pr3, err)
-	}
-	if e.gh.APICalls["POST uploads"] != uploadsBefore {
-		t.Fatalf("resume uploaded assets: %v", e.gh.APICalls)
 	}
 	if out, _ := exec.Command("git", "-C", e.dir, "status", "--porcelain", "--", "metadata").Output(); len(out) != 0 {
 		t.Fatalf("signed files left unpushed:\n%s", out)

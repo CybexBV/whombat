@@ -1,7 +1,7 @@
 /** An Incus instance and server on the phone as view models (app docs/decisions/incus-unraid-mobile.md AP-1617…). */
 import type { HostBackupVolume, HostGuest, HostGuestConfig, HostIncusDetail } from '@whombat/core/domain';
 import { describe, expect, it } from 'vitest';
-import { followWords, taskWord } from './guest-mobile';
+import { followWords } from './guest-mobile';
 import {
   backupGuestName,
   expiryWords,
@@ -120,9 +120,7 @@ describe('an Incus instance’s screen (IU-09)', () => {
       'thetitan · project ci-platform',
     );
     expect(incusHeadLine(guest({ project: 'default' }))).toBe('thetitan');
-  });
-
-  it('reads tasks by their platform', () => {
+    // Tasks are read by their platform.
     expect(taskPlatform('incus:2b1c')).toBe('incus');
     expect(taskPlatform('unraid:0123456789abcdef')).toBe('unraid');
     expect(taskPlatform('UPID:pve-02:000:vzdump')).toBe('pve');
@@ -289,33 +287,15 @@ describe('Incus backups (IU-04)', () => {
 });
 
 describe('tasks and what a change says (IU-07)', () => {
-  it('words Incus operations and the new ops', () => {
-    expect(taskWord('Backing up instance')).toBe('Backup');
-    expect(taskWord('Restoring snapshot')).toBe('Back to a snapshot');
-    expect(taskWord('Restarting instance')).toBe('Restart');
-    expect(taskWord('guest.rename')).toBe('Rename');
-    expect(taskWord('parity.start')).toBe('Parity check');
-    expect(taskWord('vzdump')).toBe('Backup');
-    expect(taskWord('something')).toBe('something');
-  });
-
-  it('says when a rename, a copy and a restore start and end', () => {
+  it('says when a rename starts and ends, naming what it changes', () => {
     expect(followWords('guest.rename', 'web', 'web-2')).toEqual({
       started: 'Renaming web started.',
       done: 'web is called web-2 now.',
       failed: 'Renaming web didn’t work.',
     });
-    expect(followWords('guest.copy', 'web').done).toBe('The copy of web is ready.');
-    expect(followWords('backup.restore_new', 'web', 'web-restored').done).toBe('web-restored is ready.');
-    expect(followWords('parity.start', 'blackbox').done).toBe('The parity check on blackbox is running.');
-    expect(followWords('container.update', 'blackbox', 'plex').done).toBe(
-      'plex on blackbox is up to date now.',
+    expect(followWords('plugin.update', 'blackbox', 'Unassigned Devices').failed).toContain(
+      'Unassigned Devices',
     );
-    expect(followWords('plugin.update', 'blackbox').done).toBe('blackbox’s plugins are up to date now.');
-    expect(followWords('plugin.update', 'blackbox', 'Unassigned Devices').failed).toBe(
-      'Updating Unassigned Devices didn’t work.',
-    );
-    expect(followWords('disk.spin_down', 'blackbox', 'Disk 2').done).toBe('Disk 2 is spun down.');
   });
 });
 

@@ -587,6 +587,17 @@ describe('Email (IMAP) behind the mail tools', () => {
       openOpts.push(opts);
       return baseImap(a, opts);
     };
+    // Wait for IDLE to listen on INBOX before mail arrives, rather than for a fixed time.
+    let attached!: () => void;
+    const idling = new Promise<void>((resolve) => {
+      attached = resolve;
+    });
+    const listen = server.onFolderExists.bind(server);
+    server.onFolderExists = (path, fn) => {
+      const off = listen(path, fn);
+      attached();
+      return off;
+    };
     const ac = new AbortController();
     let woke!: () => void;
     const woken = new Promise<void>((resolve) => {
@@ -600,8 +611,7 @@ describe('Email (IMAP) behind the mail tools', () => {
       },
       ac.signal,
     );
-    // Let IDLE attach to INBOX before adding a message.
-    await new Promise((r) => setTimeout(r, 15));
+    await idling;
     server.add(
       'INBOX',
       mail({

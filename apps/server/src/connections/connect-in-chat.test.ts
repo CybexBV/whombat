@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { parseGuideReturn } from '../guides/service';
 import { connectAddress, connectCard, hostOfAddress } from './ask';
 import { readSshBanner, serversAt, withoutDoubleServers } from './found-servers';
-import { foundAddress, foundName, foundTagline, orderFound } from './found-view';
+import { foundAddress, foundName, orderFound } from './found-view';
 
 const entry = (id: string) => {
   const e = catalogEntry(id);
@@ -46,24 +46,13 @@ describe('connection_add’s pre-fill (connect-in-chat.md)', () => {
     });
     expect(GuideCard.parse(card)).toEqual(card);
     expect(card.state).toBe('done');
-    expect(card.title).toBe('Connect Home Assistant at 192.168.1.10');
+    expect(card.title).toContain('Home Assistant');
+    expect(card.title).toContain('192.168.1.10');
     expect(card.body).toContain('found it on your network');
     expect(card.body).toContain('Manage');
     const actions = card.blocks.flatMap((b) => (b.type === 'actions' ? b.actions : []));
     expect(actions).toHaveLength(1);
     expect(actions[0]?.href).toContain('connection=homeassistant');
-  });
-
-  it('adds a Proxmox VE as a server first', () => {
-    const card = connectCard(entry('proxmox'), {
-      url: 'https://10.0.0.5:8006',
-      found: true,
-      access: 'read',
-      agent: 'Dusty',
-    });
-    const actions = card.blocks.flatMap((b) => (b.type === 'actions' ? b.actions : []));
-    expect(actions.map((a) => a.label)).toEqual(['Add as a server', 'Connect it instead']);
-    expect(actions[0]?.href).toContain('address=10.0.0.5');
   });
 
   it('makes an open OAuth card with returnTo and Not now when OAuth is available', () => {
@@ -144,7 +133,6 @@ describe('servers found on the network (connect-in-chat.md)', () => {
   it('names and places a found server', () => {
     const server = { catalogId: 'server', host: '10.0.0.6', port: 22, version: 'Debian' };
     expect(foundName(server)).toBe('Debian server');
-    expect(foundTagline(server)).toBe('A computer Whombat can look after');
     expect(foundAddress(server, [server])).toBe('10.0.0.6');
     expect(
       orderFound([{ catalogId: 'plex', host: '10.0.0.1', port: 32400 }, server]).map((f) => f.catalogId),

@@ -1893,29 +1893,24 @@ describe('applyRealtimeEvent', () => {
     ).toEqual([]);
   });
 
-  describe.each(cases)('$type: $name', (c) => {
-    it('applies events in order', () => {
-      c.check(run_(c, c.events));
-    });
+  // One test per case: in order, duplicated and reversed must all end in the same cache.
+  it.each(cases)('$type: $name', (c) => {
+    const inOrder = run_(c, c.events);
+    c.check(inOrder);
+    const once = dump(inOrder);
 
-    it('is idempotent under duplicates', () => {
-      const once = dump(run_(c, c.events));
-      const twice = run_(c, [...c.events, ...c.events]);
-      c.check(twice);
-      expect(dump(twice)).toEqual(once);
-      const stutter = run_(
-        c,
-        c.events.flatMap((s) => [s, s]),
-      );
-      expect(dump(stutter)).toEqual(once);
-    });
+    const twice = run_(c, [...c.events, ...c.events]);
+    c.check(twice);
+    expect(dump(twice)).toEqual(once);
+    const stutter = run_(
+      c,
+      c.events.flatMap((s) => [s, s]),
+    );
+    expect(dump(stutter)).toEqual(once);
 
-    it('converges under out-of-order delivery', () => {
-      const inOrder = dump(run_(c, c.events));
-      const reversed = run_(c, [...c.events].reverse());
-      c.check(reversed);
-      expect(dump(reversed)).toEqual(inOrder);
-    });
+    const reversed = run_(c, [...c.events].reverse());
+    c.check(reversed);
+    expect(dump(reversed)).toEqual(once);
   });
 
   it('vault.updated without an entry refetches the whole Vault, the home network list and the kept websites', () => {

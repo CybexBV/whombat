@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  FinanceYearEnd,
-  YEAR_END_OPEN_MAX,
-  YearEndAnswers,
-  YearEndAnswersInput,
-} from '../domain/finance-year-end.js';
+import { YEAR_END_OPEN_MAX, YearEndAnswers, YearEndAnswersInput } from '../domain/finance-year-end.js';
 import { CURRENT_ACCOUNT_INTEREST_NOTE_CENTS, currentAccountLimitForYear } from './answers.js';
 import {
   cleanYearEndAnswers,
@@ -186,12 +181,9 @@ describe('when a checklist shows', () => {
     expect(w.december31).toBe('2025-12-31');
   });
 
-  it('lists this year from its last quarter, and every earlier year until it is handed over', () => {
+  it('lists this year from its last quarter, and every earlier year until it is handed over, after the year rolls over too', () => {
     expect(yearEndYearsOpen('2025-10-01', calendar)).toEqual([2025, 2024]);
     expect(yearEndYearsOpen('2026-10-01', calendar, new Set([2024]))).toEqual([2026, 2025]);
-  });
-
-  it('keeps a year not handed over after the year rolls over, until it is', () => {
     // 2025 was open in its last quarter and still is in January 2027, and after this year's last quarter starts.
     expect(yearEndYearsOpen('2026-12-31', calendar, new Set([2024]))).toEqual([2026, 2025]);
     expect(yearEndYearsOpen('2027-01-01', calendar, new Set([2024]))).toEqual([2026, 2025]);
@@ -424,30 +416,6 @@ describe('year-end shapes', () => {
     expect(YearEndAnswersInput.safeParse({ hours: -1 }).success).toBe(false);
     expect(YearEndAnswersInput.safeParse({ car: 'boat' }).success).toBe(false);
     expect(YearEndAnswersInput.safeParse({ hours: null, note: null }).success).toBe(true);
-  });
-
-  it('reads a checklist with nothing stored yet', () => {
-    const empty = {
-      administrationId: 'fad_example',
-      fiscalYear: 2026,
-      from: '2026-01-01',
-      to: '2026-12-31',
-      opensOn: '2026-10-01',
-      formKind: null,
-      topics: yearEndTopicsFor(null),
-      answers: {},
-      answered: 0,
-      total: 3,
-      handedOverAt: null,
-      handedOverOn: null,
-      version: 0,
-      updatedAt: null,
-      currency: 'EUR',
-      december31Ended: false,
-      currentAccount: null,
-      notes: [],
-    };
-    expect(FinanceYearEnd.safeParse(empty).success).toBe(true);
   });
 });
 

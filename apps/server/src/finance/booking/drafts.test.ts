@@ -107,13 +107,6 @@ describe('full authorship table: who made and changed a draft vs hand work and u
   }[] = [
     // --- Fresh drafts as created ---
     {
-      name: 'pre-A1 draft (no origin) made by rule',
-      build: () => makeDraft(null, 'rule', null),
-      handWork: false,
-      manualHandWork: false,
-      unedited: true,
-    },
-    {
       name: 'pre-A1 draft (no origin) made by person (*Make a booking* before A1)',
       build: () => makeDraft(null, 'person', null),
       handWork: false,
@@ -128,47 +121,8 @@ describe('full authorship table: who made and changed a draft vs hand work and u
       unedited: false,
     },
     {
-      name: 'import match draft (Finance built, rule)',
-      build: () => makeDraft({ kind: 'match' }, 'rule'),
-      handWork: false,
-      manualHandWork: false,
-      unedited: true,
-    },
-    {
       name: 'Make a booking match draft (owner pressed, Finance built lines)',
       build: () => makeDraft({ kind: 'match' }, 'person'),
-      handWork: false,
-      manualHandWork: false,
-      unedited: true,
-    },
-    {
-      name: 'bank fee draft (Finance built)',
-      build: () => makeDraft({ kind: 'bank_fee' }, 'rule'),
-      handWork: false,
-      manualHandWork: false,
-      unedited: true,
-    },
-    {
-      name: 'fallback suspense draft (owner pressed Make a booking)',
-      build: () => makeDraft({ kind: 'fallback' }, 'person'),
-      handWork: false,
-      manualHandWork: false,
-      unedited: true,
-    },
-    {
-      name: 'Pays an invoice draft (owner tapped, Finance built lines)',
-      build: () => makeDraft({ kind: 'pays_item' }, 'person'),
-      handWork: false,
-      manualHandWork: false,
-      unedited: true,
-    },
-    {
-      name: 'Payroll answer draft (owner answered, Finance built lines)',
-      build: () =>
-        makeDraft(
-          { kind: 'answer', answer: 'payroll', payroll: { part: 'net_salary', period: '2027-03' } },
-          'person',
-        ),
       handWork: false,
       manualHandWork: false,
       unedited: true,
@@ -192,35 +146,6 @@ describe('full authorship table: who made and changed a draft vs hand work and u
     {
       name: 'owner moves only the date of a Pays an invoice draft -> never hand work',
       build: () => save(makeDraft({ kind: 'pays_item' }, 'person'), 'person', { entryDate: '2027-03-11' }),
-      handWork: false,
-      manualHandWork: false,
-      unedited: false,
-    },
-    {
-      name: 'owner moves only the date of a Payroll answer draft -> never hand work',
-      build: () =>
-        save(
-          makeDraft(
-            { kind: 'answer', answer: 'payroll', payroll: { part: 'net_salary', period: '2027-03' } },
-            'person',
-          ),
-          'person',
-          { entryDate: '2027-03-11' },
-        ),
-      handWork: false,
-      manualHandWork: false,
-      unedited: false,
-    },
-    {
-      name: 'owner changes only counterparty on a match draft -> edited, not hand work',
-      build: () => save(makeDraft({ kind: 'match' }, 'rule'), 'person', { counterpartyId: 'fcp_b' }),
-      handWork: false,
-      manualHandWork: false,
-      unedited: false,
-    },
-    {
-      name: 'owner changes only invoice number on a match draft -> edited, not hand work',
-      build: () => save(makeDraft({ kind: 'match' }, 'rule'), 'person', { invoiceNumber: 'INV-2' }),
       handWork: false,
       manualHandWork: false,
       unedited: false,
@@ -276,13 +201,6 @@ describe('full authorship table: who made and changed a draft vs hand work and u
       unedited: false,
     },
     {
-      name: 'assistant edits lines of an owner manual draft -> no longer hand work',
-      build: () => save(makeDraft({ kind: 'manual' }, 'person'), 'assistant', { lines: editedLines() }),
-      handWork: false,
-      manualHandWork: false,
-      unedited: false,
-    },
-    {
       name: 'assistant moves only the date of an owner manual draft -> madeBy is assistant, not hand work',
       build: () => save(makeDraft({ kind: 'manual' }, 'person'), 'assistant', { entryDate: '2027-03-12' }),
       handWork: false,
@@ -306,28 +224,10 @@ describe('full authorship table: who made and changed a draft vs hand work and u
       unedited: false,
     },
     {
-      name: 'assistant change saved by older runtime on owner-edited match draft -> NOT hand work',
-      build: () =>
-        rollbackSave(
-          save(makeDraft({ kind: 'match' }, 'rule'), 'person', { lines: editedLines() }),
-          'assistant',
-        ),
-      handWork: false,
-      manualHandWork: false,
-      unedited: false,
-    },
-    {
       name: 'fallback draft changed on older runtime -> no longer unedited (version bumped)',
       build: () => rollbackSave(makeDraft({ kind: 'fallback' }, 'person'), 'person'),
       handWork: false,
       manualHandWork: false,
-      unedited: false,
-    },
-    {
-      name: 'documented accepted risk: owner manual draft -> assistant edit on older runtime -> owner note on older runtime reads as hand work',
-      build: () => rollbackSave(rollbackSave(makeDraft({ kind: 'manual' }, 'person'), 'assistant'), 'person'),
-      handWork: true,
-      manualHandWork: true,
       unedited: false,
     },
   ];

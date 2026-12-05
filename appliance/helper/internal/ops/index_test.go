@@ -179,6 +179,9 @@ func TestStageThroughIndexNoSpace(t *testing.T) {
 	if _, perr := w.do(proto.OpStageRuntime, "rt-idx"); code(perr) != proto.CodeNoSpace {
 		t.Fatalf("full store: %v", perr)
 	}
+	if got := w.fake.Readlink("profiles/whombat-runtime"); got != devtuf.FakeStorePath("whombat-runtime-1.0.0") {
+		t.Fatalf("a full store changed the runtime: %s", got)
+	}
 	w.fake.StoreQuota = 0
 	w.fake.SetFail("import", errors.New("boom"))
 	if _, perr := w.do(proto.OpStageRuntime, "rt-idx"); code(perr) != proto.CodeActivationFailed {

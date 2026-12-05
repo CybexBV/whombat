@@ -94,6 +94,34 @@ function full(over: Partial<FullGlance> = {}): FullGlance {
   };
 }
 
+/** The whole state the screen would get with this glance, as the console server checks it. */
+function wire(
+  glance: DeskState['glance'],
+  unlocked: boolean,
+  paired: { hasPin?: boolean; voice?: boolean } = {},
+) {
+  return DeskState.parse({
+    v: 1,
+    now: '2026-10-20T12:34:00.000Z',
+    paired: {
+      person: { name: 'Mara', initial: 'M', tone: 1 },
+      assistant: { name: 'Dusty', face: 'hazel' },
+      timeZone: 'Europe/Amsterdam',
+      lockedView: 'everything',
+      night: 'dim',
+      quiet: false,
+      voice: false,
+      hasPin: false,
+      ...paired,
+    },
+    pairing: null,
+    lock: unlocked ? { state: 'unlocked', until: '2026-10-20T12:36:00.000Z' } : { state: 'locked' },
+    glance,
+    power: null,
+    talk: null,
+  });
+}
+
 describe('what the screen shows (DK-03)', () => {
   it('unlocked: everything, with each ask’s detail and its button', () => {
     const g = DeskGlance.parse(trimGlance(full(), { unlocked: true, view: 'time' }));
@@ -451,54 +479,17 @@ describe('one glance that fits what there is (DK-37…DK-42)', () => {
       servers: ['a', 'b', 'c', 'd', 'e'].map(ok),
       tiles: Array.from({ length: 6 }, (_, i) => tile(i)),
     });
-    for (const unlocked of [false, true]) {
-      const state = DeskState.parse({
-        v: 1,
-        now: '2026-10-20T12:34:00.000Z',
-        paired: {
-          person: { name: 'Mara', initial: 'M', tone: 1 },
-          assistant: { name: 'Dusty', face: 'hazel' },
-          timeZone: 'Europe/Amsterdam',
-          lockedView: 'everything',
-          night: 'dim',
-          quiet: false,
-          voice: false,
-          hasPin: false,
-        },
-        pairing: null,
-        lock: unlocked ? { state: 'unlocked', until: '2026-10-20T12:36:00.000Z' } : { state: 'locked' },
-        glance: trimGlance(many, { unlocked, view: 'everything' }, BOX),
-        power: null,
-        talk: null,
-      });
-      expect(deskStateValid(state)).toBe(true);
-    }
+    for (const unlocked of [false, true])
+      expect(deskStateValid(wire(trimGlance(many, { unlocked, view: 'everything' }, BOX), unlocked))).toBe(
+        true,
+      );
   });
 });
 
 describe('asks with nothing more to say', () => {
   const at = '2026-10-20T12:31:00.000Z';
-  /** The whole state the screen would get with these asks, checked as the console server checks it. */
   const stateOf = (asks: DeskAsk[], unlocked: boolean) =>
-    DeskState.parse({
-      v: 1,
-      now: '2026-10-20T12:34:00.000Z',
-      paired: {
-        person: { name: 'Mara', initial: 'M', tone: 1 },
-        assistant: { name: 'Dusty', face: 'hazel' },
-        timeZone: 'Europe/Amsterdam',
-        lockedView: 'everything',
-        night: 'dim',
-        quiet: false,
-        voice: false,
-        hasPin: false,
-      },
-      pairing: null,
-      lock: unlocked ? { state: 'unlocked', until: '2026-10-20T12:36:00.000Z' } : { state: 'locked' },
-      glance: trimGlance(full({ asks, askCount: asks.length }), { unlocked, view: 'everything' }),
-      power: null,
-      talk: null,
-    });
+    wire(trimGlance(full({ asks, askCount: asks.length }), { unlocked, view: 'everything' }), unlocked);
 
   it('leaves out the detail of a one-line question and of an approval without an explainer', () => {
     const question = deskQuestionAsk(
@@ -608,26 +599,7 @@ describe('the web card’s choices and who asks (task-feedback.md TF-14, TF-15)'
         view: 'everything',
         hasPin: true,
       });
-      const state = DeskState.parse({
-        v: 1,
-        now: '2026-10-20T12:34:00.000Z',
-        paired: {
-          person: { name: 'Mara', initial: 'M', tone: 1 },
-          assistant: { name: 'Dusty', face: 'hazel' },
-          timeZone: 'Europe/Amsterdam',
-          lockedView: 'everything',
-          night: 'dim',
-          quiet: false,
-          voice: false,
-          hasPin: true,
-        },
-        pairing: null,
-        lock: unlocked ? { state: 'unlocked', until: '2026-10-20T12:36:00.000Z' } : { state: 'locked' },
-        glance: g,
-        power: null,
-        talk: null,
-      });
-      expect(deskStateValid(state)).toBe(true);
+      expect(deskStateValid(wire(g, unlocked, { hasPin: true }))).toBe(true);
     }
   });
 });
@@ -871,26 +843,7 @@ describe('what an ask allows (DK-61, DK-62, DK-S62)', () => {
         inTalk: (n) => n === 9,
       });
       expect(g.needsYou.items.map((a) => a.inTalk ?? false)).toEqual([false, true]);
-      const state = DeskState.parse({
-        v: 1,
-        now: '2026-10-20T12:34:00.000Z',
-        paired: {
-          person: { name: 'Mara', initial: 'M', tone: 1 },
-          assistant: { name: 'Dusty', face: 'neo' },
-          timeZone: 'Europe/Amsterdam',
-          lockedView: 'everything',
-          night: 'dim',
-          quiet: false,
-          voice: true,
-          hasPin: false,
-        },
-        pairing: null,
-        lock: unlocked ? { state: 'unlocked', until: '2026-10-20T12:36:00.000Z' } : { state: 'locked' },
-        glance: g,
-        power: null,
-        talk: null,
-      });
-      expect(deskStateValid(state)).toBe(true);
+      expect(deskStateValid(wire(g, unlocked, { voice: true }))).toBe(true);
     }
   });
 });

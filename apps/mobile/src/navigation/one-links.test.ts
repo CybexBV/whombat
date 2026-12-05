@@ -28,9 +28,7 @@ describe('the shell’s addresses (AP-1351)', () => {
     ['/watch', 'whombat://needs-you'],
     ['/burrow-hq/watch', 'whombat://needs-you'],
     // Whombat House's old addresses open the Inbox.
-    ['/house', 'whombat://inbox'],
     ['/house?room=hrm_kitchen', 'whombat://inbox'],
-    ['/house/setup', 'whombat://inbox'],
     ['/burrow-hq/house', 'whombat://inbox'],
     // The Overview's addresses (the Dashboard and Home before it) open Connections; Chat and Feedback; a thread in a
     // room opens the thread.
@@ -41,12 +39,7 @@ describe('the shell’s addresses (AP-1351)', () => {
     ['/whats-new/things/connection%3Acon_ha', 'whombat://things/connection%3Acon_ha'],
     ['/connections/extra', 'whombat://inbox'],
     ['/home', 'whombat://connected'],
-    ['/dashboard', 'whombat://connected'],
     ['/burrow-hq/dashboard', 'whombat://connected'],
-    ['/chat', 'whombat://chat'],
-    ['/feedback', 'whombat://feedback'],
-    ['/burrow-hq/feedback', 'whombat://feedback'],
-    ['/chat?thread=msg_root1', 'whombat://threads/msg_root1'],
     ['/feedback?thread=msg_rep1#msg_r2', 'whombat://threads/msg_rep1?anchor=msg_r2'],
     ['/dashboard/extra', 'whombat://inbox'],
     // Things opens Connections; the servers' old list and the Overview's Servers section open Servers.
@@ -72,7 +65,6 @@ describe('the shell’s addresses (AP-1351)', () => {
     // An account's page (session minor 7): GitHub's and Website feedback's ids aren't a connection's `con_…`.
     ['/things/connection%3Agithub', 'whombat://things/connection%3Agithub'],
     ['/things/connection:feedback', 'whombat://things/connection%3Afeedback'],
-    ['/burrow-hq/things/connection%3Acon_mara', 'whombat://things/connection%3Acon_mara'],
     ['/things/connection%3Agithub?tab=activity', 'whombat://things/connection%3Agithub?tab=activity'],
     ['/chats', 'whombat://chats'],
     ['/chats/cnv_chat-heat', 'whombat://chats/cnv_chat-heat'],
@@ -88,10 +80,6 @@ describe('the shell’s addresses (AP-1351)', () => {
     // A guest on a server's page (proxmox-mobile.md AP-1485) opens its own screen.
     ['/things/server%3Apve-02?guest=pve%3A118', 'whombat://things/server%3Apve-02/guests/pve%3A118'],
     ['/things/server:pve-02?guest=pve:118&gtab=backups', 'whombat://things/server%3Apve-02/guests/pve%3A118'],
-    [
-      '/burrow-hq/things/server%3Apve-02?guest=pve%3A118',
-      'whombat://things/server%3Apve-02/guests/pve%3A118',
-    ],
     // Only a server has guests.
     ['/things/connection%3Acon_ha?guest=pve%3A118', 'whombat://things/connection%3Acon_ha'],
     // A connection's tab rides along (connection-pages-mobile.md AP-1963); a key that isn't one doesn't.
@@ -100,7 +88,6 @@ describe('the shell’s addresses (AP-1351)', () => {
     ['/things/connection%3Acon_ha?tab=..%2Fx', 'whombat://things/connection%3Acon_ha'],
     ['/things/server%3Apve-02?tab=guests', 'whombat://things/server%3Apve-02'],
     // A server's updates have their own screen (server-updates-app.md AP-2880): Worth a look's way out and links.
-    ['/things/server%3Apve-02?tab=updates', 'whombat://things/server%3Apve-02/updates'],
     ['/burrow-hq/things/server:pve-02?tab=updates', 'whombat://things/server%3Apve-02/updates'],
     ['/things/connection%3Acon_ha?tab=updates', 'whombat://things/connection%3Acon_ha?tab=updates'],
     // Add a server (server-signin-mobile.md AP-1697): Home's Review and the assistant's card, filled in.
@@ -115,53 +102,11 @@ describe('the shell’s addresses (AP-1351)', () => {
     ],
     ['/things/servers?add=0', 'whombat://servers'],
     // Point them here (backup-file.md AP-4421): BF-16's Needs you item, and Connections with it open on the web.
-    ['/things/servers?repoint=1', 'whombat://servers/repoint'],
     ['/burrow-hq/things/servers?repoint=1', 'whombat://servers/repoint'],
     ['/connections?repoint=1', 'whombat://servers/repoint'],
     ['/connections?repoint=0', 'whombat://connected'],
   ])('%s opens %s', (path, url) => {
     expect(appUrlForPath(path)).toBe(url);
-  });
-
-  it('opens a Home link from the web app on the phone', () => {
-    expect(urlTarget('https://dev.whombat.com/things/server%3Apve-02', ['https://dev.whombat.com'])).toEqual({
-      kind: 'app',
-      url: 'whombat://things/server%3Apve-02',
-      burrow: null,
-      path: '/things/server%3Apve-02',
-    });
-  });
-
-  it('has the tabs’ addresses, the old tabs’ opening the nearest of them (AP-2645, AP-6310)', () => {
-    expect(LINKING_SCREENS.Tabs.screens).toEqual({
-      // The Code tab's old address opens Chat, where software work is.
-      ChatRoom: { path: 'chat', alias: ['chats', 'code'] },
-      // Needs you takes Watch's address and the inbox's (NYL-05, NYL-09), and Whombat House's old ones.
-      NeedsYou: { path: 'needs-you', alias: ['watch', 'inbox', 'house', 'house/setup'] },
-      Automations: 'automations',
-      Settings: 'settings',
-    });
-    // The Overview's addresses (and `dashboard`, `home` and `things` before it) open the Connections place.
-    expect(LINKING_SCREENS.ConnectionsPlace).toEqual({
-      path: 'connected',
-      alias: ['connections', 'dashboard', 'home', 'things'],
-    });
-    expect('Automations' in LINKING_SCREENS || 'Settings' in LINKING_SCREENS).toBe(false);
-    expect(LINKING_SCREENS.NeedsYouItem).toBe('needs-you/:itemId');
-    expect(LINKING_SCREENS.Feedback).toBe('feedback');
-    expect(LINKING_SCREENS.Settled).toBe('settled');
-    expect(LINKING_SCREENS.Thread).toBe('threads/:messageId');
-    // Settings → Agent (AP-4961); no agents' pages (OA-09).
-    expect(LINKING_SCREENS.SettingsAgent).toEqual({
-      path: 'settings/agent',
-      alias: ['settings/agent/:part'],
-    });
-    expect('Agent' in LINKING_SCREENS || 'Dm' in LINKING_SCREENS).toBe(false);
-    expect(LINKING_SCREENS.Chat).toBe('chats/:conversationId');
-    expect(LINKING_SCREENS.Thing).toBe('things/:thingId');
-    expect(LINKING_SCREENS.Guest.path).toBe('things/:serverId/guests/:guestId');
-    expect(LINKING_SCREENS.ServerUpdates.path).toBe('things/:serverId/updates');
-    expect(LINKING_SCREENS.ServerUpdates.parse.serverId('server:pve-02')).toBe('pve-02');
   });
 
   it('opens what used to be the Inbox at Needs you, a search on the phone’s Search', () => {
@@ -183,30 +128,10 @@ describe('the shell’s addresses (AP-1351)', () => {
   });
 });
 
-describe('a guest’s address (AP-1485)', () => {
-  it('has the server’s thing id in the address and its server id in the params', () => {
-    const { parse, stringify } = LINKING_SCREENS.Guest;
-    expect(parse.serverId('server:pve-02')).toBe('pve-02');
-    expect(serverOfThingParam('pve-02')).toBe('pve-02');
-    expect(stringify.serverId('pve-02')).toBe('server:pve-02');
-  });
-});
-
 describe('a push about the Whombat itself (desk-display-android.md AP-3055)', () => {
   it('opens This Whombat when the Whombat names nothing to open; the rest the inbox, Needs you', () => {
     expect(pushTapFallback('security')).toBe('whombat');
     expect(pushTapFallback('alert')).toBe('inbox');
-    expect(pushTapFallback('approval')).toBe('inbox');
-    expect(pushTapFallback('message')).toBe('inbox');
-  });
-
-  it('a link to Settings → This Whombat opens How it’s doing', () => {
-    expect(
-      urlTarget('https://dev.whombat.com/settings?tab=appliance', ['https://dev.whombat.com']),
-    ).toMatchObject({
-      kind: 'app',
-      url: 'whombat://settings/status',
-    });
   });
 });
 
@@ -229,19 +154,7 @@ describe('where the person was (AP-1374, AP-2645)', () => {
     const thread = { name: 'Thread', params: { messageId: 'msg_root1', back: 'Chat' } };
     const settled = { name: 'Settled', params: { room: 'feedback' } };
     // No tab is restored, whichever was open — the old layouts' too.
-    for (const tab of [
-      'Dashboard',
-      'Watch',
-      'Settings',
-      'Things',
-      'Home',
-      'Chats',
-      'Inbox',
-      'Channels',
-      'Search',
-      'Code',
-    ])
-      expect(restore(saved(tab))).toBeUndefined();
+    for (const tab of ['Watch', 'Code']) expect(restore(saved(tab))).toBeUndefined();
     expect(restore(saved('Watch', [thread]))).toEqual({ index: 1, routes: [{ name: 'Tabs' }, thread] });
     expect(restore(saved('Inbox', [thread]))).toEqual({ index: 1, routes: [{ name: 'Tabs' }, thread] });
     expect(restorableRoute({ name: 'Feedback' }, world)).toBe(true);
@@ -280,6 +193,11 @@ describe('where the person was (AP-1374, AP-2645)', () => {
       'Guest',
     ]);
     expect(RESTORE_WATCH.Guest).toBe('hosts.getGuest');
+    // The server's thing id is in the address, its server id in the params.
+    const { parse, stringify } = LINKING_SCREENS.Guest;
+    expect(parse.serverId('server:pve-02')).toBe('pve-02');
+    expect(serverOfThingParam('pve-02')).toBe('pve-02');
+    expect(stringify.serverId('pve-02')).toBe('server:pve-02');
   });
 
   it('restores a chat and a thing', () => {

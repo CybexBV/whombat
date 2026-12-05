@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { Burrow } from './burrow.js';
 import {
   Place,
   PlaceFindQuery,
-  PlaceSetBody,
   placeFromTimeZone,
   placeLabel,
   roundCoord,
@@ -26,9 +24,7 @@ describe('the place a time zone suggests', () => {
       country: 'AR',
     });
     expect(placeFromTimeZone('Australia/Sydney')).toMatchObject({ country: 'AU', lat: -33.87, lon: 151.22 });
-  });
-
-  it('keeps each country its own zone, not a neighbour’s', () => {
+    // Each country keeps its own zone, not a neighbour's.
     expect(placeFromTimeZone('Europe/Brussels')?.country).toBe('BE');
     expect(placeFromTimeZone('Europe/Luxembourg')?.country).toBe('LU');
     expect(placeFromTimeZone('Arctic/Longyearbyen')?.country).toBe('SJ');
@@ -84,38 +80,6 @@ describe('a place', () => {
     expect(placeLabel({ name: 'Breda', regionName: 'Noord-Brabant' })).toBe('Breda, Noord-Brabant');
     expect(placeLabel({ name: 'Utrecht', regionName: 'Utrecht' })).toBe('Utrecht');
     expect(placeLabel({ name: 'Amsterdam' })).toBe('Amsterdam');
-  });
-
-  it('carries its country and region codes as ISO 3166 has them', () => {
-    const place = {
-      name: 'Liège',
-      lat: 50.63,
-      lon: 5.57,
-      country: 'BE',
-      region: 'BE-WAL',
-      area: 'BE-WLG',
-      regionName: 'Wallonie',
-      guessed: false,
-    };
-    expect(Place.parse(place)).toEqual(place);
-    expect(Place.safeParse({ ...place, country: 'be' }).success).toBe(false);
-    expect(Place.safeParse({ ...place, region: 'Wallonie' }).success).toBe(false);
-    expect(Place.safeParse({ ...place, lat: 91 }).success).toBe(false);
-    expect(PlaceSetBody.safeParse({ place: null }).success).toBe(true);
-    expect(PlaceSetBody.safeParse({ place }).success).toBe(true);
-  });
-
-  it('is the burrow’s, or none from an older box', () => {
-    const burrow = {
-      id: 'bur_x',
-      name: 'Home',
-      slug: 'home',
-      timeZone: 'Europe/Amsterdam',
-      createdAt: '2026-11-26T09:00:00.000Z',
-    };
-    expect(Burrow.parse(burrow).place).toBeNull();
-    const place = placeFromTimeZone(burrow.timeZone);
-    expect(Burrow.parse({ ...burrow, place }).place).toEqual(place);
   });
 });
 

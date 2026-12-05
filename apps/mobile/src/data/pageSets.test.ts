@@ -119,12 +119,10 @@ describe('a page set on the phone', () => {
     expect(line).not.toContain('round-2');
   });
 
-  it('opens on the page the set names, else index.html', () => {
+  it('opens on the page the set names, else index.html; goes back through the pages you opened', () => {
     expect(openingPage({ open: 'round-2/index.html' })).toBe('round-2/index.html');
     expect(openingPage(null)).toBe('index.html');
-  });
-
-  it('goes back through the pages you opened; a page that sends you on takes its place', () => {
+    // A page that sends you on takes its place.
     const a = { path: 'index.html', hash: '' };
     const b = { path: 'about.html', hash: '#team' };
     const c = { path: 'docs/index.html', hash: '' };

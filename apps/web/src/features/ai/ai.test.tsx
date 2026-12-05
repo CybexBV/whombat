@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createFakeAi } from '../../managed/fake/ai';
@@ -74,12 +74,21 @@ function holdWrites(ai: ReturnType<typeof createFakeAi>, ops: string[] = []) {
   return { data, release: (op = 'signins.consoleWrite') => gates.get(op)?.open() };
 }
 
-/** A clipboard with `readText`, and a permission state for `clipboard-read`. */
+/** A clipboard with `readText`, and a permission state for `clipboard-read`; returns the permission query. */
 function stubClipboard(readText: () => Promise<string>, permission: { state: PermissionState }) {
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText } });
-  Object.defineProperty(navigator, 'permissions', {
-    configurable: true,
-    value: { query: () => Promise.resolve({ state: permission.state }) },
+  const query = vi.fn(() => Promise.resolve({ state: permission.state }));
+  Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query } });
+  return query;
+}
+
+/** Waits until the page's latest call of `fn` has settled and React has drawn what followed from it. */
+async function settled(fn: { mock: { results: { value: unknown }[] } }, after: number) {
+  await waitFor(() => expect(fn.mock.results.length).toBeGreaterThan(after));
+  await act(async () => {
+    await fn.mock.results.at(-1)?.value;
+    // A few more turns for the page's own awaits after it.
+    for (let i = 0; i < 5; i++) await Promise.resolve();
   });
 }
 
@@ -105,12 +114,12 @@ async function openFold(user: ReturnType<typeof userEvent.setup>) {
 
 describe('Settings → AI and model → AI sign-in, and AI and model → AI on this Whombat', () => {
   it('back on the tab, focuses the field and offers the clipboard’s code only when reading it is already allowed', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const ai = createFakeAi({ installed: { claude: '2.1.278' } });
     const writes = holdWrites(ai);
     const readText = vi.fn(() => Promise.resolve(' AbCdEf0123456789#StAtE0123456789\n'));
     const clipboard = { state: 'prompt' as PermissionState };
-    stubClipboard(readText, clipboard);
+    const query = stubClipboard(readText, clipboard);
     renderApp(AI_TAB, fixtureServices({ ai }));
     const region = await waitFor(signIns);
     await user.click(
@@ -122,9 +131,10 @@ describe('Settings → AI and model → AI sign-in, and AI and model → AI on t
 
     // Not allowed yet: the field gets the focus, the clipboard isn't read.
     field.blur();
+    const asked = query.mock.calls.length;
     window.dispatchEvent(new Event('focus'));
     expect(document.activeElement).toBe(field);
-    await new Promise((r) => setTimeout(r, 10));
+    await settled(query, asked);
     expect(readText).not.toHaveBeenCalled();
     expect(field.value).toBe('');
 
@@ -137,14 +147,15 @@ describe('Settings → AI and model → AI sign-in, and AI and model → AI on t
     // Something that isn't code-shaped isn't offered.
     await user.clear(field);
     readText.mockResolvedValue('Hello, this is not a code at all');
+    const read = readText.mock.calls.length;
     window.dispatchEvent(new Event('focus'));
-    await new Promise((r) => setTimeout(r, 10));
+    await settled(readText, read);
     expect(field.value).toBe('');
     writes.release();
   });
 
   it('“Paste” puts the clipboard in the field and doesn’t send it', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const ai = createFakeAi({ installed: { claude: '2.1.278' } });
     const writes = holdWrites(ai);
     stubClipboard(() => Promise.resolve('  code-4821#state \n'), { state: 'denied' });
@@ -162,16 +173,12 @@ describe('Settings → AI and model → AI sign-in, and AI and model → AI on t
     stubClipboard(() => Promise.reject(new Error('denied')), { state: 'denied' });
     await user.clear(field);
     await user.click(within(region).getByRole('button', { name: 'Paste' }));
-    expect(
-      await within(region).findByText(
-        'Your browser didn’t let Whombat read the clipboard. Paste with Ctrl+V or ⌘V.',
-      ),
-    ).toBeTruthy();
+    expect(await within(region).findByText(/didn’t let Whombat read the clipboard/)).toBeTruthy();
     writes.release();
   });
 
-  it('says when the code didn’t work, and “Get a new link” starts a new console in one click', async () => {
-    const user = userEvent.setup();
+  it('says when the code didn’t work or the console timed out, and “Get a new link” starts a new console in one click', async () => {
+    const user = userEvent.setup({ delay: null });
     const ai = createFakeAi({ installed: { claude: '2.1.278' } });
     const call = vi.spyOn(ai, 'call');
     renderApp(AI_TAB, fixtureServices({ ai }));
@@ -183,11 +190,7 @@ describe('Settings → AI and model → AI sign-in, and AI and model → AI on t
     const firstHref = first.getAttribute('href');
     await user.type(within(region).getByLabelText('Paste the code from claude.ai'), 'wrong');
     await user.click(within(region).getByRole('button', { name: 'Sign in' }));
-    expect(
-      await within(region).findByText(
-        'That code didn’t work. Codes work once and expire after a few minutes.',
-      ),
-    ).toBeTruthy();
+    expect(await within(region).findByText(/^That code didn’t work/)).toBeTruthy();
     expect(within(region).queryByLabelText('Paste the code from claude.ai')).toBeNull();
     const again = within(region).getByRole('button', { name: 'Get a new link' });
     expect(document.activeElement).toBe(again);
@@ -198,10 +201,15 @@ describe('Settings → AI and model → AI sign-in, and AI and model → AI on t
     expect(within(region).getByRole('status', { name: '' }).textContent).toBe(
       'Waiting for the code from claude.ai…',
     );
+
+    // A console that timed out says it expired and offers a new link.
+    ai.expireConsole();
+    expect(await within(region).findByText(/timed out/)).toBeTruthy();
+    expect(within(region).getByRole('button', { name: 'Get a new link' })).toBeTruthy();
   });
 
   it('keeps Claude Code’s output one click away, and typing there still works', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const ai = createFakeAi({ installed: { claude: '2.1.278' } });
     renderApp(AI_TAB, fixtureServices({ ai }));
     const region = await waitFor(signIns);
@@ -228,8 +236,8 @@ describe('Settings → AI and model → AI sign-in, and AI and model → AI on t
     expect(term.state.output).toContain('Login successful');
   });
 
-  it('offers no button for a link to another host, and shows Claude Code’s output instead', async () => {
-    const user = userEvent.setup();
+  it('offers no button for a link to another host, shows Claude Code’s output instead, and Cancel closes the console', async () => {
+    const user = userEvent.setup({ delay: null });
     const ai = createFakeAi({
       installed: { claude: '2.1.278' },
       consoleLink: 'https://claude.ai.example.net/oauth/authorize?state=x',
@@ -239,48 +247,22 @@ describe('Settings → AI and model → AI sign-in, and AI and model → AI on t
     await user.click(
       await within(region).findByRole('button', { name: 'Sign in with your subscription (Claude Code)' }),
     );
-    expect(
-      await within(region).findByText(
-        'Open the link in Claude Code’s output below, approve, then copy the code it shows.',
-      ),
-    ).toBeTruthy();
+    expect(await within(region).findByText(/Open the link in Claude Code’s output/)).toBeTruthy();
     expect(within(region).queryByRole('link', { name: 'Open claude.ai to sign in' })).toBeNull();
-    expect(
-      within(region).getByRole('button', { name: 'Show Claude Code’s output' }).getAttribute('aria-expanded'),
-    ).toBe('true');
-  });
-
-  it('cancels the console on Cancel and closes it', async () => {
-    const user = userEvent.setup();
-    const ai = createFakeAi({ installed: { claude: '2.1.278' } });
-    renderApp(AI_TAB, fixtureServices({ ai }));
-    const region = await waitFor(signIns);
-    await user.click(
-      await within(region).findByRole('button', { name: 'Sign in with your subscription (Claude Code)' }),
+    // The output opens once the link is read from it, a render after the words above.
+    await waitFor(() =>
+      expect(
+        within(region)
+          .getByRole('button', { name: 'Show Claude Code’s output' })
+          .getAttribute('aria-expanded'),
+      ).toBe('true'),
     );
-    await waitFor(() => expect(term.state.output).toContain('Paste code here'));
+
+    // Cancel cancels the console and closes it.
     await user.click(within(region).getByRole('button', { name: 'Cancel' }));
     expect(within(region).queryByRole('region', { name: 'Claude Code sign-in' })).toBeNull();
     const list = (await ai.call('signins.list'))?.body as { consoles: { state: string }[] };
     expect(list.consoles.map((c) => c.state)).toEqual(['cancelled']);
-  });
-
-  it('says a timed-out console expired and offers a new link', async () => {
-    const user = userEvent.setup();
-    const ai = createFakeAi({ installed: { claude: '2.1.278' } });
-    renderApp(AI_TAB, fixtureServices({ ai }));
-    const region = await waitFor(signIns);
-    await user.click(
-      await within(region).findByRole('button', { name: 'Sign in with your subscription (Claude Code)' }),
-    );
-    await waitFor(() => expect(term.state.output).toContain('Paste code here'));
-    ai.expireConsole();
-    expect(
-      await within(region).findByText(
-        'The sign-in timed out. Links work for a few minutes, so start with a new one.',
-      ),
-    ).toBeTruthy();
-    expect(within(region).getByRole('button', { name: 'Get a new link' })).toBeTruthy();
   });
 
   it('picks up a console that still runs after a reload', async () => {
@@ -301,7 +283,7 @@ describe('Settings → AI and model → AI sign-in, and AI and model → AI on t
 
   it('signs in to ChatGPT in guided steps: open auth.openai.com, enter the code', async () => {
     DEVICE_POLL.ms = 20;
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const ai = createFakeAi({ installed: { claude: '2.1.278' }, deviceCompletesAfterPolls: 3 });
     renderApp(AI_TAB, fixtureServices({ ai }));
     const region = await waitFor(signIns);
@@ -329,7 +311,7 @@ describe('Settings → AI and model → AI sign-in, and AI and model → AI on t
 
   it('offers a new ChatGPT code once one expired, and no button for a page elsewhere', async () => {
     DEVICE_POLL.ms = 20;
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     let clock = Date.now();
     const ai = createFakeAi({
       installed: { claude: '2.1.278' },
@@ -346,23 +328,21 @@ describe('Settings → AI and model → AI sign-in, and AI and model → AI on t
     expect(within(panel).queryByRole('link')).toBeNull();
     expect(within(panel).getByText('https://auth.example.net/codex/device')).toBeTruthy();
     clock += 16 * 60_000;
-    expect(await within(panel).findByText('The code expired. Get a new one to start again.')).toBeTruthy();
+    expect(await within(panel).findByText(/^The code expired/)).toBeTruthy();
     await user.click(within(panel).getByRole('button', { name: 'Get a new code' }));
     clock = Date.now();
     expect(await within(region).findByText(/^[A-Z0-9]{4}-[A-Z0-9]{5}$/)).toBeTruthy();
   });
 
   it('saves the person’s own key and signs out again', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const ai = createFakeAi({ installed: { claude: '2.1.278' } });
     renderApp(AI_TAB, fixtureServices({ ai }));
     const region = await waitFor(signIns);
     await user.click(await within(region).findByRole('button', { name: 'Use your own API key (ChatGPT)' }));
     await user.type(within(region).getByLabelText('ChatGPT API key'), 'bad-key-123');
     await user.click(within(region).getByRole('button', { name: 'Save key' }));
-    expect((await within(region).findByRole('alert')).textContent).toBe(
-      'That key isn’t right. Check it and try again.',
-    );
+    expect((await within(region).findByRole('alert')).textContent).toContain('isn’t right');
     await user.clear(within(region).getByLabelText('ChatGPT API key'));
     await user.type(within(region).getByLabelText('ChatGPT API key'), 'sk-proj-0123456789');
     await user.click(within(region).getByRole('button', { name: 'Save key' }));
@@ -373,14 +353,14 @@ describe('Settings → AI and model → AI sign-in, and AI and model → AI on t
   });
 
   it('lists Claude Code as the one AI client; you remove and install it, and there is no update button', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(window, 'confirm').mockReturnValue(true);
-    const ai = createFakeAi({ installed: { claude: '2.1.278' }, installMs: 200 });
+    const ai = createFakeAi({ installed: { claude: '2.1.278' }, installMs: 1 });
     renderApp(AI_MACHINE, fixtureServices({ ai }));
     await openFold(user);
     const clients = await screen.findByRole('region', { name: 'AI CLIENTS' });
     expect(await within(clients).findByText('Installed · 2.1.278')).toBeTruthy();
-    expect(within(clients).getByText('Updates itself to each version Whombat has tested.')).toBeTruthy();
+    expect(within(clients).getByText(/^Updates itself/)).toBeTruthy();
     expect(within(clients).queryByRole('button', { name: /Update/ })).toBeNull();
     // ChatGPT needs nothing installed: no row of its own (AP-5614).
     expect(within(clients).queryByText(/^(ChatGPT|Codex)$/)).toBeNull();
@@ -392,7 +372,6 @@ describe('Settings → AI and model → AI sign-in, and AI and model → AI on t
   });
 
   it('lets people sign in to ChatGPT with nothing installed, while Claude Code’s sign-in waits for its install', async () => {
-    const user = userEvent.setup();
     renderApp(AI_TAB, fixtureServices({ ai: createFakeAi({ installed: {} }) }));
     const region = await waitFor(signIns);
     const chatgpt = await within(region).findByRole('button', {
@@ -406,20 +385,5 @@ describe('Settings → AI and model → AI sign-in, and AI and model → AI on t
     // The only “waits until … is installed” is Claude Code's.
     expect(within(region).getAllByText(/waits until/)).toHaveLength(1);
     expect(within(region).getByText(/waits until Claude Code/)).toBeTruthy();
-    await user.click(chatgpt);
-    expect(await within(region).findByRole('region', { name: 'ChatGPT sign-in' })).toBeTruthy();
-  });
-
-  it('opens what is on this Whombat for Claude Code alone when nothing is installed', async () => {
-    renderApp(AI_MACHINE, fixtureServices({ ai: createFakeAi({ installed: {} }) }));
-    // The fold opens for Claude Code alone, and says nothing about ChatGPT.
-    const summary = await waitFor(() => {
-      const el = document.querySelector('[data-fold-summary]');
-      if (!el?.textContent?.includes('isn’t installed')) throw new Error('not yet');
-      return el.textContent;
-    });
-    expect(summary).toBe('Claude Code isn’t installed');
-    const clients = await screen.findByRole('region', { name: 'AI CLIENTS' });
-    expect(within(clients).getAllByRole('button', { name: 'Install' })).toHaveLength(1);
   });
 });

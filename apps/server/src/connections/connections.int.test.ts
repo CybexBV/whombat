@@ -108,20 +108,6 @@ afterAll(async () => {
   await stubs?.close();
 });
 
-describe('the catalog (CX-14, CX-75)', () => {
-  it('offers every entry, an app_oauth one once its app is set', async () => {
-    const res = await call(api.connections.catalog, {}, undefined, 'mara');
-    expect(res.status).toBe(200);
-    expect(res.body.limit).toBe(CONNECTIONS_MAX);
-    const dropbox = res.body.entries.find((e: { catalogId: string }) => e.catalogId === 'dropbox');
-    expect(dropbox).toMatchObject({
-      available: false,
-      reason: 'app_not_configured',
-      app: { configured: false, redirectUri: appRedirectUri(t.services.config, 'dropbox') },
-    });
-  });
-});
-
 describe('a PS5 without a sign-in', () => {
   it('creates and rechecks through Payload Manager, keeping its typed tools', async () => {
     const allowed = await call(
@@ -275,9 +261,7 @@ describe('token connections (CX-10, CX-40, CX-41)', () => {
       cidr: '192.168.78.0/24',
       port: 8123,
     });
-    expect(res.body.error.message).toBe(
-      'That address is on your network. Add 192.168.78.0/24 port 8123 to the home network list to connect.',
-    );
+    expect(res.body.error.message).toContain('192.168.78.0/24');
   });
 
   it('“Add this network” adds a port to a listed network', async () => {
@@ -308,7 +292,7 @@ describe('token connections (CX-10, CX-40, CX-41)', () => {
     );
     expect(res.status).toBe(409);
     expect(res.body.error.details).toMatchObject({ code: 'check_failed', status: 401 });
-    expect(res.body.error.message).toBe('The service refused the token. Check it and try again.');
+    expect(res.body.error.message).toContain('refused');
   });
 
   it('checks fields and refuses a built-in entry', async () => {
@@ -794,6 +778,12 @@ describe('Nextcloud login (CX-11)', () => {
 
 describe('the person’s app (CX-14)', () => {
   it('makes Dropbox available, signs in with PKCE offline, and goes', async () => {
+    const catalog = await call(api.connections.catalog, {}, undefined, 'mara');
+    expect(catalog.body.entries.find((e: { catalogId: string }) => e.catalogId === 'dropbox')).toMatchObject({
+      available: false,
+      reason: 'app_not_configured',
+      app: { configured: false, redirectUri: appRedirectUri(t.services.config, 'dropbox') },
+    });
     const notApp = await call(api.connectors.setApp, { catalogId: 'todoist' }, { clientId: 'abcd' }, 'mara');
     expect(notApp.body.error.details.code).toBe('not_supported');
     const set = await call(
@@ -873,13 +863,17 @@ describe('a self-signed certificate (CX-D33, CS-54)', () => {
     const res = await call(api.connections.create, {}, body(), 'mara');
     expect(res.status).toBe(201);
     expect(res.body.connection).toMatchObject({ status: 'active', fields: { fingerprint: pin } });
-    const removed = await call(
-      api.connections.disconnect,
-      { connectionId: res.body.connection.id },
-      undefined,
-      'mara',
-    );
-    expect(removed.status).toBe(200);
+    expect(
+      (await call(api.connections.disconnect, { connectionId: res.body.connection.id }, undefined, 'mara'))
+        .status,
+    ).toBe(200);
+    // Pinned up front, the same certificate connects too.
+    const pinned = await call(api.connections.create, {}, body({ fingerprint: pin }), 'mara');
+    expect(pinned.status).toBe(201);
+    expect(
+      (await call(api.connections.disconnect, { connectionId: pinned.body.connection.id }, undefined, 'mara'))
+        .status,
+    ).toBe(200);
   });
 
   it('says so when a pinned fingerprint is not the one presented', async () => {
@@ -887,22 +881,7 @@ describe('a self-signed certificate (CX-D33, CS-54)', () => {
     const res = await call(api.connections.create, {}, body({ fingerprint: other }), 'mara');
     expect(res.status).toBe(409);
     expect(res.body.error.details.certificateSha256).toBe(pin);
-    expect(res.body.error.message).toMatch(
-      /^Its certificate isn’t the one pinned for this connection\. It presents/,
-    );
-  });
-
-  it('connects with the fingerprint it offered', async () => {
-    const res = await call(api.connections.create, {}, body({ fingerprint: pin }), 'mara');
-    expect(res.status).toBe(201);
-    expect(res.body.connection).toMatchObject({ catalogId: 'proxmox', status: 'active' });
-    const removed = await call(
-      api.connections.disconnect,
-      { connectionId: res.body.connection.id },
-      undefined,
-      'mara',
-    );
-    expect(removed.status).toBe(200);
+    expect(res.body.error.message).toContain('pinned');
   });
 });
 
@@ -944,7 +923,7 @@ describe('a check that reads the answer (Unraid, CT-313)', () => {
     const res = await call(api.connections.create, {}, body('wrong'), 'mara');
     expect(res.status).toBe(409);
     expect(res.body.error.details).toMatchObject({ code: 'check_failed', status: 200 });
-    expect(res.body.error.message).toBe('The service refused the token. Check it and try again.');
+    expect(res.body.error.message).toContain('refused');
   });
 
   it('connects with a key it answers for', async () => {

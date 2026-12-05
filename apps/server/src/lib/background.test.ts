@@ -52,7 +52,7 @@ describe('BackgroundWork (server-efficiency.md SV-02)', () => {
     work.serial('other', 'x', async () => {
       order.push('x');
     });
-    await new Promise((r) => setTimeout(r, 5));
+    await new Promise((r) => setImmediate(r));
     expect(order).toEqual(['x']);
     g.open();
     await work.settle();

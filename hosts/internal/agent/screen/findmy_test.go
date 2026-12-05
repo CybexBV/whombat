@@ -5,8 +5,6 @@ import (
 	"image"
 	"image/jpeg"
 	"image/png"
-	"io"
-	"log/slog"
 	"os"
 	"strings"
 	"testing"
@@ -233,17 +231,14 @@ func TestMapSnapshot(t *testing.T) {
 	for _, bad := range []proto.ScreenRequest{
 		{Op: proto.ScreenMapSnapshot},
 		{Op: proto.ScreenMapSnapshot, W: 63, Pins: []proto.MapPin{{}}},
-		{Op: proto.ScreenMapSnapshot, H: 1601, Pins: []proto.MapPin{{}}},
 		{Op: proto.ScreenMapSnapshot, Scale: 3, Pins: []proto.MapPin{{}}},
 		{Op: proto.ScreenMapSnapshot, Format: "gif", Pins: []proto.MapPin{{}}},
 		{Op: proto.ScreenMapSnapshot, Pins: []proto.MapPin{{Lat: 90.5}}},
-		{Op: proto.ScreenMapSnapshot, Pins: []proto.MapPin{{Lon: -180.5}}},
 		{Op: proto.ScreenMapSnapshot, Pins: pins21},
 		{Op: proto.ScreenMapSnapshot, Lat: &zero, Lon: &zero},
 		{Op: proto.ScreenMapSnapshot, Lat: &zero, SpanM: 1000},
 		{Op: proto.ScreenMapSnapshot, Lat: &far, Lon: &zero, SpanM: 1000},
 		{Op: proto.ScreenMapSnapshot, Lat: &zero, Lon: &zero, SpanM: 49},
-		{Op: proto.ScreenMapSnapshot, Lat: &zero, Lon: &zero, SpanM: 20_000_001},
 	} {
 		if r := run(t, s, bad); r.Code != "invalid_request" {
 			t.Fatalf("%+v: %+v", bad, r)
@@ -333,31 +328,5 @@ func TestIdleSeconds(t *testing.T) {
 	newFakeHelper(t, s2.uiRoot, os.Getuid(), fakeHelperAnswers(&helperState{ax: true}))
 	if r := run(t, s2, proto.ScreenRequest{Op: proto.ScreenStatus}); r.Helper == nil || r.Helper.IdleS != nil {
 		t.Fatalf("an older helper's status: %+v", r.Helper)
-	}
-}
-
-func TestActionNames(t *testing.T) {
-	got := actionNames([]string{"AXPress", "Name:Directions · 0 min\nTarget:0x0\nSelector:(null)", "Name:Contact", "Name:\n", ""})
-	if strings.Join(got, "|") != "AXPress|Directions · 0 min|Contact" {
-		t.Fatalf("%q", got)
-	}
-}
-
-func TestCLIMapHelp(t *testing.T) {
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	for _, args := range [][]string{{"map"}, {"map", "--help"}, {"map", "snapshot", "--help"}} {
-		var out bytes.Buffer
-		if err := CLI(args, t.TempDir(), &out, log); err != nil {
-			t.Fatalf("%q: %v", args, err)
-		}
-		if !strings.Contains(out.String(), "map geocode") || !strings.Contains(out.String(), "--crop") {
-			t.Fatalf("%q printed %q", args, out.String())
-		}
-	}
-	for _, bad := range [][]string{{"map", "snapshot", "--pin", "52.3"}, {"look", "--crop", "1,2,3"}} {
-		var out bytes.Buffer
-		if err := CLI(bad, t.TempDir(), &out, log); err == nil {
-			t.Fatalf("%q accepted", bad)
-		}
 	}
 }

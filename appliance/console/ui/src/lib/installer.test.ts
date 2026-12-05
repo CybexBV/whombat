@@ -59,12 +59,9 @@ function state(
 }
 
 describe('installerScreen', () => {
-  it('walks the wizard while nothing is installing', () => {
+  it('walks the wizard while nothing is installing, then follows the server (a reload lands right)', () => {
     expect(installerScreen(state(), START)).toBe('welcome');
     expect(installerScreen(state(), { ...START, step: 'erase' })).toBe('erase');
-  });
-
-  it('follows the server once an installation started (a reload lands on the right screen)', () => {
     expect(installerScreen(state({}, { status: 'running' }), START)).toBe('installing');
     expect(installerScreen(state({}, { status: 'done' }), { ...START, step: 'disk' })).toBe('done');
     expect(installerScreen(state({}, { status: 'failed' }), START)).toBe('failed');
@@ -78,35 +75,20 @@ describe('installerScreen', () => {
 });
 
 describe('wizard steps', () => {
-  it('skips Disk with exactly one eligible disk', () => {
-    expect(wizardSteps(state())).toEqual(['welcome', 'reach', 'checks', 'erase']);
-  });
-
-  it('asks how the box will be reached before the checks, except on a community image (LNK-12, NX-445)', () => {
-    expect(wizardSteps(state({ edition: 'commercial' }))).toEqual(['welcome', 'reach', 'checks', 'erase']);
-    expect(wizardSteps(state({ edition: 'community' }))).toEqual(['welcome', 'checks', 'erase']);
-    const s = state();
-    expect(nextStep(s, 'welcome')).toBe('reach');
-    expect(nextStep(s, 'reach')).toBe('checks');
-    expect(prevStep(s, 'checks')).toBe('reach');
-    expect(prevStep(s, 'reach')).toBe('welcome');
-    expect(stepOf(s, 'reach')).toEqual({ n: 1, of: 3 });
-  });
-
-  it('asks for a disk when there are several, or none', () => {
-    const two = state({ preflight: { status: 'done', checks: ok, disks: [sda, sdb, usb] } });
-    expect(wizardSteps(two)).toEqual(['welcome', 'reach', 'checks', 'disk', 'erase']);
-    const none = state({ preflight: { status: 'done', checks: ok, disks: [usb] } });
-    expect(wizardSteps(none)).toContain('disk');
-  });
-
-  it('has no Before you install step on any platform or storage (CG-32)', () => {
+  it('asks for a disk only with a choice, and how the box is reached except on a community image', () => {
+    // One eligible disk, on any platform or storage: no Disk step, and no Before you install.
     for (const p of [
+      { edition: 'commercial' },
       { platform: 'self-installed', storage: 'host-encrypted' },
       { platform: 'factory', storage: 'luks-tpm2' },
     ] as const) {
       expect(wizardSteps(state(p))).toEqual(['welcome', 'reach', 'checks', 'erase']);
     }
+    expect(wizardSteps(state({ edition: 'community' }))).toEqual(['welcome', 'checks', 'erase']);
+    const two = state({ preflight: { status: 'done', checks: ok, disks: [sda, sdb, usb] } });
+    expect(wizardSteps(two)).toEqual(['welcome', 'reach', 'checks', 'disk', 'erase']);
+    const none = state({ preflight: { status: 'done', checks: ok, disks: [usb] } });
+    expect(wizardSteps(none)).toContain('disk');
   });
 
   it('offers Wi-Fi after the checks when no cable has an address (HD-08)', () => {
@@ -165,13 +147,10 @@ describe('checksVerdict', () => {
       preflight: { status, checks: [...ok, { id: 'memory', status: 'ok', value: '', ...c }], disks: [sda] },
     });
 
-  it('is running while any check runs or none came back', () => {
+  it('is running while any check runs or none came back, fails on any fail, warns on warnings only', () => {
     expect(checksVerdict(withCheck({ status: 'running' }))).toBe('running');
     expect(checksVerdict(withCheck({}, 'running'))).toBe('running');
     expect(checksVerdict(state({ preflight: { status: 'done', checks: [], disks: [] } }))).toBe('running');
-  });
-
-  it('fails on any fail, warns on warnings only', () => {
     expect(checksVerdict(withCheck({ status: 'fail' }))).toBe('fail');
     expect(checksVerdict(withCheck({ status: 'warn' }))).toBe('warn');
     expect(checksVerdict(withCheck({}))).toBe('ok');
@@ -189,11 +168,8 @@ describe('which checks fold behind Details', () => {
 });
 
 describe('disks', () => {
-  it('takes the only eligible disk without asking', () => {
+  it('takes the only eligible disk without asking, else the pick when it is eligible', () => {
     expect(chosenDisk(state(), null)).toEqual(sda);
-  });
-
-  it('takes the pick when it is eligible, nothing otherwise', () => {
     const two = state({ preflight: { status: 'done', checks: ok, disks: [sda, sdb, usb] } });
     expect(chosenDisk(two, null)).toBeNull();
     expect(chosenDisk(two, '/dev/sdb')).toEqual(sdb);
@@ -237,14 +213,11 @@ describe('stepStates', () => {
     });
   });
 
-  it('marks everything done when done, and the failed step when failed', () => {
+  it('marks everything done when done, the failed step when failed, partition before the first step', () => {
     expect(Object.values(stepStates(state({}, { status: 'done', step: 'finish' })))).toEqual(
       Array(5).fill('done'),
     );
     expect(stepStates(state({}, { status: 'failed', step: 'boot' })).boot).toBe('failed');
-  });
-
-  it('starts at partition while running without a step yet', () => {
     expect(stepStates(state({}, { status: 'running' })).partition).toBe('current');
   });
 });
@@ -252,13 +225,8 @@ describe('stepStates', () => {
 describe('how the box will be reached (LNK-12)', () => {
   const tailscale = (loginServer = ''): Wizard => ({ ...START, reach: 'tailscale', loginServer });
 
-  it('has Whombat Link chosen at the start, for the image’s own environment', () => {
-    expect(START.reach).toBe('link');
-    expect(START.loginServer).toBe('');
+  it('takes Whombat Link at the start, or Tailscale, with Tailscale’s own login server or the person’s own', () => {
     expect(reachChoice(START)).toEqual({ link: true, tailscale: false });
-  });
-
-  it('takes Tailscale, with Tailscale’s own login server or the person’s own', () => {
     expect(reachChoice(tailscale())).toEqual({ link: false, tailscale: true });
     expect(reachChoice(tailscale('  https://headscale.example.com  '))).toEqual({
       link: false,
@@ -329,6 +297,7 @@ describe('how the box will be reached (LNK-12)', () => {
     });
   });
 
+  // No environment is ever named to the checks or the install: there is no developer option.
   it('sends no choice from a community image, where the page doesn’t ask', () => {
     const s = state({ edition: 'community' });
     expect(preflightRequest(s, START)).toBeUndefined();
@@ -344,32 +313,8 @@ describe('how the box will be reached (LNK-12)', () => {
   });
 });
 
-describe('no developer option (ONE-02)', () => {
-  it('never names an environment to the checks or the install', () => {
-    expect(preflightRequest(state(), START)).toEqual({ reach: { link: true, tailscale: false } });
-    expect(installRequest(state(), START, sda, 'sda')).toEqual({
-      disk: '/dev/sda',
-      confirm: 'sda',
-      reach: { link: true, tailscale: false },
-    });
-    expect(preflightRequest(state({ edition: 'community' }), START)).toBeUndefined();
-  });
-});
-
 describe('the reach step’s words (ONE-12)', () => {
   it('take the offer sentence from the contracts (ONE-07)', () => {
-    const vendored = readFileSync(
-      new URL('../../vendor/whombat-contracts/link-price.ts', import.meta.url),
-      'utf8',
-    );
-    expect(vendored).toContain('packages/protocol/src/link.ts');
-    expect(vendored).toContain('export const LINK_OFFER_TEXT =');
     expect(INSTALLER.reachLinkPrice).toBe(LINK_OFFER_TEXT);
-  });
-
-  it('list what Easy gives and what Expert lacks', () => {
-    expect(INSTALLER.reachLinkPoints).toHaveLength(6);
-    expect(INSTALLER.reachTailscalePoints).toHaveLength(2);
-    expect(INSTALLER.reachEasy).not.toBe(INSTALLER.reachExpert);
   });
 });

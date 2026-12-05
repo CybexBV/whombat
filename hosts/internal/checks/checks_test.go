@@ -142,10 +142,10 @@ func TestHTTP(t *testing.T) {
 	}))
 	defer slow.Close()
 	s = spec(proto.CheckHTTP, slow.URL)
+	// The server answers after 5 s: only the 1 s timeout gives "timeout".
 	s.TimeoutS = 1
-	start := time.Now()
-	if r := Run(ctx, s); r.OK || r.Error != "timeout" || time.Since(start) > 3*time.Second {
-		t.Fatalf("timeout: %+v after %v", r, time.Since(start))
+	if r := Run(ctx, s); r.OK || r.Error != "timeout" {
+		t.Fatalf("timeout: %+v", r)
 	}
 }
 

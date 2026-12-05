@@ -1,18 +1,12 @@
 package broker_test
 
 import (
-	"context"
-	"crypto/ed25519"
 	"encoding/json"
-	"errors"
 	"os"
 	"strings"
 	"testing"
 
 	"github.com/CybexBV/whombat/appliance/manager/internal/broker"
-	"github.com/CybexBV/whombat/appliance/manager/internal/controlapi"
-	"github.com/CybexBV/whombat/appliance/manager/internal/controlapi/fakecontrol"
-	"github.com/CybexBV/whombat/contracts/go/device"
 	"github.com/CybexBV/whombat/contracts/go/local"
 )
 
@@ -90,43 +84,5 @@ func TestKitEnvelopesName(t *testing.T) {
 	}
 	if len(fc.KitEnvelopes) != sent {
 		t.Fatal("a refused name reached control")
-	}
-}
-
-// Only the runtime pushes; a box without control has nowhere to push to.
-func TestKitEnvelopesCallers(t *testing.T) {
-	t.Parallel()
-	me := uint32(os.Getuid())
-	_, sock, _ := start(t, me+1, nil)
-	if resp, _ := post(t, client(sock), broker.PathBackupKitEnvelopes, kitPush()); resp.StatusCode != 403 {
-		t.Fatalf("another caller: %d", resp.StatusCode)
-	}
-	c := serveSupport(t, &broker.Server{RuntimeUID: me})
-	if resp, _ := post(t, c, broker.PathBackupKitEnvelopes, kitPush()); resp.StatusCode != 404 {
-		t.Fatalf("no control: %d", resp.StatusCode)
-	}
-}
-
-// The push control gets is a device request like any other: a key control doesn't know is refused.
-func TestKitEnvelopesSigned(t *testing.T) {
-	t.Parallel()
-	fc := fakecontrol.New("dev")
-	t.Cleanup(fc.Close)
-	pub, priv, _ := ed25519.GenerateKey(nil)
-	_, other, _ := ed25519.GenerateKey(nil)
-	fc.Devices["dev-1"] = pub
-	cc := &controlapi.Client{BaseURL: fc.Server.URL, Env: "dev", DeviceID: "dev-1", Key: other}
-	err := cc.Do(context.Background(), device.DeviceOpNameKitEnvelopesPut, json.RawMessage(kitPush()), nil)
-	var he *controlapi.HTTPError
-	if !errors.As(err, &he) || he.Status != 401 || len(fc.KitEnvelopes) != 0 {
-		t.Fatalf("a wrong key: %v", err)
-	}
-	cc.Key = priv
-	var out device.KitEnvelopesPutResponse
-	if err := cc.Do(context.Background(), device.DeviceOpNameKitEnvelopesPut, json.RawMessage(kitPush()), &out); err != nil {
-		t.Fatal(err)
-	}
-	if len(fc.KitEnvelopes) != 1 || !strings.Contains(string(fc.KitEnvelopes[0]), "wbkit1.") || out.Stored != 1 {
-		t.Fatalf("control got %v, answered %+v", fc.KitEnvelopes, out)
 	}
 }

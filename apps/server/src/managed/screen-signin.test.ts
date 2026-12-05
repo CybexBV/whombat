@@ -369,7 +369,7 @@ describe('sign in at the box', () => {
     const run = await signIn(phone);
     seen.add(shown());
     const bad = await signIn(phone, { signinId: run.signinId, letters: wrong(shown()) });
-    await expect(bad.confirm()).rejects.toBeDefined();
+    await expect(bad.confirm()).rejects.toMatchObject({ details: { code: 'screen_code_invalid' } });
     seen.add(shown());
     expect(log.info).toHaveBeenCalled();
     expect(log.warn).toHaveBeenCalled();

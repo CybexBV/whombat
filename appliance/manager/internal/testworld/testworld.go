@@ -248,30 +248,36 @@ func must(t testing.TB, err error) {
 	}
 }
 
-// standardRepo makes the repository a world starts with in dir: the standard releases, published. A repository
-// signed at T0 is the same for every world but for its keys, and building it (18 releases compressed and signed) was
-// most of what a world costs, several times more under the race detector: it is built once in a process and every
-// world at T0 gets a copy of its files, so these worlds share their development keys. A world at another time (the
-// daemon tests' real clock) builds its own.
+// standardRepo makes the repository a world starts with in dir: the standard releases, published. Building it (18
+// releases compressed and signed) was most of what a world costs, several times more under the race detector, and a
+// repository signed at one time is the same for every world but for its keys: it is built once in a process and every
+// world gets a copy of its files, so these worlds share their development keys. There are two: one at T0, and one at
+// the first other time a world asks for (the daemon tests' real clock, the update tests' night), which a world up to
+// an hour later copies too: metadata signed a little earlier is as valid. A world at any other time builds its own.
 func standardRepo(dir string, now time.Time, opts devtuf.Options) (*devtuf.Repo, error) {
+	tree := &standardT0
 	if !now.Equal(T0) {
-		return buildStandard(dir, opts)
+		tree = &standardOther
 	}
-	standardT0.once.Do(func() {
+	tree.once.Do(func() {
+		tree.at = now
 		tmp, err := os.MkdirTemp("", "wbstd")
 		if err != nil {
-			standardT0.err = err
+			tree.err = err
 			return
 		}
 		defer os.RemoveAll(tmp)
-		if _, standardT0.err = buildStandard(tmp, devtuf.Options{Now: func() time.Time { return T0 }}); standardT0.err == nil {
-			standardT0.files, standardT0.err = readTree(tmp)
+		if _, tree.err = buildStandard(tmp, devtuf.Options{Now: func() time.Time { return now }}); tree.err == nil {
+			tree.files, tree.err = readTree(tmp)
 		}
 	})
-	if standardT0.err != nil {
-		return nil, standardT0.err
+	if tree.err != nil {
+		return nil, tree.err
 	}
-	for _, f := range standardT0.files {
+	if now.Before(tree.at) || now.Sub(tree.at) > time.Hour {
+		return buildStandard(dir, opts)
+	}
+	for _, f := range tree.files {
 		p := filepath.Join(dir, f.path)
 		var err error
 		if f.mode.IsDir() {
@@ -286,12 +292,15 @@ func standardRepo(dir string, now time.Time, opts devtuf.Options) (*devtuf.Repo,
 	return devtuf.Load(dir, opts)
 }
 
-// standardT0 is the standard repository at T0: its directories and files, parents first.
-var standardT0 struct {
+// standardTree is a standard repository signed at one time: its directories and files, parents first.
+type standardTree struct {
 	once  sync.Once
+	at    time.Time
 	files []treeFile
 	err   error
 }
+
+var standardT0, standardOther standardTree
 
 type treeFile struct {
 	path    string // relative

@@ -60,8 +60,9 @@ const list = () => screen.getByRole('navigation', { name: LIST.pagesLabel });
 const rowOf = (page: string) => document.querySelector(`[data-settings-row="${page}"]`) as HTMLElement | null;
 
 describe('Settings’ list beside its page', () => {
-  it('lists the pages under their headings and opens Profile beside them, marked current', async () => {
-    renderApp('/settings', fixtureServices());
+  it('lists the pages beside Profile, filters them, opens a page and its details, and folds expert things', async () => {
+    const user = userEvent.setup();
+    const view = renderApp('/settings', fixtureServices());
     const profile = await screen.findByRole('heading', { level: 1, name: 'Profile' });
     expect(profile).toBeTruthy();
     const nav = list();
@@ -72,12 +73,21 @@ describe('Settings’ list beside its page', () => {
     // A box's own page shows only on a box; there is no Advanced page.
     expect(rowOf('links')).toBeNull();
     expect(nav.textContent).not.toContain('Advanced');
-  });
 
-  it('opens a page from its row, and a detail page from the page with Back to it', async () => {
-    const user = userEvent.setup();
-    const view = renderApp('/settings', fixtureServices());
-    await screen.findByRole('heading', { level: 1, name: 'Profile' });
+    // The search filters the rows as you type, by an older name too, and says when nothing matches.
+    const search = screen.getByRole('searchbox', { name: LIST.search });
+    await user.type(search, 'tailscale');
+    expect(rowOf('network')).toBeTruthy();
+    expect(rowOf('profile')).toBeNull();
+    await user.clear(search);
+    await user.type(search, 'advanced');
+    expect(rowOf('skills')).toBeTruthy();
+    await user.clear(search);
+    await user.type(search, 'zebra');
+    expect(within(list()).getByRole('status').textContent).toBe(LIST.noMatch('zebra'));
+    await user.clear(search);
+
+    // A row opens its page, and a detail page opens from the page with Back to it.
     await user.click(rowOf('security') as HTMLElement);
     const page = settingsPageWords('').security.title;
     expect(await screen.findByRole('heading', { level: 1, name: page })).toBeTruthy();
@@ -89,14 +99,10 @@ describe('Settings’ list beside its page', () => {
     expect(
       await screen.findByRole('heading', { level: 1, name: settingsDetailWords('').phone.title }),
     ).toBeTruthy();
-    const back = screen.getByRole('link', { name: LIST.backTo(page) });
-    await user.click(back);
+    await user.click(screen.getByRole('link', { name: LIST.backTo(page) }));
     expect(await screen.findByRole('heading', { level: 1, name: page })).toBeTruthy();
-  });
 
-  it('keeps expert things under More options, folded', async () => {
-    const user = userEvent.setup();
-    renderApp('/settings?tab=security', fixtureServices());
+    // Expert things wait under More options, folded.
     const more = await screen.findByRole('button', { name: LIST.more });
     expect(more.getAttribute('aria-expanded')).toBe('false');
     const audit = settingsDetailWords('').audit.title;
@@ -105,21 +111,6 @@ describe('Settings’ list beside its page', () => {
     expect(screen.getByRole('link', { name: new RegExp(audit) }).getAttribute('href')).toContain(
       'tab=security&part=audit',
     );
-  });
-
-  it('filters the rows as you type, by an older name too, and says when nothing matches', async () => {
-    const user = userEvent.setup();
-    renderApp('/settings', fixtureServices());
-    const search = await screen.findByRole('searchbox', { name: LIST.search });
-    await user.type(search, 'tailscale');
-    expect(rowOf('network')).toBeTruthy();
-    expect(rowOf('profile')).toBeNull();
-    await user.clear(search);
-    await user.type(search, 'advanced');
-    expect(rowOf('skills')).toBeTruthy();
-    await user.clear(search);
-    await user.type(search, 'zebra');
-    expect(within(list()).getByRole('status').textContent).toBe(LIST.noMatch('zebra'));
   });
 });
 
@@ -141,7 +132,8 @@ describe('Settings at a phone’s width', () => {
 });
 
 describe('What needs you, above the list', () => {
-  it('shows each thing as a row to the page that fixes it, the screen asking to unlock first', async () => {
+  it('shows each thing as a row to the page that fixes it, the screen asking to unlock first, and hides while searching', async () => {
+    const user = userEvent.setup();
     desk.request = { secondsLeft: 40 } as DeskUnlockRequest;
     vi.spyOn(sessionOps, 'applianceStatus').mockResolvedValue(status);
     vi.spyOn(sessionOps, 'endpointsList').mockResolvedValue({ endpoints: [] });
@@ -152,24 +144,8 @@ describe('What needs you, above the list', () => {
     expect(backups.closest('a')?.getAttribute('href')).toContain('tab=backups');
     expect(backups.closest('a')?.getAttribute('href')).toContain('#set-up');
     expect(needs[0]?.getAttribute('href')).toContain('tab=status');
-  });
-
-  it('hides while searching', async () => {
-    const user = userEvent.setup();
-    vi.spyOn(sessionOps, 'applianceStatus').mockResolvedValue(status);
-    vi.spyOn(sessionOps, 'endpointsList').mockResolvedValue({ endpoints: [] });
-    renderApp('/settings', managed());
-    await screen.findByText(thisWhombatText('en').backupsOff);
+    // It hides while searching.
     await user.type(screen.getByRole('searchbox', { name: LIST.search }), 'backups');
     await waitFor(() => expect(document.querySelector('[data-settings-needs]')).toBeNull());
-  });
-});
-
-describe('Settings → Notifications', () => {
-  it('starts with whether this browser can notify you', async () => {
-    renderApp('/settings?tab=notifications', fixtureServices());
-    const browser = await screen.findByRole('region', { name: 'THIS BROWSER' });
-    const dnd = screen.getByRole('region', { name: 'DO NOT DISTURB' });
-    expect(browser.compareDocumentPosition(dnd) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });

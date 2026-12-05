@@ -1,7 +1,7 @@
 /**
  * The run page (`/runs/1907`) against the reference's run screen, the main column, light and dark,
- * at live ticks 0 (11:22, as the reference opens), 3 and 5 (steps advancing, log growing, diff +232 /
- * +244) and 8 (RUN · DONE, 41 of 41).
+ * at live ticks 0 (11:22, as the reference opens), 5 (steps advancing, log growing, diff +244) and 8
+ * (RUN · DONE, 41 of 41).
  *
  * The reference plays one tick every 2.6 s; `waitFor` shoots it the moment the tick's diff stat (or
  * RUN · DONE) is on screen. The cached `runs.get` data is patched to the mock's run at the same tick
@@ -46,7 +46,7 @@ function tickReached(tick: number): string {
 }
 
 for (const theme of THEMES) {
-  for (const tick of [0, 3, 5, 8]) {
+  for (const tick of [0, 5, 8]) {
     test(`run page matches the reference at tick ${tick} (${theme})`, async ({ page }, testInfo) => {
       const reference = await shootReference({
         file: 'desktop',

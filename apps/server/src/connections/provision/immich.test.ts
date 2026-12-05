@@ -131,33 +131,17 @@ describe('Immich (CS-25)', () => {
     // The versions that added them (SG-16): 1.137 and 2.5.
     const newer = ['user.read', 'server.about', 'duplicate.read'];
     const newest = ['map.read', 'map.search', 'folder.read'];
-    const cases: [[number, number], string[]][] = [
-      [[1, 125], BASE_READ],
-      [[1, 136], BASE_READ],
-      [
-        [1, 137],
-        [...BASE_READ, ...newer],
-      ],
-      [
-        [2, 4],
-        [...BASE_READ, ...newer],
-      ],
-      [
-        [2, 5],
-        [...BASE_READ, ...newer, ...newest],
-      ],
-      [
-        [3, 3],
-        [...BASE_READ, ...newer, ...newest],
-      ],
-    ];
-    for (const [version, permissions] of cases) {
-      const { stub, made } = await immich({ version });
-      await provisionImmich(stubInput(stub, 'immich', { account: EMAIL, access: 'read' }));
-      expect(made).toEqual([{ name: 'Whombat', permissions }]);
-      await stub.close();
-    }
+    const at = (major: number, minor: number) => immichPermissions('read', { major, minor });
     expect(immichPermissions('read', null)).toEqual(BASE_READ);
+    expect(at(1, 136)).toEqual(BASE_READ);
+    expect(at(1, 137)).toEqual([...BASE_READ, ...newer]);
+    expect(at(2, 4)).toEqual([...BASE_READ, ...newer]);
+    expect(at(2, 5)).toEqual([...BASE_READ, ...newer, ...newest]);
+    expect(at(3, 0)).toEqual([...BASE_READ, ...newer, ...newest]);
+    // The provisioner asks the server for its version.
+    const { stub, made } = await immich({ version: [1, 137] });
+    await provisionImmich(stubInput(stub, 'immich', { account: EMAIL, access: 'read' }));
+    expect(made).toEqual([{ name: 'Whombat', permissions: [...BASE_READ, ...newer] }]);
   });
 
   it('asks once more without the newer permissions when the server doesn’t know one', async () => {

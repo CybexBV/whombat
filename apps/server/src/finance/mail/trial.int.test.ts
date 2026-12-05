@@ -25,13 +25,15 @@ import {
 } from '../../db/schema/index';
 import { rootAnswer } from '../../managed/root-socket';
 import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
+import { READ_IN_THREAD } from '../../test/finance-read';
 import { useTestServer } from '../../test/harness';
 import { minimalPdf, minimalPdfPages } from '../../test/pdf';
 import { FAKE_ACCESS_TOKEN, FAKE_REFRESH_TOKEN } from '../../test/personal';
 import { sessionFor } from '../../test/tokens';
 import { testMailbox } from '../assistant/mail-test';
 import { readWaitingDocuments } from '../documents/process';
-import { financeMailIntakeFor } from './intake';
+import { FinanceMailIntake } from './intake';
+import { financeMailTrialsFor } from './trial';
 
 const t = useTestServer({ seed: true, app: true });
 const BASE = '/api/v1/burrows/burrow-hq/finance';
@@ -136,6 +138,8 @@ async function rows(): Promise<number[]> {
 const labelBill = bill({ number: 'V-1', ...VENDOR, buyer: HOLDING });
 
 beforeAll(async () => {
+  // The box's test runs, made first here so the routes and the root socket read PDFs in this thread.
+  financeMailTrialsFor(t.services, READ_IN_THREAD);
   owner = (await sessionFor(t.services, IDS.mara)).cookie;
   member = (await sessionFor(t.services, await addTestMember(t, 'Noor', 'work', IDS.mara))).cookie;
   const [mara] = await t.services.db.select().from(principals).where(eq(principals.id, IDS.mara));
@@ -186,9 +190,10 @@ beforeAll(async () => {
   });
   expect(added.statusCode, added.body).toBe(200);
   deliver('m-label', { labels: [label], hoursAgo: 200, file: { name: 'v-1.pdf', bytes: labelBill } });
-  for (let i = 0; i < 3; i++) await financeMailIntakeFor(t.services).syncSource(added.json().source.id);
+  const intake = new FinanceMailIntake(t.services, { read: READ_IN_THREAD });
+  for (let i = 0; i < 3; i++) await intake.syncSource(added.json().source.id);
   await t.services.background.settle();
-  while ((await readWaitingDocuments(t.services)).read > 0);
+  while ((await readWaitingDocuments(t.services, READ_IN_THREAD)).read > 0);
   const marked = await t.services.db
     .update(financeCounterparties)
     .set({ privateAt: new Date() })

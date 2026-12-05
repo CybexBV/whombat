@@ -40,11 +40,21 @@ export const useHostFindMyMap = queryHook(api.hosts.findMyMap);
 /** Find My's own map of one person (`hosts.findMyPicture`), an export read. `useFindMyPicture` follows `exact`. */
 export const useHostFindMyPicture = queryHook(api.hosts.findMyPicture);
 
+let findMyPollMs = HOST_FIND_MY_POLL_MS;
+
+/**
+ * Tests ask again after a few milliseconds instead of two seconds, so a screen that follows a read waits on the change
+ * and not on the clock. Nothing else calls it.
+ */
+export function setFindMyPollMsForTests(ms: number = HOST_FIND_MY_POLL_MS): void {
+  findMyPollMs = ms;
+}
+
 /** What Whombat read last from a Mac's Find My, asked again every 2 s while a read or a picture is under way. */
 export function useHostFindMy(burrow: string, serverId: string | null) {
   return useFindMyRead(serverId ? { params: { burrow, serverId } } : null, {
     retry: false,
-    refetchInterval: (q) => (findMyPolls(q.state.data) ? HOST_FIND_MY_POLL_MS : false),
+    refetchInterval: (q) => (findMyPolls(q.state.data) ? findMyPollMs : false),
   });
 }
 

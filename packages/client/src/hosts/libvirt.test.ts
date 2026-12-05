@@ -1,19 +1,10 @@
-import {
-  type HostChoices,
-  type HostGuestConfig,
-  HostGuestDetail,
-  HostManageReadResult,
-  HostServerDetail,
-  HostTask,
-} from '@whombat/core/domain';
+import type { HostChoices, HostGuestConfig } from '@whombat/core/domain';
 import { describe, expect, it } from 'vitest';
-import { createHostsFixtures } from './fixtures';
 import {
   cpuModeWords,
   existingLvDiskValue,
   firmwareWords,
   forwardWords,
-  isLibvirtServer,
   libvirtBackupTime,
   libvirtCreateErrors,
   libvirtCreateParams,
@@ -43,8 +34,6 @@ import {
   withOsVariant,
   writeLvNic,
 } from './libvirt';
-
-const NOW = Date.parse('2026-10-17T12:00:00Z');
 
 function cfg(values: Record<string, string>, extra: Partial<HostGuestConfig> = {}): HostGuestConfig {
   return { platform: 'libvirt', kind: 'vm', digest: 'd', running: true, values, ...extra };
@@ -184,6 +173,19 @@ describe('a new VM', () => {
 });
 
 describe('server-level pieces', () => {
+  it('marks a pool warm from 85 % and a stopped one muted', () => {
+    const pool = (name: string, usedBytes: number, active = true) => ({
+      name,
+      type: 'dir',
+      active,
+      autostart: true,
+      usedBytes,
+      totalBytes: 100,
+    });
+    const lv = { pools: [pool('a', 50), pool('b', 90), pool('c', 10, false)] } as never;
+    expect(poolRows(lv).map((r) => r.state)).toEqual(['ok', 'warn', 'mut']);
+  });
+
   it('reads backup folders as times and names restores', () => {
     expect(libvirtBackupTime({ volume: '20261016-020000' })).toBe(Date.parse('2026-10-16T02:00:00Z'));
     expect(restoredName('web', ['web-restored'])).toBe('web-restored-2');
@@ -204,129 +206,5 @@ describe('server-level pieces', () => {
     expect(libvirtGuestTabs({ power: false }, { manage: false })).toEqual(['summary']);
     expect(parseLibvirtServerTab('network')).toBe('network');
     expect(parseLibvirtServerTab('array')).toBe('summary');
-  });
-});
-
-describe('the fixture world', () => {
-  const { handle } = createHostsFixtures(NOW);
-  const get = (path: string, query: Record<string, string> = {}) =>
-    handle({ method: 'GET', path, query, body: {} });
-  const post = (path: string, body: Record<string, unknown>) =>
-    handle({ method: 'POST', path, query: {}, body });
-
-  it('has kvm-lab as a QEMU/KVM server with pools, networks and five VMs', () => {
-    const d = HostServerDetail.parse(get('/servers/kvm-lab')?.body);
-    expect(isLibvirtServer(d)).toBe(true);
-    expect(d.libvirt?.pools.map((p) => p.name)).toEqual(['default', 'isos', 'fast']);
-    expect(d.workloads?.libvirt?.guests.map((g) => g.name)).toEqual([
-      'debian-web',
-      'win11',
-      'pfsense',
-      'alpine-test',
-      'nixos-build',
-    ]);
-    expect(poolRows(d.libvirt).map((r) => r.state)).toEqual(['ok', 'ok', 'warn']);
-    expect(d.hints.map((h) => h.kind)).toEqual(['libvirt.pool_full', 'libvirt.no_backup']);
-    const g = HostGuestDetail.parse(get('/servers/kvm-lab/guests/libvirt:win11')?.body);
-    expect(g.manageable).toBe(true);
-    // win11 sits on a raw LVM volume: no internal snapshots.
-    expect(
-      post('/servers/kvm-lab/guests/libvirt:win11/actions', { action: 'snapshot_create', snapshot: 'x' })
-        ?.status,
-    ).toBe(409);
-  });
-
-  it('gives BlackBox its VM Manager folders and pbs its real configuration', () => {
-    const d = HostServerDetail.parse(get('/servers/blackbox')?.body);
-    expect(d.libvirt?.folders).toEqual({ domains: '/mnt/user/domains/', isos: '/mnt/user/isos/' });
-    const r = HostManageReadResult.parse(
-      get('/servers/blackbox/manage', { op: 'config.get', guestId: 'libvirt:pbs', platform: 'libvirt' })
-        ?.body,
-    );
-    if (r.op !== 'config.get') throw new Error(r.op);
-    expect(r.config.values.net0).toBe('model=virtio,direct=vhost0,mac=52:54:00:8a:e0:c6,link=up');
-    expect(snapshotBlocker(r.config)).toBe('pbs-datastore.raw');
-    expect(
-      post('/servers/blackbox/guests/libvirt:pbs/actions', { action: 'snapshot_create', snapshot: 'x' })
-        ?.status,
-    ).toBe(409);
-  });
-
-  it('keeps a running VM’s new maximum for its next start and takes a disc at once', () => {
-    const read = () => {
-      const r = HostManageReadResult.parse(
-        get('/servers/kvm-lab/manage', { op: 'config.get', guestId: 'libvirt:win11', platform: 'libvirt' })
-          ?.body,
-      );
-      if (r.op !== 'config.get') throw new Error(r.op);
-      return r.config;
-    };
-    const c = read();
-    const out = post('/servers/kvm-lab/manage', {
-      op: 'config.set',
-      guestId: 'libvirt:win11',
-      digest: c.digest,
-      params: { set: { cdrom0: withLvCdrom(c.values.cdrom0, ''), memory_max_mb: '32768' } },
-    });
-    expect(out?.status).toBe(200);
-    const after = read();
-    expect(after.values.cdrom0).toBe('source=empty,bus=sata,target=sdb');
-    expect(after.pending).toEqual({ memory_max_mb: '32768' });
-    expect(
-      post('/servers/kvm-lab/manage', {
-        op: 'config.set',
-        guestId: 'libvirt:win11',
-        digest: c.digest,
-        params: { set: { title: 'x' } },
-      })?.status,
-    ).toBe(409);
-    expect(
-      post('/servers/kvm-lab/manage', {
-        op: 'config.set',
-        guestId: 'libvirt:win11',
-        digest: after.digest,
-        params: { set: { tpm: 'none' } },
-      })?.status,
-    ).toBe(403);
-  });
-
-  it('runs a backup as a libvirt task that ends and lists it', () => {
-    const out = post('/servers/kvm-lab/manage', {
-      op: 'backup.create',
-      guestId: 'libvirt:win11',
-      platform: 'libvirt',
-      params: {},
-    });
-    expect(out?.status).toBe(200);
-    const id = (out as { body: { task: { id: string } } }).body.task.id;
-    expect(id).toMatch(/^libvirt:[0-9a-f]{16}$/);
-    let t = HostTask.parse(get(`/servers/kvm-lab/tasks/${id}`)?.body);
-    for (let i = 0; i < 6 && t.status === 'running'; i++)
-      t = HostTask.parse(get(`/servers/kvm-lab/tasks/${id}`)?.body);
-    expect(t.status).toBe('ok');
-    const r = HostManageReadResult.parse(
-      get('/servers/kvm-lab/manage', { op: 'backup.list', guestId: 'libvirt:win11', platform: 'libvirt' })
-        ?.body,
-    );
-    expect(r.op === 'backup.list' && r.items.length).toBe(1);
-  });
-
-  it('refuses to delete a volume a VM uses and an ISO in a drive', () => {
-    expect(
-      post('/servers/kvm-lab/manage', {
-        op: 'volume.delete',
-        platform: 'libvirt',
-        params: { pool: 'fast', volume: 'win11' },
-        confirm: true,
-      })?.status,
-    ).toBe(409);
-    expect(
-      post('/servers/kvm-lab/manage', {
-        op: 'content.delete',
-        platform: 'libvirt',
-        params: { volume: 'isos/virtio-win-0.1.271.iso' },
-        confirm: true,
-      })?.status,
-    ).toBe(409);
   });
 });

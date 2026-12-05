@@ -141,7 +141,7 @@ describe('the phone’s layout draft', () => {
     expect(draftAdd(d, panel).ok).toBe(true);
   });
 
-  it('keeps a widget’s settings and the screen’s choices in the draft until Save', async () => {
+  it('keeps a widget’s settings and the screen’s choices, merged item by item, in the draft until Save', async () => {
     const screen = await boxScreen();
     const d = draftOf(screen);
     const server = draftPage(d).widgets.find((w) => w.type === 'server');
@@ -157,9 +157,7 @@ describe('the phone’s layout draft', () => {
     const saved = draftSaved(ordered, ordered.layout);
     expect(draftDirty(saved)).toBe(false);
     expect(saved.show).toBeNull();
-  });
-
-  it('merges choices item by item, the later winning', () => {
+    // Choices merge item by item, the later winning.
     expect(
       mergeShowPatch(
         { items: { a: 'off' }, bar: { network: 'always' } },

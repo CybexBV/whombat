@@ -24,19 +24,6 @@ function world() {
 }
 
 describe('the updates fixture world', () => {
-  it('starts with updates waiting, an install running and a restart waiting', () => {
-    const w = world();
-    expect(w.system('pve-02')).toMatchObject({ updates: 4, securityUpdates: 1, packageTask: null });
-    expect(w.system('thetitan').packageTask).toMatchObject({ op: 'install' });
-    expect(w.system('the-falcon')).toMatchObject({
-      updates: 0,
-      rebootRequired: true,
-      packageLast: { op: 'install', status: 'ok', installed: 12 },
-    });
-    const hints = HostServerDetail.parse(w.get('/servers/pve-02')?.body).hints.map((h) => h.kind);
-    expect(hints).toContain('system.updates');
-  });
-
   it('installs as a task whose log grows, then reads the list and the restart need again', () => {
     const w = world();
     const started = w.post('/servers/pve-02/manage', {
@@ -77,11 +64,5 @@ describe('the updates fixture world', () => {
     expect(HostTask.parse(w.get(`/servers/pve-02/tasks/${id}`)?.body).cancellable).toBe(true);
     expect(w.post('/servers/pve-02/manage', { op: 'task.stop', params: { task: id } })?.status).toBe(200);
     expect(w.system('pve-02').packageLast).toMatchObject({ op: 'check', status: 'failed' });
-  });
-
-  it('lists the waiting packages for Look inside', () => {
-    const w = world();
-    const body = w.get('/servers/pve-02/inspect/updates')?.body as { items: { name: string }[] } | undefined;
-    expect(body?.items.map((i) => i.name)).toContain('openssl');
   });
 });

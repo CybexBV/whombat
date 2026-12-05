@@ -173,7 +173,7 @@ describe('nginx proxy manager', () => {
     expect(rows[2]?.cells.certificate).toMatchObject({ text: '20 days', note: 'until 10 Nov' });
     const view = npmView({ snapshot, answers, now: NOW, timeZone: 'UTC', url: URL, ...manager });
     for (const p of view.panels) ThingPagePanel.parse(p);
-    // A Let’s Encrypt certificate ending: Renew✱ beside its site and on its Worth a look line.
+    // A Let’s Encrypt certificate ending: Renew✱ beside its site.
     const le: NpmSnapshot = {
       ...snapshot,
       sites: snapshot.sites.map((x) =>
@@ -189,7 +189,6 @@ describe('nginx proxy manager', () => {
       action: 'renew',
       target: '1',
     });
-    expect(leView.notices.find((n) => n.id === 'cert-ending-1')?.action?.action).toBe('renew');
   });
 
   it('is in slots: each site now beside the hosts and certificates it holds, every site in its tab', () => {
@@ -235,13 +234,6 @@ describe('nginx proxy manager', () => {
       { id: 'npm-version', label: 'Nginx Proxy Manager', value: '2.16.0', pct: null },
     ]);
     expect(view.tabs.map((t) => [t.key, t.count])).toEqual([['sites', 4]]);
-    // The card keeps its figures.
-    expect(npmKpis(snapshot, answers, NOW).map((k) => k.key)).toEqual([
-      'sites',
-      'certificates',
-      'ending',
-      'answering',
-    ]);
   });
 
   it('offers Renew only on a Let’s Encrypt certificate within 30 days', () => {

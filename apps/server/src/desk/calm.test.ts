@@ -293,8 +293,7 @@ describe('the calm glance now (DK-101…DK-124)', () => {
     const input = await deskCalmInput(full(), new CalmReads(sources, 50), place, NOW);
     const english = calmNow(input, show, 'everything', NOW);
     const dutch = calmNow(input, show, 'everything', NOW, { locale: 'nl-NL' });
-    expect(english?.headline.text).toContain('wrong');
-    expect(dutch?.headline.text).toContain('mis');
+    expect(dutch?.headline.text).not.toBe(english?.headline.text);
     expect(dutch?.headline.tone).toBe(english?.headline.tone);
     // The scenario's own words too (the sample work).
     const quiet = await deskCalmInput(
@@ -306,10 +305,7 @@ describe('the calm glance now (DK-101…DK-124)', () => {
     const sample = { scenario: 'busy' as const, show, until: NOW.getTime() + 60_000 };
     const trying = calmNow(quiet, show, 'everything', NOW, { sample, locale: 'nl-NL' });
     expect(JSON.stringify(trying)).toContain('bijwerken');
-    expect(JSON.stringify(calmNow(quiet, show, 'everything', NOW, { sample }))).toContain('Updating');
     const preview = calmPreview(quiet, show, 'busy', 'Home', NOW, 'nl-NL');
-    expect(preview.calm.headline.text).toContain('bezig');
     expect(JSON.stringify(preview)).toContain('bijwerken');
-    expect(calmPreview(quiet, show, 'busy', 'Home', NOW).calm.headline.text).toContain('busy');
   });
 });

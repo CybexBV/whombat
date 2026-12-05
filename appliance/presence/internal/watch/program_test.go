@@ -166,17 +166,6 @@ func TestAFailingProgramSaysWhy(t *testing.T) {
 	}
 }
 
-func TestFramesCamera(t *testing.T) {
-	r := newRecorder()
-	c, err := program(t, "faces").Spawn(camera.Camera{Path: "/pictures", Frames: true}, r.event, r.exit)
-	if err != nil {
-		t.Fatal(err)
-	}
-	r.next(t)
-	c.Stop()
-	r.exited(t)
-}
-
 func TestSpawnWithoutTheProgram(t *testing.T) {
 	_, err := Program{Bin: filepath.Join(t.TempDir(), "missing")}.Spawn(camera.Camera{Path: "/dev/video0"}, nil, nil)
 	if err == nil {

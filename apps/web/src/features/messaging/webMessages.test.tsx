@@ -28,7 +28,7 @@ const seeded = () => fixtureServices({ essentials: true });
 
 describe('the thread’s reply box (WX-04)', () => {
   it('is the one composer: “File”, and a draft of its own per thread', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const app = renderApp(`${ROOM}?thread=${THREAD}`, seeded());
     const pane = await screen.findByRole('complementary', { name: 'Thread' });
     expect(within(pane).getByRole('button', { name: 'Attach a file' }).textContent).toBe('File');
@@ -55,7 +55,7 @@ describe('the thread’s reply box (WX-04)', () => {
 
 describe('drafts (WX-05)', () => {
   it('survive the room closing and opening again, and go when sent', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const first = renderApp(ROOM);
     await user.type(await screen.findByRole('textbox', { name: 'Comment on PR #482' }), 'Not sent yet');
     first.unmount();
@@ -82,7 +82,7 @@ describe('the box after a send that didn’t answer', () => {
 
   /** Sends `words` from the room's box with `messages.send` answered by `answer`; resolves once the send settled. */
   async function sendWith(answer: Answer, words = 'Restart the NAS tonight') {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const services = fixtureServices();
     const session = services.client.session;
     const call = session.call.bind(session);
@@ -105,17 +105,18 @@ describe('the box after a send that didn’t answer', () => {
 
   const failed = () => screen.queryByText(liveT('actionText.sendFailed'));
 
-  it('stays empty when the answer was lost (it may have arrived), without saying it failed', async () => {
+  it.each([
+    [
+      'the answer was lost (it may have arrived)',
+      new OutcomeUnknownError('messages.send', 'req_send_0123456789'),
+    ],
+    [
+      'it went through without its answer',
+      new OutcomeRedactedError('messages.send', 'req_send_0123456789', 'completed'),
+    ],
+  ])('stays empty when %s, without saying it failed', async (_, error) => {
     const { box } = await sendWith(async () => {
-      throw new OutcomeUnknownError('messages.send', 'req_send_0123456789');
-    });
-    expect(box.value).toBe('');
-    expect(failed()).toBeNull();
-  });
-
-  it('stays empty when it went through without its answer, without saying it failed', async () => {
-    const { box } = await sendWith(async () => {
-      throw new OutcomeRedactedError('messages.send', 'req_send_0123456789', 'completed');
+      throw error;
     });
     expect(box.value).toBe('');
     expect(failed()).toBeNull();
@@ -142,7 +143,7 @@ describe('the box after a send that didn’t answer', () => {
 
 describe('Copy link (WX-06)', () => {
   it('copies the message’s address in this burrow', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const writeText = vi.fn(async () => {});
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     renderApp(ROOM);
@@ -167,24 +168,17 @@ describe('the “New” divider (WX-07)', () => {
     expect(next?.id).toBe('msg_pr482-dusty-1122');
   });
 
-  it('isn’t there without a read marker', async () => {
+  it('isn’t there without a read marker; `/ command` is, as commands work here (WX-08)', async () => {
     renderApp(ROOM);
     await screen.findByRole('article', { name: 'Mara Okafor, 11:30' });
     expect(screen.queryByRole('separator', { name: 'New messages' })).toBeNull();
-  });
-});
-
-describe('`/ command` (WX-08)', () => {
-  it('shows in the branch room, where commands work', async () => {
-    renderApp(ROOM);
-    await screen.findByRole('textbox', { name: 'Comment on PR #482' });
     expect(screen.getByRole('button', { name: '/ command' })).toBeTruthy();
   });
 });
 
 describe('thread paging (WX-11)', () => {
   it('opens at the newest replies and loads the earlier ones above them', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const services = fixtureServices();
     const session = services.client.session;
     const call = session.call.bind(session);
@@ -238,9 +232,7 @@ describe('Stop on the thinking line (WX-10)', () => {
     thinking(services);
     const line = (await screen.findByText(`${ASSISTANT_NAME} is thinking`)).closest('[role="status"]');
     const face = () => line?.querySelector('[data-avatar]');
-    expect(line?.hasAttribute('data-typing-face')).toBe(true);
     expect(face()?.getAttribute('data-avatar')).toBe('thinking');
-    expect(face()?.getAttribute('alt')).toBe('');
     const now = Date.now();
     act(() =>
       services.queryClient.setQueryData(queryKeys.agentNow('cnv_pr482'), [
@@ -260,7 +252,7 @@ describe('Stop on the thinking line (WX-10)', () => {
   });
 
   it('stops the agent’s turn: the line goes and the toast says so', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const services = fixtureServices();
     const session = services.client.session;
     const call = session.call.bind(session);
@@ -300,7 +292,7 @@ describe('Stop on the thinking line (WX-10)', () => {
   });
 
   it('has no Stop for a line without its turn, and says the server’s refusal', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const services = fixtureServices();
     const session = services.client.session;
     const call = session.call.bind(session);

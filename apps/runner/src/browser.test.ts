@@ -416,6 +416,8 @@ describe('the relay’s parts', () => {
     const assessed = chromiumCommand(['example.com']);
     expect(assessed).toContain('--proxy-pac-url=');
     expect(assessed).toContain('"example.com"');
+    // An assessment's script parses as bash reads it (`bash -n`: nothing starts); the next test runs the open one.
+    expect(spawnSync('bash', ['-n', '-c', assessed]).status).toBe(0);
   });
 
   it('gives each start a fresh profile, and removes the profile of one that was killed', async () => {
@@ -471,19 +473,7 @@ describe('the relay’s parts', () => {
       }
     }
   });
-
-  it('runs the start command’s shell as bash reads it', () => {
-    // The script itself parses (no Chromium is started: `bash -n`).
-    for (const sites of [null, ['example.com']]) {
-      const r = spawnSyncBash(['-n', '-c', chromiumCommand(sites)]);
-      expect(r, String(sites)).toBe(0);
-    }
-  });
 });
-
-function spawnSyncBash(args: string[]): number | null {
-  return spawnSync('bash', args).status;
-}
 
 function maskedFrame(opcode: number, fin: boolean, payload: Buffer): Buffer {
   const length = payload.length;

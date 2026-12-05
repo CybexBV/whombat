@@ -4,14 +4,13 @@
  * migrations of an expand → backfill → contract sequence and an incompatible one, over the seeded test world
  * (people, agents, channels, messages). Old binaries run their real server code on the newer schemas.
  */
-import { randomBytes } from 'node:crypto';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { api } from '@whombat/core';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
-import postgres from 'postgres';
+import type postgres from 'postgres';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildApp, isReadOnlyViolation } from '../app';
 import { sendMessage } from '../commands/messages';
@@ -21,6 +20,7 @@ import { loadSeedWorld } from '../seed/load';
 import { IDS, TEST_BURROW_ID, testWorld } from '../seed/test-world';
 import { createServices } from '../services';
 import { inProcessApi } from '../test/api';
+import { createTestDb } from '../test/db-resource';
 import { sessionFor } from '../test/tokens';
 import type { Backfill, BackfillRegistry } from './backfills';
 import { createDb } from './client';
@@ -36,23 +36,12 @@ import {
 } from './migrate';
 import { prepareSchema, StartupRefused } from './startup';
 
-const base = loadConfig().DATABASE_URL;
-const scratch = join(process.env.HOME || homedir(), '.cache', 'wb-tmp', 'compat-int');
-mkdirSync(scratch, { recursive: true });
-const names: string[] = [];
+const scratch = mkdtempSync(join(tmpdir(), 'compat-int-'));
+const copies: Awaited<ReturnType<typeof createTestDb>>[] = [];
 const pools: postgres.Sql[] = [];
 const dirs: string[] = [];
 const OLD = readMigrations();
 const OLD_TAG = OLD.at(-1)?.tag as string;
-
-async function admin(statement: string) {
-  const conn = postgres(base, { max: 1, onnotice: () => {} });
-  try {
-    await conn.unsafe(statement);
-  } finally {
-    await conn.end({ timeout: 5 });
-  }
-}
 
 function pool(url: string, max = 2): postgres.Sql {
   const sql = createDb(url, { max }).sql;
@@ -66,17 +55,12 @@ function configFor(url: string) {
   return loadConfig({ DATABASE_URL: url, NODE_ENV: 'test', LOG_LEVEL: 'silent', WHOMBAT_FILES_DIR: files });
 }
 
-/** A database migrated by this build and loaded with the seeded test world. */
+/** A database migrated by this build (a copy of the suite's migrated template) and loaded with the seeded test world. */
 async function seededDb(): Promise<string> {
-  const name = `whombat_test_compat_${randomBytes(5).toString('hex')}`;
-  await admin(`create database "${name}"`);
-  names.push(name);
-  const url = new URL(base);
-  url.pathname = `/${name}`;
-  const sql = pool(url.toString());
-  await runMigrations(sql);
-  await loadSeedWorld(createServices({ config: configFor(url.toString()), sql }), testWorld());
-  return url.toString();
+  const made = await createTestDb(2);
+  copies.push(made);
+  await loadSeedWorld(createServices({ config: configFor(made.url), sql: made.sql }), testWorld());
+  return made.url;
 }
 
 interface Step {
@@ -171,8 +155,9 @@ const messagesPath = (conversationId: string) =>
 
 afterAll(async () => {
   for (const p of pools) await p.end({ timeout: 5 }).catch(() => {});
-  for (const n of names) await admin(`drop database if exists "${n}" with (force)`);
+  for (const c of copies) await c.drop();
   for (const d of dirs) rmSync(d, { recursive: true, force: true });
+  rmSync(scratch, { recursive: true, force: true });
 });
 
 describe('an old binary on a newer schema', () => {
@@ -326,6 +311,12 @@ describe('an old binary on a newer schema', () => {
     const before = await appliedMigrations(authority);
     const boot = await runMigrations(pool(url)).catch((e: unknown) => e);
     expect(boot).toBeInstanceOf(SchemaMismatch);
+    // Its migration authority names both versions.
+    expect((boot as Error).message).toContain(`schema ${OLD_TAG}, ${OLD.length} migration`);
+    expect((boot as Error).message).toContain(
+      `migrated the database to ${INCOMPATIBLE.tag}, which this version (${OLD_TAG}) can’t read`,
+    );
+    expect((boot as SchemaMismatch).check?.verdict).toBe('newer_incompatible');
     expect(await appliedMigrations(authority)).toEqual(before);
   });
 });
@@ -431,20 +422,5 @@ describe('foreign histories', () => {
     await migrate(drizzle(sql), { migrationsFolder: newerBinary([EXPAND]) });
     expect(await checkSchema(sql)).toMatchObject({ verdict: 'foreign', access: 'none' });
     await expect(runMigrations(sql)).rejects.toBeInstanceOf(SchemaMismatch);
-  });
-
-  it('a different file at a known position is another history', async () => {
-    const url = await seededDb();
-    const sql = pool(url);
-    const other = newerBinary([EXPAND]);
-    const first = OLD[0]?.tag as string;
-    writeFileSync(
-      join(other, `${first}.sql`),
-      `${readFileSync(join(other, `${first}.sql`), 'utf8')}\n-- another branch\n`,
-    );
-    const check = await checkSchema(sql, { folder: other });
-    expect(check.verdict).toBe('foreign');
-    expect(check.reason).toMatch(/migration 1 of the database isn’t this build’s/);
-    await expect(runMigrations(sql, { folder: other })).rejects.toBeInstanceOf(SchemaMismatch);
   });
 });

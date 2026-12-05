@@ -8,11 +8,10 @@ import { type ThingPageButton, ThingPageKpi, ThingPagePanel } from '@whombat/cor
 import { describe, expect, it } from 'vitest';
 import { list, rec } from '../../words';
 import { slotProblems } from '../slots';
-import { type ButtonSpec, seenOfView } from './common';
+import type { ButtonSpec } from './common';
 import {
   doneOf,
   plainContent,
-  TODOIST_KIND,
   type TodoistInput,
   type TodoistSnapshot,
   todoistCardView,
@@ -145,18 +144,5 @@ describe('Todoist’s page (SD-65)', () => {
       'tasks',
       'coming',
     ]);
-  });
-
-  it('keeps the card’s figures', () => {
-    const seen = seenOfView(todoistCardView(input({ button: undefined })), ['today', 'overdue']);
-    expect(seen.glance.facts?.map((f) => f.value)).toEqual(['2', '2']);
-  });
-
-  it('watches nothing: overdue tasks are their owner’s business', () => {
-    expect(TODOIST_KIND.checks).toEqual([]);
-  });
-
-  it('draws no buttons on the card', () => {
-    expect(JSON.stringify(todoistView(input({ button: undefined })))).not.toContain('"action"');
   });
 });

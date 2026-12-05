@@ -36,19 +36,13 @@ async function ok<T>(p: Promise<{ status: string; data?: T }>): Promise<T> {
 }
 
 describe('prompts in the demo world', () => {
-  it('lists Whombat’s starters and one of the person’s own, valid by the contract', async () => {
+  it('lists the starters first, keeps, changes and removes a prompt; bringing them back restores a starter', async () => {
     const client = setup();
     const list = api.prompts.list.response.parse(await client.prompts.list({ params }));
     expect(list.prompts.map((p) => p.id).slice(0, STARTER_PROMPTS.length)).toEqual(
       STARTER_PROMPTS.map((s) => starterPromptId(s.key)),
     );
-    expect(list.prompts.some((p) => !p.starter && !p.onRepository)).toBe(true);
-    expect(list.prompts[0]?.runs[0]?.title).toBe('Fusebox');
     expect(canRestorePrompts(list.prompts)).toBe(false);
-  });
-
-  it('keeps, changes and removes a prompt; bringing them back restores a starter', async () => {
-    const client = setup();
     const body = { title: 'Tidy up', text: 'Tidy the code.', onRepository: true, ownIt: true, ai: null };
     const { prompt } = await ok(client.prompts.create({ params, body }));
     expect(prompt).toMatchObject({ title: 'Tidy up', starter: false });
@@ -69,36 +63,6 @@ describe('prompts in the demo world', () => {
       edited: false,
     });
     expect(canRestorePrompts(back.prompts)).toBe(false);
-  });
-
-  it('lists T3 Code’s projects, or none with why, and sets t3Connected on prompts.list', async () => {
-    const readyClient = setup();
-    expect((await readyClient.prompts.list({ params })).t3Connected).toBe(true);
-    const ready = api.prompts.projects.response.parse(await readyClient.prompts.projects({ params }));
-    expect(ready.t3).toBe('ready');
-    expect(ready.projects?.map((p) => p.title)).toContain('Fusebox');
-    const offClient = setup({ t3: 'not_connected' });
-    expect((await offClient.prompts.list({ params })).t3Connected).toBe(false);
-    const off = await offClient.prompts.projects({ params });
-    expect(off).toEqual({ projects: null, t3: 'not_connected' });
-  });
-
-  it('runs a custom /code prompt and posts its line in Chat', async () => {
-    const client = setup();
-    const ran = await ok(
-      client.prompts.run({
-        params,
-        body: {
-          conversationId: DEFAULT_CHAT_ID,
-          project: { id: 'proj-shop', title: 'Shop' },
-          text: 'Check the checkout flow.\nAdd tests.',
-        },
-      }),
-    );
-    const page = await client.messages.list({ params: { burrow, conversationId: DEFAULT_CHAT_ID } });
-    expect(page.messages.find((m) => m.id === ran.messageId)?.text).toBe(
-      promptLine('Check the checkout flow', 'Shop'),
-    );
   });
 
   it('using one posts the person’s message in Chat and remembers the project', async () => {

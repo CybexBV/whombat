@@ -107,17 +107,21 @@ func TestUptime(t *testing.T) {
 	}
 }
 
-// TestSamplerTempAndUptime: the sample carries them, the runtime's answer has them as the contract's HostNow, and a
-// machine without a sensor has no cpuTempC member at all.
-func TestSamplerTempAndUptime(t *testing.T) {
+// TestSamplerNow: the sample carries the temperature, the uptime and the power, the runtime's answer has them as the
+// contract's HostNow, and a machine without a sensor or a battery has no cpuTempC or power member at all.
+func TestSamplerNow(t *testing.T) {
 	proc, sys := t.TempDir(), sensors(t, []map[string]string{nvme, {"name": "k10temp", "temp1_label": "Tctl", "temp1_input": "46125"}}, nil)
 	tree(t, proc, map[string]string{"stat": "cpu  100 0 100 800 0 0 0 0 0 0\ncpu0 1\n", "meminfo": "MemTotal: 8000 kB\nMemAvailable: 2000 kB\n",
 		"net/route": "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\n", "uptime": "8040.52 120000.10\n"})
+	supplies(t, sys, z13("0", "Discharging", "57", "40000000", "12000000"))
 	at := time.Date(2026, 10, 20, 12, 34, 0, 0, time.UTC)
 	s := New(Config{Proc: proc, Sys: sys, Now: func() time.Time { return at }, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	s.measure(false)
 	at = at.Add(time.Second)
 	s.measure(true)
+	if p := s.latest.power; p == nil || p.Source != "battery" || *p.Since != "2026-10-20T12:34:00Z" || *p.MinutesLeft != 200 {
+		t.Fatalf("%+v", s.latest.power)
+	}
 	res, err := s.Metrics(&local.HostMetricsRequest{V: 1, Range: "hour", TimeZone: "UTC"})
 	if err != nil {
 		t.Fatal(err)
@@ -126,6 +130,9 @@ func TestSamplerTempAndUptime(t *testing.T) {
 	if now.CpuTempC == nil || *now.CpuTempC != 46 || now.UptimeS == nil || *now.UptimeS != 8040 {
 		t.Fatalf("%v %v", now.CpuTempC, now.UptimeS)
 	}
+	if now.Power == nil || now.Power.ChargeLimit == nil || *now.Power.ChargeLimit != 80 {
+		t.Fatalf("%+v", now.Power)
+	}
 	if err := res.Validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -133,15 +140,16 @@ func TestSamplerTempAndUptime(t *testing.T) {
 	if _, err := local.ParseHostMetricsResponse(b); err != nil {
 		t.Fatal(err)
 	}
-	// A VM: no sensor, so no member; the uptime stays.
+	// A VM: no sensor and no battery, so neither member; the uptime stays.
 	if err := os.RemoveAll(filepath.Join(sys, "class", "hwmon")); err != nil {
 		t.Fatal(err)
 	}
+	supplies(t, sys, map[string]map[string]string{"AC": {"type": "Mains", "online": "1"}})
 	at = at.Add(10 * time.Second)
 	s.measure(true)
 	res, _ = s.Metrics(&local.HostMetricsRequest{V: 1, Range: "hour", TimeZone: "UTC"})
-	if b, _ := json.Marshal(res.Metrics.Now); res.Metrics.Now.CpuTempC != nil || strings.Contains(string(b), "cpuTempC") ||
-		!strings.Contains(string(b), `"uptimeS":8040`) {
+	if b, _ := json.Marshal(res.Metrics.Now); res.Metrics.Now.CpuTempC != nil || res.Metrics.Now.Power != nil ||
+		strings.Contains(string(b), "cpuTempC") || strings.Contains(string(b), "power") || !strings.Contains(string(b), `"uptimeS":8040`) {
 		t.Fatalf("%s", b)
 	}
 }

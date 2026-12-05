@@ -282,21 +282,7 @@ describe('routing a purchase by its buyer', () => {
       { field: 'buyer.vatId', value: 'NL000000099B01' },
     ]);
 
-    // Unknown KvK alone, both ids unknown, and Holding's own VAT id beside an unknown KvK all decide the same way.
-    const unknownKvk = route(
-      { name: 'Holding Example B.V.', address: betaAddress, registrationId: '99999999' },
-      { administrations },
-    );
-    expect(unknownKvk).toMatchObject({
-      decision: 'assigned',
-      rule: 'buyer_legal_name',
-      candidates: [holding.id],
-    });
-    expect(unknownKvk.evidence).toEqual([
-      { field: 'buyer.name', value: 'Holding Example B.V.' },
-      { field: 'buyer.registrationId', value: '99999999' },
-    ]);
-
+    // Both ids unknown, and Holding's own VAT id beside an unknown KvK, decide the same way.
     const bothUnknown = route(
       {
         name: 'Holding Example B.V.',
@@ -461,22 +447,15 @@ describe('routing a purchase by its buyer', () => {
     expect(atOwnAddress.evidence.map((e) => e.field)).toEqual(['buyer.name', 'buyer.address', 'buyer.vatId']);
   });
 
-  it('asks when the identifier and the name and address disagree', () => {
-    expect(
-      route({
-        vatId: TRADING.vatId,
-        name: 'Voorbeeld Holding B.V.',
-        address: HOLDING_ADDRESS,
-      }),
-    ).toMatchObject({ decision: 'ask', reason: 'conflict', candidates: [TRADING.id, HOLDING.id] });
-  });
-
   it('asks when the VAT id is one business’s and the full name with its form another’s, wherever it was sent', () => {
     expect(route({ vatId: TRADING.vatId, name: 'Voorbeeld Holding BV' })).toMatchObject({
       decision: 'ask',
       reason: 'conflict',
       candidates: [TRADING.id, HOLDING.id],
     });
+    expect(
+      route({ vatId: TRADING.vatId, name: 'Voorbeeld Holding B.V.', address: HOLDING_ADDRESS }),
+    ).toMatchObject({ decision: 'ask', reason: 'conflict', candidates: [TRADING.id, HOLDING.id] });
     expect(route({ vatId: TRADING.vatId, name: 'Voorbeeld Holding' })).toMatchObject({
       decision: 'assigned',
       candidates: [TRADING.id],

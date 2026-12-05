@@ -39,7 +39,8 @@ describe('insertAtSelection', () => {
 });
 
 describe('the composer’s emoji button', () => {
-  for (const variant of ['chat', 'reply', 'composer'] as const) {
+  // The one composer (Chat and a thread's reply box) and the older room composer lay the button out apart.
+  for (const variant of ['chat', 'composer'] as const) {
     it(`puts a picked emoji where the caret is (${variant})`, async () => {
       const user = userEvent.setup();
       render(<ControlledComposer variant={variant} initial="see you" />);

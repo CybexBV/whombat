@@ -18,9 +18,14 @@ const seeded = () => fixtureServices({ hosts: true, connectors: 'connected', mon
 const T = { timeout: 12_000 };
 
 describe('keep quiet for a while', () => {
-  it('keeps a thing quiet from ⋯ until a time with a note, says so under the head, and ends it', async () => {
-    const user = userEvent.setup();
+  it('keeps a thing quiet from ⋯ until a time with a note, says so under the head, and ends it; a gone time stays', async () => {
+    const user = userEvent.setup({ delay: null });
     renderApp(HETZNER, calm());
+    // A calm world: What happened says nothing went wrong.
+    const happened = (await screen.findByRole('heading', { name: 'What happened' }, T)).closest(
+      'section',
+    ) as HTMLElement;
+    expect(await within(happened).findByText('Nothing went wrong in the last 30 days.')).toBeTruthy();
     await user.click(await screen.findByRole('button', { name: 'More for Hetzner' }, T));
     await user.click(await screen.findByRole('menuitem', { name: 'Keep quiet…' }));
     const sheet = await screen.findByRole('dialog');
@@ -30,6 +35,12 @@ describe('keep quiet for a while', () => {
       .map((r) => r.closest('label')?.textContent ?? '');
     expect(choices.some((c) => c.startsWith('For an hour'))).toBe(true);
     expect(choices.some((c) => c.startsWith('Pick a time'))).toBe(true);
+    // A picked time that is gone stays in the sheet with why.
+    await user.click(within(sheet).getByRole('radio', { name: /Pick a time/ }));
+    fireEvent.change(within(sheet).getByLabelText('UNTIL'), { target: { value: '2020-01-01T10:00' } });
+    await user.click(within(sheet).getByRole('button', { name: 'Keep quiet' }));
+    expect(within(sheet).getByRole('alert').textContent).toContain('still ahead');
+    await user.click(within(sheet).getByRole('radio', { name: /For an hour/ }));
     await user.type(within(sheet).getByLabelText('NOTE (OPTIONAL)'), 'Moving the NAS');
     await user.click(within(sheet).getByRole('button', { name: 'Keep quiet' }));
     // The toast says until when, with Undo.
@@ -41,21 +52,8 @@ describe('keep quiet for a while', () => {
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Kept quiet' })).toBeNull());
   });
 
-  it('a picked time that is gone stays in the sheet with why', async () => {
-    const user = userEvent.setup();
-    renderApp(HETZNER, calm());
-    await user.click(await screen.findByRole('button', { name: 'More for Hetzner' }, T));
-    await user.click(await screen.findByRole('menuitem', { name: 'Keep quiet…' }));
-    const sheet = await screen.findByRole('dialog');
-    await user.click(within(sheet).getByRole('radio', { name: /Pick a time/ }));
-    const until = within(sheet).getByLabelText('UNTIL');
-    fireEvent.change(until, { target: { value: '2020-01-01T10:00' } });
-    await user.click(within(sheet).getByRole('button', { name: 'Keep quiet' }));
-    expect(within(sheet).getByRole('alert').textContent).toContain('still ahead');
-  });
-
   it('a page kept quiet folds its held lines, each with End now instead of Undo', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderApp(UNIFI, seeded());
     const hold = await screen.findByRole('region', { name: 'Kept quiet' }, T);
     expect(hold.textContent).toContain('Replacing the attic access point');
@@ -80,7 +78,7 @@ describe('keep quiet for a while', () => {
 });
 
 describe('one cause', () => {
-  it('says why under the head with a link to the cause, and its lines offer neither Undo nor End now', async () => {
+  it('says why under the head with a link to the cause, its lines offer neither Undo nor End now, and What happened lists it', async () => {
     renderApp(HA, seeded());
     const hold = await screen.findByRole('region', { name: 'Why it isn’t answering' }, T);
     expect(hold.textContent).toContain('Not answering while homeassistant is stopped');
@@ -90,6 +88,13 @@ describe('one cause', () => {
     expect(within(hold).queryByRole('button', { name: 'End now' })).toBeNull();
     // Said once: not again in the head's state pill above it.
     expect(screen.getAllByText('Not answering while homeassistant is stopped')).toHaveLength(1);
+    // What happened lists its incidents with when and how long.
+    const card = (await screen.findByRole('heading', { name: 'What happened' }, T)).closest(
+      'section',
+    ) as HTMLElement;
+    await waitFor(() => expect(card.querySelectorAll('[data-history]').length).toBeGreaterThan(0));
+    expect(card.textContent).toContain('still going');
+    expect(card.textContent).toContain('While homeassistant was down');
   });
 });
 
@@ -112,7 +117,7 @@ describe('the Connections list while things are held', () => {
 
 describe('a server’s tabs while it is kept quiet', () => {
   it('a held line on a tab offers End now, never Undo, and ends the whole window', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderApp(`${BLACKBOX}?tab=array`, calm());
     await screen.findByText('The disk array on blackbox has failed', { selector: 'b' }, T);
     await user.click(await screen.findByRole('button', { name: 'More for blackbox' }, T));
@@ -132,19 +137,9 @@ describe('a server’s tabs while it is kept quiet', () => {
   });
 });
 
-describe('what happened', () => {
-  it('lists a thing’s incidents with when and how long, and says when nothing went wrong', async () => {
-    renderApp(HA, seeded());
-    const card = (await screen.findByRole('heading', { name: 'What happened' }, T)).closest(
-      'section',
-    ) as HTMLElement;
-    await waitFor(() => expect(card.querySelectorAll('[data-history]').length).toBeGreaterThan(0));
-    expect(card.textContent).toContain('still going');
-    expect(card.textContent).toContain('While homeassistant was down');
-  });
-
-  it('says a server’s outage once, its own alerts under “From the server”, “Show N more” with the outages', async () => {
-    const user = userEvent.setup();
+describe('a server’s What happened and its limits', () => {
+  it('says its outage once, its own alerts under “From the server”, and changes a disk’s limit with Undo in the toast', async () => {
+    const user = userEvent.setup({ delay: null });
     renderApp(PVE02, seeded());
     const card = (await screen.findByRole('heading', { name: 'What happened' }, T)).closest(
       'section',
@@ -159,21 +154,8 @@ describe('what happened', () => {
     // “Show N more” belongs to the outages and changes: it comes before the heading.
     const more = within(card).getByRole('button', { name: /^Show \d+ more$/ });
     expect(more.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
 
-  it('says nothing went wrong on a calm world', async () => {
-    renderApp(HETZNER, calm());
-    const card = (await screen.findByRole('heading', { name: 'What happened' }, T)).closest(
-      'section',
-    ) as HTMLElement;
-    expect(await within(card).findByText('Nothing went wrong in the last 30 days.')).toBeTruthy();
-  });
-});
-
-describe('change the limit', () => {
-  it('changes a disk’s limit from its line’s ⋯ with Undo in the toast', async () => {
-    const user = userEvent.setup();
-    renderApp(PVE02, seeded());
+    // A disk's limit from its line's ⋯.
     await user.click(await screen.findByRole('button', { name: /^More for Disk \/var\/lib\/vz/ }, T));
     const item = await screen.findByRole('menuitem', { name: /Change the limit/ });
     expect(item.textContent).toContain('Now 90 %');
@@ -192,7 +174,7 @@ describe('change the limit', () => {
   });
 
   it('says a refused limit in the open sheet, which stays open, and toasts nothing', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderApp(PVE02, seeded());
     await user.click(await screen.findByRole('tab', { name: 'System' }, T));
     await user.click(await screen.findByRole('button', { name: 'Change the limit: Running hot' }, T));

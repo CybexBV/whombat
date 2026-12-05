@@ -133,9 +133,7 @@ describe('an account’s Connection', () => {
       screen: 'ConnectAccount',
       page: 'microsoft',
     });
-  });
-
-  it('leaves a catalog connection on its Connection screen', () => {
+    // A catalog connection stays on its Connection screen; a device has none.
     const page = ha();
     expect(thingSettingsOpens(page.id, page.catalogId, page.connectionId)).toEqual({
       screen: 'Connection',
@@ -183,11 +181,6 @@ describe('the head', () => {
     );
   });
 
-  it('is read aloud with its badge, and by name alone before its status is known (page-speed.md AP-2650)', () => {
-    expect(headSpoken(ha())).toBe(`${ha().name}, ${ha().badge}`);
-    expect(headSpoken({ name: 'Attic', badge: null })).toBe('Attic');
-  });
-
   it('says only a problem’s level in the head’s pill: Worth a look tells what it is (servers-connections-places.md)', () => {
     expect(headPillWord({ status: 'warn', badge: '1 access point offline' })).toBe('Needs a look');
     expect(headPillWord({ status: 'bad', badge: 'Disk array failed' })).toBe('Not working');
@@ -203,6 +196,9 @@ describe('the head', () => {
     expect(headPillWord({ status: 'warn', badge: '1 access point offline', tabs: untold })).toBe(
       '1 access point offline',
     );
+    // Read aloud with its badge, and by name alone before its status is known.
+    expect(headSpoken(ha())).toBe(`${ha().name}, ${ha().badge}`);
+    expect(headSpoken({ name: 'Attic', badge: null })).toBe('Attic');
   });
 });
 
@@ -235,7 +231,7 @@ describe('panels', () => {
       ['Modbus fills the log', 'warn', 'Show them', 'tab'],
       ['2 integrations not loading', 'warn', 'Look into it', 'ask'],
     ]);
-    expect(rows[0]?.spoken).toBe('Needs a look. Disk full in about 2 months. 8.7 GB is old backups');
+    expect(rows[0]?.spoken).toContain('Disk full in about 2 months');
     expect(rows.find((r) => r.id === 'homewizard')?.action?.run).toEqual({
       kind: 'url',
       url: 'http://10.100.0.131:8123/config/repairs',

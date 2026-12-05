@@ -306,7 +306,7 @@ describe('Unraid through the assistant', () => {
 
   it('refuses an Unraid tool on a server that isn’t Unraid', async () => {
     const res = content(await call('unraid_overview', { server: 'shale' }));
-    expect(res.error).toBe('shale doesn’t run Unraid, so this tool doesn’t work there.');
+    expect(res.error).toMatch(/^shale doesn’t run Unraid/);
   });
 });
 

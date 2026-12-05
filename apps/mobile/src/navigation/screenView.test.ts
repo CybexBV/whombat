@@ -10,7 +10,7 @@ const PRIVATE: Shown = { conversationId: 'cnv_chat', kind: 'room' };
 const GENERAL: Shown = { conversationId: 'cnv_ch_general', kind: 'channel' };
 
 describe('what is on screen, for the Whombat', () => {
-  it('a room open in Chat is that room with no thread: Private and a channel alike', () => {
+  it('a room open in Chat is that room with no thread: Private, a channel and Feedback alike', () => {
     const route = { name: 'ChatRoom', key: 'chat-1' };
     expect(screenViewOf(route, shownBy({ 'chat-1': PRIVATE }), true)).toEqual({
       conversationId: 'cnv_chat',
@@ -20,19 +20,18 @@ describe('what is on screen, for the Whombat', () => {
       conversationId: 'cnv_ch_general',
       threadRootId: null,
     });
+    // The Feedback room is the person’s own room too.
+    expect(
+      screenViewOf(
+        { name: 'Feedback', key: 'fb' },
+        shownBy({ fb: { conversationId: 'cnv_fb', kind: 'room' } }),
+        true,
+      ),
+    ).toEqual({ conversationId: 'cnv_fb', threadRootId: null });
   });
 
   it('Chat’s list of rooms, where no room is open, is nothing', () => {
     expect(screenViewOf({ name: 'ChatRoom', key: 'chat-1' }, shownBy({}), true)).toBeNull();
-  });
-
-  it('the Feedback room is the person’s own room', () => {
-    const view = screenViewOf(
-      { name: 'Feedback', key: 'fb' },
-      shownBy({ fb: { conversationId: 'cnv_fb', kind: 'room' } }),
-      true,
-    );
-    expect(view).toEqual({ conversationId: 'cnv_fb', threadRootId: null });
   });
 
   it('a thread is its conversation and its root, in a channel or the own room', () => {
@@ -52,15 +51,13 @@ describe('what is on screen, for the Whombat', () => {
     ).toBeNull();
   });
 
-  it('only the screen in front counts: another tab or page is nothing, also with a room kept under it', () => {
+  it('only the screen in front of an app in front counts: another tab or page is nothing, also with a room kept under it', () => {
     const kept = shownBy({ 'chat-1': PRIVATE, inbox: PRIVATE });
     expect(screenViewOf({ name: 'NeedsYou', key: 'inbox' }, kept, true)).toBeNull();
     expect(screenViewOf({ name: 'NewChat', key: 'new' }, kept, true)).toBeNull();
     expect(screenViewOf({ name: 'Run', key: 'run', params: { number: 1 } }, kept, true)).toBeNull();
     expect(screenViewOf(undefined, kept, true)).toBeNull();
-  });
-
-  it('the app away from the front is nothing', () => {
+    // The app away from the front is nothing.
     expect(
       screenViewOf({ name: 'ChatRoom', key: 'chat-1' }, shownBy({ 'chat-1': PRIVATE }), false),
     ).toBeNull();

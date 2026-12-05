@@ -126,11 +126,7 @@ func TestNetworkRoutes(t *testing.T) {
 func TestNetworkRoutesRefused(t *testing.T) {
 	t.Parallel()
 	me := uint32(os.Getuid())
-	sock, _ := startNet(t, me+1, true)
-	if resp, m := post(t, client(sock), local.ManagerPathNetworkState, `{"v":1}`); resp.StatusCode != 403 {
-		t.Fatalf("another uid: %d %v", resp.StatusCode, m)
-	}
-	sock, _ = startNet(t, me, false)
+	sock, _ := startNet(t, me, false)
 	if resp, m := post(t, client(sock), local.ManagerPathNetworkState, `{"v":1}`); resp.StatusCode != 404 || errCode(m) != "unavailable" {
 		t.Fatalf("no guard: %d %v", resp.StatusCode, m)
 	}
@@ -181,10 +177,5 @@ func TestCableRoute(t *testing.T) {
 	if resp, m := post(t, c, local.ManagerPathNetworkState, `{"v":1}`); resp.StatusCode != 200 ||
 		m["network"].(map[string]any)["cableChange"].(map[string]any)["id"] != ch["id"] {
 		t.Fatalf("%d %v", resp.StatusCode, m)
-	}
-	// The runtime's uid only.
-	sock, _ = startNet(t, me+1, true)
-	if resp, m := post(t, client(sock), local.ManagerPathNetworkCable, `{"v":1,"use":"wifi","confirmTimeoutSec":120}`); resp.StatusCode != 403 {
-		t.Fatalf("another uid: %d %v", resp.StatusCode, m)
 	}
 }

@@ -19,12 +19,8 @@ const LS = String.fromCharCode(0x2028);
 const valid = (s: string | null) => s !== null && ConsoleDisplayText.safeParse(s).success;
 
 describe('consoleDisplayName', () => {
-  it('keeps names in any script as they are', () => {
-    for (const name of ['Dusty’s Burrow', 'Burrow HQ', '巣穴 🐻', 'מחילה', 'Café Wombat', 'B'])
-      expect(consoleDisplayName(name)).toBe(name);
-  });
-
-  it('turns separators and line breaks into one space and trims the ends', () => {
+  it('keeps names in any script, and turns separators and line breaks into one space and trims the ends', () => {
+    for (const name of ['Dusty’s Burrow', '巣穴 🐻', 'מחילה']) expect(consoleDisplayName(name)).toBe(name);
     expect(consoleDisplayName(`  Dusty${NBSP}Burrow `)).toBe('Dusty Burrow');
     expect(consoleDisplayName('Dusty\n\tBurrow')).toBe('Dusty Burrow');
     expect(consoleDisplayName(`Dusty${LS}Burrow${IDEO_SPACE}HQ`)).toBe('Dusty Burrow HQ');
@@ -70,13 +66,11 @@ describe('consoleDisplayName', () => {
 });
 
 describe('consoleBurrows', () => {
-  it('names the oldest burrow and counts the others', () => {
+  it('names the oldest burrow and counts the others, or leaves burrows out', () => {
     expect(consoleBurrows('Dusty’s Burrow', 1)).toEqual({ first: 'Dusty’s Burrow', more: 0 });
     expect(consoleBurrows('Dusty’s Burrow', 3)).toEqual({ first: 'Dusty’s Burrow', more: 2 });
     expect(consoleBurrows('HQ', 20_000)).toEqual({ first: 'HQ', more: 9999 });
-  });
-
-  it('leaves burrows out when there is none or the name has nothing to show', () => {
+    // None, or a name with nothing to show: left out.
     expect(consoleBurrows(null, 0)).toBeUndefined();
     expect(consoleBurrows('HQ', 0)).toBeUndefined();
     expect(consoleBurrows(`${ZWSP}`, 2)).toBeUndefined();
@@ -94,13 +88,10 @@ describe('changesBurrows', () => {
     }) as BusFrame;
   const audit = (type: string) => frame({ type: 'audit.appended', event: { type } });
 
-  it('reacts to burrows created, renamed or removed, and to burrow updates', () => {
+  it('reacts to burrows created, renamed or removed, and to burrow updates, and nothing else', () => {
     for (const type of ['burrow.created', 'burrow.renamed', 'burrow.deleted', 'burrow.archived'])
       expect(changesBurrows(audit(type)), type).toBe(true);
     expect(changesBurrows(frame({ type: 'burrow.updated', burrow: {} }))).toBe(true);
-  });
-
-  it('ignores everything else', () => {
     expect(changesBurrows(audit('message.posted'))).toBe(false);
     expect(changesBurrows(audit('burrow.agents_lan_changed'))).toBe(false);
     expect(changesBurrows(frame({ type: 'typing' }))).toBe(false);

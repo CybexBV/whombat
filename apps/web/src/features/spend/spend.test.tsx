@@ -1,7 +1,7 @@
 /**
  * Usage (Settings' old Spend address, `USAGE_HREF`: the Spend report under its one name; docs/decisions/final-settings-vault-files-usage.md) against the
  * fixture world: the cost and the times the assistant worked, with how many reported a cost, the window and when it
- * was prepared; the other windows; the empty and failed reads; Settings' old Spend address opening it.
+ * was prepared; the other windows; the empty and failed reads.
  */
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -44,7 +44,8 @@ const quiet: SpendOverview = {
 };
 
 describe('Usage', () => {
-  it('leads with what it cost and how many times the assistant worked today', async () => {
+  it('leads with what it cost and how many times the assistant worked today, and switches to the last 7 days in place', async () => {
+    const user = userEvent.setup();
     renderApp(USAGE_HREF, mockedServices(world().fetch));
     expect(await screen.findByRole('heading', { level: 1, name: 'Usage' })).toBeTruthy();
     expect(await screen.findByText('$0.37')).toBeTruthy();
@@ -55,12 +56,7 @@ describe('Usage', () => {
     expect(screen.getByRole('button', { name: 'Today' }).getAttribute('aria-pressed')).toBe('true');
     // Plain words: no runtime vocabulary on the page.
     expect(screen.queryByText(/tokens|turns/i)).toBeNull();
-  });
 
-  it('switches to the last 7 days in place', async () => {
-    const user = userEvent.setup();
-    renderApp(USAGE_HREF, mockedServices(world().fetch));
-    await screen.findByText('$0.37');
     await user.click(screen.getByRole('button', { name: 'Last 7 days' }));
     expect(screen.getByText('$4.62')).toBeTruthy();
     expect(screen.getByText(/^Cost reported for \d+ of 46$/)).toBeTruthy();
@@ -87,10 +83,5 @@ describe('Usage', () => {
     const before = w.reads.count;
     await user.click(within(failed).getByRole('button', { name: 'Try again' }));
     expect(w.reads.count).toBeGreaterThan(before);
-  });
-
-  it('opens from Settings’ older Spend addresses', async () => {
-    renderApp('/settings?tab=ai#spend', mockedServices(world().fetch));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Usage' })).toBeTruthy();
   });
 });

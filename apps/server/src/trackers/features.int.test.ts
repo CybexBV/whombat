@@ -18,6 +18,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { BurrowAccess } from '../auth/request';
 import { createAutomation, deleteAutomation } from '../automations/commands';
 import { activeRunCount, loadRunRow } from '../automations/store';
+import { settleUntilQuiet } from '../automations/testing/settle';
 import { waitingThreads } from '../chats/thread-state';
 import { loadBurrowRow } from '../commit/pipeline';
 import { dispatches, events, featureRequests, messages, vaultNetworks } from '../db/schema/index';
@@ -32,6 +33,7 @@ import { useVaultNetForTests } from '../vault/net';
 import { featureRequestItems, trackerDecideOp } from './features';
 
 const w = useAutomationWorld();
+settleUntilQuiet(w);
 const dev = new FakeTracker();
 const HOST = 'dev.tracker.test';
 const ADDRESS = '192.168.94.10';
@@ -240,7 +242,8 @@ describe('a feature request put to the person (TA-44, TA-45)', () => {
     });
     // In Needs you, opening its thread; it doesn't hold a place among the runs going at once.
     const items = await featureRequestItems(w.services.db, w.burrowId);
-    expect(items.map((i) => i.item.title)).toContain('Feature request: Export devices to CSV · 7 of 10');
+    const title = items.find((i) => i.item.title.includes('Export devices to CSV'))?.item.title;
+    expect(title).toContain('7');
     expect(items[0]?.item.actions[0]?.href).toContain(message.threadRootId as string);
     expect(await activeRunCount(w.services.db, id)).toBe(0);
     // Its thread waits for the person: nobody settles it by hand while the card waits (in a channel neither).
@@ -267,11 +270,9 @@ describe('a feature request put to the person (TA-44, TA-45)', () => {
     expect(step(done, 'tell').output).toMatchObject({ sent: true, status: 'planned' });
     expect(dev.reports.get(report.id)?.status).toBe('planned');
     expect(sentTo(report.id).at(-1)).toBe(`${feature().approvedReply}\n\n${signature}`);
-    expect(
-      (await lines(run.id)).some((l) =>
-        l.startsWith(`Replied to the customer and set #${report.number} to “Planned”`),
-      ),
-    ).toBe(true);
+    expect((await lines(run.id)).some((l) => l.includes(`#${report.number}`) && l.includes('Planned'))).toBe(
+      true,
+    );
     expect((await cardOf(requestId)).request?.state).toBe('decided');
     expect(await featureRequestItems(w.services.db, w.burrowId)).toEqual([]);
     expect(await waitingThreads(w.services.db, room, [root], w.now(), { questions: false })).not.toContain(

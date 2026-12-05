@@ -237,9 +237,6 @@ describe('per-commit copies: on disk', () => {
     ]);
     // The fixture's commit runs: it stays.
     expect(readdirSync(fixtures)).toEqual([`runtime-expand@${C(1)}-f2`]);
-    expect(lines.at(-1)).toMatch(
-      /^copies: removed \d+ old per-commit copies, kept \d+ \(WB_MGD_KEEP_COPIES=2\)$/,
-    );
   });
 
   it('does nothing with WB_MGD_KEEP_COPIES=all', () => {

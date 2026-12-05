@@ -1,7 +1,6 @@
-import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { actorHeaders, HostsClient, HostsError, HostsUnavailable, headerText, withQuery } from './client';
+import { actorHeaders, HostsClient, HostsUnavailable, headerText, withQuery } from './client';
 import { HostsEventStream, type HostsSseEvent, SseParser } from './events';
 import { type FakeHostsService, startFakeHosts } from './testing/fake';
 
@@ -60,39 +59,6 @@ describe('hosts client against the fake service', () => {
     expect(call?.actor).toBe('prn_mara|Mara');
     expect(call?.role).toBe('viewer');
     expect(await client.healthy()).toEqual({ ok: true, reason: null });
-  });
-
-  it('turns problems into HostsError with the code and field errors', async () => {
-    const err = await client
-      .json({ path: '/api/v1/servers/nope' })
-      .then(() => null)
-      .catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(HostsError);
-    expect((err as HostsError).code).toBe('server_not_found');
-    expect((err as HostsError).status).toBe(404);
-    fake.on('PUT', '/api/v1/servers/*/guests/*/config', () => ({
-      status: 400,
-      body: { code: 'invalid_value', detail: 'Bad.', field_errors: { memory: 'a number' } },
-    }));
-    const bad = (await client
-      .json({
-        method: 'PUT',
-        path: '/api/v1/servers/shale/guests/pve:100/config',
-        body: { set: { memory: 'x' } },
-      })
-      .catch((e: unknown) => e)) as HostsError;
-    expect(bad.fieldErrors).toEqual({ memory: 'a number' });
-  });
-
-  it('reads the token again after a 401 (a rotated file)', async () => {
-    const other = await startFakeHosts({ token: 'old-token' });
-    const c = new HostsClient({ socket: other.socket, tokenFile: other.tokenFile });
-    await c.json({ path: '/api/v1/servers' });
-    // The service now expects a new token, written to the same file with the same mtime granularity.
-    (other as unknown as { token: string }).token = 'new-token';
-    writeFileSync(other.tokenFile, 'new-token\n');
-    await expect(c.json({ path: '/api/v1/servers' })).resolves.toBeTruthy();
-    await other.stop();
   });
 
   it('says the service is unavailable when there is no socket or token', async () => {

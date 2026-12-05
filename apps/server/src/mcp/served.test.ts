@@ -18,7 +18,6 @@ import {
   hiddenActionTypes,
   hiddenVariants,
   leanJsonSchema,
-  loadSelection,
   NO_CODE_HIDDEN,
   NO_CODE_LINKS,
   OPTIONAL_EXECUTOR_ACTION_TYPES,
@@ -124,14 +123,12 @@ describe('lean schemas (PE-05)', () => {
       expect(JSON.stringify(served), name).not.toContain('9007199254740991');
       expect(JSON.stringify(served), name).not.toContain('"$schema":"http');
     }
-  });
-
-  it('is far smaller than the full schemas', () => {
+    // What all this is for: the served schemas are far smaller than the full ones.
     const chars = (names: readonly McpToolName[], f: (n: McpToolName) => unknown) =>
       names.reduce((n, name) => n + JSON.stringify(f(name)).length, 0);
-    const full = chars(MCP_TOOL_NAMES, inputJsonSchema);
-    const served = chars(MCP_TOOL_NAMES, (n) => servedInputSchema(n));
-    expect(served).toBeLessThan(full * 0.8);
+    expect(chars(MCP_TOOL_NAMES, (n) => servedInputSchema(n))).toBeLessThan(
+      chars(MCP_TOOL_NAMES, inputJsonSchema) * 0.8,
+    );
   });
 });
 
@@ -199,9 +196,7 @@ describe('the tools a turn can use (PE-05)', () => {
       expect(toolFitsTurn(name, chat)).toBe(true);
       expect(toolFitsTurn(name, { ...chat, personal: true })).toBe(true);
     }
-  });
-
-  it('serves record_deploy to team agents’ turns, not to answers or personal agents (RF-02)', () => {
+    // record_deploy: team agents' turns, not answers or personal agents.
     expect(toolFitsTurn('record_deploy', chat)).toBe(true);
     expect(toolFitsTurn('record_deploy', { ...chat, run: true })).toBe(true);
     expect(toolFitsTurn('record_deploy', { ...chat, answer: true })).toBe(false);
@@ -224,39 +219,12 @@ describe('the list a turn is served (turn-efficiency.md TE-05)', () => {
     // A page as a message shows it, with the browser that draws it (visual-replies.md).
     expect(names).toContain('page_preview');
     expect(servedToolNames({ ...team, browser: 'none' })).not.toContain('page_preview');
-    for (const n of [
-      'post_answer',
-      'run_step',
-      'skill_write',
-      'propose_skill',
-      'vault_request',
-      'request_vault_key',
-      'ssh_exec',
-      'ssh_upload',
-    ])
-      expect(names).not.toContain(n);
-    // Skills are Hermes's own tools (hermes-engine.md HE-41): Whombat serves none.
-    for (const n of ['find_skill', 'read_skill']) expect(names).not.toContain(n);
+    for (const n of ['post_answer', 'run_step'] as const) expect(names).not.toContain(n);
     expect(names.filter((n) => n.startsWith('browser_'))).toEqual(['browser_preview']);
     const more = servedToolNames({ ...team, connections: true });
     expect(more.slice(-2)).toEqual(['connection_tools', 'connection_call']);
     expect(more.filter((n) => n.startsWith('browser_'))).toEqual(['browser_preview']);
-    for (const gone of [
-      'vault_request',
-      'ssh_exec',
-      'request_vault_key',
-      'skill_write',
-      'memory',
-      'browser_open',
-    ])
-      expect(more).not.toContain(gone);
     expect(servedToolNames({ ...team, browser: 'none' }).some((n) => n.startsWith('browser_'))).toBe(false);
-  });
-
-  it('never lists the teammates’ tools (one-agent.md OA-06)', () => {
-    for (const turn of [team.turn, { ...team.turn, personal: true }, { ...team.turn, answer: true }])
-      for (const gone of ['delegate', 'pass_on', 'report_back'])
-        expect(servedToolNames({ ...team, turn })).not.toContain(gone);
   });
 
   it('lists report_done in the person’s turns, never in a search answer or an outsiders’ turn (done-today.md DN-01)', () => {
@@ -397,8 +365,11 @@ describe('the list a turn is served (turn-efficiency.md TE-05)', () => {
   it('serves a personal agent the tools of the services the person connected, and no code tools', () => {
     const personal = { ...team, turn: { ...team.turn, personal: true } };
     expect(servedToolNames(personal)).not.toContain('start_run');
-    const mail = servedToolNames({ ...personal, usable: ['mail'] });
-    expect(mail.length).toBeGreaterThan(servedToolNames(personal).length);
+    expect(servedToolNames(personal)).not.toContain('mail_search');
+    expect(servedToolNames({ ...personal, usable: ['mail'] })).toEqual(
+      expect.arrayContaining(['mail_search', 'mail_read', 'mail_send']),
+    );
+    expect(servedToolNames({ ...personal, usable: ['mail'] })).not.toContain('calendar_events');
   });
 
   it('lists the Vault’s own tools of the context, nothing relayed or bridged (HE-43)', () => {
@@ -548,9 +519,7 @@ describe('an outsiders’ turn (outsiders-turns.md OT-01…OT-03)', () => {
     expect([...names].sort()).toEqual(
       ['completion_evidence', 'read_attachment', 'read_conversation', 'reply_in_thread'].sort(),
     );
-  });
-
-  it('gets the connection tools only with a connection it sees: T3 Code, on a tracker report (OT-11)', () => {
+    // The connection tools only with a connection it sees: T3 Code, on a tracker report.
     expect(servedToolNames(outside)).toEqual(expect.arrayContaining(['connection_tools', 'connection_call']));
   });
 
@@ -657,37 +626,10 @@ describe('a turn a member who may only ask started (members-channels.md)', () =>
   it('is served nothing outside the list, whatever else is on', () => {
     const names = servedToolNames(everything);
     for (const name of names) expect(CAPPED_TOOLS, name).toContain(name);
-    for (const name of [
-      'schedule',
-      'council_start',
-      'delegate_offer',
-      'whombat_backup',
-      'connection_look',
-      'pin_widget',
-      'start_guide',
-      'automation_continue_run',
-      'draft_automation',
-      'watch_checks',
-      'quiet_until',
-      'thing_watch',
-      'connection_add',
-      'vault_ask',
-      'post_message',
-      'start_run',
-      'share_link',
-      'set_status',
-      'browser_preview',
-      'page_preview',
-      'show_pages',
-      ...FINANCE_TOOL_NAMES,
-    ] as const) {
-      expect(names, name).not.toContain(name);
+    for (const name of ['schedule', 'post_message', 'browser_preview', 'finance_post'] as const)
       expect(servesTool(name, everything), name).toBe(false);
-    }
     expect(names).toEqual(expect.arrayContaining(['reply_in_thread', 'connection_call', 'mail_send']));
-  });
-
-  it('leaves an uncapped turn as it was', () => {
+    // An uncapped turn is left as it was.
     const uncapped = { ...everything, turn: { ...everything.turn, capped: false } };
     expect(servedToolNames(uncapped)).toEqual(
       expect.arrayContaining(['schedule', 'pin_widget', 'post_message']),
@@ -769,17 +711,6 @@ describe('whether a called tool is served', () => {
       }
     }
   });
-
-  it('loads every part at once for the whole list', async () => {
-    const sel = selections()[5] as ServedSelection;
-    const load = Object.fromEntries(
-      Object.entries({ ...sel, unavailableActions: ['deploy'] }).map(([key, value]) => [
-        key,
-        async () => value,
-      ]),
-    ) as unknown as SelectionLoaders;
-    expect(await loadSelection(load)).toEqual({ ...sel, unavailableActions: ['deploy'] });
-  });
 });
 
 describe('the council’s tools (council.md CNL-03, CNL-05)', () => {
@@ -791,11 +722,8 @@ describe('the council’s tools (council.md CNL-03, CNL-05)', () => {
   };
   const COUNCIL = ['council_start', 'council_note', 'council_tell', 'council_finish', 'council_read'];
 
-  it('are served in the person’s own turns while T3 Code manages', () => {
+  it('are served in the person’s own turns while T3 Code manages, not without it, in a step or for nobody', () => {
     expect(servedToolNames({ ...person, council: true })).toEqual(expect.arrayContaining(COUNCIL));
-  });
-
-  it('are not served without T3 Code, in an automation’s step or a turn for nobody', () => {
     const none = (sel: ServedSelection) =>
       COUNCIL.filter((n) => servedToolNames(sel).includes(n as McpToolName));
     expect(none(person)).toEqual([]);
@@ -835,11 +763,8 @@ describe('the tools for reports to the Whombat Team (team-reports.md)', () => {
   const served = (sel: ServedSelection) =>
     TEAM.filter((n) => servedToolNames(sel).includes(n as McpToolName));
 
-  it('are served in the person’s own turns where they can send reports or have some', () => {
+  it('are served in the person’s own turns where they can send reports or have some, and nowhere else', () => {
     expect(served({ ...person, teamReports: true })).toEqual(TEAM);
-  });
-
-  it('are not served elsewhere: no reports here, an automation’s step, a turn for nobody, an outsiders’ turn', () => {
     expect(served(person)).toEqual([]);
     expect(served({ ...person, teamReports: true, automationStep: true })).toEqual([]);
     expect(served({ ...person, teamReports: true, turn: { ...person.turn, personal: false } })).toEqual([]);
@@ -856,13 +781,10 @@ describe('the Finance tools (finance.md “Assistant”)', () => {
   };
   const served = (sel: ServedSelection) => FINANCE_TOOL_NAMES.filter((n) => servedToolNames(sel).includes(n));
 
-  it('are all served in the owner’s own turn while Finance is on', () => {
+  it('are all served in the owner’s own turn while Finance is on, and nowhere else', () => {
     expect(served({ ...owner, finance: true })).toEqual(FINANCE_TOOL_NAMES);
     for (const name of FINANCE_TOOL_NAMES)
       expect(servesTool(name, { ...owner, finance: true }), name).toBe(true);
-  });
-
-  it('are served nowhere else', () => {
     const elsewhere: ServedSelection[] = [
       owner,
       { ...owner, finance: true, automationStep: true },

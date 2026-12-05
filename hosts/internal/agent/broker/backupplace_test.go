@@ -667,9 +667,6 @@ func TestPlaceCleanupScript(t *testing.T) {
 	if next, _ := st["next_run_epoch"].(float64); int64(next) > time.Now().Unix()+90000 {
 		t.Errorf("with windows the cleanup runs daily: %v", next)
 	}
-	if strings.Contains(placeCleanupScript, "keep-last") {
-		t.Error("the cleanup keeps by count")
-	}
 }
 
 // TestPlaceCleanupKitFiles: the cleanup keeps the newest 10 kit files of

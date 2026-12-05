@@ -224,42 +224,40 @@ const created = (s: Stub) =>
   s.socketMessages.filter((m) => (m as { type: string }).type === 'auth/long_lived_access_token');
 
 describe('Home Assistant (CS-22)', () => {
-  it('makes a long-lived token named Whombat at either level, and revokes its session', async () => {
-    for (const access of ['read', 'manage'] as const) {
-      const { stub, tokens, revoked } = await homeAssistant();
-      const made = await provisionHomeAssistant(stubInput(stub, 'homeassistant', { access }));
-      expect(made).toEqual({
-        fields: {},
-        secret: 'eyJhbGciOi.long-lived-1.sig',
-        limited: false,
-        externalName: null,
-        note: null,
-      });
-      const start = stub.calls('POST /auth/login_flow')[0]?.json();
-      expect(start).toEqual({
-        client_id: 'https://whombat.home.test/',
-        handler: ['homeassistant', null],
-        redirect_uri: 'https://whombat.home.test/',
-      });
-      expect(stub.calls('POST /auth/token')[0]?.form()).toEqual({
-        grant_type: 'authorization_code',
-        code: 'authcode-1',
-        client_id: 'https://whombat.home.test/',
-      });
-      expect(stub.socketMessages[0]).toEqual({ type: 'auth', access_token: 'session-access' });
-      expect(created(stub)).toEqual([
-        {
-          id: 2,
-          type: 'auth/long_lived_access_token',
-          client_name: 'Whombat',
-          client_icon: HA_TOKEN_ICON,
-          lifespan: 3650,
-        },
-      ]);
-      expect(tokens.map((t) => t.client_name)).toEqual(['Whombat']);
-      expect(revoked).toEqual(['session-refresh']);
-      await stub.close();
-    }
+  it('makes a long-lived token named Whombat, and revokes its session', async () => {
+    // Home Assistant can't limit a token, so the level changes nothing here.
+    const { stub, tokens, revoked } = await homeAssistant();
+    const made = await provisionHomeAssistant(stubInput(stub, 'homeassistant', { access: 'manage' }));
+    expect(made).toEqual({
+      fields: {},
+      secret: 'eyJhbGciOi.long-lived-1.sig',
+      limited: false,
+      externalName: null,
+      note: null,
+    });
+    const start = stub.calls('POST /auth/login_flow')[0]?.json();
+    expect(start).toEqual({
+      client_id: 'https://whombat.home.test/',
+      handler: ['homeassistant', null],
+      redirect_uri: 'https://whombat.home.test/',
+    });
+    expect(stub.calls('POST /auth/token')[0]?.form()).toEqual({
+      grant_type: 'authorization_code',
+      code: 'authcode-1',
+      client_id: 'https://whombat.home.test/',
+    });
+    expect(stub.socketMessages[0]).toEqual({ type: 'auth', access_token: 'session-access' });
+    expect(created(stub)).toEqual([
+      {
+        id: 2,
+        type: 'auth/long_lived_access_token',
+        client_name: 'Whombat',
+        client_icon: HA_TOKEN_ICON,
+        lifespan: 3650,
+      },
+    ]);
+    expect(tokens.map((t) => t.client_name)).toEqual(['Whombat']);
+    expect(revoked).toEqual(['session-refresh']);
   });
 
   it('names the token after this Whombat', async () => {
@@ -396,7 +394,7 @@ describe('Home Assistant (CS-22)', () => {
   it('refuses an account that may only sign in from home (also through the cloud), and a ban', async () => {
     const local = await homeAssistant({ localOnly: true });
     const stop = await expectStop(provisionHomeAssistant(stubInput(local.stub, 'homeassistant')), 'rights');
-    expect(stop.message).toBe('This account may only sign in from the home network.');
+    expect(stop.message).toContain('home network');
     await local.stub.close();
 
     const cloud = await homeAssistant({ localOnly: true, blockedText: 'User is local only' });
@@ -404,7 +402,7 @@ describe('Home Assistant (CS-22)', () => {
       provisionHomeAssistant(stubInput(cloud.stub, 'homeassistant')),
       'rights',
     );
-    expect(fromCloud.message).toBe('This account may only sign in from the home network.');
+    expect(fromCloud.message).toBe(stop.message);
     await cloud.stub.close();
 
     const banned = await homeAssistant({ banned: true });

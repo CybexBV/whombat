@@ -46,8 +46,10 @@ import { proposeAutomationPlan } from './plans';
 import { automationSamples, sampleItem } from './routes';
 import { NOTHING_TO_COMMENT_ON } from './steps';
 import { loadAutomationRow, loadRunRow, toAutomation } from './store';
+import { settleUntilQuiet } from './testing/settle';
 
 const w = useAutomationWorld();
+settleUntilQuiet(w);
 const REPO = 'whombat/billing';
 const BILLING = IDS.billing;
 
@@ -185,9 +187,9 @@ describe('a recipe', () => {
     expect(row).toMatchObject({ status: 'published', currentVersion: 1, draftJson: null });
     const automation = await toAutomation(w.services.db, row);
     expect(automation.name).toBe('Assess new issues and pull requests on whombat/billing');
-    expect(automation.summary).toBe(
-      'When a new issue or pull request is opened on whombat/billing, Dusty assesses it in billing-v2 and comments on GitHub.',
-    );
+    // The summary names the repo, the agent, the room and that it comments on GitHub.
+    for (const fact of ['whombat/billing', 'Dusty', 'billing-v2', 'comments on GitHub'])
+      expect(automation.summary).toContain(fact);
     expect(automation.deletedAt).toBeNull();
     expect(automation.grants).toEqual([{ keyId: 'pr.comment', tier: 'can', repos: [REPO] }]);
     expect(automation.definition?.steps.map((s) => s.kind)).toEqual(['dispatch_agent', 'github_comment']);
@@ -218,8 +220,8 @@ describe('a recipe', () => {
 
   it('is refused for what can’t work, and nothing is saved', async () => {
     const before = (await w.services.db.select().from(automations)).length;
-    expect(await refused({ when: github(['issue_opened']), job: 'review' })).toBe(
-      'Only pull requests can be reviewed: leave out new issues, or assess them.',
+    expect(await refused({ when: github(['issue_opened']), job: 'review' })).toContain(
+      'Only pull requests can be reviewed',
     );
     expect(
       await refused({ when: { kind: 'github', repo: 'whombat/web', events: ['issue_opened'] } }),

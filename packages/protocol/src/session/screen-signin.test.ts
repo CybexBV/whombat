@@ -1,22 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { ENROLL_CLAIM_BEGIN_TTL_S } from '../limits.js';
 import {
-  ENDPOINT_ENROLLED_VIA,
-  EnrollClaimOutput,
   EnrollScreenBeginInput,
   EnrollScreenInput,
-  EnrollScreenOutput,
   EnrollScreenRequestInput,
   EnrollScreenRequestOutput,
-  SCREEN_SIGNIN_ERROR_CODES,
-  SCREEN_SIGNIN_ERROR_STATUS,
-  SCREEN_SIGNIN_REQUESTS_PER_KEY,
-  SCREEN_SIGNIN_REQUESTS_TOTAL,
-  SCREEN_SIGNIN_TTL_S,
   ScreenBackoffDetails,
   ScreenSignInId,
 } from './enrollment.js';
-import { APP_ERROR_CODES, appErrorCode } from './errors.js';
+import { appErrorCode } from './errors.js';
 import { OPERATION_SAFETY } from './operation-safety.js';
 import { createOperationAllowlist, SESSION_OPERATIONS } from './operations.js';
 
@@ -68,40 +59,12 @@ describe('the screen sign-in’s ops (CT-622)', () => {
     ).toBe(false);
     for (const id of ['short', 'scr 8Hq2mXk3pZ', 'x'.repeat(65)])
       expect(ScreenSignInId.safeParse(id).success, id).toBe(false);
-    expect(EnrollScreenOutput.shape.confirm).toBeDefined();
-    expect(EnrollScreenOutput.shape.endpoint).toBeDefined();
-    expect(EnrollScreenOutput.shape).not.toHaveProperty('recoveryKitRequired');
-    // No recovery kit is required at claim (BX-01): the member is gone (CT-1281).
-    expect(EnrollClaimOutput.shape).not.toHaveProperty('recoveryKitRequired');
   });
 
-  it('limits: five minutes on screen, 5 requests per key and 30 per box an hour, the claim’s begin TTL', () => {
-    expect(SCREEN_SIGNIN_TTL_S).toBe(300);
-    expect(SCREEN_SIGNIN_REQUESTS_PER_KEY).toBe(5);
-    expect(SCREEN_SIGNIN_REQUESTS_TOTAL).toBe(30);
-    expect(ENROLL_CLAIM_BEGIN_TTL_S).toBe(120);
-  });
-
-  it('refusals: their codes are known, each on its generic ErrorCode', () => {
-    expect(SCREEN_SIGNIN_ERROR_STATUS).toEqual({
-      screen_unavailable: 'unavailable',
-      screen_signin_missing: 'conflict',
-      screen_begin_missing: 'conflict',
-      screen_code_invalid: 'forbidden',
-      screen_backoff: 'rate_limited',
-      screen_share_invalid: 'validation_failed',
-      screen_rate_limited: 'rate_limited',
-    });
-    for (const code of [...SCREEN_SIGNIN_ERROR_CODES, 'endpoint_enrolled'])
-      expect(APP_ERROR_CODES, code).toHaveProperty(code);
+  it('says when a refused device may try again', () => {
     const details = { code: 'screen_backoff', retryAt: T };
     expect(ScreenBackoffDetails.parse(details)).toEqual(details);
     expect(appErrorCode(details)).toBe('screen_backoff');
     expect(ScreenBackoffDetails.safeParse({ code: 'claim_backoff', retryAt: T }).success).toBe(false);
-  });
-
-  it('names the way in: endpoint.enrolled’s via gains screen (CT-627)', () => {
-    expect(ENDPOINT_ENROLLED_VIA).toContain('screen');
-    expect(ENDPOINT_ENROLLED_VIA).toContain('passkey');
   });
 });

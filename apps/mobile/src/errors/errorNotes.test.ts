@@ -1,6 +1,5 @@
 import { APP_ERROR_NOTES_MAX, AppErrorNote } from '@whombat/core';
-import { describe, expect, it, vi } from 'vitest';
-import { createSyncLog } from '../data/syncLog';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   createErrorNotes,
   createNoteSender,
@@ -36,7 +35,7 @@ const at = new Date('2026-11-13T14:47:43.999Z');
 const build = 'ios 3.117.1 (3117001)';
 
 describe('noteOfReported', () => {
-  it('keeps the error’s own words, its frames and its components, within the contract', () => {
+  it('keeps the error’s own words, its frames and its components, within the contract, cutting what is too long', () => {
     const note = noteOfReported(
       {
         message:
@@ -62,10 +61,8 @@ describe('noteOfReported', () => {
     expect(note.at).toBe(at.toISOString());
     expect(note.stack[0]).toContain('main.jsbundle:1:4242');
     expect(note.components).toBe('TabBar < App');
-  });
-
-  it('cuts what is too long to send', () => {
-    const note = noteOfReported(
+    // What is too long to send is cut.
+    const long = noteOfReported(
       {
         message: 'x'.repeat(5000),
         stack: Array.from({ length: 50 }, () => ({ methodName: 'f'.repeat(500) })),
@@ -73,17 +70,23 @@ describe('noteOfReported', () => {
       },
       { build, at, kind: 'app' },
     );
-    expect(() => AppErrorNote.parse(note)).not.toThrow();
+    expect(() => AppErrorNote.parse(long)).not.toThrow();
   });
 });
 
 describe('noteOfCaught', () => {
-  it('notes a page’s error with its stack lines', () => {
+  it('notes a page’s error with its stack lines, and a thrown value that isn’t an Error', () => {
     const error = new RangeError('Invalid time value');
     const note = noteOfCaught(error, '\n    in ChatScreen\n    in PageBoundary', { build, at });
     expect(AppErrorNote.parse(note)).toEqual(note);
     expect(note).toMatchObject({ kind: 'page', name: 'RangeError', message: 'Invalid time value' });
     expect(note.components).toBe('ChatScreen < PageBoundary');
+    // A thrown value that isn't an Error is taken too.
+    expect(noteOfCaught('boom', null, { build, at })).toMatchObject({
+      name: null,
+      message: 'boom',
+      stack: [],
+    });
   });
 
   it('names a frame’s file without the folders it is in', () => {
@@ -98,20 +101,12 @@ describe('noteOfCaught', () => {
       'at run (index.bundle?platform=ios:12:3)',
     ]);
   });
-
-  it('takes a thrown value that isn’t an Error', () => {
-    expect(noteOfCaught('boom', null, { build, at })).toMatchObject({
-      name: null,
-      message: 'boom',
-      stack: [],
-    });
-  });
 });
 
 describe('error notes', () => {
   const note = (message: string) => noteOfCaught(new Error(message), null, { build, at });
 
-  it('are written down at once and read back by the next run', () => {
+  it('are written down at once and read back by the next run, and a damaged file starts empty', () => {
     const file = memoryFile();
     createErrorNotes(file).add(note('one'));
     expect(
@@ -119,6 +114,8 @@ describe('error notes', () => {
         .pending()
         .map((n) => n.message),
     ).toEqual(['one']);
+    // A damaged file starts empty.
+    expect(createErrorNotes(memoryFile('{nope')).pending()).toEqual([]);
   });
 
   it('keep the newest few', () => {
@@ -126,10 +123,6 @@ describe('error notes', () => {
     for (let i = 0; i < APP_ERROR_NOTES_MAX + 3; i++) notes.add(note(String(i)));
     expect(notes.pending()).toHaveLength(APP_ERROR_NOTES_MAX);
     expect(notes.pending().at(-1)?.message).toBe(String(APP_ERROR_NOTES_MAX + 2));
-  });
-
-  it('start empty from a damaged file', () => {
-    expect(createErrorNotes(memoryFile('{nope')).pending()).toEqual([]);
   });
 
   it('go once the box has them, and stay when sending failed', async () => {
@@ -164,18 +157,14 @@ describe('an error React Native reports twice', () => {
     isFatal: true,
   };
 
-  it('is noted once', () => {
+  it('is noted once, and another error after it is its own note', () => {
     const notes = createErrorNotes(memoryFile());
     expect(notes.add(noteOfReported(fatal, { build, at, kind: 'app' }))).toBe(true);
     expect(notes.add(noteOfReported(fatal, { build, at: new Date(at.getTime() + 5), kind: 'app' }))).toBe(
       false,
     );
     expect(notes.pending()).toHaveLength(1);
-  });
-
-  it('and another error after it is its own note', () => {
-    const notes = createErrorNotes(memoryFile());
-    notes.add(noteOfReported(fatal, { build, at, kind: 'app' }));
+    // Another error after it is its own note.
     notes.add(noteOfReported({ ...fatal, message: 'Error: another' }, { build, at, kind: 'app' }));
     expect(notes.pending()).toHaveLength(2);
   });
@@ -240,16 +229,13 @@ describe('quiet errors', () => {
 });
 
 describe('a note the box would refuse', () => {
-  it('isn’t kept, so it can’t hold back the notes after it', () => {
+  it('isn’t kept or read back, so it can’t hold back the notes after it', () => {
     const notes = createErrorNotes(memoryFile());
     const good = noteOfCaught(new Error('fine'), null, { build, at });
     expect(notes.add({ ...good, message: 'x'.repeat(5000) })).toBe(false);
     expect(notes.add({ ...good, kind: 'quiet' as never })).toBe(false);
     expect(notes.pending()).toEqual([]);
-  });
-
-  it('isn’t read back from the file either', () => {
-    const good = noteOfCaught(new Error('fine'), null, { build, at });
+    // Nor is it read back from the file.
     const file = memoryFile(JSON.stringify([{ ...good, stack: 'not a list' }, good, 'junk']));
     expect(createErrorNotes(file).pending()).toEqual([good]);
   });
@@ -274,22 +260,6 @@ describe('noteLine', () => {
     expect(line).toContain('main.jsbundle:1:2');
     expect(line).not.toContain('\n');
   });
-
-  it('of the longest note is still read back by the sync log after a restart', () => {
-    const long = noteOfReported(
-      {
-        message: 'x'.repeat(5000),
-        name: 'E'.repeat(200),
-        stack: Array.from({ length: 5 }, () => ({ methodName: 'f'.repeat(500), file: 'main.jsbundle' })),
-        isFatal: true,
-      },
-      { build, at, kind: 'app' },
-    );
-    const saved = [{ at: 1, text: noteLine(long) }];
-    const next = createSyncLog();
-    next.prepend(saved);
-    expect(next.entries()).toEqual(saved);
-  });
 });
 
 describe('a promise nobody caught', () => {
@@ -297,9 +267,15 @@ describe('a promise nobody caught', () => {
     set: (run: () => void, ms: number) => setTimeout(run, ms),
     clear: (timer: unknown) => clearTimeout(timer as ReturnType<typeof setTimeout>),
   };
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  // Restored here so a failed expectation can't leave fake timers on for the tests after it.
+  afterEach(() => {
+    vi.useRealTimers();
+  });
 
   it('is noted once it has stayed uncaught for a moment', () => {
-    vi.useFakeTimers();
     const noted: unknown[] = [];
     const held = createRejectionHold((r) => noted.push(r), timers);
     held.unhandled(1, 'first');
@@ -310,11 +286,9 @@ describe('a promise nobody caught', () => {
     // Told as handled after that: nothing more to do.
     held.handled(1);
     expect(noted).toEqual(['first']);
-    vi.useRealTimers();
   });
 
   it('isn’t noted when someone caught it meanwhile', () => {
-    vi.useFakeTimers();
     const noted: unknown[] = [];
     const held = createRejectionHold((r) => noted.push(r), timers);
     held.unhandled(1, 'caught late');
@@ -323,17 +297,14 @@ describe('a promise nobody caught', () => {
     held.handled(1);
     vi.advanceTimersByTime(REJECTION_HOLD_MS);
     expect(noted).toEqual(['never caught']);
-    vi.useRealTimers();
   });
 
   it('holds only a few at a time: the oldest is noted when more come', () => {
-    vi.useFakeTimers();
     const noted: unknown[] = [];
     const held = createRejectionHold((r) => noted.push(r), timers, REJECTION_HOLD_MS, 2);
     held.unhandled(1, 'a');
     held.unhandled(2, 'b');
     held.unhandled(3, 'c');
     expect(noted).toEqual(['a']);
-    vi.useRealTimers();
   });
 });

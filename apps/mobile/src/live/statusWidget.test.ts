@@ -43,9 +43,6 @@ describe('home-screen status widget bridge model', () => {
       timeZone: TZ,
       updatedAt: Date.parse(AT),
     });
-    expect('asOf' in payload).toBe(false);
-    expect('asOfEarlier' in payload).toBe(false);
-    expect('asOfDay' in payload).toBe(false);
 
     expect(
       statusWidgetPayload({

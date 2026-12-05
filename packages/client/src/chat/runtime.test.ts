@@ -251,10 +251,10 @@ describe('the popover', () => {
       { provider: 'claude', label: 'Claude', ready: true, picked: true },
       { provider: 'codex', label: 'ChatGPT', ready: false, picked: false },
     ]);
-    expect(chatProviderHints(v)).toEqual({
-      usage: 'This 5 hours: Claude 38% used',
-      notSetUp: [{ provider: 'codex', text: 'ChatGPT isn’t set up on this Whombat.' }],
-    });
+    const hints = chatProviderHints(v);
+    expect(hints.usage).toBe('This 5 hours: Claude 38% used');
+    expect(hints.notSetUp.map((h) => h.provider)).toEqual(['codex']);
+    expect(hints.notSetUp[0]?.text).toContain('ChatGPT');
     expect(chatProviderHints(view()).usage).toBe('This 5 hours: Claude 38% used · ChatGPT 12% used');
     expect(chatProviderHints(view({ providers: [] })).notSetUp.map((h) => h.provider)).toEqual([
       'claude',
@@ -312,16 +312,17 @@ describe('the popover', () => {
     expect(chatFastRow(claude, { provider: 'claude', fast: true })).toMatchObject({
       kind: 'offered',
       on: true,
-      text: 'Up to 2½× faster. Paid from usage credits on your Claude account, not from your plan.',
+      text: expect.stringContaining('usage credits'),
       note: null,
     });
+    // Names the model that has fast replies and the one picked.
     expect(chatFastRow(claude, { provider: 'claude', model: 'sonnet' })).toMatchObject({
       kind: 'none',
-      text: 'Only Opus has fast replies. Sonnet is picked.',
+      text: expect.stringMatching(/Opus.*Sonnet/),
     });
     expect(chatFastRow({ models: CLAUDE, fastBlocked: 'gateway' }, { provider: 'claude' })).toMatchObject({
       kind: 'blocked',
-      text: 'Fast replies don’t go through the AI gateway.',
+      text: expect.stringContaining('gateway'),
     });
     expect(chatFastRow({ models: [], fastBlocked: null }, { provider: 'claude' })).toEqual({
       kind: 'hidden',
@@ -364,9 +365,9 @@ describe('the popover', () => {
       },
     );
     expect(chatDefaultBody({ provider: 'claude' })).toEqual({ provider: 'claude' });
-    expect(chatMadeDefaultText(view(), { provider: 'claude', effort: 'high' })).toBe(
-      'Neo now answers with Opus · High by default.',
-    );
+    const made = chatMadeDefaultText(view(), { provider: 'claude', effort: 'high' });
+    expect(made).toContain('Neo');
+    expect(made).toContain('Opus · High');
   });
 
   it('puts the Whombat’s words on a refusal, else its own', () => {
@@ -379,13 +380,6 @@ describe('the popover', () => {
     expect(chatRuntimeRefusalText(new TypeError('offline'))).toBe(
       clientTranslator('en').t('chatRuntime.notSaved'),
     );
-  });
-
-  it('says its own words in the page’s language', () => {
-    expect(chatRuntimeRefusalText(new TypeError('offline'), 'nl-NL')).not.toBe(
-      clientTranslator('en').t('chatRuntime.notSaved'),
-    );
-    expect(chatRuntimeScope(true, 'nl-NL')).not.toBe(chatRuntimeScope(true));
   });
 });
 
@@ -541,9 +535,10 @@ describe('what answered (CR-07, CR-08)', () => {
     expect(ranOnNotes(ran({ fastSkipped: 'busy' }))).toEqual([]);
     expect(ranOnNotes(ran({ fastSkipped: 'unavailable' }))).toEqual([]);
     expect(ranOnNotes(ran({ fastSkipped: 'credits' }))[0]?.text).toMatch(/usage credits/);
-    expect(ranOnNotes(ran({ modelSkipped: 'fable' }), CLAUDE)).toEqual([
-      { kind: 'model', text: 'Fable wasn’t available, so this one came from Opus.' },
-    ]);
+    const model = ranOnNotes(ran({ modelSkipped: 'fable' }), CLAUDE);
+    expect(model.map((n) => n.kind)).toEqual(['model']);
+    expect(model[0]?.text).toContain('Fable');
+    expect(model[0]?.text).toContain('Opus');
     expect(ranOnNotes(null)).toEqual([]);
   });
 });

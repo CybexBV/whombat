@@ -6,15 +6,10 @@ const ago = (ms: number) => new Date(now - ms).toISOString();
 const tz = 'Europe/Amsterdam';
 
 describe('lastReplyLabel (AP-941)', () => {
-  it('says how long ago within the week, as Slack does', () => {
-    expect(lastReplyLabel(ago(20_000), now, tz)).toBe('Last reply just now');
+  it('says how long ago within the week, as Slack does, and the date from a week on', () => {
+    // How long ago is the text formatter's; the week's edge is this label's.
     expect(lastReplyLabel(ago(12 * 60_000), now, tz)).toBe('Last reply 12 min ago');
-    expect(lastReplyLabel(ago(60 * 60_000), now, tz)).toBe('Last reply 1 hour ago');
-    expect(lastReplyLabel(ago(4 * 24 * 60 * 60_000), now, tz)).toBe('Last reply 4 days ago');
     expect(lastReplyLabel(ago(7 * 24 * 60 * 60_000 - 60_000), now, tz)).toBe('Last reply 6 days ago');
-  });
-
-  it('gives the date from a week on, the year only when it differs', () => {
     expect(lastReplyLabel(ago(7 * 24 * 60 * 60_000), now, tz)).toBe('Last reply on 2 Oct');
     expect(lastReplyLabel('2025-03-03T10:00:00.000Z', now, tz)).toBe('Last reply on 3 Mar 2025');
   });

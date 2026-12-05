@@ -39,13 +39,10 @@ const thread = (rootId: string, o: Partial<ChatThread> = {}): ChatThread => ({
 });
 
 describe('the words (AP-6151…AP-6155)', () => {
-  it('counts what Settle finished threads did', () => {
+  it('counts what Settle finished threads did, and says when and how a thread settled', () => {
     expect(settleFinishedToast(0)).toBe('Nothing to settle.');
     expect(settleFinishedToast(1)).toBe('Settled 1 thread.');
     expect(settleFinishedToast(4)).toBe('Settled 4 threads.');
-  });
-
-  it('says when and how a thread settled', () => {
     expect(settledLine(t(-120), NOW, TZ)).toBe('Settled 2 hours ago');
     expect(settledLine(t(-24 * 60), NOW, TZ)).toBe('Settled yesterday');
     expect(settledLine(t(-60 * 24 * 40), NOW, TZ)).toMatch(/^Settled on \d+ \w+/);
@@ -78,14 +75,12 @@ describe('the room without its settled threads (AP-6251)', () => {
     const room = [root('a', settled(0)), root('b'), root('c', settled(1)), root('d')];
     expect(ids(withoutSettled(room))).toEqual(['b', 'd']);
     expect(ids(withoutSettled(room, 'c'))).toEqual(['b', 'c', 'd']);
-  });
-
-  it('keeps replies, messages still being sent, and the same array when nothing is settled', () => {
-    const room = [
+    // Replies and messages still being sent stay, and nothing to leave out keeps the same array.
+    const kept = [
       message('r', { threadRootId: 'a' as never, settled: settled(0) }),
       message('msg_local-1', { settled: settled(0) }),
     ];
-    expect(withoutSettled(room)).toBe(room);
+    expect(withoutSettled(kept)).toBe(kept);
   });
 
   it('moves the “New” line to the first message still shown after it', () => {
@@ -136,7 +131,7 @@ describe('a settle in a cached list (CS-10)', () => {
     ]);
   });
 
-  it('leaves out a thread that belongs on a page not loaded, and asks again for one it doesn’t know', () => {
+  it('leaves out a thread that belongs on a page not loaded or about another subject, and asks again for one it doesn’t know', () => {
     const shelf = [[thread('msg_x', { settled: settled(8) })]];
     const old = { rootId: 'msg_old', settled: settled(1), thread: thread('msg_old') };
     expect(threadPagesSettled(shelf, old, { room: 'chat', state: 'settled' }, false)).toEqual(shelf);
@@ -151,9 +146,6 @@ describe('a settle in a cached list (CS-10)', () => {
         true,
       ),
     ).toBeNull();
-  });
-
-  it('keeps a subject’s list to threads about it', () => {
     const about = {
       room: 'chat' as const,
       state: 'open' as const,

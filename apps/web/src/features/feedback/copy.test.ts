@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { liveWordsGaps } from '../../i18n/live';
-import { webTranslator } from '../../i18n/provider';
 import {
   FEEDBACK_TEXT,
   FEEDBACK_TEXT_EN,
@@ -17,13 +16,6 @@ describe('Settings → Feedback’s words', () => {
     expect(reportsLine(0)).toBe('No reports in the last 24 h');
     expect(reportsLine(1)).toBe('1 report in the last 24 h');
     expect(reportsLine(3)).toBe('3 reports in the last 24 h');
-  });
-
-  it('has a Dutch word for each key', async () => {
-    const { NL } = await import('../../i18n/nl');
-    const nl = webTranslator('nl-NL', NL);
-    expect(nl.t('feedbackText.locked')).not.toBe(FEEDBACK_TEXT_EN.locked);
-    expect(nl.t('feedbackCopy.reports24h', { n: 3 })).toContain('3');
   });
 });
 

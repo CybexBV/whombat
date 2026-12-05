@@ -88,7 +88,7 @@ async function eventsOf(type: string) {
 
 describe('keeping a site', () => {
   it('seals the cookies, signs the event without them, and restore gives them back', async () => {
-    const before = Date.now();
+    later(0);
     const { site, dispatch } = await kept(HETZNER, undefined, [
       cookieOf('sid', '.hetzner.com'),
       cookieOf('other', 'tracker.example.com', 'not-this-site'),
@@ -99,9 +99,7 @@ describe('keeping a site', () => {
       hours: 4,
       agentId: IDS.dusty,
     });
-    const left = Date.parse(site.expiresAt) - before;
-    expect(left).toBeGreaterThan(4 * 3600_000 - 60_000);
-    expect(left).toBeLessThanOrEqual(4 * 3600_000 + 60_000);
+    expect(Date.parse(site.expiresAt)).toBe(t.services.clock().getTime() + 4 * 3600_000);
 
     const [row] = await t.services.db.select().from(keptSites).where(eq(keptSites.id, site.id));
     expect(JSON.stringify(row)).not.toContain(SECRET);
@@ -192,13 +190,23 @@ describe('restoring and renewing', () => {
     expect(back[0]?.cookies.map((c) => c.value)).toEqual(['renewed-Qw8Zp3']);
   });
 
-  it('renewing a site that was forgotten, stopped or has expired is 404', async () => {
+  it('renewing a site that was forgotten, stopped by the person or has expired is 404', async () => {
     const forgotten = await kept(['https://github.com']);
     expect((await forget(forgotten.dispatch.id, ['https://github.com'])).status).toBe(200);
     expect((await renew(forgotten.site.id, [])).status).toBe(404);
 
+    // The person stops one: deleted, signed as them, and a second stop is 404.
     const stopped = await kept(HETZNER);
-    expect((await person('DELETE', `/kept-sites/${stopped.site.id}`)).statusCode).toBe(200);
+    const stop = await person('DELETE', `/kept-sites/${stopped.site.id}`);
+    expect(stop.statusCode, stop.body).toBe(200);
+    expect(KeptSite.parse(stop.json().site).id).toBe(stopped.site.id);
+    expect(await t.services.db.select().from(keptSites)).toEqual([]);
+    const [signed] = (await eventsOf('browser.site_stopped')).filter(
+      (e) => e.payload.siteId === stopped.site.id,
+    );
+    expect(signed?.actorId).toBe(IDS.mara);
+    expect(signed?.text).toContain('accounts.hetzner.com');
+    expect((await person('DELETE', `/kept-sites/${stopped.site.id}`)).statusCode).toBe(404);
     expect((await renew(stopped.site.id, [])).status).toBe(404);
 
     const expired = await kept(['https://bank.example.com'], 1);
@@ -207,7 +215,7 @@ describe('restoring and renewing', () => {
   });
 });
 
-describe('forgetting, listing and stopping', () => {
+describe('forgetting and listing', () => {
   it('forget deletes every site with any of the origins, and signs each', async () => {
     const a = await kept(HETZNER);
     const b = await kept(['https://github.com']);
@@ -241,17 +249,5 @@ describe('forgetting, listing and stopping', () => {
     expect(agent.status).toBe(200);
     expect(JSON.stringify(agent.body)).not.toContain(SECRET);
     expect((agent.body.sites as KeptSite[]).map((s) => s.id)).toEqual([b.site.id, a.site.id]);
-  });
-
-  it('the person stops one: deleted, signed as them, and a second stop is 404', async () => {
-    const { site } = await kept(HETZNER);
-    const res = await person('DELETE', `/kept-sites/${site.id}`);
-    expect(res.statusCode, res.body).toBe(200);
-    expect(KeptSite.parse(res.json().site).id).toBe(site.id);
-    expect(await t.services.db.select().from(keptSites)).toEqual([]);
-    const [signed] = (await eventsOf('browser.site_stopped')).filter((e) => e.payload.siteId === site.id);
-    expect(signed?.actorId).toBe(IDS.mara);
-    expect(signed?.text).toContain('accounts.hetzner.com');
-    expect((await person('DELETE', `/kept-sites/${site.id}`)).statusCode).toBe(404);
   });
 });

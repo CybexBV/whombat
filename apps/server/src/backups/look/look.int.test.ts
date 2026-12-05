@@ -278,7 +278,8 @@ describe('getting one thing back', () => {
     });
   }, 120_000);
 
-  it('says why a backup can’t be opened: no room (with the size), busy, an older box', async () => {
+  // Which answer means what is the unit tests' (peekProblem): here only that the refusal reaches the person.
+  it('says why a backup can’t be opened, with the size it needs', async () => {
     const c = await m.client(owner);
     openAnswer = () => ({
       status: 507,
@@ -290,19 +291,6 @@ describe('getting one thing back', () => {
         state: 'failed',
         problem: { code: 'no_room', needBytes: 3_200_000_000, freeBytes: 1_100_000_000 },
       },
-    });
-    openAnswer = () => ({
-      status: 409,
-      body: { error: { code: 'busy', message: 'another backup is open' } },
-    });
-    expect(await c.request('backup.look', { checkpointId: 'ck-1' })).toMatchObject({
-      t: 'result',
-      output: { state: 'failed', problem: { code: 'busy' } },
-    });
-    openAnswer = () => ({ status: 404, body: null });
-    expect(await c.request('backup.look', { checkpointId: 'ck-1' })).toMatchObject({
-      t: 'result',
-      output: { state: 'failed', problem: { code: 'not_supported' } },
     });
   });
 
@@ -388,46 +376,29 @@ describe('getting one thing back', () => {
     expect(await m.t.services.files.store.size(back?.blobKey ?? '')).toBe(FILE_BYTES.length);
   }, 120_000);
 
-  // Last two: they change the opened backup's schema.
-  it('brings back a file from a backup made before files kept a Finance mark of their own', async () => {
+  // Last: it changes the opened backup's schema, a step at a time, as older releases had it.
+  it('reads files and chats from backups made before files had a Finance mark of their own, and before Finance', async () => {
     openAnswer = () => ({ status: 202, body: { id: 'pk_1' } });
-    const older = postgres(withDatabase(m.t.services.config.DATABASE_URL, peek?.name ?? ''), {
-      max: 1,
-      onnotice: () => {},
-    });
-    try {
-      await older.unsafe('alter table attachments drop column finance');
-    } finally {
-      await older.end({ timeout: 5 });
-    }
-    const c = await m.client(owner);
-    const opened = await output<{ lookId: string }>(c, 'backup.look', { checkpointId: 'ck-1' });
-    await ready(c, opened.lookId);
-    const brought = await output<Brought>(c, 'backup.lookBring', {
-      lookId: opened.lookId,
-      items: [`file:${FILE_ID}`, `thread:${rootId}`],
-    });
-    expect(brought.look.bring).toMatchObject({ state: 'done', notBack: 0 });
-  }, 120_000);
-
-  it('reads a chat from a backup made before Finance, whose messages have no Finance mark', async () => {
-    openAnswer = () => ({ status: 202, body: { id: 'pk_1' } });
-    const older = postgres(withDatabase(m.t.services.config.DATABASE_URL, peek?.name ?? ''), {
-      max: 1,
-      onnotice: () => {},
-    });
-    try {
-      await older.unsafe('alter table messages drop column finance');
-    } finally {
-      await older.end({ timeout: 5 });
-    }
-    const c = await m.client(owner);
-    const opened = await output<{ lookId: string }>(c, 'backup.look', { checkpointId: 'ck-1' });
-    await ready(c, opened.lookId);
-    const brought = await output<Brought>(c, 'backup.lookBring', {
-      lookId: opened.lookId,
-      items: [`thread:${rootId}`],
-    });
-    expect(brought.look.bring).toMatchObject({ state: 'done', already: 1, notBack: 0 });
+    const bringBack = async (alter: string) => {
+      const older = postgres(withDatabase(m.t.services.config.DATABASE_URL, peek?.name ?? ''), {
+        max: 1,
+        onnotice: () => {},
+      });
+      try {
+        await older.unsafe(alter);
+      } finally {
+        await older.end({ timeout: 5 });
+      }
+      const c = await m.client(owner);
+      const opened = await output<{ lookId: string }>(c, 'backup.look', { checkpointId: 'ck-1' });
+      await ready(c, opened.lookId);
+      const brought = await output<Brought>(c, 'backup.lookBring', {
+        lookId: opened.lookId,
+        items: [`file:${FILE_ID}`, `thread:${rootId}`],
+      });
+      expect(brought.look.bring, alter).toMatchObject({ state: 'done', notBack: 0 });
+    };
+    await bringBack('alter table attachments drop column finance');
+    await bringBack('alter table messages drop column finance');
   }, 120_000);
 });

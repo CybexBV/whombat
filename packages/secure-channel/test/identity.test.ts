@@ -76,7 +76,8 @@ describe('key stores', () => {
     const { fileURLToPath } = await import('node:url');
     const worker = fileURLToPath(new URL('./fixtures/keystore-worker.ts', import.meta.url));
     const tsx = fileURLToPath(new URL('../../../node_modules/.bin/tsx', import.meta.url));
-    for (let round = 0; round < 6; round++) {
+    // Two races of six processes each, side by side: each in a fresh directory, so a lost race shows up quickly.
+    const race = async () => {
       const base = await mkdtemp(join(tmpdir(), 'wb-keystore-race-'));
       const dir = join(base, 'identity');
       const go = join(base, 'go');
@@ -106,7 +107,8 @@ describe('key stores', () => {
       const onDisk = (await new FileKeyStore(dir).get('content'))?.peerId;
       expect(new Set(ids)).toEqual(new Set([onDisk]));
       expect(await readdir(dir)).toEqual(['content.key']);
-    }
+    };
+    await Promise.all([race(), race()]);
   }, 60_000);
 
   it('memory store refuses to overwrite a different identity', async () => {

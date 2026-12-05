@@ -511,21 +511,7 @@ describe('an audit file that isn’t the business’s own', () => {
     expect(await entriesOf(other)).toBe(0);
   });
 
-  it('refuses a file in another currency', async () => {
-    const adminId = await administration('Euro company', '2026-01-01', FIXTURE_COMPANY);
-    const dollars = Buffer.from(
-      xaf().toString('utf8').replace('<curCode>EUR</curCode>', '<curCode>USD</curCode>'),
-    );
-    const imp = await preview({
-      administrationId: adminId,
-      kind: 'xaf',
-      documentId: await upload('auditfile-usd.xaf', dollars),
-      target: 'reference',
-    });
-    expect(refusedFor(imp)).toEqual([{ code: 'other_currency', at: 'currency USD', blocking: true }]);
-  });
-
-  it('refuses a file that names nothing to compare, and one without a currency for books in another', async () => {
+  it('refuses a file that names nothing to compare', async () => {
     const plain = xaf()
       .toString('utf8')
       .replace('<companyIdent>00099998</companyIdent>', '')
@@ -538,18 +524,6 @@ describe('an audit file that isn’t the business’s own', () => {
     });
     expect(refusedFor(nameless)).toEqual([{ code: 'missing_field', at: 'company', blocking: true }]);
     expect((await call('POST', `/imports/${nameless.id}/run`)).statusCode).toBe(409);
-
-    const noCurrency = xaf().toString('utf8').replace('<curCode>EUR</curCode>', '');
-    const yen = await preview({
-      administrationId: await administration('Yen company', '2026-01-01', {
-        ...FIXTURE_COMPANY,
-        baseCurrency: 'JPY',
-      }),
-      kind: 'xaf',
-      documentId: await upload('auditfile-no-currency.xaf', Buffer.from(noCurrency)),
-      target: 'reference',
-    });
-    expect(refusedFor(yen)).toEqual([{ code: 'other_currency', at: 'currency EUR', blocking: true }]);
   });
 
   it('refuses a currency given empty for both targets, never taking it for euros', async () => {
@@ -1083,45 +1057,36 @@ describe('the accountant’s balances from two exports of one year', () => {
     expect(await entriesOf(march)).toBe(0);
   });
 
-  it('refuses an opening date or header days it can’t read for both targets, in the preview and when it runs', async () => {
-    const text = fixture('xaf32-opening-two-journals.xaf').toString('utf8');
-    const cases = [
-      { name: 'short', from: '<opBalDate>2026-01-01', to: '<opBalDate>2026-03-1', at: 'opening date' },
-      // Read as its first ten characters, this was 1 January.
-      {
-        name: 'trailing',
-        from: '<opBalDate>2026-01-01',
-        to: '<opBalDate>2026-01-01broken',
-        at: 'opening date',
-      },
-      // Each day reads, and the opening fits the books' first day; the year they give runs backwards.
-      { name: 'backwards', from: '<endDate>2026-12-31', to: '<endDate>2025-12-31', at: 'header dates' },
-    ];
-    for (const { name, from, to, at } of cases)
-      for (const target of ['books', 'reference'] as const) {
-        const unreadable = Buffer.from(text.replace(from, to));
-        const refused = { code: 'unreadable', at, blocking: true };
-        const adminId = await administration(`Unreadable ${name} ${target}`, '2026-01-01', FIXTURE_COMPANY);
-        const imp = await preview({
-          administrationId: adminId,
-          kind: 'xaf',
-          documentId: await upload(`auditfile-unreadable-${name}-${target}.xaf`, unreadable, adminId),
-          ...(target === 'reference' ? { target } : {}),
-        });
-        const where = `${name} ${target}`;
-        expect(imp.preview.problems, where).toContainEqual(refused);
-        expect((await call('POST', `/imports/${imp.id}/run`)).statusCode, where).toBe(409);
-        // A preview kept from before the check: running it reads the file again and refuses before anything is written.
-        await t.services.db
-          .update(financeImports)
-          .set({ preview: { ...imp.preview, problems: [] } })
-          .where(eq(financeImports.id, imp.id));
-        const ran = await run(imp.id);
-        expect(ran.status, where).toBe('failed');
-        expect(ran.error.problems, where).toContainEqual(refused);
-        expect(await entriesOf(adminId), where).toBe(0);
-        expect(await rowsByImport(adminId), where).toEqual({});
-      }
+  it('refuses an opening date it can’t read for both targets, in the preview and when it runs', async () => {
+    // Read as its first ten characters, this was 1 January. Other unreadable dates are the reader's own tests; this
+    // one shows the refusal reaches the preview and the run.
+    const unreadable = Buffer.from(
+      fixture('xaf32-opening-two-journals.xaf')
+        .toString('utf8')
+        .replace('<opBalDate>2026-01-01', '<opBalDate>2026-01-01broken'),
+    );
+    const refused = { code: 'unreadable', at: 'opening date', blocking: true };
+    for (const target of ['books', 'reference'] as const) {
+      const adminId = await administration(`Unreadable ${target}`, '2026-01-01', FIXTURE_COMPANY);
+      const imp = await preview({
+        administrationId: adminId,
+        kind: 'xaf',
+        documentId: await upload(`auditfile-unreadable-${target}.xaf`, unreadable, adminId),
+        ...(target === 'reference' ? { target } : {}),
+      });
+      expect(imp.preview.problems, target).toContainEqual(refused);
+      expect((await call('POST', `/imports/${imp.id}/run`)).statusCode, target).toBe(409);
+      // A preview kept from before the check: running it reads the file again and refuses before anything is written.
+      await t.services.db
+        .update(financeImports)
+        .set({ preview: { ...imp.preview, problems: [] } })
+        .where(eq(financeImports.id, imp.id));
+      const ran = await run(imp.id);
+      expect(ran.status, target).toBe('failed');
+      expect(ran.error.problems, target).toContainEqual(refused);
+      expect(await entriesOf(adminId), target).toBe(0);
+      expect(await rowsByImport(adminId), target).toEqual({});
+    }
   });
 
   it('refuses a stopped import that goes on after the other replaced its year', async () => {

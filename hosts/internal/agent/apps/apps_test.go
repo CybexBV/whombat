@@ -575,14 +575,6 @@ func TestEarlyRestartsCount(t *testing.T) {
 	}
 }
 
-func TestHealthyWorks(t *testing.T) {
-	f := newFake()
-	f.behaviour["sha256:new"] = Container{Status: "running", Health: "healthy"}
-	if a := runTask(t, f, false).Apps[0]; a.Status != proto.AppUpdated {
-		t.Fatalf("%+v", a)
-	}
-}
-
 func TestMajorJumpHeld(t *testing.T) {
 	f := newFake()
 	f.labels["sha256:new"] = map[string]string{LabelVersion: "v3.0.0"}
@@ -664,18 +656,6 @@ func TestSharedImageTogether(t *testing.T) {
 		if a.Status != proto.AppRolledBack || f.conts[i].ImageID != "sha256:old" {
 			t.Fatalf("%+v runs %s", a, f.conts[i].ImageID)
 		}
-	}
-
-	// A service from the same image the person wasn't asked about: nothing changes.
-	f = newFake()
-	f.sibling("immich_microservices", "immich-microservices")
-	k := newTask(t, false)
-	k.spec.Expect = []proto.AppExpect{expectOf(f.app(), newDigest)}
-	if a := k.run(t, f).Apps[0]; a.Status != proto.AppFailed || a.Reason != proto.AppReasonChanged {
-		t.Fatalf("%+v", a)
-	}
-	if len(f.called("pull ")) != 0 {
-		t.Fatal("pulled")
 	}
 }
 
@@ -1077,13 +1057,7 @@ func TestStoppedSiblingStaysStopped(t *testing.T) {
 // was checked says it for every app it updates.
 func TestBindingNamesEverything(t *testing.T) {
 	f := newFake()
-	k := newTask(t, false).bind(f, newDigest)
-	k.spec.Expect[0].ConfigHash = ""
-	if a := k.run(t, f).Apps[0]; a.Reason != proto.AppReasonChanged || len(f.called("pull ")) != 0 {
-		t.Fatalf("no hash: %+v", a)
-	}
-	f = newFake()
-	k = newTask(t, false)
+	k := newTask(t, false)
 	k.spec.Expect = []proto.AppExpect{{App: "paperless", Service: "web", ImageID: "sha256:old", ConfigHash: hashOf("web")}}
 	if a := k.run(t, f).Apps[0]; a.Reason != proto.AppReasonChanged || len(f.called("pull ")) != 0 {
 		t.Fatalf("not named: %+v", a)
@@ -1140,7 +1114,8 @@ func TestResumeWaitsForDocker(t *testing.T) {
 // the settings don't ask it to pull an image it has, and is refused before
 // anything changes otherwise.
 func TestOldComposeAndPullPolicy(t *testing.T) {
-	for _, policy := range []string{"always", "daily", "every_12h", "build", `"always"`} {
+	// Every value outside the short list of non-pulling ones is refused; quotes don't hide one.
+	for _, policy := range []string{"daily", `"always"`} {
 		t.Run(policy, func(t *testing.T) {
 			f := newFake()
 			f.oldCompose = true

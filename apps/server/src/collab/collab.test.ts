@@ -34,13 +34,6 @@ describe('collab tokens', () => {
 });
 
 describe('awareness', () => {
-  const _toffee = {
-    id: 'prn_dusty',
-    name: 'Dusty',
-    kind: 'agent' as const,
-    agentRole: 'architect' as const,
-    tone: null,
-  };
   const mara = {
     id: 'prn_mara',
     name: 'Mara Okafor',

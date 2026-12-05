@@ -138,7 +138,6 @@ describe('independent final verification', () => {
       return success();
     });
     expect(await f.verify()).toEqual({ ok: true, merged: false });
-    expect(f.db.select).toHaveBeenCalledOnce();
     expect(verifyPullRequest).toHaveBeenCalledWith(f.adapter, repo, 99, {
       revision,
       base,

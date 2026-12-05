@@ -25,10 +25,8 @@ eth0\t0000640A\t00000000\t0001\t0\t0\t100\t0000FFFF\t0\t0\t0
 `;
 
 describe('defaultGateway', () => {
-  it('reads the default route’s gateway, little-endian', () => {
+  it('reads the default route’s gateway, little-endian, and none without a default route', () => {
     expect(defaultGateway(ROUTES)).toBe('10.100.0.1');
-  });
-  it('has none without a default route', () => {
     expect(
       defaultGateway(
         ROUTES.split('\n')
@@ -206,13 +204,17 @@ describe('nextWayOut', () => {
 
 describe('the words', () => {
   const since = new Date('2026-11-24T13:02:00Z');
-  it('says which step fails since when, and what it takes with it', () => {
-    expect(wayOutTitle('internet', since, 'Europe/Amsterdam')).toBe('The internet is down since 14:02');
-    expect(wayOutTitle('names', since, 'Europe/Amsterdam')).toContain('Name lookups don’t work');
-    expect(wayOutTitle('router', since, 'Europe/Amsterdam')).toContain('The router doesn’t answer');
-    expect(wayOutBody('internet', ['GitHub', 'Google', 'Hetzner', 'Mollie', 'Plausible'])).toContain(
-      'GitHub, Google and 3 more can’t be reached until it’s back.',
-    );
+  it('says which step fails since when, what it takes with it, and an outage that is over as history', () => {
+    // The facts, in the person's time zone: the step and when it started.
+    const internet = wayOutTitle('internet', since, 'Europe/Amsterdam');
+    expect(internet).toMatch(/internet/i);
+    expect(internet).toContain('14:02');
+    expect(wayOutTitle('names', since, 'Europe/Amsterdam')).toMatch(/name lookups/i);
+    expect(wayOutTitle('router', since, 'Europe/Amsterdam')).toMatch(/router/i);
+    const body = wayOutBody('internet', ['GitHub', 'Google', 'Hetzner', 'Mollie', 'Plausible']);
+    expect(body).toContain('GitHub, Google');
+    expect(body).toContain('3 more');
+    expect(body).not.toContain('Mollie');
     const item = wayOutItem(
       { id: 'wo_1', step: 'internet', startedAt: since },
       { timeZone: 'UTC', takes: [] },
@@ -223,11 +225,8 @@ describe('the words', () => {
       nature: 'you',
       ref: { kind: 'way_out', id: 'wo_1' },
     });
-  });
-
-  it('says an outage that is over as history', () => {
     const row = { step: 'internet' as const, startedAt: since, endedAt: new Date('2026-11-24T13:31:00Z') };
-    expect(wayOutHistoryWords(row, 'Europe/Amsterdam')).toBe('The internet was down 14:02–14:31');
+    expect(wayOutHistoryWords(row, 'Europe/Amsterdam')).toContain('14:02–14:31');
   });
 });
 

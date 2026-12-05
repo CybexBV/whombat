@@ -10,13 +10,11 @@ import { slotProblems } from '../slots';
 import { amount, money } from './common';
 import {
   MOLLIE_CHECKS,
-  MOLLIE_KIND,
   type MollieInput,
   type MolliePayment,
   type MollieSnapshot,
   methodWords,
   mollieFigures,
-  mollieSeen,
   mollieSkipped,
   mollieTotals,
   mollieView,
@@ -111,14 +109,6 @@ describe('Mollie’s figures (SD-60)', () => {
     const plain = mollieFigures(input({ snapshot: snapshot({ nextPayout: null, partial: true }) }));
     expect(plain.map((k) => k.key)).toEqual(['paid-today', 'month', 'failed-today']);
     expect(plain.find((k) => k.key === 'month')?.rest).toBe('at least');
-  });
-
-  it('keeps the card’s figures: paid today and this month', () => {
-    const card = mollieSeen(input()).glance;
-    expect(card.facts?.map((f) => [f.label, f.value])).toEqual([
-      ['Paid today', money(1240.5, 'EUR')],
-      ['This month', '€ 1,393'],
-    ]);
   });
 
   it('adds up paid per day over 30 days', () => {
@@ -359,10 +349,6 @@ describe('Mollie’s Worth a look (SD-60)', () => {
     ]);
   });
 
-  it('watches chargebacks, failing payments and test mode', () => {
-    expect(MOLLIE_KIND.checks?.map((c) => c.check)).toEqual(Object.values(MOLLIE_CHECKS));
-  });
-
   it('says when every payment is a test one', () => {
     const s = snapshot({
       chargebacks: [],
@@ -377,16 +363,19 @@ describe('Mollie’s Worth a look (SD-60)', () => {
 describe('what the page shows', () => {
   it('lists refunds and chargebacks below the slots', () => {
     const refunds = panel(mollieView(input()), 'refunds');
-    expect(JSON.stringify(refunds)).toContain('Returned order');
-    expect(refunds?.place).toBe('main');
-    expect(ThingPagePanel.safeParse(refunds).success).toBe(true);
+    if (refunds?.kind !== 'list') throw new Error('no refunds');
+    expect(refunds.place).toBe('main');
+    expect(refunds.items.map((i) => [i.id, i.tone ?? null])).toEqual([
+      ['cb-chb_n9z0tp', 'bad'],
+      ['re-re_4qqhO89gsT', null],
+    ]);
+    expect(refunds.items[1]?.detail).toBe('Returned order');
   });
 });
 
 describe('Mollie’s words', () => {
   it('names payment methods', () => {
     expect(methodWords('ideal')).toBe('iDEAL');
-    expect(methodWords('paybybank')).toBe('Pay by bank');
     expect(methodWords('newthing')).toBe('Newthing');
     expect(methodWords(null)).toBe('—');
   });

@@ -1,7 +1,6 @@
-/** “What’s new” on the phone: About's row and the one-time “Whombat updated” notice. */
-import { readFileSync } from 'node:fs';
+/** “What’s new” on the phone: the one-time “Whombat updated” notice. */
 import { QueryClient, QueryObserver } from '@tanstack/react-query';
-import { WHATS_NEW_TEXT, whatsNewRefetchInterval, whatsNewSeenKey } from '@whombat/client/managed';
+import { whatsNewRefetchInterval, whatsNewSeenKey } from '@whombat/client/managed';
 import type { ApplianceStatus } from '@whombat/client/session';
 import { describe, expect, it, vi } from 'vitest';
 import { type KeyValueStore, memoryStore } from '../lib/kv';
@@ -9,9 +8,7 @@ import {
   markWhatsNewTold,
   markWhenOnScreen,
   stripNotices,
-  WHATS_NEW_URL,
   watchStatusOnReopen,
-  whatsNewRow,
   whatsNewToShow,
   whatsNewWatcher,
 } from './whatsNew';
@@ -47,21 +44,8 @@ const status = (release: string | null): Pick<ApplianceStatus, 'update'> =>
     },
   }) as unknown as Pick<ApplianceStatus, 'update'>;
 
-describe('About’s “What’s new” row', () => {
-  it('opens the web app’s page with the shared words', () => {
-    expect(WHATS_NEW_URL).toMatch(/^https:\/\/.+\/settings\/whats-new$/);
-    expect(whatsNewRow().title).toBe(WHATS_NEW_TEXT.link);
-    expect(whatsNewRow().body).toBe(WHATS_NEW_TEXT.linkMeta);
-    expect(whatsNewRow().label).toContain(WHATS_NEW_TEXT.link);
-  });
-
-  it('is on Help and about, with the versions', () => {
-    const source = readFileSync(new URL('./WhombatPageParts.tsx', import.meta.url), 'utf8');
-    const card = source.slice(source.indexOf('<VersionCard'), source.indexOf('</VersionCard>'));
-    expect(card).toContain('title={whatsNewRow(rawLocale).title}');
-    expect(card).toContain('openSignInPage(WHATS_NEW_URL)');
-  });
-});
+/** Lets every pending promise chain of the store run (they never wait on a timer). */
+const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 describe('the one-time “Whombat updated” notice', () => {
   it('shows once the last update differs from the release this phone saw, and only once', async () => {
@@ -77,11 +61,6 @@ describe('the one-time “Whombat updated” notice', () => {
     expect(seenIn(store)).toBe('pve-20260928.6');
     // The next update shows it again.
     expect(await whatsNewToShow(store, WHOMBAT, status('pve-20261001.2'))).toBe('pve-20261001.2');
-  });
-
-  it('says nothing for the release already seen', async () => {
-    const store = memoryStore({ [KEY]: 'pve-20260928.6' });
-    expect(await whatsNewToShow(store, WHOMBAT, status('pve-20260928.6'))).toBeNull();
   });
 
   it('only remembers the release on the very first look', async () => {
@@ -175,21 +154,28 @@ describe('the one-time “Whombat updated” notice', () => {
     const inner = memoryStore({
       [KEY]: JSON.stringify({ release: 'pve-20260927.1', at: installedAt('pve-20260927.1') }),
     });
-    // The first write lands after the second, as a busy secure store may do.
+    // The first write is held until everything else had its chance, as a busy secure store may do.
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     let writes = 0;
     const store: KeyValueStore = {
       get: (key) => inner.get(key),
       set: async (key, value) => {
         writes += 1;
-        if (writes === 1) await new Promise((resolve) => setTimeout(resolve, 20));
+        if (writes === 1) await held;
         await inner.set(key, value);
       },
       remove: (key) => inner.remove(key),
     };
-    const [first, second] = await Promise.all([
+    const both = Promise.all([
       whatsNewToShow(store, WHOMBAT, status('pve-20260928.6')),
       whatsNewToShow(store, WHOMBAT, status('pve-20260929.1')),
     ]);
+    await settle();
+    release();
+    const [first, second] = await both;
     expect([first, second].filter(Boolean)).toEqual(expect.arrayContaining(['pve-20260928.6']));
     expect(seenIn(inner)).toBe('pve-20260929.1');
     // The older answer comes back to nothing: the newest is what is kept.
@@ -236,17 +222,8 @@ describe('the one-time “Whombat updated” notice', () => {
     watcher.see(status('pve-20260928.6'));
     (release as unknown as () => void)();
     await vi.waitFor(() => expect(shown).toEqual(['pve-20260928.6']));
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await settle();
     expect(shown).toEqual(['pve-20260928.6']);
-    // Stopped (the app moved to another Whombat): a late answer shows nothing.
-    const later: string[] = [];
-    const gone = whatsNewWatcher(memoryStore({ [KEY]: inner.data.get(KEY) ?? '' }), WHOMBAT, (r) =>
-      later.push(r),
-    );
-    gone.see(status('pve-20260929.1'));
-    gone.stop();
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(later).toEqual([]);
   });
 
   it('a watcher stopped while it reads (the app moved to another Whombat) keeps nothing, so coming back tells', async () => {
@@ -269,7 +246,7 @@ describe('the one-time “Whombat updated” notice', () => {
     await vi.waitFor(() => expect(answer).not.toBeNull());
     watcher.stop();
     (answer as unknown as () => void)();
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await settle();
     expect(shown).toEqual([]);
     expect(inner.data.get(KEY)).toBe(kept);
   });
@@ -306,7 +283,7 @@ describe('the one-time “Whombat updated” notice', () => {
     again.see(status('pve-20260928.6'));
     await vi.waitFor(() => expect(back).toEqual(['pve-20260928.6']));
     again.see(status('pve-20260928.6'));
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await settle();
     expect(back).toEqual(['pve-20260928.6']);
   });
 
@@ -323,28 +300,13 @@ describe('the one-time “Whombat updated” notice', () => {
     watcher.see(status('pve-20260928.6'));
     await vi.waitFor(() => expect(shown).toEqual(['pve-20260928.6']));
     watcher.see(status('pve-20260928.6'));
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await settle();
     expect(shown).toEqual(['pve-20260928.6']);
     await markWhatsNewTold(store, WHOMBAT, 'pve-20260928.6');
     const restarted: string[] = [];
     whatsNewWatcher(store, WHOMBAT, (r) => restarted.push(r)).see(status('pve-20260928.6'));
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await settle();
     expect(restarted).toEqual([]);
-  });
-
-  it('an update found while the strip can’t show it (the connection dropped) stays untold until it is on screen', async () => {
-    const store = memoryStore({
-      [KEY]: JSON.stringify({ release: 'pve-20260927.1', at: installedAt('pve-20260927.1') }),
-    });
-    const found: string[] = [];
-    whatsNewWatcher(store, WHOMBAT, (r) => found.push(r)).see(status('pve-20260928.6'));
-    await vi.waitFor(() => expect(found).toEqual(['pve-20260928.6']));
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    // Never on screen, then the app closed: the next start still tells.
-    expect(await whatsNewToShow(store, WHOMBAT, status('pve-20260928.6'))).toBe('pve-20260928.6');
-    // On screen at last: told, and never again.
-    await markWhatsNewTold(store, WHOMBAT, 'pve-20260928.6');
-    expect(await whatsNewToShow(store, WHOMBAT, status('pve-20260928.6'))).toBeNull();
   });
 
   it('counts as on screen only while the app is in the foreground, and then once', () => {

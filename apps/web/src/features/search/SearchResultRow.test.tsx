@@ -1,8 +1,6 @@
-import { render, screen } from '@testing-library/react';
 import type { SearchResult } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { receiptHref } from '../cards/links';
-import { SearchResultRow } from './SearchResultRow';
 
 const decision: SearchResult = {
   id: 'sr_apr_12',
@@ -16,14 +14,7 @@ const decision: SearchResult = {
   status: { text: 'APPROVED BY MARA', tone: 'ok' },
 };
 
-describe('search result rows (WS-21, WS-25)', () => {
-  it('show the TYPE tag and the state pill', () => {
-    render(<SearchResultRow result={decision} onOpen={() => {}} />);
-    expect(screen.getByText('DECISION')).toBeTruthy();
-    expect(screen.getByText('APPROVED BY MARA')).toBeTruthy();
-    expect(screen.getByText('receipt 1')).toBeTruthy();
-  });
-
+describe('a search result’s receipt (WS-25)', () => {
   it('a receipt of a decision or a plan step opens it, even from a search answer', () => {
     const card = { kind: 'answer' as const, query: 'staging', receipts: [] };
     expect(

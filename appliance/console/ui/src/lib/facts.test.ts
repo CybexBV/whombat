@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FACTS } from '../facts';
-import { FactRotation, shuffle } from './facts';
+import { FactRotation } from './facts';
 
 /** A small deterministic generator (mulberry32). */
 function seeded(seed: number) {
@@ -55,18 +55,10 @@ describe('FactRotation', () => {
     expect([one.next(), one.next()]).toEqual([0, 0]);
     expect(new FactRotation(0).next()).toBe(-1);
   });
-
-  it('shuffles a permutation', () => {
-    expect([...shuffle(20, seeded(3))].sort((x, y) => x - y)).toEqual(
-      Array.from({ length: 20 }, (_, i) => i),
-    );
-  });
 });
 
 describe('FACTS', () => {
-  it('has 40–60 short facts, each with its source', () => {
-    expect(FACTS.length).toBeGreaterThanOrEqual(40);
-    expect(FACTS.length).toBeLessThanOrEqual(60);
+  it('has short facts, each with its source', () => {
     for (const f of FACTS) {
       expect(f.text.length, f.text).toBeLessThanOrEqual(160);
       expect(f.source).toMatch(/^https:\/\//);

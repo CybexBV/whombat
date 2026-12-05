@@ -5,7 +5,6 @@ import {
   boxParts,
   layoutLine,
   lettersProblem,
-  popupOptions,
   screenLetters,
   screenName,
   screenRow,
@@ -67,8 +66,7 @@ describe('Settings → Screens on the phone', () => {
     expect(screenName('x'.repeat(50))).toHaveLength(40);
   });
 
-  it('offers the three pop-ups in their order, and the box’s parts once paired', () => {
-    expect(popupOptions().map((o) => o.value)).toEqual(['all', 'problems', 'none']);
+  it('offers the box’s parts once paired', () => {
     expect(boxParts({ paired: null })).toEqual([]);
     expect(
       boxParts({

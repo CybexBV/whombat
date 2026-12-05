@@ -100,28 +100,24 @@ describe('loading a driver module', () => {
     expect(why.throws).toContain('no licence file');
   });
 
-  it('goes on without a driver that takes too long to load or to start', async () => {
-    const dir = home({
-      'acme-desk': objectDriver(),
-      hangs: 'await new Promise(() => {});\nexport default {};',
-      'slow-start': 'export default () => new Promise(() => {});',
-    });
-    const { drivers, failed } = await loadPlugins(dir, { deadlineMs: 300 });
-    expect([...drivers.keys()]).toEqual(['acme-desk']);
-    expect(failed.map((f) => f.folder).sort()).toEqual(['hangs', 'slow-start']);
-    for (const f of failed) expect(f.reason).toContain('took longer');
-  });
-
-  it('gives loading and starting one deadline together, not one each', async () => {
+  it('gives up on a driver that takes too long to load or to start, with one deadline for both', async () => {
     const info = JSON.stringify({ ...INFO, id: 'slow-both' });
     const dir = home({
+      hangs: 'await new Promise(() => {});\nexport default {};',
+      'slow-start': 'export default () => new Promise(() => {});',
       // Each half alone fits the deadline; both together don't.
-      'slow-both': `await new Promise((r) => setTimeout(r, 150));
-export default () => new Promise((r) => setTimeout(() => r({ info: ${info}, ${CALLS} }), 150));`,
+      'slow-both': `await new Promise((r) => setTimeout(r, 40));
+export default () => new Promise((r) => setTimeout(() => r({ info: ${info}, ${CALLS} }), 40));`,
     });
-    const { drivers, failed } = await loadPlugins(dir, { deadlineMs: 220 });
-    expect(drivers.size).toBe(0);
-    expect(failed[0]?.reason).toContain('took longer');
+    // Another folder still loads after one that hangs: loadPlugins catches each folder's refusal on its own (above).
+    for (const [folder, deadlineMs] of [
+      ['hangs', 20],
+      ['slow-start', 20],
+      ['slow-both', 60],
+    ] as const)
+      await expect(
+        loadDriverModule(join(dir, 'plugins', folder, PLUGIN_FILE), folder, { deadlineMs }),
+      ).rejects.toThrow('took longer');
   });
 
   it('refuses a driver someone other than its owner can change', async () => {

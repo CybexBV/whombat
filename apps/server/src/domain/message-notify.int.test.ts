@@ -81,13 +81,10 @@ describe('conversations.setNotify (EP-10)', () => {
     expect(detail.summary.notify).toBe('all');
     const boot = (await call(IDS.mara, 'GET', '/bootstrap')).json();
     expect(boot.sidebar.branchRooms.find((c: { id: string }) => c.id === room).notify).toBe('all');
+    // It tells the web what works here: email with SMTP, web push only with VAPID keys.
+    expect(boot.capabilities).toEqual({ emailNotifications: true, webPush: false });
     const back = await call(IDS.mara, 'PUT', `/conversations/${room}/notify`, { notify: null });
     expect(back.json()).toEqual({ conversationId: room, notify: 'mentions' });
-  });
-
-  it('tells the web what works here (EP-16): email with SMTP, web push with VAPID keys', async () => {
-    const boot = (await call(IDS.mara, 'GET', '/bootstrap')).json();
-    expect(boot.capabilities).toEqual({ emailNotifications: true, webPush: false });
   });
 });
 
@@ -100,11 +97,9 @@ describe('who a message notifies (EP-11, EP-12, EP-13)', () => {
     expect(await rowsOf(plain)).toEqual([]);
     const mention = await post(IDS.dusty, IDS.general, '@Mara can you check the deck?');
     expect(await rowsOf(mention)).toEqual([`${IDS.mara}:mention`]);
-  });
-  it('an agent’s message notifies by the people’s levels', async () => {
     await call(IDS.mara, 'PUT', `/conversations/${IDS.general}/notify`, { notify: 'all' });
-    const id = await post(IDS.dusty, IDS.general, 'I summarized the incident');
-    expect(await rowsOf(id)).toEqual([`${IDS.mara}:agent_update`]);
+    const update = await post(IDS.dusty, IDS.general, 'I summarized the incident');
+    expect(await rowsOf(update)).toEqual([`${IDS.mara}:agent_update`]);
     await call(IDS.mara, 'PUT', `/conversations/${IDS.general}/notify`, { notify: null });
   });
 

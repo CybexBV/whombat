@@ -37,15 +37,6 @@ function fakeStorage() {
 }
 
 describe('the appliance registry when storage fails (AP-594)', () => {
-  it('stores and reads as before, and says it is saved', () => {
-    const s = fakeStorage();
-    const r = createRegistry('acc_1', s);
-    r.put(known);
-    r.setLastUsed('dev_1');
-    expect(createRegistry('acc_1', s).get('dev_1')).toEqual(known);
-    expect(r.saved()).toBe(true);
-  });
-
   it('a write that fails never throws; this page keeps it, and says it isn’t saved', () => {
     const s = fakeStorage();
     const r = createRegistry('acc_1', s);

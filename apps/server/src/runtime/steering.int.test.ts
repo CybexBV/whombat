@@ -218,23 +218,6 @@ describe('a follow-up joins the running turn (SX-07, SX-10, SX-11)', () => {
     await drain();
   });
 
-  it('two follow-ups one after the other: each its own queued turn, each merged', async () => {
-    const turn = await maraAsks();
-    await say(IDS.mara, '@Dusty refunds too', at(turn));
-    const [q1] = await queued();
-    await beat(turn);
-    await beat(turn, { injected: [q1?.id] });
-    expect((await row(q1?.id as string)).state).toBe('cancelled');
-    await say(IDS.mara, '@Dusty and the VAT lines', at(turn));
-    const [q2] = await queued();
-    expect(q2?.id).not.toBe(q1?.id);
-    expect((await beat(turn)).inject?.map((i) => i.dispatchId)).toEqual([q2?.id]);
-    await beat(turn, { injected: [q2?.id] });
-    expect((await row(q2?.id as string)).state).toBe('cancelled');
-    await complete(turn);
-    expect(await claim()).toBeNull();
-  });
-
   it('in a thread: the person’s next reply there joins; their message elsewhere has its own turn', async () => {
     await drain();
     const root = await say(IDS.mara, 'Credit notes, one thread please');
@@ -274,17 +257,6 @@ describe('a follow-up joins the running turn (SX-07, SX-10, SX-11)', () => {
       await complete(turn);
     }
     expect(await claim()).toBeNull();
-  });
-
-  it('never offers another thread’s message', async () => {
-    const turn = await maraAsks();
-    // Mara in another thread of her Chat.
-    const elsewhere = await say(IDS.mara, 'A thread about something else');
-    await say(IDS.mara, 'Look at this one', { threadRootId: elsewhere });
-    expect((await queued()).length).toBe(1);
-    expect((await beat(turn)).inject).toBeUndefined();
-    await complete(turn);
-    await drain();
   });
 
   it('a Stop or a pause with the report: nothing merged, the follow-up runs as its own turn', async () => {
@@ -430,19 +402,6 @@ async function postedWithMore(
 }
 
 describe('a message with more for the agent than the chat shows gets a turn of its own', () => {
-  it('one with a brief is never offered: it runs as its own turn, which reads the brief', async () => {
-    const turn = await maraAsks();
-    const briefed = await postedWithMore(turn, { brief: 'Use draft_automation for aut_42.' });
-    const [q] = await queued();
-    expect(q?.messageId).toBe(briefed);
-    expect((await beat(turn)).inject).toBeUndefined();
-    await complete(turn);
-    const next = await claimed();
-    expect(next.dispatch.id).toBe(q?.id);
-    expect(next.trigger?.text).toContain('aut_42');
-    await complete(next);
-  });
-
   it('a follow-up is offered up to a handoff, which keeps a queued turn of its own through the merge', async () => {
     const turn = await maraAsks();
     const first = await say(IDS.mara, '@Dusty refunds too', at(turn));
@@ -466,12 +425,13 @@ describe('a message with more for the agent than the chat shows gets a turn of i
     await complete(next);
   });
 
-  it('one with a brief never joins a turn already queued for an earlier message: its own turn reads the brief', async () => {
+  it('one with a brief is never offered nor joins a turn queued for an earlier message: its own turn reads the brief', async () => {
     const turn = await maraAsks();
     const first = await say(IDS.mara, '@Dusty refunds too', at(turn));
     const briefed = await postedWithMore(turn, { brief: 'Use draft_automation for aut_77.' });
     const both = await queued();
     expect(both.map((d) => d.messageId).sort()).toEqual([first, briefed].sort());
+    expect((await beat(turn)).inject?.map((i) => i.messageId)).toEqual([first]);
     // A later message of the person's joins one of them, and starts no third turn.
     await say(IDS.mara, '@Dusty and the totals', at(turn));
     expect(await queued()).toHaveLength(2);

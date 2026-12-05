@@ -159,19 +159,14 @@ describe('site cards', () => {
     expect(health.warnings.map((w) => w.code)).not.toContain('drop_not_published');
   });
 
-  it('re-issues every card with a fresh seq on each sync', async () => {
-    const before = publishedCard(site)?.seq ?? 0;
-    await drop().syncNow();
-    expect(publishedCard(site)?.seq).toBeGreaterThan(before);
-  });
-
-  it('catches up when control holds newer seqs (a restored replacement)', async () => {
+  it('re-issues every card with a fresh seq on each sync, catching up when control holds newer seqs', async () => {
     control().lastSyncSeq = 50_000;
     const outcome = await drop().syncNow();
     expect(outcome?.accepted).toEqual([site]);
     expect(outcome?.attempts).toBeGreaterThan(1);
     const [state] = await m.t.services.db.select().from(feedbackDropState);
     expect(state?.cardSeq).toBeGreaterThan(50_000);
+    expect(publishedCard(site)?.seq).toBeGreaterThan(50_000);
   });
 
   it('withdraws the card when intake goes off, and publishes it again when it comes back', async () => {
@@ -207,11 +202,7 @@ describe('site cards', () => {
       expect.objectContaining({ site: taken.siteId, code: 'site_bound_elsewhere' }),
     ]);
     const health = await integrationHealth(m.t.services, await rowOf(taken.id));
-    expect(health.warnings).toContainEqual({
-      code: 'drop_not_published',
-      message:
-        'Whombat’s cloud doesn’t have this site yet, so visitors can’t send reports. This Whombat keeps trying.',
-    });
+    expect(health.warnings.map((w) => w.code)).toContain('drop_not_published');
     await m.t.commit(IDS.mara, setFeedbackIntake, { integrationId: taken.id, enabled: false });
     await drop().syncNow();
   });
@@ -343,7 +334,7 @@ describe('collecting drops', () => {
 
     const health = await integrationHealth(m.t.services, await rowOf(integration.id));
     const notFiled = health.warnings.find((w) => w.code === 'drop_not_filed');
-    expect(notFiled?.message).toMatch(/^\d+ reports from the last 7 days couldn’t be filed\.$/);
+    expect(notFiled).toBeDefined();
     expect(health.delivery?.notFiled7d).toBeGreaterThanOrEqual(cases.length - 2);
   });
 
@@ -393,10 +384,7 @@ describe('collecting drops', () => {
     await drop().pull();
     const health = await integrationHealth(m.t.services, await rowOf(integration.id));
     expect(health.delivery?.expired7d).toBe(1);
-    expect(health.warnings).toContainEqual({
-      code: 'drop_expired',
-      message: '1 report waited 7 days in Whombat’s cloud and was deleted before this Whombat collected it.',
-    });
+    expect(health.warnings.find((w) => w.code === 'drop_expired')?.message).toMatch(/^1 report\b/);
   });
 });
 
@@ -458,9 +446,9 @@ describe('when the manager or control can’t deliver', () => {
     control().mode = 501;
     expect(await drop().syncNow()).toBeNull();
     expect(drop().support).toBe('unsupported');
-    const unsupported = 'Feedback needs an update of this Whombat’s cloud connection.';
     const health = await integrationHealth(m.t.services, await rowOf(integration.id));
-    expect(health.warnings).toContainEqual({ code: 'drop_unsupported', message: unsupported });
+    const unsupported = health.warnings.find((w) => w.code === 'drop_unsupported')?.message;
+    expect(unsupported).toBeTruthy();
     const status = (await c.request('appliance.status', {})) as {
       output?: { policy?: Record<string, unknown> };
     };
@@ -496,10 +484,9 @@ describe('when the manager or control can’t deliver', () => {
     const again = (await c.request('appliance.status', {})) as {
       output?: { policy?: Record<string, unknown> };
     };
-    expect(again.output?.policy?.feedbackIntake).toEqual({
+    expect(again.output?.policy?.feedbackIntake).toMatchObject({
       available: true,
-      reason:
-        'Visitors’ reports are encrypted in their browser to this Whombat. Whombat’s cloud keeps them, unreadable, until this Whombat collects them.',
+      reason: expect.any(String),
     });
     const on = await c.request('feedback.setIntake', {
       params: { burrow: 'burrow-hq', id: integration.id },

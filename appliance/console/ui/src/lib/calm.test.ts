@@ -135,8 +135,6 @@ describe('the calm glance as the page reads it (CG-350)', () => {
       }),
     )?.hero;
     expect(ask).toMatchObject({ research: null, fix: null });
-    expect(deskGlanceSource).toContain('research: LookResearchState.optional(),');
-    expect(deskGlanceSource).toContain('fix: line(LOOK_FIX_LABEL_MAX).optional(),');
   });
 
   it('copies the contract’s lists', () => {

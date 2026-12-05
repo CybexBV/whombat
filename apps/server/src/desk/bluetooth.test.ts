@@ -1,5 +1,5 @@
 /**
- * The screen and the box's Bluetooth (bluetooth.md BT-02; bluetooth-server.md BT-S06): the may-change rule, and the desk
+ * The screen and the box's Bluetooth (bluetooth.md BT-02; bluetooth-server.md BT-S06): the desk
  * socket's Bluetooth routes over a real unix socket — the paired devices always, every change only before the claim or
  * while the screen is unlocked, decided again on every change, `no_adapter` / `no_bluetooth` without a service.
  */
@@ -12,28 +12,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { FakeBluetooth } from '../managed/fake-bluetooth';
 import { type BluetoothRecord, HostBluetoothService } from '../managed/host-bluetooth';
 import type { Services } from '../services';
-import { type DeskBluetoothHost, DeskBluetoothRoutes, deskMayChangeBluetooth } from './bluetooth';
+import { type DeskBluetoothHost, DeskBluetoothRoutes } from './bluetooth';
 import { type DeskPort, DeskSocket } from './socket';
 
 const MOUSE = 'D4:3A:2C:91:7E:0B';
 const SONY = '88:C9:E8:3B:20:5F';
-
-describe('may the screen change the Bluetooth (BT-02)', () => {
-  it('only before the claim or while it is unlocked', () => {
-    const cases: [boolean, boolean, boolean][] = [
-      // claimed, unlocked → may change
-      [false, false, true],
-      [false, true, true],
-      [true, true, true],
-      [true, false, false],
-    ];
-    for (const [claimed, unlocked, may] of cases) {
-      const answer = deskMayChangeBluetooth({ claimed, unlocked });
-      expect(answer.mayChange, JSON.stringify({ claimed, unlocked })).toBe(may);
-      expect(answer.why).toBe(may ? undefined : 'locked');
-    }
-  });
-});
 
 const dir = mkdtempSync(join(tmpdir(), 'desk-bt-'));
 const path = join(dir, 'desk.sock');

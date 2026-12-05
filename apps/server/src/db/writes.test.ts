@@ -41,29 +41,12 @@ describe('dbWrite', () => {
       return 7;
     });
     // Other work goes on meanwhile; the write still waits.
-    await Promise.resolve();
-    await new Promise<void>((resolve) => setImmediate(resolve));
+    await settle();
     expect(ran).toEqual([]);
     expect(gate.activeWrites).toBe(0);
     gate.resume('backup-1');
     expect(await write).toBe(7);
     expect(ran).toEqual(['write']);
-  });
-
-  it('counts as a write in flight while it runs, so a backup waits for it', async () => {
-    const gate = new MaintenanceGate();
-    const db = pool();
-    guardWrites(db, gate);
-    let release: () => void = () => {};
-    const finish = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const write = dbWrite(db, () => finish);
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    expect(gate.activeWrites).toBe(1);
-    release();
-    await write;
-    expect(gate.activeWrites).toBe(0);
   });
 
   it('stops counting a write that fails', async () => {
@@ -104,6 +87,7 @@ describe('dbWrite', () => {
     expect(await dbWrite(db, async () => 'written')).toBe('written');
     gate.resume('update-1');
   });
+
   it('counts a write the moment it passes the barrier, so a hold taken right after sees it in flight', async () => {
     const gate = new MaintenanceGate();
     const db = pool();

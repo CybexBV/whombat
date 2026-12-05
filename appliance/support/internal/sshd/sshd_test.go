@@ -454,18 +454,18 @@ func TestForwards(t *testing.T) {
 		return n == 5
 	})
 
-	look := newEnv(t, wire.LevelLook, nil)
-	lc := look.mustDial(t, look.ca.cert(t, certOpts{serial: 51}))
-	if _, err := lc.Dial("tcp", ln.Addr().String()); err == nil {
-		t.Fatal("a forward at Look")
-	}
-	look.rec.waitFor(t, "the Look refusal", look.rec.hasStep(51, kind(wire.StepRefused, wire.ReasonLevel)))
-
 	nofwd := e.mustDial(t, e.ca.cert(t, certOpts{serial: 52, noForward: true}))
 	if _, err := nofwd.Dial("tcp", ln.Addr().String()); err == nil {
 		t.Fatal("a forward the certificate doesn't permit")
 	}
 	e.rec.waitFor(t, "the certificate refusal", e.rec.hasStep(52, kind(wire.StepRefused, wire.ReasonCertificate)))
+
+	e.gate.set(wire.LevelLook)
+	lc := e.mustDial(t, e.ca.cert(t, certOpts{serial: 51}))
+	if _, err := lc.Dial("tcp", ln.Addr().String()); err == nil {
+		t.Fatal("a forward at Look")
+	}
+	e.rec.waitFor(t, "the Look refusal", e.rec.hasStep(51, kind(wire.StepRefused, wire.ReasonLevel)))
 }
 
 func TestWhatIsNeverAllowed(t *testing.T) {

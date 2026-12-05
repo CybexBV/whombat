@@ -13,8 +13,10 @@ import { automationCursors, events } from '../db/schema/index';
 import { IDS, useAutomationWorld } from '../test/automations';
 import { setAutomationEnabled } from './commands';
 import { AutomationEngine } from './engine';
+import { settleUntilQuiet } from './testing/settle';
 
 const w = useAutomationWorld();
+settleUntilQuiet(w);
 
 const def = (extra: Partial<AutomationDefinitionInput>) =>
   ({

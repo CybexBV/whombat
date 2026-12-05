@@ -1,16 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { DISK_CACHES, HOTPLUG_WORDS, OS_TYPES } from './config';
+import { DISK_CACHES, HOTPLUG_WORDS } from './config';
 import { forwardWords } from './libvirt';
 import { CONTENT_WORDS } from './manage';
 import { hostOptions, optionKey } from './options';
 
 describe('the servers’ option lists', () => {
-  it('keeps the English lists as they are', () => {
-    const en = hostOptions();
-    expect(en.diskCaches).toEqual(DISK_CACHES);
-    expect(en.osTypes).toEqual(OS_TYPES);
-  });
-
   it('words each list in the page’s language, keeping values and product names', () => {
     const en = hostOptions('en-GB');
     const nl = hostOptions('nl-NL');
@@ -26,7 +20,6 @@ describe('the servers’ option lists', () => {
         name,
       ).toEqual(english.map((o) => o.value));
     }
-    expect(en.hotplugWords).toEqual(HOTPLUG_WORDS);
     expect(nl.hotplugWords.disk).not.toBe(HOTPLUG_WORDS.disk);
     expect(nl.contentWords.iso).not.toBe(CONTENT_WORDS.iso);
     expect(nl.nicModelWords.e1000).toBe('Intel E1000');
@@ -43,7 +36,6 @@ describe('the servers’ option lists', () => {
   });
 
   it('names a libvirt network’s way out in the page’s language', () => {
-    expect(forwardWords({ forward: 'bridge', bridge: 'br0' })).toBe('Bridged to br0');
     expect(forwardWords({ forward: 'bridge', bridge: 'br0' }, 'nl-NL')).toContain('br0');
     expect(forwardWords({ forward: null, bridge: null }, 'nl-NL')).not.toBe(
       forwardWords({ forward: null, bridge: null }),

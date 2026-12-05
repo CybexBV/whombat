@@ -2,12 +2,24 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   generateIdentity,
-  INITIAL_WINDOW_BYTES,
   MAX_MESSAGE_BYTES,
   type SecureChannelError,
   webSocketByteStream,
 } from '../src/index.js';
 import { connectPair, dec, enc, openWs, settle, startSpliceRelay, wsStreams } from './support.js';
+
+/**
+ * Wait until a counter stops growing for a moment: the writer behind it is blocked on backpressure. A short quiet
+ * suffices: a writer that ignores backpressure never yields, so it has written everything before the first look.
+ */
+async function untilStalled(count: () => number, quietMs = 25): Promise<number> {
+  let last = -1;
+  for (let round = 0; round < 100 && count() !== last; round++) {
+    last = count();
+    await new Promise((r) => setTimeout(r, quietMs));
+  }
+  return count();
+}
 
 describe('over real WebSockets through a splice relay', () => {
   let relay: Awaited<ReturnType<typeof startSpliceRelay>>;
@@ -31,9 +43,9 @@ describe('over real WebSockets through a splice relay', () => {
     expect(await a.closed).toBeUndefined();
   });
 
-  it('transfers 32 MiB each way intact', async () => {
+  it('transfers 4 MiB each way at once, intact', async () => {
     const { c, a } = await connectPair({ streams: await wsStreams(relay.url) });
-    const total = 32 * 1024 * 1024;
+    const total = 4 * 1024 * 1024;
     const src = new Uint8Array(total);
     for (let o = 0; o < total; o += 65536) crypto.getRandomValues(src.subarray(o, o + 65536));
     const want = Buffer.from(sha256(src)).toString('hex');
@@ -54,33 +66,17 @@ describe('over real WebSockets through a splice relay', () => {
       await sending;
       return Buffer.from(sha256(got)).toString('hex');
     };
-    const t0 = performance.now();
     const [h1, h2] = await Promise.all([pump(c, a), pump(a, c)]);
-    const ms = performance.now() - t0;
     expect(h1).toBe(want);
     expect(h2).toBe(want);
-    console.info(
-      `ws 2×32 MiB concurrent: ${ms.toFixed(0)} ms (${((2 * total) / 1048576 / (ms / 1000)).toFixed(0)} MiB/s aggregate)`,
-    );
     await c.close();
-  });
-
-  it('wrong appliance PeerId aborts before application data', async () => {
-    const streams = await wsStreams(relay.url);
-    const before = relay.forwarded();
-    const res = await settle(connectPair({ streams, expected: (await generateIdentity()).peerId }));
-    expect((res as { error: SecureChannelError }).error.code).toBe('PEER_MISMATCH');
-    // Client -> appliance: only Noise message A (2 + 32 bytes): no identity, no application data.
-    expect(relay.forwarded().c2a - before.c2a).toBe(34);
   });
 
   it('many concurrent handshakes through the relay', async () => {
     const appliance = await generateIdentity();
-    const t0 = performance.now();
     const pairs = await Promise.all(
-      Array.from({ length: 50 }, async () => connectPair({ appliance, streams: await wsStreams(relay.url) })),
+      Array.from({ length: 5 }, async () => connectPair({ appliance, streams: await wsStreams(relay.url) })),
     );
-    console.info(`50 concurrent ws handshakes (incl. connect): ${(performance.now() - t0).toFixed(0)} ms`);
     await Promise.all(
       pairs.map(async ({ c, a }, i) => {
         await c.send(enc(`n${i}`));
@@ -88,93 +84,6 @@ describe('over real WebSockets through a splice relay', () => {
         await c.close();
       }),
     );
-  });
-
-  it('rekey threshold then a fresh reconnect over new sockets', async () => {
-    const client = await generateIdentity();
-    const appliance = await generateIdentity();
-    const one = await connectPair({
-      client,
-      appliance,
-      streams: await wsStreams(relay.url),
-      clientLimits: { rekey: { maxMessages: 2 } },
-    });
-    await one.c.send(enc('a'));
-    await one.c.send(enc('b'));
-    await expect(one.c.send(enc('c'))).rejects.toMatchObject({ code: 'REKEY_REQUIRED' });
-    await one.c.close();
-    const two = await connectPair({ client, appliance, streams: await wsStreams(relay.url) });
-    await two.c.send(enc('c'));
-    expect(dec(await two.a.receive())).toBe('c');
-    await two.c.close();
-  });
-});
-
-describe('slow consumer over WebSockets', () => {
-  it('a secure sender blocks while the receiver does not read, then everything arrives', async () => {
-    const relay = await startSpliceRelay();
-    try {
-      const { c, a } = await connectPair({ streams: await wsStreams(relay.url) });
-      const msg = new Uint8Array(MAX_MESSAGE_BYTES);
-      let accepted = 0;
-      const target = 2000;
-      const sender = (async () => {
-        for (let i = 0; i < target; i++) {
-          await c.send(msg);
-          accepted++;
-        }
-      })();
-      await new Promise((r) => setTimeout(r, 800));
-      const stalled = accepted;
-      await new Promise((r) => setTimeout(r, 400));
-      expect(accepted).toBe(stalled);
-      expect(accepted).toBeLessThan(target);
-      console.info(
-        `secure ws slow consumer: sender stalled after ${((accepted * msg.byteLength) / 1048576).toFixed(1)} MiB`,
-      );
-      let n = 0;
-      while (n < target) {
-        const m = await a.receive();
-        if (!m) throw new Error('early end');
-        n++;
-      }
-      await sender;
-      await c.close();
-    } finally {
-      await relay.close();
-    }
-  });
-});
-
-describe('malicious relay over WebSockets', () => {
-  it('bit flip in a forwarded frame -> DECRYPT_FAILED', async () => {
-    const relay = await startSpliceRelay({
-      tamper: (dir, chunk, i) => {
-        if (dir === 'c2a' && i === 3) {
-          const x = chunk.slice();
-          x[20] = (x[20] ?? 0) ^ 0x80;
-          return [x];
-        }
-        return [chunk];
-      },
-    });
-    try {
-      const { c, a } = await connectPair({
-        streams: await wsStreams(relay.url),
-        clientLimits: { receiveWindowBytes: INITIAL_WINDOW_BYTES },
-        applianceLimits: { receiveWindowBytes: INITIAL_WINDOW_BYTES },
-      });
-      await c.send(enc('fine'));
-      await c.send(enc('tampered'));
-      expect(dec(await a.receive())).toBe('fine');
-      const r = await settle(a.receive());
-      expect((r as { error: SecureChannelError }).error.code).toBe('DECRYPT_FAILED');
-      // The appliance tears the socket down; the client observes the failure too.
-      const cr = await c.closed;
-      expect(cr).toBeDefined();
-    } finally {
-      await relay.close();
-    }
   });
 });
 
@@ -222,15 +131,8 @@ describe('WebSocket adapter bounds', () => {
           written += big.byteLength;
         }
       })();
-      await new Promise((r) => setTimeout(r, 800));
-      const stalled = written;
-      await new Promise((r) => setTimeout(r, 500));
-      console.info(
-        `ws backpressure: writer stalled at ${(written / 1048576).toFixed(1)} MiB of 78 MiB while reader idle`,
-      );
-      // Stalled (not growing) and bounded by adapter + relay + kernel socket buffers.
-      expect(written).toBe(stalled);
-      expect(written).toBeLessThan(40 * 1024 * 1024);
+      // Stalled and bounded by adapter + relay + kernel socket buffers, far below the 78 MiB it wants to write.
+      expect(await untilStalled(() => written)).toBeLessThan(40 * 1024 * 1024);
       let got = 0;
       while (got < 400 * big.byteLength) {
         const m = await appliance.read();

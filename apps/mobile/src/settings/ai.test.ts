@@ -1,7 +1,7 @@
 import type { ClientStatus, ProviderSignIn, SubscriptionUsage } from '@whombat/core/domain';
 import { NBSP } from '@whombat/core/text';
 import { describe, expect, it } from 'vitest';
-import { aiProviderCards, aiText, diggerRowView, meterLabel, planText, shownWindows } from './ai';
+import { aiProviderCards, diggerRowView, meterLabel, planText } from './ai';
 
 const NOW = Date.parse('2026-09-23T09:22:00.000Z');
 const TZ = 'Europe/Amsterdam';
@@ -169,13 +169,12 @@ describe('Settings → AI: a card per provider (less-is-more.md AP-1814)', () =>
     });
   });
 
-  it('words the plan and the help sentence', () => {
-    expect(planText({ kind: 'subscription', plan: 'max_5x' })).toBe('Max 5x plan');
-    expect(planText({ kind: 'subscription', plan: null })).toBe('Subscription');
-    expect(planText({ kind: 'api_key', plan: 'pro' })).toBe('API key');
-    expect(aiText().help('Neo')).toContain('Neo');
-    expect(aiText().help('Neo')).toContain('Claude and ChatGPT sign-ins');
-    expect(shownWindows([])).toEqual([]);
+  it('names the plan of a subscription, never of an API key', () => {
+    expect(planText({ kind: 'subscription', plan: 'max_5x' })).toContain('5x');
+    expect(planText({ kind: 'subscription', plan: null })).not.toBe(
+      planText({ kind: 'api_key', plan: 'pro' }),
+    );
+    expect(planText({ kind: 'api_key', plan: 'pro' })).not.toContain('Pro');
   });
 });
 

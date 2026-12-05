@@ -88,36 +88,37 @@ describe('three decimals left as they were', () => {
       const now = await dossierNow(services, dossierId);
       expect(now.fields).toMatchObject({ currency: 'KWD', totalNet: 12500, totalGross: 12500 });
     });
-
-    it(`makes a new journal entry of the amount typed in ${locale}`, async () => {
-      sessionStorage.setItem(LOCALE_OVERRIDE_KEY, locale);
-      const user = userEvent.setup();
-      const services = fixtureServices({ finance: 'seeded' });
-      await call(services, f.administrationsUpdate, {
-        params: { administrationId: HOLD },
-        body: { expectedVersion: 1, changes: { baseCurrency: 'KWD' } },
-      });
-      const sent = vi.spyOn(services.client, 'request');
-      renderApp(`/finance/journal?admin=${HOLD}`, services);
-      await user.click(await screen.findByRole('button', { name: words['fin.jr.new'] }));
-      const form = await screen.findByRole('dialog');
-      await user.type(within(form).getByLabelText(words['fin.jr.newWhat']), 'Correction');
-      const [debit] = within(form).getAllByRole('textbox', { name: words['fin.jr.lineDebit'] });
-      const credits = within(form).getAllByRole('textbox', { name: words['fin.jr.lineCredit'] });
-      await user.type(debit as HTMLElement, shown);
-      await user.type(credits[1] as HTMLElement, shown);
-      await user.click(within(form).getByRole('button', { name: words['fin.jr.makeDraft'] }));
-      const created = () => sent.mock.calls.find(([ep]) => ep.id === f.proposalsCreate.id);
-      await waitFor(() => expect(created()).toBeTruthy());
-      const made = created();
-      if (!made) throw new Error('no draft made');
-      const { body } = made[1] as { body: FinanceProposal };
-      expect(body.lines.map((l) => [l.debit, l.credit])).toEqual([
-        [12500, 0],
-        [0, 12500],
-      ]);
-    });
   }
+
+  // The journal reads amounts with the same parser as the field form: the comma locale is enough there.
+  it('makes a new journal entry of the amount typed', async () => {
+    sessionStorage.setItem(LOCALE_OVERRIDE_KEY, 'nl-NL');
+    const user = userEvent.setup();
+    const services = fixtureServices({ finance: 'seeded' });
+    await call(services, f.administrationsUpdate, {
+      params: { administrationId: HOLD },
+      body: { expectedVersion: 1, changes: { baseCurrency: 'KWD' } },
+    });
+    const sent = vi.spyOn(services.client, 'request');
+    renderApp(`/finance/journal?admin=${HOLD}`, services);
+    await user.click(await screen.findByRole('button', { name: NL_FINANCE['fin.jr.new'] }));
+    const form = await screen.findByRole('dialog');
+    await user.type(within(form).getByLabelText(NL_FINANCE['fin.jr.newWhat']), 'Correction');
+    const [debit] = within(form).getAllByRole('textbox', { name: NL_FINANCE['fin.jr.lineDebit'] });
+    const credits = within(form).getAllByRole('textbox', { name: NL_FINANCE['fin.jr.lineCredit'] });
+    await user.type(debit as HTMLElement, '12,500');
+    await user.type(credits[1] as HTMLElement, '12,500');
+    await user.click(within(form).getByRole('button', { name: NL_FINANCE['fin.jr.makeDraft'] }));
+    const created = () => sent.mock.calls.find(([ep]) => ep.id === f.proposalsCreate.id);
+    await waitFor(() => expect(created()).toBeTruthy());
+    const made = created();
+    if (!made) throw new Error('no draft made');
+    const { body } = made[1] as { body: FinanceProposal };
+    expect(body.lines.map((l) => [l.debit, l.credit])).toEqual([
+      [12500, 0],
+      [0, 12500],
+    ]);
+  });
 });
 
 describe('the invoice’s currency, corrected', () => {

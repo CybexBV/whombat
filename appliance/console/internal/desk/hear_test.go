@@ -74,10 +74,8 @@ func TestHear(t *testing.T) {
 // CG-363: the console waits as long as the box may take to hear a recording, and a runtime that doesn't answer in that
 // time is unavailable.
 func TestHearWaits(t *testing.T) {
-	if got := desk.HearTimeout(2); got != 100*time.Second {
-		t.Fatal(got)
-	}
-	if got := desk.HearTimeout(desk.MaxHearSeconds); got != 910*time.Second {
+	// Long enough for the longest recording the box takes.
+	if got := desk.HearTimeout(desk.MaxHearSeconds); got <= desk.MaxHearSeconds*time.Second {
 		t.Fatal(got)
 	}
 	audio := base64.StdEncoding.EncodeToString(wav(16000, 1, 16, 4*16000))

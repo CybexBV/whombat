@@ -81,12 +81,13 @@ describe('failed turns (item 4, AP-500, AP-501)', () => {
     expect(turnFailedView(card, ctxOf(false)).canRetry).toBe(false);
     expect(turnFailedView(card, ctxOf(true)).canRetry).toBe(true);
     expect(turnFailedView(card, ctxOf(true, { id: dusty.id, kind: 'agent' })).canRetry).toBe(false);
-  });
-
-  it('says “Tried again · 11:30” for everyone once pressed, quietly', () => {
-    const card = failedCard({ retriedAt: '2026-09-23T09:30:00.000Z', retryDispatchId: 'dsp_2' });
-    const view = turnFailedView(card, { text: '', agent: dusty, viewer, retryFeature: true, timeZone: TZ });
-    expect(view).toMatchObject({ canRetry: false, retried: 'Tried again · 11:30', tone: 'neutral' });
+    // Once pressed: “Tried again · 11:30” for everyone, quietly.
+    const retried = failedCard({ retriedAt: '2026-09-23T09:30:00.000Z', retryDispatchId: 'dsp_2' });
+    expect(turnFailedView(retried, ctxOf(true))).toMatchObject({
+      canRetry: false,
+      retried: 'Tried again · 11:30',
+      tone: 'neutral',
+    });
   });
 
   it('shows the card in the chat and keeps it out of the card summaries', () => {
@@ -192,9 +193,12 @@ describe('the message menu, edits and tombstones (items 8, 11, AP-502…AP-505)'
   const kinds = (m: Message, viewer = me, options = { inThread: false, features }) =>
     messageMenu(m, viewer, options)?.actions.map((a) => a.kind);
 
-  it('offers Reply in thread, Copy text, Edit, Pin and Delete on your own message', () => {
+  it('offers Reply in thread, Copy text, Edit, Pin and Delete on your own message, and no Edit on the agent’s', () => {
     expect(kinds(msg({ authorId: mara.id }))).toEqual(['reply_thread', 'copy_text', 'edit', 'pin', 'delete']);
     expect(kinds(msg({ authorId: mara.id, pinnedAt: SEED_NOW.toISOString() }))).toContain('unpin');
+    // The agent's message can be deleted too, never edited; nor is a card.
+    expect(kinds(msg({ authorId: dusty.id }))).toEqual(['reply_thread', 'copy_text', 'pin', 'delete']);
+    expect(kinds(msg({ authorId: mara.id, card: failedCard() }))).not.toContain('edit');
   });
 
   it('offers Save as prompt on your own message in your Chat only (prompts-phone.md)', () => {
@@ -206,12 +210,6 @@ describe('the message menu, edits and tombstones (items 8, 11, AP-502…AP-505)'
       'save_prompt',
     );
     expect(kinds(msg({ authorId: mara.id }))).not.toContain('save_prompt');
-  });
-
-  it('lets you delete the agent’s message too, never edit it (AP-5732)', () => {
-    expect(kinds(msg({ authorId: dusty.id }))).toEqual(['reply_thread', 'copy_text', 'pin', 'delete']);
-    // A card isn't edited.
-    expect(kinds(msg({ authorId: mara.id, card: failedCard() }))).not.toContain('edit');
   });
 
   it('leaves out what the runtime can’t do, Reply in thread inside a thread, and a message still sending', () => {
@@ -234,16 +232,12 @@ describe('the message menu, edits and tombstones (items 8, 11, AP-502…AP-505)'
   });
 
   it('asks before deleting, and says what happens to the replies', () => {
-    expect(deleteConfirm(msg({ authorId: mara.id, replyCount: 0 }), mara.id, 'Mara Okafor')).toEqual({
-      title: 'Delete this message?',
-      body: 'It’s removed from this conversation.',
-      cta: 'Delete',
-    });
-    expect(deleteConfirm(msg({ authorId: dusty.id, replyCount: 3 }), mara.id, 'Dusty')).toEqual({
-      title: 'Delete Dusty’s message?',
-      body: 'It’s removed from this conversation, with its replies.',
-      cta: 'Delete',
-    });
+    const own = deleteConfirm(msg({ authorId: mara.id, replyCount: 0 }), mara.id, 'Mara Okafor');
+    expect(own.title).not.toContain('Mara');
+    expect(own.body).not.toContain('replies');
+    const theirs = deleteConfirm(msg({ authorId: dusty.id, replyCount: 3 }), mara.id, 'Dusty');
+    expect(theirs.title).toContain('Dusty');
+    expect(theirs.body).toContain('replies');
   });
 
   it('saves an edit only when the text changed and isn’t empty (unless files carry it)', () => {

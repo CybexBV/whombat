@@ -19,24 +19,15 @@ function fakeSubscription(overrides: Partial<{ endpoint: string; p256dh: string;
   } as unknown as PushSubscription;
 }
 
-describe('isPushSupported', () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  it('is false when the browser has no PushManager (e.g. Safari desktop without a manifest)', () => {
-    vi.stubGlobal('navigator', { ...navigator, serviceWorker: {} });
-    // `PushManager` deliberately left off `window`.
-    expect(isPushSupported()).toBe(false);
-  });
-});
-
 describe('registerServiceWorker / getExistingSubscription', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
 
-  it('returns null without registering when push is unsupported', async () => {
+  it('is unsupported without a PushManager or a service worker, and then has no subscription', async () => {
+    vi.stubGlobal('navigator', { ...navigator, serviceWorker: {} });
+    // `PushManager` deliberately left off `window`, as Safari desktop without a manifest.
+    expect(isPushSupported()).toBe(false);
     vi.stubGlobal('navigator', { ...navigator, serviceWorker: undefined });
     expect(await getExistingSubscription()).toBeNull();
   });
@@ -88,9 +79,7 @@ describe('the service worker’s language', () => {
     expect(w.postMessage).toHaveBeenCalledTimes(1);
     expect(w.register).toHaveBeenCalledWith('/sw.js?lang=nl');
     expect(serviceWorkerUrl()).toBe('/sw.js?lang=nl');
-  });
-
-  it('gives an unknown language the English address', () => {
+    // An unknown language gets the English address.
     expect(serviceWorkerUrl('fr')).toBe('/sw.js');
     expect(serviceWorkerUrl(null)).toBe('/sw.js');
   });

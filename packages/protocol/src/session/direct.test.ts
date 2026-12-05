@@ -5,17 +5,9 @@
 import { describe, expect, it } from 'vitest';
 import { type DirectAddresses, DirectAddresses as DirectAddressesSchema, directRoutesFor } from './direct.js';
 import { ENDPOINT_ENROLLED_VIA, EnrollDevInput } from './enrollment.js';
-import { APP_ERROR_CODES } from './errors.js';
-import { Welcome } from './messages.js';
 import { OPERATION_SAFETY } from './operation-safety.js';
 import { SESSION_OPERATIONS } from './operations.js';
-import {
-  HostTailscaleOffInput,
-  TAILSCALE_ERROR_CODES,
-  TAILSCALE_OFF,
-  TailscaleStatus,
-  tailscaleStatusValid,
-} from './tailscale.js';
+import { HostTailscaleOffInput, TAILSCALE_OFF, TailscaleStatus, tailscaleStatusValid } from './tailscale.js';
 
 const addresses: DirectAddresses = {
   port: 4480,
@@ -33,12 +25,9 @@ const addresses: DirectAddresses = {
 };
 
 describe('the box’s direct ways in (CT-1252)', () => {
-  it('parses local-network and Tailscale routes', () => {
+  it('parses local-network and Tailscale routes; refuses a socket that isn’t the direct path, and a page that isn’t the root', () => {
     expect(DirectAddressesSchema.parse(addresses)).toEqual(addresses);
     expect(DirectAddressesSchema.safeParse({ ...addresses, tailscale: null, routes: [] }).success).toBe(true);
-  });
-
-  it('refuses a socket that isn’t the direct path, and a page that isn’t the root', () => {
     const route = addresses.routes[0];
     for (const bad of [
       { ...route, socket: 'ws://10.100.1.20:4480/v1/connect' },
@@ -52,12 +41,6 @@ describe('the box’s direct ways in (CT-1252)', () => {
     expect(directRoutesFor(addresses, { secureOnly: false })).toHaveLength(3);
     expect(directRoutesFor(addresses, { secureOnly: true }).map((r) => r.way)).toEqual(['tailscale']);
     expect(directRoutesFor(null, { secureOnly: false })).toEqual([]);
-  });
-
-  it('comes in the welcome, required, null on the enrollment channel', () => {
-    expect(Welcome.shape.direct.safeParse(null).success).toBe(true);
-    expect(Welcome.shape.direct.safeParse(undefined).success).toBe(false);
-    expect('runtime' in Welcome.shape).toBe(false);
   });
 });
 
@@ -98,7 +81,6 @@ describe('Tailscale for This Whombat (CT-1253, CT-1254)', () => {
     expect(OPERATION_SAFETY['host.tailscale.off']).toEqual({ destructive: true, retry: 'never' });
     expect(HostTailscaleOffInput.safeParse({ signOut: true }).success).toBe(true);
     expect(HostTailscaleOffInput.safeParse({ forget: true }).success).toBe(false);
-    for (const code of TAILSCALE_ERROR_CODES) expect(APP_ERROR_CODES).toHaveProperty([code]);
   });
 });
 
@@ -107,7 +89,6 @@ describe('the development enrolment (CT-1257)', () => {
     const spec = SESSION_OPERATIONS.get('enroll.dev');
     expect(spec?.channel).toBe('enroll');
     expect(spec?.retry).toBe('never');
-    expect(APP_ERROR_CODES).toHaveProperty(['dev_only']);
     expect(ENDPOINT_ENROLLED_VIA).toContain('dev');
     const input = {
       account: { name: 'Mara', email: 'mara@example.com' },

@@ -596,16 +596,7 @@ describe('1. Quick answers read, ordering, fallback supersede, MCP exclusion, mi
     const [oldFb] = await db().select().from(financeProposals).where(eq(financeProposals.id, fbProp.id));
     expect(oldFb?.status).toBe('superseded');
 
-    // Minor-39 gating omits C1 fields on bankLines & overview.
-    const lines39 = await apiCall(
-      'finance.bankLines',
-      { query: { administrationId: bv.id, open: true } },
-      FINANCE_FORMS_MINOR,
-    );
-    const l39 = lines39.lines.find((x: { id: string }) => x.id === taxMatchLine);
-    expect(l39.waitingSince).toBeUndefined();
-    expect(l39.canAnswer).toBeUndefined();
-    expect(l39.paidByOtherAnswer).toBeUndefined();
+    // Minor-39 gating omits C1 fields on the overview (bank lines at 39: accountant-reminder-c1's compatibility test).
     const lines40 = await apiCall(
       'finance.bankLines',
       { query: { administrationId: bv.id, open: true } },
@@ -1238,7 +1229,7 @@ describe('4. Payroll bound, €1 rounding, per-period checks and assistant vs ow
       idempotencyKey: key(),
     });
     // Now net salary balance is 0. Post a Feb run (€250k) and create two €200k drafts by posting a 2nd run and reversing it, or via two separate bank lines while room=€250k:
-    const febRun = await seedPayrollRunEntry({
+    await seedPayrollRunEntry({
       adminId: bv.id,
       entryDate: '2026-02-28',
       periodKey: '2026-02',
@@ -1341,9 +1332,6 @@ describe('4. Payroll bound, €1 rounding, per-period checks and assistant vs ow
       idempotencyKey: key(),
     });
     expect(okOwner.status).toBe('ok');
-
-    // Keep febRun referenced cleanly
-    expect(febRun.entryId).not.toBeNull();
   });
 
   it('enforces per-period payroll checks (part payment, hand-booked FIFO, reversal) and pension invoice look', async () => {

@@ -232,8 +232,9 @@ describe('approval', () => {
   it('is refused from anyone but the person the project is for, and stores theirs without posting', async () => {
     const row = await projectRow(projectId);
     const first = row.milestones[0]?.stepId as string;
-    const dusty = await t.commit(IDS.dusty, startPlanStep, { planId, stepId: first }).catch((e: Error) => e);
-    expect(String(dusty)).toMatch(/Only the person|People start plan steps|forbidden/i);
+    await expect(t.commit(IDS.dusty, startPlanStep, { planId, stepId: first })).rejects.toMatchObject({
+      code: 'forbidden',
+    });
     expect((await projectRow(projectId)).approval).toBeNull();
 
     const before = await db()
@@ -525,17 +526,17 @@ describe('a redraft with a named check', () => {
 });
 
 describe('the record in turns', () => {
-  for (const trigger of ['mention', 't3_thread', 'council'] as const)
-    it(`gives a ${trigger} turn in the project's thread its summary`, async () => {
-      const x = await turn({ trigger });
-      try {
-        const ctx = await x.context();
-        expect(ctx.project?.projectId).toBe(projectId);
-        expect(ctx.project?.summary.length).toBeGreaterThan(0);
-      } finally {
-        await x.close();
-      }
-    });
+  // Every trigger but a project's own wake reads the project the same way: one stands for them.
+  it('gives a council turn in the project’s thread its summary', async () => {
+    const x = await turn({ trigger: 'council' });
+    try {
+      const ctx = await x.context();
+      expect(ctx.project?.projectId).toBe(projectId);
+      expect(ctx.project?.summary.length).toBeGreaterThan(0);
+    } finally {
+      await x.close();
+    }
+  });
 
   it('gives an outsiders’ turn, a turn elsewhere and any turn while projects are off nothing', async () => {
     const outsider = await turn({ outsider: true });

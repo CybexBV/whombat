@@ -176,9 +176,4 @@ describe('the assistant settings map', () => {
     expect(settingsOps()).not.toContain('messages.send');
     expect(assistantSetting('no.such')).toEqual({ access: 'none' });
   });
-
-  it('knows how to move the box to Wi-Fi only, asking first', () => {
-    expect(table['host.cable.set']).toMatchObject({ access: 'ask', page: 'appliance.network' });
-    expect(table['host.network']).toMatchObject({ access: 'read', page: 'appliance.network' });
-  });
 });

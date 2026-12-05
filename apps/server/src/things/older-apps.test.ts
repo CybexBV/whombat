@@ -130,21 +130,7 @@ describe('the catalog for an older app (onepassword-sync.md)', () => {
     ],
   };
 
-  it('leaves 1Password out below minor 8', () => {
-    const older = thingAnswerFor(
-      'connections.catalog',
-      catalog,
-      ONEPASSWORD_SYNC_MINOR - 1,
-    ) as typeof catalog;
-    expect(older.entries.map((e) => e.catalogId)).toEqual(['plex']);
-  });
-
-  it('offers it from minor 8 on and outside a session', () => {
-    expect(thingAnswerFor('connections.catalog', catalog, ONEPASSWORD_SYNC_MINOR)).toBe(catalog);
-    expect(thingAnswerFor('connections.catalog', catalog, undefined)).toBe(catalog);
-  });
-
-  it('offers Website or address only to sessions that can draw its conditional fields', () => {
+  it('leaves 1Password out below minor 8 and Website or address below 9, and offers all outside a session', () => {
     const withUptime = {
       ...catalog,
       entries: [...catalog.entries, { catalogId: 'uptime', available: true }],

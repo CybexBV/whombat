@@ -51,11 +51,9 @@ async function turn(opts: { runId?: string | null; threadRootId?: string | null 
 }
 
 describe('a run’s thread (QC-01)', () => {
-  it('is null while its card is in the conversation itself', async () => {
-    expect((await loadRun(t.services.db, RUN))?.threadRootId).toBeNull();
-  });
-
   it('is the root of the thread its card is in, on the run and on the run card', async () => {
+    // Null while its card is in the conversation itself.
+    expect((await loadRun(t.services.db, RUN))?.threadRootId).toBeNull();
     const root = 'msg_billing-waffle-1120';
     await t.services.db.update(messages).set({ threadRootId: root }).where(eq(messages.id, RUN_CARD));
     try {

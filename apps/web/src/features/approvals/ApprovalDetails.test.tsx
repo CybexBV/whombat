@@ -61,5 +61,7 @@ describe('approval details: a Hermes tool at Ask (CT-1236)', () => {
       },
     });
     expect(screen.getAllByRole('heading')[0]?.textContent).toMatch(/web/i);
+    // What it would look up is shown before anyone approves it.
+    expect(screen.getAllByText(/vat rounding rules/).length).toBeGreaterThan(0);
   });
 });

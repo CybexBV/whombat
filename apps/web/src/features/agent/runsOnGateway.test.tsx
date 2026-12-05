@@ -1,8 +1,7 @@
 /**
  * RUNS ON while the burrow sends the agent's tool through Fusebox (Whombat ai-gateway.md AIG-17; AP-1121): the agent on
  * Claude (Settings → AI and model, one-agent.md AP-4927), in the fixture world with the gateway (gatewayFixtures.ts: Claude Code switched on, Codex off).
- * “Runs on Fusebox” and why, the person's own sign-in for when the switch is off; the same on a self-hosted server that
- * doesn't serve sign-ins.
+ * “Runs on Fusebox” and why, the person's own sign-in for when the switch is off.
  */
 import { screen, within } from '@testing-library/react';
 import { burrow } from '@whombat/fixtures';
@@ -14,8 +13,8 @@ import { mockedServices, renderApp } from '../../test/renderApp';
 const NOTE = /^Every Claude Code turn on this Whombat goes through Fusebox\./;
 const MODEL = '/settings?tab=ai';
 
-/** The agent on `provider`; `signIns: false` is a self-hosted server without `signins.*`. */
-function server({ provider = 'claude', signIns = true }: { provider?: string; signIns?: boolean } = {}) {
+/** The agent on `provider`. */
+function server({ provider = 'claude' }: { provider?: string } = {}) {
   const base = createWebFixtureFetch({
     ai: createFakeAi({ installed: { claude: '2.1.278' } }),
     gateway: 'fusebox',
@@ -23,8 +22,6 @@ function server({ provider = 'claude', signIns = true }: { provider?: string; si
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input instanceof Request ? input.url : input), 'http://whombat.test');
     const path = url.pathname.replace('/api/v1', '');
-    if (!signIns && path.startsWith('/sign-ins'))
-      return Response.json({ error: { code: 'not_found', message: 'Not found.' } }, { status: 404 });
     const res = await base(new Request(url, init), init);
     if ((init?.method ?? 'GET') === 'GET' && path === `/burrows/${burrow.slug}/agent` && res.ok) {
       const data = (await res.json()) as { agent: { runtime: Record<string, unknown> } };
@@ -44,12 +41,5 @@ describe('RUNS ON through Fusebox (AIG-17)', () => {
     expect(within(runsOn).getByText(/^When it’s off: Your own Claude sign-in/)).toBeTruthy();
     // Nobody's own sign-in answers while it is on: no “sign in first”.
     expect(within(runsOn).queryByRole('status')).toBeNull();
-  });
-
-  it('shows it on a self-hosted server that doesn’t serve sign-ins too', async () => {
-    renderApp(MODEL, mockedServices(server({ signIns: false })));
-    const runsOn = await screen.findByRole('region', { name: 'RUNS ON' });
-    expect(await within(runsOn).findByText('Runs on Fusebox')).toBeTruthy();
-    expect(within(runsOn).getByText(NOTE)).toBeTruthy();
   });
 });

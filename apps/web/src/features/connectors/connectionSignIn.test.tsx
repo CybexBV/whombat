@@ -244,14 +244,11 @@ describe('a pairing code, and signing in again with a new one (T3 Code, t3code.m
 });
 
 describe('the vendors’ own MCP sign-in first (SG-20)', () => {
-  it.each([
-    ['todoist', 'Todoist'],
-    ['airtable', 'Airtable'],
-    ['mollie', 'Mollie'],
-    ['cloudflare', 'Cloudflare'],
-  ])('offers Sign in with %s first, like Notion, and its token beside it', async (id, name) => {
+  // Every such vendor takes the same path; one stands for them all.
+  it('offers Sign in with Todoist first, like Notion, and its token beside it', async () => {
     const user = userEvent.setup();
-    renderApp(`/connections?connection=${id}`, fixtureServices({ connectors: 'connected' }));
+    const name = 'Todoist';
+    renderApp('/connections?connection=todoist', fixtureServices({ connectors: 'connected' }));
     const group = await screen.findByRole('group', { name: 'How Whombat signs in' });
     const radios = within(group).getAllByRole('radio') as HTMLInputElement[];
     expect(radios).toHaveLength(2);

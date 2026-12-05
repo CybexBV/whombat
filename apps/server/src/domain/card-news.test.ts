@@ -61,14 +61,11 @@ describe('a live card’s news', () => {
     expect(cardNews(checklist(), checklist({ tasks: [t, { ...t, id: 'dlt_2' }] }))).toBe(true);
   });
 
-  it('isn’t what a task does now, a clock or the words under the card', () => {
+  it('isn’t what a task does now, a clock, the words under the card or another card’s', () => {
     const t = checklist().tasks[0];
     expect(cardNews(checklist(), checklist({ tasks: [{ ...t, step: 'Running the tests' }] }))).toBe(false);
     expect(cardNews(council(), council({ note: 'Still looking' }))).toBe(false);
     expect(cardNews(council(), council())).toBe(false);
-  });
-
-  it('is never another card’s', () => {
     expect(cardNews(null, { kind: 'run' })).toBe(false);
   });
 });

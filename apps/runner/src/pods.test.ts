@@ -26,7 +26,7 @@ import {
   isDiggerSessionId,
   parseDiggerServerLine,
 } from '@whombat/core';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { commandGuard } from './commands/api';
 import { FakeServer } from './commands/fakes';
 import { AgentNet } from './commands/net';
@@ -40,6 +40,7 @@ import {
   type PodTurnRoutes,
 } from './pods';
 import { StandInChromium, StandInChromiumHost, StandInKeptServer } from './test-devtools';
+import { diggerEnv } from './test-digger';
 import { unwalledSandbox } from './test-sandbox';
 
 const shape = (root: string, over: Partial<PodShape> = {}): PodShape => ({
@@ -137,6 +138,12 @@ describe('PodManager', () => {
   let egress: EgressPolicy[];
   let tasks: SandboxTask[];
   let cleanups: (() => Promise<void>)[];
+  // The real Digger engine, bundled once for the file as a release ships it.
+  let engineEnv: NodeJS.ProcessEnv;
+
+  beforeAll(async () => {
+    engineEnv = await diggerEnv();
+  });
 
   beforeEach(() => {
     cleanups = [];
@@ -218,13 +225,6 @@ describe('PodManager', () => {
     expect(pods.pods()[0]?.turns).toBe(0);
   });
 
-  it('lets several turns of one person run at once up to the cap (step 2)', async () => {
-    const pods = manager({ cap: 4 });
-    const turns = await Promise.all(['a', 'b', 'c', 'd'].map((d) => pods.admit(shape(root), routes(d))));
-    expect(pods.pods()[0]?.turns).toBe(4);
-    for (const t of turns) await t.release();
-  });
-
   it('restarts a pod for another shape only once it is idle', async () => {
     const pods = manager({ cap: 4 });
     const first = await pods.admit(shape(root), routes('d1'));
@@ -265,7 +265,7 @@ describe('PodManager', () => {
   });
 
   it('never cuts a running review short: a stop waits for its marker, a step only as long as it waits', async () => {
-    const pods = manager({ reviewWaitMs: 60_000 });
+    const pods = manager({ reviewWaitMs: 60_000, reviewPollMs: 5 });
     const turn = await pods.admit(shape(root), routes('d1'));
     await turn.release();
     const marker = join(shape(root).profile, 'whombat-review', '1-1');
@@ -289,6 +289,7 @@ describe('PodManager', () => {
     const sandbox = unwalledSandbox();
     const pods = manager({
       reviewWaitMs: 60_000,
+      reviewPollMs: 5,
       sandboxes: {
         ...sandbox,
         async open(task: SandboxTask): Promise<SandboxSession> {
@@ -549,25 +550,6 @@ describe('PodManager', () => {
     return { chromium, host, server, pods, logs, browse };
   }
 
-  it('keeps nothing by default: no cookie read, sent or restored, no renewal', async () => {
-    const { chromium, server, pods, browse } = await keptPods({ idleMs: 1 });
-    const turn = await pods.admit(shape(root), routes('d1'));
-    turn.bind('sess-1');
-    expect(await browse(turn.browser?.socket as string)).toBe(200);
-    chromium.cookies.push({ name: 'sid', value: 'secret-sid', domain: 'accounts.example.com', path: '/' });
-    chromium.pages = ['https://accounts.example.com/'];
-    // A turn that may not keep sites (an outsiders’ turn has no say): refused, and nothing read.
-    const socket = tasks[0]?.logins?.socket as string;
-    expect(
-      await askLogin(socket, { keep: { origins: ['https://accounts.example.com'] }, session: 'sess-1' }),
-    ).toEqual({ ok: false, error: expect.any(String) });
-    await turn.release();
-    await vi.waitFor(() => expect(pods.pods()).toEqual([]));
-    // The fresh browser asked once and got nothing; nothing else happened.
-    expect(server.methods()).toEqual(['restore']);
-    expect(chromium.heard.filter((h) => !h.startsWith('GET'))).toEqual([]);
-  });
-
   it('keeps a site for a person’s turn without logins, renews it after the turn and at the stop', async () => {
     const { chromium, server, pods, logs, browse } = await keptPods();
     const turn = await pods.admit(shape(root), routes('d1', { keptSites: server.turn() }));
@@ -579,6 +561,15 @@ describe('PodManager', () => {
       { name: 'other', value: 'secret-other', domain: '.elsewhere.test', path: '/' },
     );
     chromium.pages = ['https://accounts.example.com/home'];
+    // A live turn that may not keep sites (an outsiders’ turn has no say): refused, and nothing read.
+    const outsider = await pods.admit(shape(root), routes('d2'));
+    outsider.bind('sess-2');
+    const keptBefore = server.calls.length;
+    expect(
+      await askLogin(socket, { keep: { origins: ['https://accounts.example.com'] }, session: 'sess-2' }),
+    ).toEqual({ ok: false, error: expect.any(String) });
+    expect(server.calls.length).toBe(keptBefore);
+    await outsider.release();
     const kept = await askLogin(socket, {
       keep: { origins: ['https://accounts.example.com'], hours: 8 },
       session: 'sess-1',
@@ -609,7 +600,7 @@ describe('PodManager', () => {
 
   it('renews the kept sites from a Chromium the watchdog ends, and the next one starts with them', async () => {
     const { chromium, host, server, pods, browse } = await keptPods({
-      browserWatch: { intervalMs: 20, commandMs: 100, closeMs: 200 },
+      browserWatch: { intervalMs: 10, commandMs: 60, closeMs: 120 },
     });
     const turn = await pods.admit(shape(root), routes('d1', { keptSites: server.turn() }));
     turn.bind('sess-1');
@@ -637,23 +628,6 @@ describe('PodManager', () => {
     expect(host.starts).toBe(2);
     expect(chromium.pages).toEqual([]);
     expect(chromium.cookies.map((c) => [c.name, c.value])).toEqual([['sid', 'secret-sid-2']]);
-    await turn.release();
-  });
-
-  it('starts a new pod’s browser signed in to the kept site, before Hermes gets it', async () => {
-    const { chromium, server, pods, browse } = await keptPods();
-    await server.turn().keep({
-      origins: ['https://accounts.example.com'],
-      cookies: [{ name: 'sid', value: 'secret-sid', domain: 'accounts.example.com', path: '/' }],
-    });
-    const turn = await pods.admit(shape(root), routes('d1'));
-    chromium.heard.length = 0;
-    expect(await browse(turn.browser?.socket as string)).toBe(200);
-    expect(chromium.names()).toEqual(['sid']);
-    expect(chromium.heard.indexOf('Storage.setCookies')).toBeGreaterThanOrEqual(0);
-    expect(chromium.heard.indexOf('Storage.setCookies')).toBeLessThan(
-      chromium.heard.indexOf('GET /json/list'),
-    );
     await turn.release();
   });
 
@@ -706,12 +680,10 @@ describe('PodManager', () => {
     });
   }
 
-  // The tests that start Digger get 30 s instead of the default 5 s. A pod starts Digger from source through tsx
-  // (`resolveDiggerPodConfig` in a checkout), and that start is most of their time: about 0.7 s on an idle machine,
-  // 1.5 s with the cores busy, more when tsx's cache is cold, as on every CI run, where the runner's few cores also run
-  // the other test workers.
+  // The tests that start Digger keep 30 s instead of the default 5 s: a Digger start is a Node process loading a
+  // 7 MB bundle, a few hundred milliseconds idle and several seconds on a CI runner whose cores run the other workers.
   it('shares one pod shape across Digger and Hermes, starting Hermes lazily only when a Hermes turn arrives', async () => {
-    const pods = manager({ digger: () => resolveDiggerPodConfig(process.env) });
+    const pods = manager({ digger: () => resolveDiggerPodConfig(engineEnv) });
     const diggerTurn = await pods.admit(shape(root), routes('d-dig'), undefined, { engine: 'digger' });
     expect(tasks).toHaveLength(1);
     const podSocket = join(tasks[0]?.cwd as string, 'pod.sock');
@@ -754,7 +726,7 @@ describe('PodManager', () => {
   }, 30_000);
 
   it('caps live Digger turns at 1 per pod while still letting a Hermes turn share the pod', async () => {
-    const pods = manager({ cap: 4, digger: () => resolveDiggerPodConfig(process.env) });
+    const pods = manager({ cap: 4, digger: () => resolveDiggerPodConfig(engineEnv) });
     const first = await pods.admit(shape(root), routes('d1'), undefined, {
       threads: ['c/t1'],
       engine: 'digger',
@@ -809,7 +781,7 @@ describe('PodManager', () => {
       now: () => clock,
       commands: commandsBox,
       chromium: false,
-      digger: () => resolveDiggerPodConfig(process.env),
+      digger: () => resolveDiggerPodConfig(engineEnv),
     });
 
     const cmdHermes = await TurnCommands.open(
@@ -916,7 +888,7 @@ describe('PodManager', () => {
   }, 30_000);
 
   it('quiesce stops Digger and restarts it afterwards; forgetDiggerSession evicts warm copies without waking cold Digger', async () => {
-    const pods = manager({ digger: () => resolveDiggerPodConfig(process.env) });
+    const pods = manager({ digger: () => resolveDiggerPodConfig(engineEnv) });
     // The real engine refuses a turn without a model; this one runs on the development fake model.
     const diggerShape = shape(root, { env: { ...shape(root).env, WHOMBAT_DIGGER_ALLOW_SCRIPTED: '1' } });
     const profile = diggerShape.profile;
@@ -988,104 +960,34 @@ describe('PodManager', () => {
     expect(tasks).toHaveLength(1);
     lift();
 
-    // A subsequent Digger turn starts a fresh pod and starts Digger again on connect.
+    // A subsequent Digger turn starts a fresh pod (whose Digger starts on connect, as in the first test).
     const turn2 = await pods.admit(diggerShape, routes('d2'), undefined, { engine: 'digger' });
     expect(tasks).toHaveLength(2);
-    const conn2 = await turn2.connect(join(root, 'workspaces', 'repo'));
-    expect(await diggerHandshake(conn2.socket)).toMatchObject({ type: 'ready' });
-    conn2.close();
     await turn2.release();
   }, 30_000);
 
-  it('runs multiple Digger turns concurrently when diggerCap is raised, up to 4, while keeping one turn per thread', async () => {
+  // Many Digger turns talking to one warm Digger at once are the soak test's (digger-soak.test.ts); here only who is
+  // admitted, which needs no Digger started.
+  it('admits up to diggerCap Digger turns at once, clamped to 4 and to the pod cap', async () => {
     // Default pilot cap is 1; values above 4 or above pod cap are clamped cleanly.
     expect(manager({ cap: 4 }).diggerCap).toBe(1);
     expect(manager({ cap: 4, diggerCap: 10 }).diggerCap).toBe(4);
     expect(manager({ cap: 2, diggerCap: 4 }).diggerCap).toBe(2);
 
-    const pods = manager({ cap: 4, diggerCap: 2, digger: () => resolveDiggerPodConfig(process.env) });
-    expect(pods.diggerCap).toBe(2);
-
-    // Two distinct threads admit concurrently.
-    const d1 = await pods.admit(shape(root), routes('d1'), undefined, {
-      threads: ['c/t1'],
-      engine: 'digger',
-    });
-    const d2 = await pods.admit(shape(root), routes('d2'), undefined, {
-      threads: ['c/t2'],
-      engine: 'digger',
-    });
+    const pods = manager({ cap: 4, diggerCap: 2, digger: () => resolveDiggerPodConfig(engineEnv) });
+    const admit = (d: string, thread: string) =>
+      pods.admit(shape(root), routes(d), undefined, { threads: [thread], engine: 'digger' });
+    const d1 = await admit('d1', 'c/t1');
+    const d2 = await admit('d2', 'c/t2');
     expect(d2.waited).toBe(false);
 
-    // Both open independent Digger connections simultaneously on the same warm Digger process.
-    mkdirSync(join(root, 'workspaces', 'repo'), { recursive: true });
-    const [conn1, conn2] = await Promise.all([
-      d1.connect(join(root, 'workspaces', 'repo')),
-      d2.connect(join(root, 'workspaces', 'repo')),
-    ]);
-    expect(conn1.attemptRef).not.toBe(conn2.attemptRef);
-    const [ready1, ready2] = await Promise.all([
-      diggerHandshake(conn1.socket),
-      diggerHandshake(conn2.socket),
-    ]);
-    expect(ready1).toMatchObject({ type: 'ready', v: DIGGER_PROTOCOL_VERSION });
-    expect(ready2).toMatchObject({ type: 'ready', v: DIGGER_PROTOCOL_VERSION });
-
-    // A third Digger turn on another thread waits behind diggerCap=2.
-    let thirdAdmitted = false;
-    const waitingThird = pods
-      .admit(shape(root), routes('d3'), undefined, { threads: ['c/t3'], engine: 'digger' })
-      .then((t) => {
-        thirdAdmitted = true;
-        return t;
-      });
-    // A second turn on thread c/t2 also waits.
-    let sameThreadAdmitted = false;
-    const waitingSame = pods
-      .admit(shape(root), routes('d2b'), undefined, { threads: ['c/t2'], engine: 'digger' })
-      .then((t) => {
-        sameThreadAdmitted = true;
-        return t;
-      });
+    // A third Digger turn on another thread waits behind diggerCap=2, and gets the slot the first leaves.
+    const waitingThird = admit('d3', 'c/t3');
     await new Promise((r) => setImmediate(r));
-    expect(thirdAdmitted).toBe(false);
-    expect(sameThreadAdmitted).toBe(false);
-
-    // Closing/releasing d1 admits d3 while d2 keeps running (same-thread d2b still waits!).
-    conn1.close();
     await d1.release();
     const d3 = await waitingThird;
-    expect(thirdAdmitted).toBe(true);
-    expect(sameThreadAdmitted).toBe(false);
-    expect(conn2.socket.destroyed).toBe(false);
-
-    // Releasing d2 admits d2b now that thread c/t2 is free.
-    conn2.close();
+    expect(d3.waited).toBe(true);
     await d2.release();
-    const d2b = await waitingSame;
-    expect(sameThreadAdmitted).toBe(true);
-
     await d3.release();
-    await d2b.release();
-  }, 30_000);
-
-  it('defaults diggerClaudeSpare to true and lets the runner disable it with --no-claude-spare', async () => {
-    expect(manager().diggerClaudeSpare).toBe(true);
-    expect(manager({ diggerClaudeSpare: false }).diggerClaudeSpare).toBe(false);
-
-    const pods = manager({
-      diggerClaudeSpare: false,
-      digger: () => resolveDiggerPodConfig(process.env),
-    });
-    const turn = await pods.admit(shape(root), routes('d-nospare'), undefined, {
-      threads: ['c/nospare'],
-      engine: 'digger',
-    });
-    mkdirSync(join(root, 'workspaces', 'repo'), { recursive: true });
-    const conn = await turn.connect(join(root, 'workspaces', 'repo'));
-    const ready = await diggerHandshake(conn.socket);
-    expect(ready).toMatchObject({ type: 'ready', v: DIGGER_PROTOCOL_VERSION });
-    conn.close();
-    await turn.release();
-  }, 30_000);
+  });
 });

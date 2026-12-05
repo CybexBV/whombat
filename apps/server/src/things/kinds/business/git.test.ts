@@ -8,16 +8,14 @@ import { join } from 'node:path';
 import { type ThingPageButton, ThingPageKpi, ThingPageNotice, ThingPagePanel } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { slotProblems } from '../slots';
-import { type ButtonSpec, seenOfView } from './common';
+import type { ButtonSpec } from './common';
 import {
-  FORGEJO_KIND,
   forgeHistory,
   forgeRepos,
   forgeRunners,
   forgeSnapshot,
   forgeVersion,
   GIT_CHECKS,
-  GITLAB_KIND,
   type GitInput,
   type GitSnapshot,
   gitCardView,
@@ -297,16 +295,7 @@ describe('GitLab (documented answers)', () => {
     ]);
   });
 
-  it('watches failing branches and offline runners', () => {
-    for (const kind of [GITLAB_KIND, FORGEJO_KIND])
-      expect(kind.checks?.map((c) => [c.check, c.perItem])).toEqual([
-        [GIT_CHECKS.failing, true],
-        [GIT_CHECKS.runner, true],
-      ]);
-  });
-
-  it('draws no buttons on the card, and disabled ones when refused', () => {
-    expect(JSON.stringify(gitView(input(gitlab(), { button: undefined })))).not.toContain('"action"');
+  it('draws disabled buttons when refused', () => {
     const member = gitView(
       input(gitlab(), { button: (spec) => ({ ...spec, allowed: false, reason: 'No' }) }),
     );
@@ -373,10 +362,5 @@ describe('In slots', () => {
     ]);
     expect(gitView(input({ ...gitlab(), home: 'https://gitlab.com' })).slots?.machine).toEqual([]);
     expect(gitView(input({ ...forge('forgejo'), home: 'https://codeberg.org' })).slots?.machine).toEqual([]);
-  });
-
-  it('keeps the card’s figures', () => {
-    const seen = seenOfView(gitCardView(input(gitlab(), { button: undefined })), ['reviews', 'failing']);
-    expect(seen.glance.facts?.map((f) => f.value)).toEqual(['2', '1']);
   });
 });

@@ -453,31 +453,16 @@ func TestMoveFinishesOrUndoesAfterACrash(t *testing.T) {
 				t.Fatalf("recover again: %+v %v", res, err)
 			}
 		})
-		t.Run(step+" then set again", func(t *testing.T) {
-			b := newBox(t, "local")
-			crash(t, b, step)
-			if _, err := envmove.Move(b.p, "prod", time.Now()); err != nil {
-				t.Fatal(err)
-			}
-			b.moved(t)
-		})
 	}
-	t.Run("can't finish: undone", func(t *testing.T) {
-		if os.Getuid() == 0 {
-			t.Skip("root writes into a read-only folder")
-		}
+	// The next `environment set` goes through the same recovery first, so one step shows that entry point too. A move
+	// that can't be finished and is undone is in TestBootCheck.
+	t.Run("identity then set again", func(t *testing.T) {
 		b := newBox(t, "local")
-		crash(t, b, "registration")
-		box := filepath.Dir(b.p.Box)
-		if err := os.Chmod(box, 0o555); err != nil {
+		crash(t, b, "identity")
+		if _, err := envmove.Move(b.p, "prod", time.Now()); err != nil {
 			t.Fatal(err)
 		}
-		_, err := envmove.Recover(b.p)
-		os.Chmod(box, 0o755)
-		if !errors.Is(err, envmove.ErrUndone) {
-			t.Fatalf("got %v", err)
-		}
-		b.unchanged(t)
+		b.moved(t)
 	})
 }
 
@@ -937,51 +922,56 @@ func TestUndoStoppedThenFinished(t *testing.T) {
 		"restore:link:copy", "restore:link:copying", "restore:link:remove",
 		"restore:own-address:copy", "restore:own-address:copying", "restore:own-address:remove",
 	}
+	// Running the undo again goes through the same recovery as the boot first, so one step covers that entry point.
+	type stop struct{ step, finish string }
+	stops := []stop{{"restore:link:copying", "undo again"}}
 	for _, step := range steps {
-		for _, finish := range []string{"boot", "undo again"} {
-			t.Run(step+" then "+finish, func(t *testing.T) {
-				b, before := home(t)
-				want := b.state(t)
-				res, err := envmove.Move(b.p, "prod", time.Now())
-				if err != nil {
-					t.Fatal(err)
+		stops = append(stops, stop{step, "boot"})
+	}
+	for _, c := range stops {
+		step, finish := c.step, c.finish
+		t.Run(step+" then "+finish, func(t *testing.T) {
+			b, before := home(t)
+			want := b.state(t)
+			res, err := envmove.Move(b.p, "prod", time.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			prod := b.production(t)
+			stopAt(t, step, func() { _, _ = envmove.Undo(b.p) })
+			if pending, err := envmove.Pending(b.p); err != nil || !pending {
+				t.Fatalf("the stopped undo isn't under way: %v %v", pending, err)
+			}
+			var got *envmove.Result
+			if finish == "boot" {
+				got, err = envmove.Recover(b.p)
+			} else {
+				got, err = envmove.Undo(b.p)
+			}
+			if err != nil || got == nil || !got.Undone {
+				t.Fatalf("%s: %+v %v", finish, got, err)
+			}
+			if now, _ := os.ReadFile(filepath.Join(b.p.IdentityDir, envmove.DeviceFile)); string(now) != string(before) {
+				t.Fatal("device.json isn't as it was")
+			}
+			if exists(filepath.Join(b.p.IdentityDir, envmove.RegistrationFile)) {
+				t.Fatal("the registration the move made is still there")
+			}
+			if bx := b.read(t, b.p.Box); bx["env"] != "dev" {
+				t.Fatalf("the environment file says %v", bx["env"])
+			}
+			if s := b.state(t); !reflect.DeepEqual(s, want) {
+				t.Fatalf("DEV's state isn't back: %v", s)
+			}
+			for name, w := range prod {
+				if kept := tree(t, filepath.Join(res.SetAside, "after", name)); !reflect.DeepEqual(kept, w) {
+					t.Fatalf("production's %s wasn't kept: %v", name, kept)
 				}
-				prod := b.production(t)
-				stopAt(t, step, func() { _, _ = envmove.Undo(b.p) })
-				if pending, err := envmove.Pending(b.p); err != nil || !pending {
-					t.Fatalf("the stopped undo isn't under way: %v %v", pending, err)
-				}
-				var got *envmove.Result
-				if finish == "boot" {
-					got, err = envmove.Recover(b.p)
-				} else {
-					got, err = envmove.Undo(b.p)
-				}
-				if err != nil || got == nil || !got.Undone {
-					t.Fatalf("%s: %+v %v", finish, got, err)
-				}
-				if now, _ := os.ReadFile(filepath.Join(b.p.IdentityDir, envmove.DeviceFile)); string(now) != string(before) {
-					t.Fatal("device.json isn't as it was")
-				}
-				if exists(filepath.Join(b.p.IdentityDir, envmove.RegistrationFile)) {
-					t.Fatal("the registration the move made is still there")
-				}
-				if bx := b.read(t, b.p.Box); bx["env"] != "dev" {
-					t.Fatalf("the environment file says %v", bx["env"])
-				}
-				if s := b.state(t); !reflect.DeepEqual(s, want) {
-					t.Fatalf("DEV's state isn't back: %v", s)
-				}
-				for name, w := range prod {
-					if kept := tree(t, filepath.Join(res.SetAside, "after", name)); !reflect.DeepEqual(kept, w) {
-						t.Fatalf("production's %s wasn't kept: %v", name, kept)
-					}
-				}
-				if pending, _ := envmove.Pending(b.p); pending {
-					t.Fatal("the undo is still under way")
-				}
-			})
-		}
+			}
+			if pending, _ := envmove.Pending(b.p); pending {
+				t.Fatal("the undo is still under way")
+			}
+		})
 	}
 }
 

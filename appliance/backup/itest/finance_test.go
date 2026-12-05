@@ -14,8 +14,9 @@ import (
 )
 
 // Finance's archive is backed up and checked as deeply as the attachments: the manifest records the documents the
-// database names, uploads in flight stay out, a check proves every original back and whole; one gone on the box is a
-// gap the manifest, the status and the list name, and a check counts it as recorded.
+// database names, uploads in flight stay out, a check proves every original back and whole. A document or an
+// attachment gone on the box no longer stops the backup: the rest goes up, it is a gap the manifest, the status and
+// the list name, and a check counts it as recorded.
 func TestFinanceArchiveCheckedLikeAttachments(t *testing.T) {
 	ctx := context.Background()
 	w := NewWorld(t)
@@ -23,6 +24,7 @@ func TestFinanceArchiveCheckedLikeAttachments(t *testing.T) {
 	home := w.Cfg.Layout().Home()
 	w.FinanceDocument("invoice 2026-001 from Acme Supplies B.V.")
 	b := w.FinanceDocument("bank statement of Voorbeeld Holding B.V.")
+	photo := w.Blob("a photo that went missing on the box")
 	WriteFile(t, filepath.Join(home, "finance", ".partial", "fup_1"), "half an upload")
 	WriteFile(t, filepath.Join(home, "finance", ".staging", "tok"), "staged")
 
@@ -53,14 +55,21 @@ func TestFinanceArchiveCheckedLikeAttachments(t *testing.T) {
 	if err := os.Remove(filepath.Join(home, "finance", filepath.FromSlash(b))); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Remove(filepath.Join(home, "files", photo)); err != nil {
+		t.Fatal(err)
+	}
 	res = w.Checkpoint()
 	g := res.Manifest.Incomplete
-	if g == nil || g.MissingFinanceDocuments != 1 || !slices.Equal(g.MissingFinancePaths, []string{b}) || g.MissingAttachments != 0 {
+	if g == nil || g.MissingFinanceDocuments != 1 || !slices.Equal(g.MissingFinancePaths, []string{b}) || g.MissingAttachments != 1 ||
+		!slices.Equal(g.MissingAttachmentKeys, []string{photo}) {
 		t.Fatalf("manifest incomplete %+v", g)
 	}
 	st, _ := state.CurrentStatus(w.Cfg)
+	// Finance's documents are counted among the files that weren't on the box, so an app that doesn't know Finance
+	// still shows the gap.
 	if st.LastSuccess == nil || st.LastSuccess.Incomplete == nil || st.LastSuccess.Incomplete.Finance != 1 ||
-		st.LastSuccess.Incomplete.Attachments != 1 || !strings.Contains(st.LastSuccess.Incomplete.Reason, "Finance") {
+		st.LastSuccess.Incomplete.Attachments != 2 || !strings.Contains(st.LastSuccess.Incomplete.Reason, "Finance") ||
+		!strings.Contains(st.LastSuccess.Incomplete.Reason, "attachment") {
 		t.Fatalf("status %+v", st.LastSuccess)
 	}
 	if err := st.Validate(); err != nil {
@@ -77,7 +86,7 @@ func TestFinanceArchiveCheckedLikeAttachments(t *testing.T) {
 	found := false
 	for _, e := range list.Checkpoints {
 		if e.ID == res.Manifest.ID {
-			found = e.Incomplete != nil && e.Incomplete.Finance == 1 && e.Incomplete.Attachments == 1
+			found = e.Incomplete != nil && e.Incomplete.Finance == 1 && e.Incomplete.Attachments == 2
 		}
 	}
 	if !found {
@@ -87,7 +96,9 @@ func TestFinanceArchiveCheckedLikeAttachments(t *testing.T) {
 	if err != nil || !rep.OK {
 		t.Fatalf("drill %v %v", err, rep.Failed())
 	}
-	if c := checkOf(rep, "finance"); c == nil || !c.OK || !strings.Contains(c.Detail, "already missing") {
-		t.Fatalf("finance check %+v", c)
+	for _, name := range []string{"finance", "attachments"} {
+		if c := checkOf(rep, name); c == nil || !c.OK || !strings.Contains(c.Detail, "already missing") {
+			t.Fatalf("%s check %+v", name, c)
+		}
 	}
 }

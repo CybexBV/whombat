@@ -30,7 +30,6 @@ describe('servers in Found on your network (connect-in-chat.md)', () => {
       ['Grafana', 'connect', null, 'http://192.168.1.40:3000'],
     ]);
     expect(list.rows[1]?.version).toBeNull();
-    expect(list.rows[1]?.tagline).toBe('A computer Whombat can look after');
   });
 
   it('leaves out a server added already, as a connected service', () => {

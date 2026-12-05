@@ -827,7 +827,6 @@ describe('Item 13: what applies, who files, by when', () => {
     expect(dlInbox?.href).toBe(`/finance/todo?admin=${bv.id}&only=deadlines`);
     expect(`${dlInbox?.title ?? ''} ${dlInbox?.body ?? ''}`).not.toContain('SECRET-NOTE');
     expect(`${dlInbox?.title ?? ''} ${dlInbox?.body ?? ''}`).not.toContain('€');
-    expect(dlInbox?.title).toContain('2');
     expect(dlInbox?.title.toLowerCase()).toContain('weekend');
     expect(dlInbox?.title).toContain('2 Oct');
 

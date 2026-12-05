@@ -1,19 +1,15 @@
 import { BACKUP_FILE_ERROR_CODES, BACKUP_FILE_MAX_BYTES } from '@whombat/core/backup';
 import { describe, expect, it } from 'vitest';
 import { UPLOAD_MAX_FILE_BYTES } from '../limits.js';
-import { BACKUP_FILE_SESSION_MAX_BYTES, BackupFileStagedUploadOutput } from './backup-file.js';
+import { BackupFileStagedUploadOutput } from './backup-file.js';
 import { APP_ERROR_CODES } from './errors.js';
 import { Open, StreamSpec } from './messages.js';
 import { OPERATION_SAFETY, resendAfterNotFound } from './operation-safety.js';
 import { createOperationAllowlist, SECRET_API_OPS } from './operations.js';
 
 describe('backup files over the session (CT-335)', () => {
-  it('fits the upload protocol', () => {
+  it('downloads and uploads backup files in streams, up to the largest file a backup holds', () => {
     expect(BACKUP_FILE_MAX_BYTES).toBe(UPLOAD_MAX_FILE_BYTES);
-    expect(BACKUP_FILE_SESSION_MAX_BYTES).toBe(UPLOAD_MAX_FILE_BYTES);
-  });
-
-  it('downloads and uploads backup files in streams', () => {
     expect(
       StreamSpec.safeParse({
         kind: 'download',

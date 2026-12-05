@@ -171,12 +171,33 @@ describe('Extra-usage cache, fail-closed guard, and Whombat failures.ts compatib
     expect(formatResetIso(resetSec * 1000)).toBe('2026-11-30T15:00:00Z');
   });
 
-  it('counts a window reported full as drawing extra usage with the default reserve, so “stop” sends nothing more', async () => {
+  it('counts a plan window reported full as drawing extra usage with the default reserve, so “stop” sends nothing more', async () => {
     const store = new ExtraUsageStore({ now: () => Date.UTC(2026, 10, 30, 12) });
     const resetSec = Date.UTC(2026, 10, 30, 15) / 1000;
+    // The event names no unified windows: the plan window's own utilization is read.
+    const parsed = parseRateLimitEvent({
+      type: 'rate_limit_event',
+      rate_limit_info: {
+        status: 'allowed_warning',
+        rateLimitType: 'five_hour',
+        overageStatus: 'allowed',
+        isUsingOverage: false,
+        resetsAt: resetSec,
+        utilization: 1,
+      },
+    });
+    expect(parsed?.reading.observation?.windows[0]?.usedPct).toBe(100);
+    expect(parsed?.reading.utilization).toBe(1);
+    if (!parsed) expect.unreachable();
+    // The same mapping the transport makes from a stream event.
     store.observeRateLimit(
       'acct-full',
-      { usingOverage: false, overageStatus: 'allowed', resetsAt: resetSec, utilization: 1 },
+      {
+        usingOverage: parsed.reading.usingOverage,
+        overageStatus: parsed.reading.overageStatus,
+        resetsAt: parsed.resetsAtEpochSec,
+        utilization: parsed.reading.utilization,
+      },
       { mode: 'stop' },
     );
     let probed = false;
@@ -189,25 +210,7 @@ describe('Extra-usage cache, fail-closed guard, and Whombat failures.ts compatib
     expect(probed).toBe(false);
   });
 
-  it('reads a plan window’s own utilization when the event names no unified windows', () => {
-    const resetSec = Date.UTC(2026, 10, 30, 15) / 1000;
-    const parsed = parseRateLimitEvent({
-      type: 'rate_limit_event',
-      rate_limit_info: {
-        status: 'allowed_warning',
-        rateLimitType: 'five_hour',
-        overageStatus: 'allowed',
-        isUsingOverage: false,
-        resetsAt: resetSec,
-        utilization: 1,
-      },
-    });
-    // The window shows full, and the extra-usage guard is told so.
-    expect(parsed?.reading.observation?.windows[0]?.usedPct).toBe(100);
-    expect(parsed?.reading.utilization).toBe(1);
-  });
-
-  it('runs zero-inference probeClaudeUsage against fake-claude and handles success, missing login, and refusal', async () => {
+  it('runs the zero-inference probeClaudeUsage against fake-claude and reads the plan limits', async () => {
     const dir = makeTemp('digger-usage-probe-');
     const cfgOk = join(dir, 'ok.json');
     writeFileSync(
@@ -232,22 +235,6 @@ describe('Extra-usage cache, fail-closed guard, and Whombat failures.ts compatib
     expect(okRes.limits?.limits).toEqual([
       { kind: 'session', percent: 25, resets_at: '2030-01-01T00:00:00Z' },
     ]);
-
-    const cfgLoggedOut = join(dir, 'logged-out.json');
-    writeFileSync(
-      cfgLoggedOut,
-      JSON.stringify({ usageResponse: { rate_limits_available: false, rate_limits: null } }),
-    );
-    const outRes = await probeClaudeUsage({
-      command: [process.execPath, FAKE_CLAUDE, '--fake-config', cfgLoggedOut],
-      env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: dir },
-      upstreamUrl: 'http://127.0.0.1:1',
-      timeoutMs: 5000,
-    });
-    expect(outRes.limits).toBeNull();
-    expect(outRes.reason).toContain('no Claude subscription login');
-    // Claude Code's own status (the stand-in's default) says signed in, so this isn't taken as signed out.
-    expect(outRes.signedOut).toBeFalsy();
   });
 
   it('says a box is signed out only when Claude Code itself says so as well', async () => {
@@ -281,10 +268,13 @@ describe('Extra-usage cache, fail-closed guard, and Whombat failures.ts compatib
         .signedOut,
     ).toBeFalsy();
     // Claude Code's status says signed in: an outage of the usage answer, not a missing login.
-    expect(
-      (await probeWith({ usageResponse: noLimits, authStatus: { loggedIn: true, authMethod: 'claude.ai' } }))
-        .signedOut,
-    ).toBeFalsy();
+    const outage = await probeWith({
+      usageResponse: noLimits,
+      authStatus: { loggedIn: true, authMethod: 'claude.ai' },
+    });
+    expect(outage.signedOut).toBeFalsy();
+    expect(outage.limits).toBeNull();
+    expect(outage.reason).toContain('no Claude subscription login');
   });
 
   it('turns a signed-out probe into the sign-in error, not “could not check extra usage”', async () => {

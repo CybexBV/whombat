@@ -4,7 +4,6 @@ import {
   type CostBookingAccount,
   costAnswerAccounts,
   costBookingOf,
-  isCostAnswer,
   isCostAnswerAccount,
   type PairDocumentFacts,
   type PairLineFacts,
@@ -202,12 +201,6 @@ describe('costBookingOf', () => {
     expect(costBookingOf([l('1010'), l('1020')], '1010', accounts, banks)).toBeNull();
     expect(costBookingOf([l('4500'), l('4510')], '1010', accounts, banks)).toBeNull();
     expect(costBookingOf([l('1010'), l('1510')], '1010', accounts, banks)).toBeNull();
-  });
-
-  it('knows the cost answers', () => {
-    expect(isCostAnswer('receipt_lost')).toBe(true);
-    expect(isCostAnswer('no_receipt_kind')).toBe(true);
-    expect(isCostAnswer('for_accountant')).toBe(false);
   });
 });
 

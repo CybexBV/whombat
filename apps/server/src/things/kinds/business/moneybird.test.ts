@@ -11,7 +11,6 @@ import { slotProblems } from '../slots';
 import {
   daysLate,
   MONEYBIRD_CHECKS,
-  MONEYBIRD_KIND,
   type MoneybirdBankLine,
   type MoneybirdInput,
   type MoneybirdInvoice,
@@ -69,10 +68,6 @@ describe('Moneybird’s answers', () => {
     expect(all[0]).toMatchObject({ customer: 'Foobar Holding B.V.', unpaid: 1240, dueDate: '2026-08-15' });
     expect(all[1]?.customer).toBe('Anna Jansen');
     expect(all[1]?.unpaid).toBe(250.5);
-  });
-
-  it('asks for every open item, whenever it was made', () => {
-    expect(periodOf(now, TZ)).toBe('20100101..20271231');
   });
 
   it('counts days late from the due date in the burrow’s day', () => {
@@ -218,7 +213,8 @@ describe('Moneybird’s page in slots', () => {
     expect(short.stats?.[0]?.[0]?.text).not.toBe('+99 %');
   });
 
-  it('asks the bank lines of the last 14 days, today last', () => {
+  it('asks the bank lines of the last 14 days, today last, and every open item whenever it was made', () => {
+    expect(periodOf(now, TZ)).toBe('20100101..20271231');
     expect(recentPeriod(now, TZ)).toBe('20261008..20261021');
     expect(recentPeriod(now, TZ, 7)).toBe('20261015..20261021');
   });
@@ -278,7 +274,6 @@ describe('Moneybird’s Worth a look (SD-61)', () => {
   });
 
   it('watches late invoices and bank lines, skipping what it couldn’t read whole', () => {
-    expect(MONEYBIRD_KIND.checks?.map((c) => c.check)).toEqual(Object.values(MONEYBIRD_CHECKS));
     expect(moneybirdSkipped(snapshot())).toEqual([]);
     expect(
       moneybirdSkipped(snapshot({ bank: null, more: { invoices: true, bills: false, bank: false } })),

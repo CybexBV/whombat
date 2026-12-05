@@ -4,15 +4,14 @@
  * the pure parts.
  */
 import { defaultCrypto } from '@libp2p/noise/crypto';
-import { type DeployCard, formatDayDivider, type Message, type ThreadView } from '@whombat/core';
+import type { DeployCard, Message, ThreadView } from '@whombat/core';
 import { DM_DUSTY_MESSAGES, dusty, mara, SEED_NOW } from '@whombat/fixtures';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DELEGATION_ID, delegationThread } from '../fixtures/delegation';
 import { appUrlForPath, routeForLink, urlTarget } from '../navigation/routes';
 import { worldContext } from '../test/world';
-import { tilePicture } from './attachments';
 import { ANCHOR_MAX_PAGES, anchorStep, followAction, isAtEnd, pinnedMessageOpen } from './chatScroll';
-import { createDraftStore, DRAFT_SAVE_MS, DRAFT_TTL_MS, DRAFTS_MAX, draftKey, keptDrafts } from './drafts';
+import { createDraftStore, DRAFT_TTL_MS, DRAFTS_MAX, draftKey, keptDrafts } from './drafts';
 import { messageLinkPath, messageMenu, messageViewer } from './messageActions';
 import { cardSummary, chatItems, firstUnreadId } from './messages';
 import { type BoxCrypto, createSecureBox, memoryBoxDeps } from './secureBox';
@@ -208,24 +207,6 @@ describe('a moved card’s link in a thread (card-moves.md CM-07)', () => {
 });
 
 describe('drafts (MX-02)', () => {
-  const setup = () => {
-    let now = 1_000_000;
-    const timers: (() => void)[] = [];
-    const store = createDraftStore({
-      box: createSecureBox(memoryBoxDeps(defaultCrypto as unknown as BoxCrypto)),
-      scope: 'managed:org/wb',
-      now: () => now,
-      setTimer: (run) => {
-        timers.push(run);
-        return timers.length;
-      },
-      clearTimer: (t) => {
-        timers[(t as number) - 1] = () => {};
-      },
-    });
-    return { store, timers, tick: (ms: number) => (now += ms) };
-  };
-
   it('keeps a draft per conversation and per thread, saved once the typing rests, cleared by sending', async () => {
     const box = createSecureBox(memoryBoxDeps(defaultCrypto as unknown as BoxCrypto));
     const saves = vi.spyOn(box, 'save');
@@ -255,10 +236,23 @@ describe('drafts (MX-02)', () => {
     expect(again.loaded()).toBe(true);
     expect(again.get('cnv_1')).toBe('Hello @Dusty');
     expect(again.get('cnv_1/msg_root')).toBe('In the thread');
+    // A save waits for flush on demand, and nothing is written once the store is disposed (the box may be wiped).
+    store.set('cnv_1', 'one');
+    await store.flush();
+    expect(saves).toHaveBeenCalledTimes(2);
+    store.set('cnv_1', 'two');
+    store.dispose();
+    await timers.at(-1)?.();
+    expect(saves).toHaveBeenCalledTimes(2);
   });
 
   it('lets drafts typed before the device’s are read win, and says once they are in', async () => {
-    const { store } = setup();
+    const store = createDraftStore({
+      box: createSecureBox(memoryBoxDeps(defaultCrypto as unknown as BoxCrypto)),
+      scope: 's',
+      setTimer: () => 0,
+      clearTimer: () => {},
+    });
     const heard = vi.fn();
     store.onLoad(heard);
     store.set('cnv_1', 'typed now');
@@ -269,26 +263,6 @@ describe('drafts (MX-02)', () => {
     const late = vi.fn();
     store.onLoad(late);
     expect(late).not.toHaveBeenCalled();
-  });
-
-  it('writes nothing after it is disposed (the box may be wiped), and flushes a waiting save on demand', async () => {
-    const box = createSecureBox(memoryBoxDeps(defaultCrypto as unknown as BoxCrypto));
-    const saves = vi.spyOn(box, 'save');
-    const timers: (() => void)[] = [];
-    const store = createDraftStore({
-      box,
-      scope: 's',
-      setTimer: (run) => timers.push(run),
-      clearTimer: () => {},
-    });
-    store.set('cnv_1', 'one');
-    await store.flush();
-    expect(saves).toHaveBeenCalledTimes(1);
-    store.set('cnv_1', 'two');
-    store.dispose();
-    await timers.at(-1)?.();
-    expect(saves).toHaveBeenCalledTimes(1);
-    expect(DRAFT_SAVE_MS).toBeGreaterThan(0);
   });
 
   it('keeps the newest drafts only, none empty or too old', () => {
@@ -357,18 +331,12 @@ describe('day dividers and the “New” line (MX-05)', () => {
 
   it('puts a divider above the first message of each day, and names the author again under it', () => {
     const items = chatItems(messages, ctx, { authors: true });
-    expect(items.map((i) => i.day)).toEqual([
-      formatDayDivider(at(day + 30), ctx.now, ctx.timeZone),
-      null,
-      formatDayDivider(at(40), ctx.now, ctx.timeZone),
-      null,
-      null,
-    ]);
+    expect(items.map((i) => i.day !== null)).toEqual([true, false, true, false, false]);
     expect(items[2]?.day).toMatch(/^Today · /);
     expect(items.map((i) => i.showAuthor)).toEqual([true, false, true, true, false]);
   });
 
-  it('marks the same author’s next message, which gets a line above it (AP-6144)', () => {
+  it('marks the same author’s next message, which gets a line above it; a threaded room names every author', () => {
     expect(chatItems(messages, ctx, { authors: true }).map((i) => i.continues)).toEqual([
       false,
       true,
@@ -376,9 +344,9 @@ describe('day dividers and the “New” line (MX-05)', () => {
       false,
       true,
     ]);
-    expect(chatItems(messages, ctx, { authors: true, everyAuthor: true }).some((i) => i.continues)).toBe(
-      false,
-    );
+    const threaded = chatItems(messages, ctx, { authors: true, everyAuthor: true });
+    expect(threaded.some((i) => i.continues)).toBe(false);
+    expect(threaded.every((i) => i.showAuthor)).toBe(true);
   });
 
   it('names the author and the time again when the same author writes after a pause, as on the web', () => {
@@ -390,11 +358,6 @@ describe('day dividers and the “New” line (MX-05)', () => {
     const items = chatItems(later, ctx, { authors: true });
     expect(items.map((i) => i.showAuthor)).toEqual([true, false, true]);
     expect(items.map((i) => i.continues)).toEqual([false, true, false]);
-  });
-
-  it('names every thread’s author in a threaded room (chat-channel.md AP-2453)', () => {
-    const items = chatItems(messages, ctx, { authors: true, everyAuthor: true });
-    expect(items.map((i) => i.showAuthor)).toEqual([true, true, true, true, true]);
   });
 
   it('finds the first message by someone else after where the viewer had read', () => {
@@ -419,7 +382,6 @@ describe('PR files from links (MX-06)', () => {
     expect(appUrlForPath('/pr/482?repo=acme/site&tab=files&file=src/app/main.tsx')).toBe(
       'whombat://pr/482/file?path=src%2Fapp%2Fmain.tsx&repo=acme%2Fsite',
     );
-    expect(appUrlForPath('/burrow-hq/pr/482?tab=files')).toBe('whombat://pr/482/files');
     // A file name with a control character is not a path.
     expect(appUrlForPath('/pr/482?tab=files&file=a%0Ab')).toBe('whombat://pr/482/files');
   });
@@ -565,15 +527,5 @@ describe('contracts 0.55 on the phone (MX-09)', () => {
     // An older Whombat: every reply, no `more`.
     expect(threadMessages(view([reply('msg_r1', 50)], null), []).more).toBeNull();
     expect(threadMessages(undefined, [])).toEqual({ messages: [], more: null });
-  });
-
-  it('shows an image tile’s thumbnail when the Whombat made one', () => {
-    const url = '/api/v1/burrows/hq/attachments/att_1';
-    expect(tilePicture({ url, thumbnailUrl: `${url}/thumbnail` })).toEqual({
-      path: `${url}/thumbnail`,
-      preview: true,
-    });
-    expect(tilePicture({ url, thumbnailUrl: null })).toEqual({ path: url, preview: false });
-    expect(tilePicture({ url })).toEqual({ path: url, preview: false });
   });
 });

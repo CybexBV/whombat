@@ -28,7 +28,7 @@ import {
 } from '@whombat/secure-channel';
 import { nodeWebSocketByteStream } from '@whombat/secure-channel/node';
 import { eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 import { applianceEndpoints, applianceState, principals } from '../db/schema/index';
 import { IDS } from '../seed/test-world';
@@ -87,9 +87,7 @@ beforeAll(async () => {
         tailscale: tailscale.last,
       }),
   };
-  const deadline = Date.now() + 5000;
-  while (endpoint.status().relay !== 'connected' && Date.now() < deadline)
-    await new Promise((r) => setTimeout(r, 20));
+  await vi.waitFor(() => expect(endpoint.status().relay).toBe('connected'), { timeout: 5000, interval: 10 });
 });
 
 afterAll(async () => {
@@ -273,10 +271,10 @@ describe('the direct connection', () => {
     // Leaving without enrolling counts against the address.
     const failures = endpoint.status().direct?.stats.failures ?? 0;
     await viaDirect.close();
-    const deadline = Date.now() + 5000;
-    while ((endpoint.status().direct?.stats.failures ?? 0) === failures && Date.now() < deadline)
-      await new Promise((r) => setTimeout(r, 20));
-    expect(endpoint.status().direct?.stats.failures).toBe(failures + 1);
+    await vi.waitFor(() => expect(endpoint.status().direct?.stats.failures).toBe(failures + 1), {
+      timeout: 5000,
+      interval: 10,
+    });
     expect(runtime.sessions.unenrolledDirectSize).toBe(0);
   });
 

@@ -61,12 +61,9 @@ describe('the rooms (app chat-channel.md AP-2400)', () => {
     expect(roomOfConversation(rooms, 'cnv_task')).toBeNull();
   });
 
-  it('opens a started chat as its thread beside Chat', () => {
+  it('sends old chat addresses to the room they are now, and a started chat to its thread', () => {
     const started = { conversation: { id: 'cnv_chat' }, message: { id: 'msg_root', threadRootId: null } };
     expect(startedChatPath(started)).toBe('/chat?thread=msg_root');
-  });
-
-  it('sends old chat addresses to the room they are now', () => {
     const rooms = chatRoomsOf([
       summary('cnv_fb', { room: 'feedback' }),
       summary('cnv_chat', { default: true }),
@@ -268,6 +265,10 @@ describe('a new message in a Threads list (AP-2408)', () => {
     expect(edited?.[1]?.[0]?.text).toBe('Updated');
     expect(edited?.[0]).toBe(pages[0]);
     expect(threadPagesWithMessage([], message('msg_new'), scope, 'chat')?.[0]?.[0]?.rootId).toBe('msg_new');
+    // A settled root the open list no longer has stays out of it.
+    const open = { ...scope, state: 'open' as const };
+    const root = message('msg_b', { settled: { at: t(4), how: 'person' } });
+    expect(threadPagesWithMessage([[thread('msg_a')]], root, open, 'chat')).toEqual([[thread('msg_a')]]);
   });
 
   it('places an older root it hasn’t loaded by its last activity, not at the top (a reaction or an edit of it)', () => {
@@ -287,13 +288,6 @@ describe('a new message in a Threads list (AP-2408)', () => {
     // A new question is the newest activity: it starts at the top.
     const fresh = message('msg_new', { createdAt: t(11) });
     expect(threadPagesWithMessage(pages, fresh, scope, 'chat')?.[0]?.[0]?.rootId).toBe('msg_new');
-  });
-
-  it('leaves out a settled root the open list no longer has', () => {
-    const pages = [[thread('msg_a')]];
-    const open = { ...scope, state: 'open' as const };
-    const root = message('msg_b', { settled: { at: t(4), how: 'person' } });
-    expect(threadPagesWithMessage(pages, root, open, 'chat')).toBe(pages);
   });
 
   it('keeps every cached list current from realtime and drops a deleted root', () => {

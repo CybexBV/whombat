@@ -314,38 +314,26 @@ describe('restore tests (backup-trust.md)', () => {
     expect(fake.guest('shale', COPY)).toBeNull();
   });
 
-  it('never touches a person’s machine at the copy’s number when the restore is refused', async () => {
+  it('never touches a person’s machine at the copy’s number when the restore is refused or its answer was lost', async () => {
     const real = realMachine();
-    const before = touches();
-    restoreAnswer = 'refused';
-    try {
-      const run = await request('POST', '/restore-tests/shale/run', { guest: real.id });
-      expect(run.statusCode, run.body).toBe(200);
-      const done = await finished();
-      expect(done).toMatchObject({ outcome: 'skipped', reason: 'refused', copyId: 990000 });
-    } finally {
-      restoreAnswer = null;
+    for (const [answer, reason] of [
+      ['refused', 'refused'],
+      ['lost', 'not_ours'],
+    ] as const) {
+      const before = touches();
+      restoreAnswer = answer;
+      try {
+        const run = await request('POST', '/restore-tests/shale/run', { guest: real.id });
+        expect(run.statusCode, run.body).toBe(200);
+        const done = await finished();
+        expect(done, answer).toMatchObject({ outcome: 'skipped', reason, copyId: 990000 });
+      } finally {
+        restoreAnswer = null;
+      }
+      expect(touches(), answer).toBe(before);
+      expect(fake.guest('shale', COPY)).toMatchObject({ name: 'scratch', state: 'running' });
+      fake.removeGuest('shale', COPY);
     }
-    expect(touches()).toBe(before);
-    expect(fake.guest('shale', COPY)).toMatchObject({ name: 'scratch', state: 'running' });
-    fake.removeGuest('shale', COPY);
-  });
-
-  it('never touches a machine at the copy’s number when the restore’s answer was lost', async () => {
-    const real = realMachine();
-    const before = touches();
-    restoreAnswer = 'lost';
-    try {
-      const run = await request('POST', '/restore-tests/shale/run', { guest: real.id });
-      expect(run.statusCode, run.body).toBe(200);
-      const done = await finished();
-      expect(done).toMatchObject({ outcome: 'skipped', reason: 'not_ours', copyId: 990000 });
-    } finally {
-      restoreAnswer = null;
-    }
-    expect(touches()).toBe(before);
-    expect(fake.guest('shale', COPY)).toMatchObject({ name: 'scratch', state: 'running' });
-    fake.removeGuest('shale', COPY);
   });
 
   it('makes no copy on a server whose helper can’t cut it off from the start', async () => {

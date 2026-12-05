@@ -22,7 +22,7 @@ import {
   pickedConversations,
 } from './pick';
 import { peekBlobSegments } from './source';
-import { clip, likePattern, searchWords, threadTitleOf, vaultKindWords } from './titles';
+import { clip, likePattern, searchWords, threadTitleOf } from './titles';
 
 describe('picked things', () => {
   it('reads item ids both ways, and refuses ones it doesn’t know', () => {
@@ -140,7 +140,6 @@ describe('names and search', () => {
     expect(searchWords('  The ROOF, kitchen! a ')).toEqual(['the', 'roof', 'kitchen']);
     expect(searchWords(undefined)).toEqual([]);
     expect(likePattern('50%_off')).toBe('%50\\%\\_off%');
-    expect(vaultKindWords('ssh')).toContain('SSH');
   });
 });
 

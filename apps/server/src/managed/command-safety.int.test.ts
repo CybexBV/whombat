@@ -385,32 +385,22 @@ describe('durable GitHub merge recovery', () => {
     ).toMatchObject([{ state: 'merged', actorId: IDS.mara }]);
   });
 
-  it('refuses a saved intent if the reviewed head changed before it starts', async () => {
-    const number = await mergeablePr('feat/changed-saved-merge');
+  it.each([
+    {
+      what: 'the reviewed head changed',
+      branch: 'feat/changed-saved-merge',
+      change: { headSha: 'a'.repeat(40) },
+    },
+    {
+      what: 'its destination branch changed',
+      branch: 'feat/retargeted-saved-merge',
+      change: { baseBranch: 'release' },
+    },
+  ])('refuses a saved intent if $what before it starts', async ({ branch, change }) => {
+    const number = await mergeablePr(branch);
     await m.t.commit(IDS.mara, saveMergeIntent, { number, repo: REPO });
     await m.t.services.pipeline.transact(m.t.burrowId, async ({ tx }) => {
-      await tx
-        .update(pullRequests)
-        .set({ headSha: 'a'.repeat(40) })
-        .where(eq(pullRequests.number, number));
-    });
-    await recoverMergeIntents(m.t.services, true);
-    await m.t.services.background.settle();
-    expect(onGitHub(number)?.merged).toBe(false);
-    const [row] = await m.t.services.db.select().from(pullRequests).where(eq(pullRequests.number, number));
-    expect(
-      await m.t.services.db
-        .select()
-        .from(mergeIntents)
-        .where(eq(mergeIntents.prId, row?.id ?? '')),
-    ).toMatchObject([{ state: 'refused' }]);
-  });
-
-  it('refuses a saved intent if its destination branch changed', async () => {
-    const number = await mergeablePr('feat/retargeted-saved-merge');
-    await m.t.commit(IDS.mara, saveMergeIntent, { number, repo: REPO });
-    await m.t.services.pipeline.transact(m.t.burrowId, async ({ tx }) => {
-      await tx.update(pullRequests).set({ baseBranch: 'release' }).where(eq(pullRequests.number, number));
+      await tx.update(pullRequests).set(change).where(eq(pullRequests.number, number));
     });
     await recoverMergeIntents(m.t.services, true);
     await m.t.services.background.settle();
@@ -719,107 +709,79 @@ describe('after the commit (CS-05, CS-06)', () => {
     ).not.toHaveProperty('result');
   });
 
-  it('committed, then the object it wrote isn’t found: the same', async () => {
-    const d = withHandler(async ({ services }) => {
-      await commitCommand(services);
-      throw notFound('Repo');
-    });
-    const out = await dispatch(
-      await principalOf(mara),
-      {
-        id: 'readback_missing_000001',
-        op: 'host.recheckAgents',
-        input: recheck,
-      },
-      undefined,
-      d,
-    );
-    expect(out.answer).toEqual({ type: 'redacted' });
-  });
-
-  it('a first commit that only takes something, then a failure before the command’s own: rejected (CS-12)', async () => {
-    // As `packs.import`: the staged archive is taken (a commit), then reading it fails; nothing was imported.
-    const d = withHandler(async ({ services }) => {
-      await commitNothing(services);
-      throw notFound('Staged archive');
-    });
-    const id = 'take_then_fail_00000001';
-    const out = await dispatch(
-      await principalOf(mara),
-      { id, op: 'host.recheckAgents', input: recheck },
-      undefined,
-      d,
-    );
-    expect(out.answer).toMatchObject({ type: 'error', code: 'not_found' });
-    expect(await receiptOf(id)).toMatchObject({ state: 'rejected' });
-  });
-
-  it('a command committed, then a later command refused with not_found: rejected (CS-12)', async () => {
-    // As `me.updateProfile`: one burrow updated, the next one's command refuses.
-    const d = withHandler(async ({ services }) => {
-      await commitCommand(services);
-      await commitCommand(services, missing);
-      return {};
-    });
-    const id = 'second_command_fails_01';
-    const out = await dispatch(
-      await principalOf(mara),
-      { id, op: 'host.recheckAgents', input: recheck },
-      undefined,
-      d,
-    );
-    expect(out.answer).toMatchObject({ type: 'error', code: 'not_found' });
-    expect(await receiptOf(id)).toMatchObject({ state: 'rejected' });
-  });
-
-  it('a session-native write that says its result is decided, then the read-back fails: done (CS-12)', async () => {
-    const d = withHandler(async ({ services }) => {
-      await commitNothing(services);
-      readingBack();
-      throw new Error('the read-back failed');
-    });
-    const out = await dispatch(
-      await principalOf(mara),
-      { id: 'explicit_readback_00001', op: 'host.recheckAgents', input: recheck },
-      undefined,
-      d,
-    );
-    expect(out.answer).toEqual({ type: 'redacted' });
-  });
-
-  it('committed, then a later step refused on purpose: rejected with its reason', async () => {
-    const d = withHandler(async ({ services }) => {
-      await commitNothing(services);
-      throw new ApiError('conflict', 'A backup is already running.', { details: { code: 'backup_busy' } });
-    });
-    const id = 'after_commit_refusal_01';
+  it.each([
+    {
+      what: 'committed, then the object it wrote isn’t found: done, not kept',
+      handler: (async ({ services }) => {
+        await commitCommand(services);
+        throw notFound('Repo');
+      }) as RouteDef['handler'],
+      answer: { type: 'redacted' },
+      receipt: null,
+    },
+    {
+      // As `packs.import`: the staged archive is taken (a commit), then reading it fails; nothing was imported.
+      what: 'a first commit that only takes something, then a failure before the command’s own: rejected',
+      handler: (async ({ services }) => {
+        await commitNothing(services);
+        throw notFound('Staged archive');
+      }) as RouteDef['handler'],
+      answer: { type: 'error', code: 'not_found' },
+      receipt: 'rejected',
+    },
+    {
+      // As `me.updateProfile`: one burrow updated, the next one's command refuses.
+      what: 'a command committed, then a later command refused with not_found: rejected',
+      handler: (async ({ services }) => {
+        await commitCommand(services);
+        await commitCommand(services, missing);
+        return {};
+      }) as RouteDef['handler'],
+      answer: { type: 'error', code: 'not_found' },
+      receipt: 'rejected',
+    },
+    {
+      what: 'a session-native write that says its result is decided, then the read-back fails: done',
+      handler: (async ({ services }) => {
+        await commitNothing(services);
+        readingBack();
+        throw new Error('the read-back failed');
+      }) as RouteDef['handler'],
+      answer: { type: 'redacted' },
+      receipt: null,
+    },
+    {
+      what: 'committed, then a later step refused on purpose: rejected with its reason',
+      handler: (async ({ services }) => {
+        await commitNothing(services);
+        throw new ApiError('conflict', 'A backup is already running.', { details: { code: 'backup_busy' } });
+      }) as RouteDef['handler'],
+      answer: { type: 'error', code: 'conflict', details: { code: 'backup_busy' } },
+      receipt: 'rejected',
+    },
+    {
+      what: 'committed, then an external call failed unexpectedly: its failure, not a read-back (rejected)',
+      handler: (async ({ services }) => {
+        await commitNothing(services);
+        await externalEffect('backup.checkpoint', async () => {
+          throw new Error('the backup service hung up');
+        });
+        return {};
+      }) as RouteDef['handler'],
+      answer: { type: 'error', code: 'internal' },
+      receipt: 'rejected',
+    },
+  ])('$what', async ({ handler, answer, receipt }) => {
+    const id = `after_commit_${randomUUID().replaceAll('-', '').slice(0, 10)}`;
     const out = await dispatch(
       await principalOf(mara),
       { id, op: 'host.recheckAgents', input: recheck },
       undefined,
-      d,
+      withHandler(handler),
     );
-    expect(out.answer).toMatchObject({ type: 'error', code: 'conflict', details: { code: 'backup_busy' } });
-    expect(await receiptOf(id)).toMatchObject({ state: 'rejected' });
-  });
-
-  it('committed, then an external call failed unexpectedly: its failure, not a read-back (rejected)', async () => {
-    const d = withHandler(async ({ services }) => {
-      await commitNothing(services);
-      await externalEffect('backup.checkpoint', async () => {
-        throw new Error('the backup service hung up');
-      });
-      return {};
-    });
-    const id = 'after_commit_effect_001';
-    const out = await dispatch(
-      await principalOf(mara),
-      { id, op: 'host.recheckAgents', input: recheck },
-      undefined,
-      d,
-    );
-    expect(out.answer).toMatchObject({ type: 'error', code: 'internal' });
-    expect(await receiptOf(id)).toMatchObject({ state: 'rejected' });
+    if (answer.type === 'redacted') expect(out.answer).toEqual(answer);
+    else expect(out.answer).toMatchObject(answer);
+    if (receipt) expect(await receiptOf(id)).toMatchObject({ state: receipt });
   });
 
   it('an effect that failed before the commit with nothing recorded: unknown, and never run again', async () => {

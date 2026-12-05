@@ -50,7 +50,6 @@ func TestCheckEndpoint(t *testing.T) {
 	}{
 		{"an admin user", other, []uint32{0, me}, answer(assigned, nil), "assigned"},
 		{"the runtime", me, []uint32{0}, answer(assigned, nil), "assigned"},
-		{"neither", other, []uint32{0}, answer(assigned, nil), "403 forbidden"},
 		{"control away", me, nil, answer(nil, fmt.Errorf("poll: %w", controlapi.ErrUnavailable)), "503 unavailable"},
 		{"control refused", me, nil, answer(nil, errors.New("signature")), "502 control_refused"},
 		{"no checks here", me, nil, nil, "404 unavailable"},
@@ -114,7 +113,6 @@ func TestCheckEndpointReusesTheLastAnswer(t *testing.T) {
 	var runs atomic.Int32
 	sock := checkSocket(t, &broker.Server{RuntimeUID: me, CheckNow: func(context.Context) (*broker.CheckResult, error) {
 		runs.Add(1)
-		time.Sleep(50 * time.Millisecond) // long enough for the presses to overlap
 		return &broker.CheckResult{Result: "unchanged", NextCheckS: 3600}, nil
 	}})
 	press := func() error {

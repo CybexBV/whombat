@@ -354,9 +354,9 @@ describe('starting steps (WS-04; one-agent.md OA-14)', () => {
       .select()
       .from(messages)
       .where(eq(messages.id, started.messageId as string));
-    expect(asked?.text).toBe(
-      '@Dusty, please take step 2 of “Refund flow”: Build the endpoint\n\nUse the new API.',
-    );
+    expect(asked?.text).toMatch(/^@Dusty\b/);
+    for (const fact of ['step 2', '“Refund flow”', 'Build the endpoint', 'Use the new API.'])
+      expect(asked?.text).toContain(fact);
     expect(asked?.threadRootId).toBe(messageId);
     expect(asked?.mentions).toEqual([IDS.dusty]);
     const [dispatch] = await t.services.db.select().from(dispatches).where(eq(dispatches.planStepId, s2));
@@ -619,7 +619,7 @@ describe('steps follow their linked work (WS-05)', () => {
     }
   });
 
-  it('adds steps after others (plan_update by an agent)', async () => {
+  it('adds a step after another', async () => {
     const { planId } = await newPlan(IDS.dusty);
     const s1 = (await step(planId, 0)).id;
     ok(await t.commit(IDS.dusty, addPlanStep, { planId, title: 'Between', after: s1 }));

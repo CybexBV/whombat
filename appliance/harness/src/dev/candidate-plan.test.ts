@@ -77,17 +77,17 @@ describe('Beta and production (ONE-01, ONE-19)', () => {
     ]);
   });
 
-  it('says the options that went with DEV are gone', () => {
-    expect(() => parseArgs(['--what', 'x', '--github'], {})).toThrow(/went with DEV/);
-    expect(() => parseArgs(['--what', 'x', '--no-rollout'], {})).toThrow(/Beta has no rollouts/);
-  });
-
-  it('says the options that named a commit of another repository are gone, and what replaced each', () => {
-    expect(() => parseArgs(['--what', 'x', '--whombat', 'abc1234'], {})).toThrow(/ships origin\/main/);
-    expect(() => parseArgs(['--what', 'x', '--hosts', 'd2098f2'], {})).toThrow(/signs the agents/);
-    expect(() => parseArgs(['--what', 'x', '--reuse-host', 'whombat-20261019.6'], {})).toThrow(
-      /--host forces/,
-    );
+  it('says the options that went with DEV or named a commit of another repository are gone, and what replaced each', () => {
+    for (const [args, says] of [
+      [['--github'], /went with DEV/],
+      [['--no-rollout'], /Beta has no rollouts/],
+      [['--whombat', 'abc1234'], /ships origin\/main/],
+      [['--hosts', 'd2098f2'], /signs the agents/],
+      [['--reuse-host', 'whombat-20261019.6'], /--host forces/],
+      [['--api', 'b2a1c0f'], /--cloud <a commit/],
+      [['--relay', 'd00rc0f'], /--cloud <a commit/],
+    ] as const)
+      expect(() => parseArgs(['--what', 'x', ...args], {})).toThrow(says);
   });
 
   it('reads the commit production’s account site was built from', () => {
@@ -190,12 +190,10 @@ describe('control and the relay from one whombat-cloud commit (--cloud)', () => 
     expect(cloudPinned(lines('keep', 'keep'))).toEqual([]);
   });
 
-  it('takes --cloud, and says so to the options it replaced', () => {
+  it('takes --cloud', () => {
     expect(parseArgs(['--what', 'x', '--cloud', 'c10dc10'], {}).cloud).toBe('c10dc10');
     expect(parseArgs(['--what', 'x'], {}).cloud).toBeNull();
     expect(() => parseArgs(['--what', 'x', '--cloud'], {})).toThrow(/--cloud needs a value/);
-    expect(() => parseArgs(['--what', 'x', '--api', 'b2a1c0f'], {})).toThrow(/--cloud <a commit/);
-    expect(() => parseArgs(['--what', 'x', '--relay', 'd00rc0f'], {})).toThrow(/--cloud <a commit/);
   });
 });
 
@@ -258,9 +256,7 @@ describe('the scopes its commands run in', () => {
     expect(memoryHighFor('/home/me/Code/.wt/x/release/ship', {})).toBe('8G');
     for (const cmd of ['docker', 'systemctl', '/home/me/Services/whombat-appliance-dev/dev/status'])
       expect(memoryHighFor(cmd, {})).toBeNull();
-  });
-
-  it('takes the caps from the environment', () => {
+    // The caps come from the environment when set.
     const env = { WB_MEMORY_HIGH_FILES: '512M', WB_MEMORY_HIGH_BUILD: '6G', WB_MEMORY_HIGH_SHIP: '12G' };
     expect(memoryHighFor('tar', env)).toBe('512M');
     expect(memoryHighFor('nix', env)).toBe('6G');

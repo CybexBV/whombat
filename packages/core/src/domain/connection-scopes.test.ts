@@ -3,26 +3,24 @@ import { scopeListWords, scopeWords } from './connection-scopes.js';
 import { catalogEntry, catalogSignIn } from './connections-catalog.js';
 
 describe('scopeWords', () => {
-  it('says what a scope lets Whombat do', () => {
+  it('says what a scope lets Whombat do, in English and Dutch', () => {
     expect(scopeWords('dns.write')).toBe('change DNS');
     expect(scopeWords('argotunnel.read')).toBe('see tunnels');
     expect(scopeWords('cache.purge')).toBe('purge cache');
     expect(scopeWords('registrar-domains.admin')).toBe('manage domain registrations');
     expect(scopeWords('files:write')).toBe('change files');
     expect(scopeWords('workers-kv-storage.write')).toBe('change workers KV storage');
+    // In Dutch the verb comes last.
+    expect(scopeWords('dns.write', 'nl-NL')).toBe('DNS wijzigen');
+    expect(scopeWords('argotunnel.read', 'nl-NL')).toBe('tunnels bekijken');
   });
 
-  it('lists a few, then how many more', () => {
+  it('lists a few, then how many more, in English and Dutch', () => {
     expect(scopeListWords(['dns.write'])).toBe('change DNS');
     expect(scopeListWords(['dns.write', 'argotunnel.write'])).toBe('change DNS and change tunnels');
     expect(scopeListWords(['a.read', 'b.read', 'c.read', 'd.read', 'e.read', 'f.read'])).toBe(
       'see a, see b, see c, see d and 2 more',
     );
-  });
-
-  it('says them in Dutch, the verb last', () => {
-    expect(scopeWords('dns.write', 'nl-NL')).toBe('DNS wijzigen');
-    expect(scopeWords('argotunnel.read', 'nl-NL')).toBe('tunnels bekijken');
     expect(scopeListWords(['dns.write', 'argotunnel.write'], 4, 'nl-NL')).toBe(
       'DNS wijzigen en tunnels wijzigen',
     );

@@ -73,14 +73,11 @@ const consoleSpec = (s: { sessionId: string; token: string }) => ({
 });
 
 describe('a console through the session', () => {
-  it('says the runtime serves consoles', async () => {
+  it('says it serves consoles, opens a shell for the person, relays frames both ways as them, and works once', async () => {
     const c = await m.client(mara);
+    // Clients offer a console only when the welcome names it.
     const welcome = c.received.find((x) => x.t === 'welcome');
     expect(welcome?.t === 'welcome' && welcome.capabilities).toContain('stream.console');
-  });
-
-  it('opens a shell for the person, relays frames both ways as them, and works once', async () => {
-    const c = await m.client(mara);
     const session = await createConsole(c);
     const { stream, answer } = await c.open(consoleSpec(session));
     expect(answer).toEqual({ t: 'opened', stream, meta: { kind: 'console', protocol: 'shell' } });

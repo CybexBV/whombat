@@ -82,7 +82,7 @@ describe('an unclaimed box at its own address', () => {
     expect(window.location.pathname).toBe(`/c/${FAKE_OWN_CLAIM_LINK}`);
   });
 
-  it('from the link page: the name and email sent along claim it with the letters alone, and its count goes on', async () => {
+  it('from the link page: the name and email sent along claim it with the letters alone, its count goes on, and services’ sign-ins come back to it', async () => {
     const user = userEvent.setup();
     const world = await ownBoxPage(
       `/c/${FAKE_OWN_CLAIM_LINK}#name=Mara+Visser&email=mara%40burrowhq.example&from=link`,
@@ -104,66 +104,33 @@ describe('an unclaimed box at its own address', () => {
     expect(boxPasskey.create).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('heading', { name: T.passkey.title })).toBeNull();
     expect(screen.queryByRole('button', { name: T.passkey.next })).toBeNull();
-  });
 
-  it('finishes a service’s sign-in that comes back to its address, and goes where the box says', async () => {
-    const user = userEvent.setup();
-    const world = await ownBoxPage(
-      `/c/${FAKE_OWN_CLAIM_LINK}#name=Mara+Visser&email=mara%40burrowhq.example&from=link`,
-    );
-    await user.type(
-      await screen.findByLabelText(COMMUNITY_TEXT.claim.letters),
-      world.faults.ownLetters() as string,
-    );
-    await user.click(screen.getByRole('button', { name: COMMUNITY_TEXT.claim.next }));
-    await user.click(await screen.findByRole('button', { name: T.passkey.make }, { timeout: 5_000 }));
-    await vi.waitFor(() => expect(window.location.pathname).toBe('/connect-ai'), { timeout: 5_000 });
-    cleanup();
-    // Cloudflare sends the browser back to this page with its code, the state and its own name.
-    window.history.replaceState(
-      null,
-      '',
-      '/connect/cloudflare?code=abc123&state=oas_back&iss=https%3A%2F%2Fmcp.cloudflare.com',
-    );
-    render(<BoxRoot env={{ ...world.box(), secure: () => true } as unknown as BoxEnvironment} />);
-    // Out of the address at once: the code goes only to the box.
-    expect(window.location.search).toBe('');
+    // A service's sign-in comes back to the address: the code goes only to the box, out of the address at once, and
+    // the page goes where the box says.
+    const back = async (url: string) => {
+      cleanup();
+      window.history.replaceState(null, '', url);
+      render(<BoxRoot env={{ ...world.box(), secure: () => true } as unknown as BoxEnvironment} />);
+      expect(window.location.search).toBe('');
+    };
     // It comes back to Settings' Connections tab, which moves on to the Connections page with the outcome kept: wait
     // for that, so no move is left running when the test ends.
-    await vi.waitFor(
-      () => {
-        expect(window.location.search).toContain('connected=cloudflare');
-        expect(window.location.pathname).toBe('/connections');
-      },
-      { timeout: 5_000 },
-    );
+    const connected = (name: string) =>
+      vi.waitFor(
+        () => {
+          expect(window.location.search).toContain(`connected=${name}`);
+          expect(window.location.pathname).toBe('/connections');
+        },
+        { timeout: 5_000 },
+      );
+    await back('/connect/cloudflare?code=abc123&state=oas_back&iss=https%3A%2F%2Fmcp.cloudflare.com');
+    await connected('cloudflare');
     expect(world.faults.oauthFinishes('dev_4WNBX8QA')).toEqual([
       { code: 'abc123', state: 'oas_back', iss: 'https://mcp.cloudflare.com' },
     ]);
-    expect(screen.queryByRole('heading', { name: 'Nothing lives here' })).toBeNull();
-  });
-
-  it('finishes Google and Microsoft sign-ins that come back to its address', async () => {
-    const user = userEvent.setup();
-    const world = await ownBoxPage(
-      `/c/${FAKE_OWN_CLAIM_LINK}#name=Mara+Visser&email=mara%40burrowhq.example&from=link`,
-    );
-    await user.type(
-      await screen.findByLabelText(COMMUNITY_TEXT.claim.letters),
-      world.faults.ownLetters() as string,
-    );
-    await user.click(screen.getByRole('button', { name: COMMUNITY_TEXT.claim.next }));
-    await user.click(await screen.findByRole('button', { name: T.passkey.make }, { timeout: 5_000 }));
-    await vi.waitFor(() => expect(window.location.pathname).toBe('/connect-ai'), { timeout: 5_000 });
-    cleanup();
-    // Google sends the browser back to `<name>.whombat.app/connect/google` with its code, state and `iss`.
-    window.history.replaceState(
-      null,
-      '',
+    await back(
       '/connect/google?state=oas_google&iss=https%3A%2F%2Faccounts.google.com&code=4%2F0google-code&scope=email',
     );
-    render(<BoxRoot env={{ ...world.box(), secure: () => true } as unknown as BoxEnvironment} />);
-    expect(window.location.search).toBe('');
     await vi.waitFor(
       () =>
         expect(world.faults.googleFinishes('dev_4WNBX8QA')).toEqual([
@@ -172,20 +139,8 @@ describe('an unclaimed box at its own address', () => {
       { timeout: 5_000 },
     );
     expect(window.location.pathname).not.toBe('/connect/google');
-    expect(screen.queryByRole('heading', { name: 'Nothing lives here' })).toBeNull();
-    cleanup();
-    // Microsoft comes back to `<name>.whombat.app/connect/microsoft` the same way.
-    window.history.replaceState(null, '', '/connect/microsoft?code=ms-code&state=oas_ms');
-    render(<BoxRoot env={{ ...world.box(), secure: () => true } as unknown as BoxEnvironment} />);
-    expect(window.location.search).toBe('');
-    // It comes back to Settings' Connections tab, which moves on to the Connections page with the outcome kept.
-    await vi.waitFor(
-      () => {
-        expect(window.location.search).toContain('connected=microsoft');
-        expect(window.location.pathname).toBe('/connections');
-      },
-      { timeout: 5_000 },
-    );
+    await back('/connect/microsoft?code=ms-code&state=oas_ms');
+    await connected('microsoft');
     expect(world.faults.microsoftFinishes('dev_4WNBX8QA')).toEqual([
       { code: 'ms-code', state: 'oas_ms', error: null },
     ]);

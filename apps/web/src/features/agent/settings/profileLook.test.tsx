@@ -81,16 +81,6 @@ describe('Settings → the assistant → the look', () => {
     expect(c.querySelector('[data-agent-looks]')).toBeNull();
     expect(within(c).queryByRole('radiogroup', { name: agentWords('Neo').lookTitle })).toBeNull();
   });
-
-  it('says which of the person’s other Whombats already has a look', async () => {
-    const { services } = world({ boxes: [HOME, { device: 'dev_here', name: 'Work', assistantName: 'Neo' }] });
-    renderApp('/settings?tab=agent', services);
-    const c = await card();
-    const penny = c.querySelector('[data-look-tile="penny"]') as HTMLElement;
-    expect(penny.textContent).toContain(tClient(undefined, 'agent.look.usedOn', { whombat: 'Home' }));
-    // This Whombat's own record never counts as another's.
-    expect(c.querySelector('[data-look-tile="dusty"]')?.textContent).not.toContain('On ');
-  });
 });
 
 describe('Settings → the assistant → names to try', () => {
@@ -112,11 +102,16 @@ describe('Settings → the assistant → names to try', () => {
     expect(updates).toEqual([]);
   });
 
-  it('leaves out the names the person’s other Whombats’ agents have, and says so when one is typed', async () => {
+  it('names the other Whombat that has a look, leaves out its agent’s name, and says so when it is typed', async () => {
     const user = userEvent.setup();
-    const { services } = world({ boxes: [HOME] });
+    const { services } = world({ boxes: [HOME, { device: 'dev_here', name: 'Work', assistantName: 'Neo' }] });
     renderApp('/settings?tab=agent', services);
     const c = await card();
+    const penny = c.querySelector('[data-look-tile="penny"]') as HTMLElement;
+    expect(penny.textContent).toContain(tClient(undefined, 'agent.look.usedOn', { whombat: 'Home' }));
+    // This Whombat's own record never counts as another's.
+    expect(c.querySelector('[data-look-tile="dusty"]')?.textContent).not.toContain('On ');
+
     const field = within(c).getByLabelText('NAME');
     await user.clear(field);
     await user.type(field, 'rex');

@@ -26,14 +26,10 @@ describe('branch rooms of several repos (essentials item 5, AP-496)', () => {
     expect(within(side).queryByRole('link', { name: /chore\/terraform-1-9|feat\/dark-mode/ })).toBeNull();
   });
 
-  it('opens an old link with the only room of that number', async () => {
-    renderApp('/pr/482');
-    expect(await screen.findByText('feat/invoice-pdf', { selector: 'h1 *, h1' })).toBeTruthy();
-  });
-
-  it('offers Copy branch name from the header’s More, as the sidebar row did (SS-53, AP-5226)', async () => {
+  it('opens an old link with the only room of that number, with Copy branch name in its header’s More (SS-53, AP-5226)', async () => {
     const user = userEvent.setup();
     renderApp('/pr/482');
+    expect(await screen.findByText('feat/invoice-pdf', { selector: 'h1 *, h1' })).toBeTruthy();
     await user.click(await screen.findByRole('button', { name: 'More for feat/invoice-pdf' }));
     const menu = screen.getByRole('menu', { name: 'feat/invoice-pdf' });
     expect(

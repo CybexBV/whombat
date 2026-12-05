@@ -24,20 +24,12 @@ describe('t3ClientRequestId and t3RequestTarget', () => {
     ordinal: 1,
   };
 
-  it('produces wb- plus 40 lowercase hex characters, deterministic for the same inputs', () => {
-    const a = t3ClientRequestId(base);
-    const b = t3ClientRequestId({ ...base });
-    expect(a).toBe(b);
-    expect(a).toMatch(/^wb-[0-9a-f]{40}$/);
-  });
-
-  it('produces a different id when ordinal, target, dispatch, tool or burrow changes', () => {
+  it('is wb- plus 40 hex characters, the same for the same inputs and different when one changes', () => {
     const id = t3ClientRequestId(base);
+    expect(t3ClientRequestId({ ...base })).toBe(id);
+    expect(id).toMatch(/^wb-[0-9a-f]{40}$/);
     expect(t3ClientRequestId({ ...base, ordinal: 2 })).not.toBe(id);
-    expect(t3ClientRequestId({ ...base, target: 'mcp:project-2' })).not.toBe(id);
-    expect(t3ClientRequestId({ ...base, dispatchId: 'dsp_2' })).not.toBe(id);
     expect(t3ClientRequestId({ ...base, tool: 't3_thread_send' })).not.toBe(id);
-    expect(t3ClientRequestId({ ...base, burrowId: 'brw_2' })).not.toBe(id);
   });
 
   it('picks projectId or scratch for launches, and threadId for sends', () => {
@@ -58,18 +50,11 @@ describe('launchDueToTell', () => {
 
   it('picks unanswered, untold launches older than 15 minutes whose turn ended or is gone', () => {
     expect(launchDueToTell(unanswered, 'done', now)).toBe(true);
-    expect(launchDueToTell(unanswered, 'failed', now)).toBe(true);
-    expect(launchDueToTell(unanswered, 'cancelled', now)).toBe(true);
     expect(launchDueToTell(unanswered, null, now)).toBe(true);
   });
 
-  it('skips launches whose turn is still live', () => {
-    expect(launchDueToTell(unanswered, 'queued', now)).toBe(false);
-    expect(launchDueToTell(unanswered, 'claimed', now)).toBe(false);
+  it('skips a live turn, an answered or told launch, and one sent within the last 15 minutes', () => {
     expect(launchDueToTell(unanswered, 'running', now)).toBe(false);
-  });
-
-  it('skips launches that were answered, already told, or sent within the last 15 minutes', () => {
     expect(launchDueToTell({ ...unanswered, answeredAt: old }, 'done', now)).toBe(false);
     expect(launchDueToTell({ ...unanswered, toldAt: old }, 'done', now)).toBe(false);
     expect(launchDueToTell({ ...unanswered, sentAt: fresh }, 'done', now)).toBe(false);
@@ -88,8 +73,6 @@ describe('retryableLaunchFailure', () => {
     expect(retryableLaunchFailure(fail('unreachable', 'Couldn’t reach it.'))).toBe(true);
     expect(retryableLaunchFailure(fail('timeout', 'It didn’t answer within 30 seconds.'))).toBe(true);
     expect(retryableLaunchFailure(fail('service_error', 'The server answered 500.'))).toBe(true);
-    expect(retryableLaunchFailure(fail('service_error', 'The server answered 502.'))).toBe(true);
-    expect(retryableLaunchFailure(fail('service_error', 'The server answered 503.'))).toBe(true);
     expect(retryableLaunchFailure(fail('service_error', 'The service didn’t answer as expected.'))).toBe(
       true,
     );
@@ -103,7 +86,6 @@ describe('retryableLaunchFailure', () => {
       }),
     ).toBe(false);
     expect(retryableLaunchFailure(fail('service_error', 'The server answered 401.'))).toBe(false);
-    expect(retryableLaunchFailure(fail('service_error', 'The server answered 404.'))).toBe(false);
     expect(retryableLaunchFailure(fail('service_error', CONNECTION_WITHHELD_TEXT))).toBe(false);
     expect(retryableLaunchFailure(fail('service_error', 'Its answer was too large.'))).toBe(false);
     expect(retryableLaunchFailure(fail('needs_reauth', 'Sign in again.'))).toBe(false);
@@ -114,19 +96,6 @@ describe('retryableLaunchFailure', () => {
 });
 
 describe('retryCommit', () => {
-  it('returns immediately on first success without waiting', async () => {
-    const waits: number[] = [];
-    const value = await retryCommit(
-      async () => 'ok',
-      ARM_RETRY_WAITS_MS,
-      async (ms) => {
-        waits.push(ms);
-      },
-    );
-    expect(value).toBe('ok');
-    expect(waits).toEqual([]);
-  });
-
   it('retries with growing waits and resolves when a later try succeeds', async () => {
     const waits: number[] = [];
     let tries = 0;

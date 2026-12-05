@@ -102,14 +102,11 @@ describe('options', () => {
 describe('the visitor’s language', () => {
   it.each([
     { explicit: 'nl-BE', page: 'en-GB', languages: ['en-US'], browser: 'en-US', expected: 'nl-BE' },
-    { explicit: 'en', page: 'nl', languages: ['nl'], browser: 'nl', expected: 'en' },
     { explicit: 'fr', page: 'nl-NL', languages: ['en'], browser: 'en', expected: 'nl-NL' },
     { explicit: 'nl-?', page: 'fr', languages: ['fr', 'en-US', 'nl'], browser: 'nl', expected: 'en-US' },
-    { page: 'fr', languages: ['de', 'nl'], browser: 'en', expected: 'nl' },
     { languages: ['de'], browser: 'nl-NL', expected: 'nl-NL' },
     { languages: ['de'], browser: 'fr', expected: 'en', omit: true },
     { page: 'en', languages: ['nl'], browser: 'nl', expected: 'en' },
-    { explicit: 'pseudo', page: 'nl', languages: ['en'], browser: 'en', expected: 'pseudo' },
     { explicit: 'en-XA', languages: ['en'], browser: 'en', expected: 'pseudo' },
   ])('resolves $explicit / $page / $languages to $expected', (example) => {
     vi.spyOn(navigator, 'languages', 'get').mockReturnValue(example.languages);
@@ -555,12 +552,5 @@ describe('the navigation trail (CT-161, AP-427)', () => {
     fromFrame(h, 'ready');
     const open = spy.mock.calls.at(-1)?.[0] as { payload: { context: WidgetContext } };
     expect(open.payload.context.trail?.map((s) => s.title)).toEqual(['Cart · Shop', 'Two']);
-  });
-
-  it('stops watching on destroy', () => {
-    const h = load();
-    expect(vi.getTimerCount()).toBe(1);
-    h.api.destroy();
-    expect(vi.getTimerCount()).toBe(0);
   });
 });

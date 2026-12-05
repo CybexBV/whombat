@@ -13,29 +13,20 @@ const series = (
   }));
 
 describe('soak verdict', () => {
-  it('flat memory passes', () => {
-    const v = judge(
-      series(() => 300),
-      60_000,
-    );
-    expect(v.services.runtime?.verdict).toBe('ok');
-  });
-  it('sustained growth fails', () => {
-    const v = judge(
-      series((i) => 300 + i * 10),
-      60_000,
-    );
-    expect(v.services.runtime?.verdict).toBe('growth');
-    expect(v.ok).toBe(false);
-  });
-  it('a restart fails', () => {
-    const v = judge(
+  it.each([
+    ['flat memory passes', series(() => 300), 'ok'],
+    ['sustained growth fails', series((i) => 300 + i * 10), 'growth'],
+    [
+      'a restart fails',
       series(
         () => 300,
         (i) => (i < 20 ? [10, 11] : [20, 21]),
       ),
-      60_000,
-    );
-    expect(v.services.runtime?.verdict).toBe('restarted');
+      'restarted',
+    ],
+  ] as const)('%s', (_name, samples, verdict) => {
+    const v = judge([...samples], 60_000);
+    expect(v.services.runtime?.verdict).toBe(verdict);
+    expect(v.ok).toBe(verdict === 'ok');
   });
 });

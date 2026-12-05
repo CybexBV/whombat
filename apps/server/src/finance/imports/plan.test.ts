@@ -35,15 +35,6 @@ describe('an opening balance cut into chunks', () => {
     ]);
   });
 
-  it('keeps the open items due after balances that fit one chunk', () => {
-    const chunks = openingChunks('2026-01-01', [balance('0100')], ['a', 'b', 'c'].map(item), 2);
-    expect(shape(chunks)).toEqual([
-      ['balances', 'last', ['items']],
-      ['items', 'more', ['items']],
-      ['items', 'last', []],
-    ]);
-  });
-
   it('owes nothing after one chunk that holds both parts, or after a file of one part', () => {
     expect(shape(openingChunks('2026-01-01', [balance('0100')], [item('a')], 2))).toEqual([
       ['both', 'last', []],

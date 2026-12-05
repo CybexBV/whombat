@@ -3,7 +3,7 @@
  * the machine's line, and the report text — its facts, aligned columns, and no serials or MAC addresses.
  */
 import { describe, expect, it } from 'vitest';
-import { type HardwareDevice, HostHardware, hardwareProblems } from './contract';
+import { type HardwareDevice, hardwareProblems } from './contract';
 import { FAKE_MACHINES, fakeHardware } from './fake';
 import {
   formatLinkSpeed,
@@ -16,12 +16,6 @@ import {
 } from './hardware';
 
 const NOW = Date.parse('2026-10-20T09:22:00Z');
-
-describe('the fixture machines', () => {
-  it('are hardware reports as the contract has them', () => {
-    for (const m of FAKE_MACHINES) expect(() => HostHardware.parse(fakeHardware(m, NOW))).not.toThrow();
-  });
-});
 
 describe('HARDWARE', () => {
   it('puts the Wi-Fi card without a driver first, in HD-11’s words', () => {

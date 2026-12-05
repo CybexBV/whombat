@@ -378,7 +378,9 @@ describe('invoices from before the books start', () => {
       expect(el).not.toBeNull();
       return el as HTMLElement;
     });
-    expect(groupEl.textContent).toContain('5');
+    // Five in all, the two listed and three more.
+    expect(groupEl.textContent).toMatch(/(?<!\d)5(?!\d)/);
+    expect(groupEl.textContent).toMatch(/(?<!\d)3(?!\d)/);
     expect(groupEl.textContent).toContain('2026');
     expect(groupEl.textContent).toContain('Old Cloud B.V.');
     expect(groupEl.textContent).toContain('Legacy Hosting B.V.');
@@ -416,7 +418,7 @@ describe('invoices from before the books start', () => {
     expect(bar.dataset.financeWait).toBe('1');
     const tabs = [...document.querySelectorAll<HTMLElement>('[data-finance-tab="todo"]')];
     expect(tabs.length).toBeGreaterThan(0);
-    for (const tab of tabs) expect(tab.textContent).toContain('1');
+    for (const tab of tabs) expect(tab.textContent).toMatch(/\D1$/);
   });
 
   it('shows Before the books notice and hides booking on a set-aside before-start document', async () => {
@@ -436,12 +438,7 @@ describe('invoices from before the books start', () => {
     });
     renderApp(`/finance/documents/${RECEIPT_ID}`, services);
 
-    const notice = await waitFor(() => {
-      const el = document.querySelector('[data-before-start-notice]') as HTMLElement | null;
-      expect(el).not.toBeNull();
-      return el as HTMLElement;
-    });
-    expect(notice.textContent).toContain('before');
+    await waitFor(() => expect(document.querySelector('[data-before-start-notice]')).not.toBeNull());
     expect(document.querySelector('[data-finance-booking]')).toBeNull();
     // Which business it is in doesn't change while it is set aside: *Reopen* comes first.
     expect(document.querySelector('[data-finance-business]')).toBeNull();

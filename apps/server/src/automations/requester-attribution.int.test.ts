@@ -21,8 +21,10 @@ import { runInDispatchScope } from '../runtime/dispatch-scope';
 import { TEST_BURROW_ID } from '../seed/test-world';
 import { IDS, useAutomationWorld } from '../test/automations';
 import { runAutomationNow } from './commands';
+import { settleUntilQuiet } from './testing/settle';
 
 const w = useAutomationWorld({ env: { WHOMBAT_MODE: 'managed' } });
+settleUntilQuiet(w);
 
 const manual = (_agentId: string) =>
   ({
@@ -62,24 +64,21 @@ beforeEach(async () => {
 });
 
 describe('Run now (REQ-1, SUB-27)', () => {
-  it('the person’s Run now is their own request: the dispatch is for them', async () => {
+  it('the person’s Run now is their own request: the dispatch is for them, whatever sign-in the agent had', async () => {
     const id = await w.publish(manual(IDS.dusty), { by: IDS.mara, name: 'Status requester' });
-    // The publisher's own Run now stays theirs.
-    const mine = await w.ok(IDS.mara, runAutomationNow, { automationId: id, test: false, text: 'mine' });
-    const theirs = await dispatchOfRun(mine.runId);
-    expect(theirs?.onBehalfOfAccountId).toBe(await acct(IDS.mara));
-    await w.fakeAgentReply(theirs?.id ?? '', 'All fine.');
-    await w.settle();
-  });
-
-  it('Run now on the person’s own sign-in is never refused, and is for them (OA-S17)', async () => {
-    await setSource(IDS.dusty, { kind: 'member', accountId: await acct(IDS.mara) });
-    const id = await w.publish(manual(IDS.dusty), { by: IDS.mara, name: 'Status on Mara' });
-    const { runId } = await w.ok(IDS.mara, runAutomationNow, { automationId: id, test: false, text: 'x' });
-    const dispatch = await dispatchOfRun(runId);
-    expect(dispatch?.onBehalfOfAccountId).toBe(await acct(IDS.mara));
-    await w.fakeAgentReply(dispatch?.id ?? '', 'All fine.');
-    await w.settle();
+    // An agent left with an old organization or member credential source by an earlier release never refuses it.
+    for (const source of [
+      { kind: 'requester', fallback: null },
+      { kind: 'member', accountId: await acct(IDS.mara) },
+      { kind: 'org', credentialId: 'orgc_team0001' },
+    ]) {
+      await setSource(IDS.dusty, source);
+      const { runId } = await w.ok(IDS.mara, runAutomationNow, { automationId: id, test: false, text: 'x' });
+      const dispatch = await dispatchOfRun(runId);
+      expect(dispatch?.onBehalfOfAccountId, source.kind).toBe(await acct(IDS.mara));
+      await w.fakeAgentReply(dispatch?.id ?? '', 'All fine.');
+      await w.settle();
+    }
   });
 });
 

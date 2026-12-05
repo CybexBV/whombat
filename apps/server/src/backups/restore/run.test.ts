@@ -57,7 +57,7 @@ describe('a restore run', () => {
     expect(r.followUps.automationsOff).toBe(0);
   });
 
-  it('counts only what a category counts, and a difference once', () => {
+  it('counts only what a category counts, a difference once, and the servers of a hub rather than the hub', () => {
     const r = run();
     r.count('automations', { type: 'automation' }, 'added');
     r.count('automations', { type: 'destination' }, 'added');
@@ -65,10 +65,6 @@ describe('a restore run', () => {
     r.count('settings', { type: 'account_profile' }, 'detail');
     expect(r.tally('automations')).toMatchObject({ added: 1 });
     expect(r.tally('settings')).toMatchObject({ kept: 1, different: 1, added: 0 });
-  });
-
-  it('counts the servers of a hub, not the hub', () => {
-    const r = run();
     r.count('servers', { type: 'servers_hub', servers: [{}, {}, {}] }, 'added');
     r.count('servers', { type: 'server_ask' }, 'added');
     expect(r.tally('servers')).toMatchObject({ added: 3 });

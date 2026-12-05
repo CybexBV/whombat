@@ -3,7 +3,6 @@
  * answers: Plex's viewers, SABnzbd's queue, Seerr's new requests, what Sonarr and Radarr download.
  */
 import { describe, expect, it } from 'vitest';
-import { kindOf } from '../index';
 import { arrActivity, parseQueue as parseArrQueue } from './arr';
 import { parseSessions, plexActivity } from './plex';
 import { parseQueue as parseSabQueue, sabActivity } from './sabnzbd';
@@ -96,16 +95,5 @@ describe('Sonarr and Radarr', () => {
     expect(arrActivity(waiting)).toEqual({ active: false, value: '2 in the queue' });
     expect(arrActivity({ items: [], total: 0 })).toEqual({ active: false, value: 'Nothing downloading' });
     expect(arrActivity(null)).toBeUndefined();
-  });
-});
-
-describe('Settings’ line for each kind', () => {
-  it('names what each kind shows', () => {
-    expect(kindOf('plex')?.activityLine).toBe('Who’s watching');
-    expect(kindOf('sabnzbd')?.activityLine).toBe('The queue and time left');
-    expect(kindOf('overseerr')?.activityLine).toBe('New requests');
-    expect(kindOf('sonarr')?.activityLine).toBe('What’s downloading');
-    expect(kindOf('radarr')?.activityLine).toBe('What’s downloading');
-    expect(kindOf('nzbhydra')?.activityLine).toBeUndefined();
   });
 });

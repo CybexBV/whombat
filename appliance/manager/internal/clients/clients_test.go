@@ -372,12 +372,9 @@ func TestInstallUpdateRollbackRemove(t *testing.T) {
 	downloads := w.src.downloads()
 	w.publish(nil, "claude/2.1.291")
 	must(t, w.m.Check(ctx, true))
-	c = w.wait(release.ClientProviderClaude, local.LocalClientStateInstalled)
-	for i := 0; i < 200 && c.Installed.Version != "2.1.290"; i++ {
-		time.Sleep(5 * time.Millisecond)
-		c = w.wait(release.ClientProviderClaude, local.LocalClientStateInstalled)
-	}
-	if c.Installed.Version != "2.1.290" || w.src.downloads() != downloads {
+	w.waitVersion(release.ClientProviderClaude, "2.1.290")
+	c = w.client(release.ClientProviderClaude)
+	if w.src.downloads() != downloads {
 		t.Fatalf("rollback: %+v, downloads %d → %d", c.Installed, downloads, w.src.downloads())
 	}
 	if l, _ := os.Readlink(w.root("claude", "current")); l != "2.1.290" {

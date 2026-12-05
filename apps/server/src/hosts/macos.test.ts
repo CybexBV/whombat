@@ -1,7 +1,7 @@
 /**
  * Macs as servers without Postgres (docs/decisions/macos-servers.md): the hub's Mac shapes mapped to the contract, a
  * screen step's body, role and words, the assistant's tools' arguments and the picture they attach, the Darwin facts
- * Sign in once reads, and the desk's and care plan's words for a Mac.
+ * Sign in once reads.
  */
 import {
   HostFleet,
@@ -12,7 +12,6 @@ import {
 } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { ConnectionArgumentError } from '../connections/request';
-import { serverLine } from '../desk/options';
 import { imageOf, withImage } from '../mcp/image';
 import { installFailureText, macMajor, parseMacFacts, systemLine } from './install-words';
 import { osFamily, serverPlatform, toHostFleet, toHostScreenResult, toHostServerDetail } from './map';
@@ -555,13 +554,5 @@ describe('Sign in once on a Mac', () => {
     );
     expect(words).toContain('12.7.6');
     expect(words).toContain('macOS 13');
-  });
-});
-
-describe('a Mac elsewhere', () => {
-  it('reads as a Mac on the desk', () => {
-    expect(
-      serverLine({ platform: 'macos', os: 'macOS 27.2.1', cpu: { model: 'M2', cores: 24, threads: 24 } }),
-    ).toBe('Mac · 24 cores');
   });
 });

@@ -258,12 +258,6 @@ func TestRuntimeRestartGetsFactsAgain(t *testing.T) {
 	w := h.w
 	detail := func() string { return fmt.Sprintf("%+v %+v", w.Runtime.Facts(), w.Runtime.ClaimWindow()) }
 	h.eventually("initial facts", factsCurrent(w, testworld.Factory), detail)
-	raw, _ := w.Repo.Assign("dev-1", testworld.RuntimeGood, 1, 24*time.Hour)
-	h.fc.SetAssignment(raw)
-	h.waitFor("rt-2 healthy", func(st *update.State) bool {
-		return st.Phase == update.Healthy && st.Current.ReleaseID == testworld.RuntimeGood
-	})
-	h.eventually("facts after the update", factsCurrent(w, testworld.RuntimeGood), detail)
 
 	// The runtime process dies (in-memory state gone) and stays away for a probe (every second), then comes back.
 	w.Runtime.Crash()
@@ -274,14 +268,14 @@ func TestRuntimeRestartGetsFactsAgain(t *testing.T) {
 	if err := w.Runtime.Start(w.P.AdminSock); err != nil {
 		t.Fatal(err)
 	}
-	h.eventually("facts after the runtime restart", factsCurrent(w, testworld.RuntimeGood), detail)
+	h.eventually("facts after the runtime restart", factsCurrent(w, testworld.Factory), detail)
 
 	// Unhealthy -> healthy (the process answers but reports down) also re-sends.
 	w.Runtime.SetDown(true)
 	time.Sleep(3 * time.Second)
 	w.Runtime.ForgetFacts()
 	w.Runtime.SetDown(false)
-	h.eventually("facts after the runtime recovered", factsCurrent(w, testworld.RuntimeGood), detail)
+	h.eventually("facts after the runtime recovered", factsCurrent(w, testworld.Factory), detail)
 }
 
 // TestFactsResentPeriodically (MG-27): a runtime restart between two probes is caught by the periodic re-send.

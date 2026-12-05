@@ -93,14 +93,6 @@ describe('the lead thread’s children', () => {
         .sort(),
     ).toEqual(['loose', 'named']);
   });
-
-  it('end as T3 Code says their status', () => {
-    expect(childState('completed')).toBe('done');
-    expect(childState('failed')).toBe('failed');
-    expect(childState('cancelled')).toBe('stopped');
-    for (const status of ['running', 'queued', 'preparing', 'waiting', 'idle'])
-      expect(childState(status)).toBe('working');
-  });
 });
 
 describe('placing a reviewer', () => {

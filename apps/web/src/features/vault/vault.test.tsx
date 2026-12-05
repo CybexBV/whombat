@@ -13,7 +13,6 @@ import { createWebFixtureFetch } from '../../app/fixtureFetch';
 import { pinMockDate } from '../../test/clock';
 import { recordingWorld } from '../../test/recordingWorld';
 import { mockedServices, renderApp } from '../../test/renderApp';
-import { vaultEntryLine, vaultWords } from './copy';
 import { addressUrl, createBody, emptyForm, formFor, formProblems, guessTemplate, parsePorts } from './model';
 
 pinMockDate();
@@ -39,15 +38,21 @@ function world() {
 
 async function openVault(url = `/vault`) {
   const w = world();
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   const app = renderApp(url, mockedServices(w.fetch));
   await screen.findByRole('list', { name: 'YOUR ENTRIES' });
   return { ...w, user, app };
 }
 
 describe('The Vault', () => {
-  it('says what Neo can use, each entry’s check and last use, and only a failing one loud', async () => {
-    const { user } = await openVault();
+  it('is a page of its own that the old Settings tab opens, saying what Neo can use and only a failing entry loud', async () => {
+    const { app } = await openVault(`/settings?tab=vault&entry=vlt_grafana`);
+    await waitFor(() => expect(app.location()).toBe(`/vault?entry=vlt_grafana`));
+    expect(screen.getByRole('heading', { level: 1, name: 'Vault' })).toBeTruthy();
+    const row = screen.getByRole('link', { name: 'Vault' });
+    expect(row.getAttribute('href')).toBe('/vault');
+    expect(row.getAttribute('aria-current')).toBe('page');
+    expect(screen.queryByRole('tab', { name: 'Vault' })).toBeNull();
     expect(screen.getByText(/^Sign-ins and secrets Neo can use/)).toBeTruthy();
     expect(screen.getByText('Sign-in reached · Last used 09:12')).toBeTruthy();
     expect(screen.getByText('Secret · Neo is off')).toBeTruthy();
@@ -58,27 +63,13 @@ describe('The Vault', () => {
     expect(screen.queryByText(/MCP server|API token|Basic auth/)).toBeNull();
     // What it is and where it points, once it is open.
     const grafana = screen.getByText('Grafana').closest('li') as HTMLElement;
-    await user.click(within(grafana).getByRole('button', { expanded: false }));
     expect(await within(grafana).findByText('grafana.example.com')).toBeTruthy();
     expect(within(grafana).getByText(/^Sign-in key/)).toBeTruthy();
-  });
-
-  it('leaves the home network ranges to What Neo may do, with one line there', async () => {
-    await openVault();
+    // The home network ranges are left to What Neo may do, with one line here.
     expect(screen.queryByRole('heading', { name: 'HOME NETWORK' })).toBeNull();
-    expect(screen.queryByLabelText('Network')).toBeNull();
-    const link = screen.getByRole('link', { name: 'See home network ranges' });
-    expect(link.getAttribute('href')).toBe('/settings?tab=may#local-network');
-  });
-
-  it('is a page of its own in the sidebar, and the old Settings tab’s address opens it (AP-671)', async () => {
-    const { app } = await openVault(`/settings?tab=vault&entry=vlt_grafana`);
-    await waitFor(() => expect(app.location()).toBe(`/vault?entry=vlt_grafana`));
-    expect(screen.getByRole('heading', { level: 1, name: 'Vault' })).toBeTruthy();
-    const row = screen.getByRole('link', { name: 'Vault' });
-    expect(row.getAttribute('href')).toBe('/vault');
-    expect(row.getAttribute('aria-current')).toBe('page');
-    expect(screen.queryByRole('tab', { name: 'Vault' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'See home network ranges' }).getAttribute('href')).toBe(
+      '/settings?tab=may#local-network',
+    );
   });
 
   it('opens an entry from the URL and changes its tools', async () => {
@@ -219,7 +210,10 @@ describe('The Vault', () => {
   it('removes an entry from its Danger fold, after asking', async () => {
     const { user, calls } = await openVault(`/vault?entry=vlt_grafana`);
     const card = (await screen.findByText('Grafana')).closest('li') as HTMLElement;
-    await user.click(await within(card).findByRole('button', { name: 'Danger' }));
+    await within(card).findByRole('radiogroup', { name: 'Neo can use this' });
+    // Closed until Danger is opened.
+    expect(within(card).queryByRole('button', { name: 'Remove from Vault' })).toBeNull();
+    await user.click(within(card).getByRole('button', { name: 'Danger' }));
     await user.click(await within(card).findByRole('button', { name: 'Remove from Vault' }));
     expect(within(card).getByText(/^Remove “Grafana”\? Neo can’t use it any more/)).toBeTruthy();
     await user.click(within(card).getByRole('button', { name: 'Remove from Vault' }));
@@ -234,18 +228,9 @@ describe('The Vault', () => {
     await waitFor(() => expect(screen.queryByText('grafana.example.com')).toBeNull());
   });
 
-  it('keeps Remove from Vault closed under Danger', async () => {
-    const { user } = await openVault(`/vault?entry=vlt_grafana`);
-    const card = within((await screen.findByText('Grafana')).closest('li') as HTMLElement);
-    await card.findByRole('radiogroup', { name: 'Neo can use this' });
-    expect(card.queryByRole('button', { name: 'Remove from Vault' })).toBeNull();
-    await user.click(card.getByRole('button', { name: 'Danger' }));
-    expect(card.getByRole('button', { name: 'Remove from Vault' })).toBeTruthy();
-  });
-
   it('adds a home network under the local network switch while it is off, refusing what can’t be listed first', async () => {
     const w = world();
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderApp('/settings?tab=may', mockedServices(w.fetch));
     const calls = w.calls;
     const lan = await screen.findByRole('switch', { name: 'Neo may reach your local network' });
@@ -282,6 +267,7 @@ describe('The Vault', () => {
     const card = (await screen.findByText('Weather API key')).closest('li') as HTMLElement;
     expect(await within(card).findByText('Nothing uses this any more. You can remove it.')).toBeTruthy();
     expect(within(card).queryByText(/PACKS/)).toBeNull();
+    expect(within(card).queryByRole('radiogroup', { name: 'Neo can use this' })).toBeNull();
     expect(within(card).queryByText('AGENTS WITH A KEY')).toBeNull();
     expect(within(card).queryByText('CONNECTION')).toBeNull();
     expect(within(card).queryByRole('button', { name: /^Replace/ })).toBeNull();
@@ -393,22 +379,6 @@ describe('Vault form model', () => {
   });
 });
 
-describe('the Vault’s words (less-is-more.md AP-1800)', () => {
-  it('names the agent, and says whether it can use an entry (AP-4941)', () => {
-    const entry = {
-      kind: 'http',
-      auth: { type: 'bearer' },
-      url: 'https://grafana.example.com',
-      agentOn: true,
-    } as unknown as Parameters<typeof vaultEntryLine>[0];
-    expect(vaultEntryLine(entry, vaultWords('Neo'))).toBe('Sign-in key');
-    expect(vaultEntryLine({ ...entry, agentOn: false }, vaultWords('Neo'))).toBe('Sign-in key · off for Neo');
-    const neo = vaultWords('Neo');
-    expect(neo.intro).toMatch(/^What Neo can sign in to when it works for you\./);
-    expect(neo.removeConfirm('Plex')).toContain('Neo can’t use it any more');
-  });
-});
-
 /** The fixture world: the agent, Neo, holds a key to each of Mara's entries (AP-4006). */
 function assistantWorld() {
   return recordingWorld({});
@@ -416,7 +386,7 @@ function assistantWorld() {
 
 async function openAssistantEntry(entryId: string, name: string) {
   const w = assistantWorld();
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   const app = renderApp(`/vault?entry=${entryId}`, mockedServices(w.fetch, {}));
   const card = (await screen.findByText(name)).closest('li') as HTMLElement;
   const entry = within(card);
@@ -425,22 +395,15 @@ async function openAssistantEntry(entryId: string, name: string) {
 }
 
 describe('a Vault entry’s one row for the agent (VS-03; AP-4000…AP-4004, AP-4940)', () => {
-  it('is on or off for the agent: no picker, no give, no take back', async () => {
-    const { entry, access } = await openAssistantEntry('vlt_grafana', 'Grafana');
-    expect((access.getByLabelText('On') as HTMLInputElement).checked).toBe(true);
-    expect(access.queryByLabelText('Ask me first')).toBeNull();
-    expect(entry.getByText('Neo uses it when it works for you, never for anyone else.')).toBeTruthy();
-    expect(entry.queryByText('AGENTS WITH A KEY')).toBeNull();
-    expect(entry.queryByLabelText('Give a key to…')).toBeNull();
-    expect(entry.queryByRole('button', { name: /Give/ })).toBeNull();
-    expect(entry.queryByRole('button', { name: /Take back/ })).toBeNull();
-    expect(entry.queryByRole('group', { name: 'Neo’s key' })).toBeNull();
-    expect(screen.getByText('Sign-in key')).toBeTruthy();
-  });
-
   it('switches Off and On with takeKey and giveKey, on All servers (CT-1240, AP-5240)', async () => {
     const { user, calls, entry, access } = await openAssistantEntry('vlt_grafana', 'Grafana');
     const KEY = `/burrows/${B}/vault/vlt_grafana/key`;
+    // One row: on or off for the agent, no picker, no give, no take back.
+    expect((access.getByLabelText('On') as HTMLInputElement).checked).toBe(true);
+    expect(access.queryByLabelText('Ask me first')).toBeNull();
+    expect(entry.getByText(/never for anyone else/)).toBeTruthy();
+    expect(entry.queryByLabelText('Give a key to…')).toBeNull();
+    expect(entry.queryByRole('button', { name: /Give|Take back/ })).toBeNull();
     await user.click(access.getByLabelText('Off'));
     await waitFor(() => expect(calls).toContainEqual({ method: 'DELETE', path: KEY, body: undefined }));
     expect(await entry.findByText('Neo can’t use it.')).toBeTruthy();
@@ -448,14 +411,7 @@ describe('a Vault entry’s one row for the agent (VS-03; AP-4000…AP-4004, AP-
     expect(await screen.findByText('Sign-in key · off for Neo')).toBeTruthy();
     await user.click(access.getByLabelText('On'));
     await waitFor(() => expect(calls.at(-1)).toEqual({ method: 'PUT', path: KEY, body: { servers: null } }));
-    expect(await entry.findByText('Neo uses it when it works for you, never for anyone else.')).toBeTruthy();
-  });
-
-  it('has no row for an old `secret` entry', async () => {
-    renderApp('/vault?entry=vlt_weather', mockedServices(assistantWorld().fetch, {}));
-    const card = (await screen.findByText('Weather API key')).closest('li') as HTMLElement;
-    expect(await within(card).findByText('Nothing uses this any more. You can remove it.')).toBeTruthy();
-    expect(within(card).queryByRole('radiogroup', { name: 'Neo can use this' })).toBeNull();
+    expect(await entry.findByText(/never for anyone else/)).toBeTruthy();
   });
 
   it('names an API’s variable under Advanced while it is on, and warns after Off that it was in its commands', async () => {

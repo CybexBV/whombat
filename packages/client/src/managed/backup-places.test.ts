@@ -18,7 +18,7 @@ import {
   placeWhere,
   waitForPlaceLocation,
 } from './backup-places';
-import { backupPlacesFixture, createFakeBackupPlaces } from './backup-places-fake';
+import { backupPlacesFixture } from './backup-places-fake';
 
 const NOW = Date.parse('2026-11-03T12:00:00Z');
 const DAY = 86_400_000;
@@ -101,10 +101,6 @@ describe('backupPlaceRows', () => {
       places: [place({ state: 'unsupported', reason: BACKUP_PLACE_TEXT.reasons.noDocker })],
     });
     expect(row).toMatchObject({ action: null, line: BACKUP_PLACE_TEXT.reasons.noDocker });
-  });
-
-  it('is empty without an answer', () => {
-    expect(backupPlaceRows(null)).toEqual([]);
   });
 });
 
@@ -278,54 +274,5 @@ describe('words', () => {
     expect(placeAgo(new Date(NOW - DAY * 1.6).toISOString(), NOW)).toBe('2 days ago');
     expect(placeAgo(new Date(NOW - 3 * 3_600_000).toISOString(), NOW)).toBe('3 hours ago');
     expect(placeAgo(new Date(NOW - 30_000).toISOString(), NOW)).toBe('just now');
-  });
-});
-
-describe('the fake', () => {
-  it('moves only with the person’s word, then keeps the backups at the new place', async () => {
-    const fake = createFakeBackupPlaces({ now: () => NOW });
-    const refused = await fake.call('backup.usePlace', { placeId: 'server:the-falcon' });
-    expect(refused?.status).toBe(409);
-    const done = await fake.call('backup.usePlace', { placeId: 'server:the-falcon', move: true });
-    expect(done?.body).toMatchObject({ destination: 'the-falcon', firstBackup: true });
-    expect(fake.snapshot().currentPlaceId).toBe('server:the-falcon');
-    expect(fake.call('connections.list', {})).toBeNull();
-  });
-
-  it('keeps backups where the person chose, and moves them there on the place in use', async () => {
-    const fake = createFakeBackupPlaces({ now: () => NOW });
-    const set = await fake.call('backup.usePlace', {
-      placeId: 'connection:con_diskstation',
-      move: true,
-      location: 'Backups',
-    });
-    expect(set?.body).toMatchObject({ locationName: 'the shared folder Backups' });
-    expect(fake.snapshot().places.find((p) => p.id === 'connection:con_diskstation')?.location).toBe(
-      'Backups',
-    );
-    const back = await fake.call('backup.usePlace', { placeId: 'server:blackbox', move: true });
-    expect(back?.status).toBe(200);
-    const moved = await fake.call('backup.usePlace', { placeId: 'server:blackbox', location: 'appdata' });
-    expect(moved?.body).toMatchObject({ locationName: 'the share appdata', firstBackup: false });
-    expect((await fake.call('backup.usePlace', { placeId: 'server:blackbox', location: 'x' }))?.status).toBe(
-      400,
-    );
-    // A NAS starts afresh there, so only with the person's word.
-    const nas = await fake.call('backup.usePlace', { placeId: 'connection:con_diskstation', move: true });
-    expect(nas?.status).toBe(200);
-    const fresh = await fake.call('backup.usePlace', {
-      placeId: 'connection:con_diskstation',
-      location: 'Backups',
-    });
-    expect(fresh?.body).toMatchObject({ error: { details: { code: 'move_needed', from: 'whombat' } } });
-  });
-
-  it('checks a place set up by hand only after handing out its app', async () => {
-    const fake = createFakeBackupPlaces({ now: () => NOW });
-    const id = 'found:192.168.1.60';
-    expect((await fake.call('backup.placeCheck', { placeId: id, move: true }))?.status).toBe(409);
-    const sheet = await fake.call('backup.placeByHand', { placeId: id });
-    expect((sheet?.body as { compose: string } | undefined)?.compose).toContain('--append-only');
-    expect((await fake.call('backup.placeCheck', { placeId: id, move: true }))?.status).toBe(200);
   });
 });

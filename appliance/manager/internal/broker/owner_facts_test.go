@@ -82,7 +82,7 @@ func TestPausedChannelFactsAndStatus(t *testing.T) {
 	if _, err := local.ParseUpdateStatusResponse(b); err != nil {
 		t.Fatalf("paused status violates contract: %v %s", err, b)
 	}
-	if st.Paused == nil || !*st.Paused || st.Explanation == nil || *st.Explanation != "Updates are paused for now." {
+	if st.Paused == nil || !*st.Paused || st.Explanation == nil || !strings.Contains(*st.Explanation, "paused") {
 		t.Fatalf("paused status: %+v", st)
 	}
 	if err := w.Engine.SetChannelPaused(false); err != nil {

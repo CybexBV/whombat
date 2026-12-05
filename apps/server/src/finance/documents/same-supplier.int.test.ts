@@ -6,9 +6,9 @@
  * already, answered before, filled in by the assistant or naming another business stay as they are; one placed since
  * the offer is left alone and one arrived since waits for its own yes; a yes to an invoice whose answer or supplier
  * changed since is refused; past the bound the answer says how many are left; an older app and a sale hear of none. A
- * yes after the answer was taken back (not an invoice, set aside, a copy, private instead, another's choice, read as a
- * sale) is refused too. Needs Postgres: what waits is dossiers and questions read together under the write lock, and
- * each answer goes through the commit pipeline.
+ * yes after the answer was taken back (set aside, a copy, another's choice, read as a sale) is refused too. Needs
+ * Postgres: what waits is dossiers and questions read together under the write lock, and each answer goes through the
+ * commit pipeline.
  */
 import {
   type FinanceRouting,
@@ -25,7 +25,7 @@ import { financeCounterparties, financeDossiers, financeQuestions } from '../../
 import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
 import { financeVatKit } from '../../test/finance-vat';
 import { useTestServer } from '../../test/harness';
-import { financeRouteDossierOffering, financeSameSupplier, sameSupplierOffer } from './same-supplier';
+import { financeSameSupplier, sameSupplierOffer } from './same-supplier';
 
 const t = useTestServer({ seed: true });
 const kit = financeVatKit(t);
@@ -398,29 +398,6 @@ describe('the same answer for a supplier’s other invoices', () => {
     expect((await dossier(otherWaiting)).adminId).toBeNull();
   });
 
-  it('makes the offer in the answer’s own command, from the row it saved', async () => {
-    const supplier = await party('Voorbeeld Bouw B.V.');
-    const first = await seed(supplier);
-    const waiting = await seed(supplier);
-    const answered = await t.commit(IDS.mara, financeRouteDossierOffering, {
-      dossierId: first,
-      expectedVersion: (await dossier(first)).version,
-      administrationId: holding,
-    });
-    expect(answered).toMatchObject({
-      status: 'ok',
-      result: {
-        dossier: { id: first, administrationId: holding },
-        sameSupplier: { counterpartyId: supplier.id, dossierIds: [waiting], waiting: 1 },
-      },
-    });
-    // Once the answer no longer holds on it, there is nothing to offer.
-    await db().update(financeDossiers).set({ setAsideAt: new Date() }).where(eq(financeDossiers.id, first));
-    expect(
-      await sameSupplierOffer(db(), TEST_BURROW_ID, first, { to: 'business', administrationId: holding }),
-    ).toBeNull();
-  });
-
   describe('refuses a yes once the answer no longer holds on the answered invoice', () => {
     const refused = { extra: { details: { code: 'not_ready', reason: 'same_supplier_changed' } } };
     const act = async (dossierId: string, body: object) =>
@@ -431,10 +408,9 @@ describe('the same answer for a supplier’s other invoices', () => {
     const setRow = (id: string, values: Partial<typeof financeDossiers.$inferInsert>) =>
       db().update(financeDossiers).set(values).where(eq(financeDossiers.id, id));
     const ways: [string, (first: string, other: string) => Promise<unknown>][] = [
-      ['marked not an invoice', (first) => act(first, { action: 'not_invoice' })],
+      // Not an invoice and private instead also put it aside: one case covers them.
       ['set aside', (first) => setRow(first, { setAsideAt: new Date() })],
       ['made a copy of another', (first, other) => act(first, { action: 'duplicate', of: other })],
-      ['called private instead', (first) => act(first, { action: 'private' })],
       [
         'placed by someone else’s choice',
         (first) =>

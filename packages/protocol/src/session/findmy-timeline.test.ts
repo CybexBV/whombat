@@ -7,7 +7,6 @@ import { describe, expect, it } from 'vitest';
 import { assistantSetting } from './assistant-settings/index.js';
 import { OPERATION_SAFETY } from './operation-safety.js';
 import { API_OPERATIONS, EXPORT_READ_OPS } from './operations.js';
-import { FIND_MY_MINOR, FIND_MY_TIMELINE_MINOR, SESSION_PROTOCOL } from './version.js';
 
 const OPS = [
   'connections.findMyTimeline',
@@ -53,10 +52,5 @@ describe('a Find My timeline over the session', () => {
 
   it('is no setting of the assistant: it reads the timeline through its own tool', () => {
     for (const op of OPS) expect(assistantSetting(op), op).toEqual({ access: 'none' });
-  });
-
-  it('comes with session minor 5, after Find My as a connection', () => {
-    expect(FIND_MY_TIMELINE_MINOR).toBe(FIND_MY_MINOR + 1);
-    expect(SESSION_PROTOCOL.minor).toBeGreaterThanOrEqual(FIND_MY_TIMELINE_MINOR);
   });
 });

@@ -5,6 +5,7 @@ import {
   type ConnectDraft,
   cardOAuthStartBody,
   codeShown,
+  connectBase,
   connectReturnTo,
   connectsHere,
   createBody,
@@ -85,7 +86,7 @@ describe('the connect form’s draft (CS-50, PC-04)', () => {
     expect(ownsAuth(entry('homeassistant'), entry('homeassistant').signIn[0] as never)).toBe(false);
   });
 
-  it('sends sign in once’s login with the level, and a token with its secret and which one', () => {
+  it('sends sign in once’s login with the level, a token with its secret and which one, and no level for automations', () => {
     const proxmox = entry('proxmox');
     const [once, token] = signInChoices(proxmox);
     if (!once || !token) throw new Error('proxmox sign-ins');
@@ -111,14 +112,12 @@ describe('the connect form’s draft (CS-50, PC-04)', () => {
     );
     expect(tokenBody).toMatchObject({ signIn: 'token', method: 0, secret: 'abc', label: 'Lab' });
     expect(tokenBody).not.toHaveProperty('login');
-  });
-
-  it('sends no level for a connection only automations use', () => {
+    // No level for a connection only automations use.
     const tracker = entry('tracker');
-    const [token] = signInChoices(tracker);
-    if (!token) throw new Error('tracker sign-in');
+    const [trackerToken] = signInChoices(tracker);
+    if (!trackerToken) throw new Error('tracker sign-in');
     expect(
-      createBody(tracker, token, visibleFields(tracker, token), draft({ secret: 's' })),
+      createBody(tracker, trackerToken, visibleFields(tracker, trackerToken), draft({ secret: 's' })),
     ).not.toHaveProperty('access');
   });
 
@@ -263,5 +262,17 @@ describe('the connect form’s draft (CS-50, PC-04)', () => {
       access: 'read',
       returnTo: thread,
     });
+  });
+
+  it('never asks for or sends a field the check fills, such as Nextcloud’s user ID', () => {
+    const nextcloud = entry('nextcloud');
+    expect(nextcloud.fields.filter((f) => f.fromCheck !== undefined).map((f) => f.id)).toContain('userId');
+    for (const choice of signInChoices(nextcloud)) {
+      const shown = visibleFields(nextcloud, choice);
+      expect(shown.map((f) => f.id)).not.toContain('userId');
+      expect(
+        connectBase(nextcloud, shown, draft({ fields: { url: 'https://cloud.lan', userId: 'x' } })).fields,
+      ).toEqual({ url: 'https://cloud.lan' });
+    }
   });
 });

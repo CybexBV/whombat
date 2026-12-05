@@ -48,7 +48,7 @@ describe('an op’s input over the session', () => {
     expect(refused).toEqual([]);
   });
 
-  it('draws the Find My map in either theme', () => {
+  it('reads a query’s yes or no as the box gets it from the app, and from the words of an address', () => {
     const ep = api.hosts.findMyMap;
     for (const dark of ['true', 'false'] as const) {
       const query = ep.query.parse({ w: 384, h: 256, dark });
@@ -56,16 +56,9 @@ describe('an op’s input over the session', () => {
       const box = apiOperationInput(ep).parse(wire);
       expect(box.query).toMatchObject({ w: 384, h: 256, dark: dark === 'true' });
     }
-  });
-
-  it('lists the archived task chats', () => {
-    const ep = api.chats.list;
-    const query = ep.query.parse({ archived: 'true' });
-    const wire = JSON.parse(JSON.stringify({ params: { burrow: 'home' }, query }));
-    expect(apiOperationInput(ep).parse(wire).query).toMatchObject({ archived: true });
-  });
-
-  it('still reads the words of an address', () => {
+    const archived = api.chats.list.query.parse({ archived: 'true' });
+    const wire = JSON.parse(JSON.stringify({ params: { burrow: 'home' }, query: archived }));
+    expect(apiOperationInput(api.chats.list).parse(wire).query).toMatchObject({ archived: true });
     expect(api.hosts.findMyMap.query.parse({ w: '384', h: '256', dark: '1' })).toMatchObject({ dark: true });
     expect(api.chats.list.query.parse({ archived: '0' })).toMatchObject({ archived: false });
     expect(api.chats.list.query.safeParse({ archived: 'yes' }).success).toBe(false);

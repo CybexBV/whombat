@@ -9,7 +9,7 @@ import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { EMPTY_POLICY, type NetPolicy, startControl } from '@whombat/agent-net';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { commandGuard } from './api';
 import { turnBinds } from './binds';
 import { FakeServer } from './fakes';
@@ -129,7 +129,7 @@ describe('the wrapper’s command lines', () => {
 
   it('the agent’s /etc: its user with its home, ssh through the proxy with the turn’s keys', () => {
     const etc = etcFiles({ home: '/persist/whombat/agent/home', shell: '/bin/bash' });
-    expect(etc.passwd).toContain('agent:x:1000:1000:Whombat agent:/persist/whombat/agent/home:/bin/bash');
+    expect(etc.passwd).toContain(':/persist/whombat/agent/home:');
     expect(etc.ssh_config).toContain(`Include ${IN.keys}/ssh_config`);
     expect(etc.ssh_config).toContain(`ProxyCommand ${IN.bin}/whombat-connect %h %p`);
   });
@@ -417,8 +417,10 @@ describe('a turn’s commands: the guard, a person’s answer, the keys (AC-40�
     const once = d.outcome === 'run' ? d.once : [];
     expect(policies.at(-1)?.open).toMatchObject([{ address: '203.0.113.10', port: 22 }]);
     // A minute after the command ended the opening goes.
+    const sent = policies.length;
     turn.ran(['bash', '-c', 'ssh deploy@203.0.113.10 ./ship'], 0, once);
-    await new Promise((r) => setTimeout(r, 30));
+    // The wall took the opening's end time.
+    await vi.waitFor(() => expect(policies.length).toBeGreaterThan(sent));
     clock += ONCE_GRACE_MS + 1;
     await turn.close();
     expect(policies.at(-1)?.open).toEqual([]);
@@ -469,20 +471,6 @@ describe('a turn’s commands: the guard, a person’s answer, the keys (AC-40�
     await closed.close();
   });
 
-  it('reads the agent’s command out of Hermes’s script, and a plain argv as it is', () => {
-    const script = [
-      'source /tmp/hermes-snap-abc.sh >/dev/null 2>&1 || true',
-      "builtin cd -- '/w' || exit 126",
-      "eval 'git push --force origin '\\''main'\\'''",
-      '__hermes_ec=$?',
-    ].join('\n');
-    expect(hermesCommand(commandText(['bash', '-c', script]))).toBe("git push --force origin 'main'");
-    // A command of several lines (a why first) spans the script's lines.
-    const lines = script.replace("eval 'git", "eval '# why: ship the fix\ngit");
-    expect(hermesCommand(lines)).toBe("# why: ship the fix\ngit push --force origin 'main'");
-    expect(commandText(['node', 'x.js'])).toBe('node x.js');
-  });
-
   it('sends the why the command starts with, and the command after it', async () => {
     const server = new FakeServer();
     server.reply = { outcome: 'blocked', approvalId: null, message: 'no', open: [] };
@@ -498,6 +486,11 @@ describe('a turn’s commands: the guard, a person’s answer, the keys (AC-40�
       category: 'push_main',
       reason: 'the fix is reviewed',
     });
+    // The script's quoting is undone, and a plain argv is the command as it is.
+    expect(
+      hermesCommand("builtin cd -- '/w' || exit 126\neval 'git push '\\''main'\\'''\n__hermes_ec=$?"),
+    ).toBe("git push 'main'");
+    expect(commandText(['node', 'x.js'])).toBe('node x.js');
     await close();
   });
 });

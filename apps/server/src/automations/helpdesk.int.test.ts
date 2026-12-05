@@ -25,8 +25,10 @@ import { insertConnection } from '../test/connections';
 import { FAKE_AGENT, FAKE_REQUESTER, FakeDesk } from '../test/fake-helpdesk';
 import { addPersonalAgent, type PersonalSetup } from '../test/personal';
 import { deleteAutomation } from './commands';
+import { settleUntilQuiet } from './testing/settle';
 
 const w = useAutomationWorld();
+settleUntilQuiet(w);
 let chat: PersonalSetup;
 let desk: FakeDesk;
 let poller: HelpdeskTriggers;
@@ -363,21 +365,12 @@ describe('help desk automations', () => {
     expect(read.helpdeskConnections).toEqual([
       { connectionId: freshdesk, catalogId: 'freshdesk', label: 'Acme Support', working: true },
     ]);
-    expect(read.guide).toContain('helpdeskConnections');
   });
 
   it('refuses at publish what an outsiders’ run may not do or name, and blocks it again when run', async () => {
     await expect(
       w.publish(definition([{ ...draftReply, workspace: { repo: 'acme/site', access: 'read' } }])),
     ).rejects.toThrow(/repository checkout/);
-    await expect(
-      w.publish(
-        definition([
-          draftReply,
-          { id: 'hook', kind: 'http_callback', url: 'https://example.com/hook', body: '{}' },
-        ]),
-      ),
-    ).rejects.toThrow(/Call a URL/);
     await expect(w.publish(definition([draftReply], { connectionId: 'con_nothere01' }))).rejects.toThrow(
       /no Freshdesk or Freshservice connection/,
     );

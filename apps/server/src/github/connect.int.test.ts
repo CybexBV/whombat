@@ -70,13 +70,8 @@ describe('who may', () => {
     // She may connect another burrow of hers with the same sign-in.
     const second = await createBurrow(IDS.mara, 'Moss Two');
     expect((await call('POST', url(api.github.connect, second), mara)).status).toBe(200);
-  });
-});
-
-describe('status', () => {
-  it('the seeded burrow is on the fake; the person with a GitHub sign-in may connect', async () => {
-    const owner = await call('GET', url(api.github.status, 'burrow-hq'), mara);
-    expect(owner.body).toMatchObject({
+    // The seeded burrow is on the fake, connected.
+    expect((await call('GET', url(api.github.status, 'burrow-hq'), mara)).body).toMatchObject({
       mode: 'fake',
       connected: true,
       error: null,

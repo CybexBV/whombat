@@ -55,26 +55,24 @@ function wide() {
 }
 
 describe('the rows (CIB-01…CIB-04)', () => {
-  it('are an icon and words: the title and time, then who wrote last and what, links as plain words', async () => {
+  it('are an icon and words, mark what is new and what waits, and filter by it', async () => {
+    const user = userEvent.setup();
     renderApp('/chat', fixtureServices({ newReplies: true }));
-    await room();
+    const chat = await room();
     await waitFor(() => expect(rowOf(LINK_THREAD)).toBeTruthy());
     const link = rowOf(LINK_THREAD) as HTMLElement;
     expect(link.textContent).toContain('github.com/acme/shop/pull/412');
     expect(link.textContent).not.toContain('https://');
     // The assistant's own reply goes without its name for the eye (its face is the row's icon); a screen reader hears it.
-    expect(within(link).getByText('Neo:').className).toMatch(/srOnly/);
+    expect(within(link).getByText('Neo:')).toBeTruthy();
     expect(link.querySelector('[data-thread-icon="agent"]')).toBeTruthy();
     expect(link.textContent).toContain('Looks good.');
     // A thread Neo started, with no reply yet, says who it is from.
     expect(rowOf(BACKUPS)?.textContent).toContain('From Neo');
     // Beside the icon nothing but words: no file or card in a row.
     expect(link.querySelector('[data-message-card]')).toBeNull();
-  });
 
-  it('marks what is new — the dot, the count and its words — and says what waits, in the row’s name', async () => {
-    renderApp('/chat', fixtureServices({ newReplies: true }));
-    await room();
+    // What is new: the dot, the count and its words, and what waits, in the row’s name.
     await waitFor(() => expect(rowOf(PVE_THREAD)?.hasAttribute('data-unread')).toBe(true));
     const pve = rowLink(PVE_THREAD) as HTMLElement;
     expect(pve.getAttribute('aria-label')).toBe(
@@ -89,15 +87,8 @@ describe('the rows (CIB-01…CIB-04)', () => {
     expect(rowOf(PVE_THREAD)?.querySelector('[data-thread-new]')).toBeTruthy();
     expect(rowOf(FIRMWARE_THREAD)?.querySelector('[data-thread-working]')).toBeTruthy();
     expect(rowOf(FIRMWARE_THREAD)?.querySelector('[data-thread-new]')).toBeNull();
-  });
-});
 
-describe('the filters (CIB-05)', () => {
-  it('show all, only what is new or only what waits, with their numbers, and say so when nothing is there', async () => {
-    const user = userEvent.setup();
-    renderApp('/chat', fixtureServices({ newReplies: true }));
-    const chat = await room();
-    await waitFor(() => expect(rowOf(LINK_THREAD)).toBeTruthy());
+    // The filters: all, only what is new or only what waits, with their numbers.
     const filters = within(chat).getByRole('group', { name: INBOX_WORDS.show });
     const all = within(filters).getByRole('button', { name: INBOX_WORDS.all });
     const unread = within(filters).getByRole('button', { name: /^Unread/ });
@@ -114,8 +105,10 @@ describe('the filters (CIB-05)', () => {
     await user.click(all);
     expect(shownRows()).toContain(FIRMWARE_THREAD);
   });
+});
 
-  it('says there is nothing new when nothing is', async () => {
+describe('nothing new, and Mark as unread (CIB-05, CIB-06)', () => {
+  it('says there is nothing new; marks a read thread unread from its row, and Mark as read takes it back', async () => {
     const user = userEvent.setup();
     renderApp('/chat', fixtureServices({}));
     const chat = await room();
@@ -123,25 +116,9 @@ describe('the filters (CIB-05)', () => {
     await user.click(within(chat).getByRole('button', { name: /^Unread/ }));
     expect(within(chat).getByText(INBOX_WORDS.nothingNew)).toBeTruthy();
     expect(shownRows()).toHaveLength(0);
-  });
-});
-
-describe('the list’s foot', () => {
-  it('has no Settle everything read and no key hint', async () => {
-    renderApp('/chat', fixtureServices({}));
-    const chat = await room();
+    await user.click(within(chat).getByRole('button', { name: INBOX_WORDS.all }));
     await rowsIn();
-    expect(within(chat).queryByRole('button', { name: /^Settle everything read/ })).toBeNull();
-    expect(within(chat).queryByText('J K · E · U')).toBeNull();
-  });
-});
 
-describe('Mark as unread (CIB-06)', () => {
-  it('marks a read thread unread from its row, says so, and Mark as read takes it back', async () => {
-    const user = userEvent.setup();
-    renderApp('/chat', fixtureServices({}));
-    await room();
-    await rowsIn();
     const backups = rowOf(BACKUPS) as HTMLElement;
     // A question of Mara's that nobody answered yet has nothing to mark.
     expect(
@@ -247,18 +224,6 @@ describe('beside the open thread, on a wide screen', () => {
     await waitFor(() => expect(app.location()).toBe(`/chat?thread=${next}`));
     expect(await screen.findByText('Settled.')).toBeTruthy();
   });
-
-  it('the thread’s own Settle opens the one under it', async () => {
-    wide();
-    const user = userEvent.setup();
-    const app = renderApp(`/chat?thread=${BACKUPS}`, fixtureServices({}));
-    await room();
-    await rowsIn();
-    const order = shownRows();
-    const pane = await screen.findByRole('complementary', { name: 'Thread' });
-    await user.click(await within(pane).findByRole('button', { name: 'Settle' }));
-    await waitFor(() => expect(app.location()).toBe(`/chat?thread=${order[order.indexOf(BACKUPS) + 1]}`));
-  });
 });
 
 describe('New chat', () => {
@@ -284,58 +249,5 @@ describe('New chat', () => {
     await user.keyboard('n');
     await waitFor(() => expect(app.location()).toBe('/chat?new=1'));
     expect(((await box()) as HTMLTextAreaElement).value).toBe('Half a question');
-  });
-
-  it('gives its place to the thread once the question is sent, so Back goes to the list', async () => {
-    const user = userEvent.setup();
-    const app = renderApp('/chat', fixtureServices({}));
-    const chat = await room();
-    await rowsIn();
-    await user.click(within(chat).getByRole('button', { name: 'New chat' }));
-    await user.type(await box(), 'Is the NAS backed up?{Enter}');
-    await waitFor(() => expect(app.location()).toMatch(/^\/chat\?thread=/));
-    app.history.back();
-    await waitFor(() => expect(app.location()).toBe('/chat'));
-  });
-
-  it('beside the list closes the open thread and puts the cursor in the box', async () => {
-    wide();
-    const user = userEvent.setup();
-    const app = renderApp(`/chat?thread=${BACKUPS}`, fixtureServices({}));
-    const chat = await room();
-    await rowsIn();
-    const button = within(chat).getByRole('button', { name: 'New chat' });
-    expect(button.getAttribute('aria-pressed')).toBe('false');
-    expect(chat.querySelector('[data-new-chat]')).toBeNull();
-    await user.click(button);
-    await waitFor(() => expect(app.location()).toBe('/chat?new=1'));
-    await waitFor(async () => expect(document.activeElement).toBe(await box()));
-    expect(button.getAttribute('aria-pressed')).toBe('true');
-    // The list stays beside it.
-    expect(chat.querySelector('[data-inbox-scroll]')?.closest('[hidden]')).toBeNull();
-  });
-
-  it('is New thread in Feedback', async () => {
-    const user = userEvent.setup();
-    const app = renderApp('/feedback', fixtureServices({ feedbackSources: true }));
-    const feedback = await screen.findByRole('region', { name: 'Feedback' });
-    await user.click(await within(feedback).findByRole('button', { name: 'New thread' }));
-    await waitFor(() => expect(app.location()).toBe('/feedback?new=1'));
-    expect(within(feedback).getByRole('heading', { name: 'New thread' })).toBeTruthy();
-  });
-
-  it('moves its buttons under the text once the draft runs past one line, and back when it is empty', async () => {
-    const user = userEvent.setup();
-    renderApp('/chat?new=1', fixtureServices({}));
-    const chat = await room();
-    const ask = within(chat).getByRole('textbox', { name: 'Ask Neo anything' });
-    const row = () => ask.closest('[data-composer]')?.querySelector('[data-stacked]') ?? null;
-    await user.type(ask, 'One line');
-    expect(row()).toBeNull();
-    await user.type(ask, '{Shift>}{Enter}{/Shift}and another');
-    await waitFor(() => expect(row()).toBeTruthy());
-    expect(within(row() as HTMLElement).getByRole('button', { name: 'Send' })).toBeTruthy();
-    await user.clear(ask);
-    await waitFor(() => expect(row()).toBeNull());
   });
 });

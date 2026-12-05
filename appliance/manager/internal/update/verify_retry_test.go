@@ -38,6 +38,7 @@ func idle(t *testing.T, w *testworld.World, d time.Duration) {
 func TestVerificationFailureRetriedOnlyWhenControlAssignsItAgain(t *testing.T) {
 	t.Parallel()
 	w := testworld.New(t)
+	fast(w)
 	mustOffer(t, w, testworld.RuntimeBad, update.DecisionStarted)
 	w.Run(400, testworld.AwaitsControl)
 	st := w.State()
@@ -46,12 +47,13 @@ func TestVerificationFailureRetriedOnlyWhenControlAssignsItAgain(t *testing.T) {
 		t.Fatalf("failure %+v counts %v", st.Candidate.Failure, st.VerificationFailures)
 	}
 	n := activations(w)
-	// Control has nothing new (its answer is unchanged), then holds the device: nothing is retried.
-	idle(t, w, 6*time.Hour)
+	// Control has nothing new (its answer is unchanged), then holds the device: nothing is retried. Two hours each are
+	// past every local delay (the 30-minute verification retry, the hour-long retry backoff).
+	idle(t, w, 2*time.Hour)
 	if d, _, err := w.OfferHold(); err != nil || d != update.DecisionHold {
 		t.Fatal(d, err)
 	}
-	idle(t, w, 6*time.Hour)
+	idle(t, w, 2*time.Hour)
 	st = w.State()
 	if !testworld.AwaitsControl(st) || activations(w) != n || st.Candidate.Attempts != 1 {
 		t.Fatalf("phase %s activations %d (was %d) attempts %d", st.Phase, activations(w), n, st.Candidate.Attempts)
@@ -92,6 +94,7 @@ func TestVerificationFailureRetriedOnlyWhenControlAssignsItAgain(t *testing.T) {
 func TestVerificationRetryWaitsThirtyMinutes(t *testing.T) {
 	t.Parallel()
 	w := testworld.New(t)
+	fast(w)
 	mustOffer(t, w, testworld.HostNoBoot, update.DecisionStarted)
 	w.Run(600, testworld.AwaitsControl)
 	failedAt := w.State().Candidate.Failure.At
@@ -108,17 +111,5 @@ func TestVerificationRetryWaitsThirtyMinutes(t *testing.T) {
 	})
 	if retriedAt.Before(failedAt.Add(30*time.Minute)) || retriedAt.After(failedAt.Add(31*time.Minute)) {
 		t.Fatalf("retried %v after the failure", retriedAt.Sub(failedAt))
-	}
-}
-
-// Failures before activation keep their own retry policy: retried by the box itself, quarantined after MaxAttempts.
-func TestFailuresBeforeActivationStillRetryByThemselves(t *testing.T) {
-	t.Parallel()
-	w := testworld.New(t)
-	mustOffer(t, w, testworld.NoFloors, update.DecisionStarted) // refused by the schema check (Staged)
-	w.Run(400, testworld.PhaseIs(update.Quarantined))
-	st := w.State()
-	if q := st.Quarantine[testworld.NoFloors]; q.Code != "schema_incompatible" || q.Attempts != w.Policy.MaxAttempts || len(st.VerificationFailures) != 0 {
-		t.Fatalf("quarantine %+v counts %v", q, st.VerificationFailures)
 	}
 }

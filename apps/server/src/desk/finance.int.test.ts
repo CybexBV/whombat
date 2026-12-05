@@ -39,7 +39,7 @@ import { useTestServer } from '../test/harness';
 import { addPersonalAgent, type PersonalSetup } from '../test/personal';
 import { agentTokenFor } from '../test/tokens';
 import { deskAnswer } from './finance-line';
-import { atTheDesk, newTurnFromDesk, storedOrigin } from './origin';
+import { atTheDesk, newTurnFromDesk } from './origin';
 import { createDeskTalk, type DeskTalkHost, type DeskTalks, deskClientId } from './talk';
 
 const t = useTestServer({ seed: true, env: { WHOMBAT_VOICE: 'fake' } });
@@ -771,6 +771,5 @@ describe('what a card wakes keeps where its turn came from', () => {
     const woken = await turnOf((await lastFromOwner(root.id)).id);
     expect(woken.fromDesk).toBe(true);
     expect(await served(woken)).toBe(false);
-    expect(storedOrigin(null)).toBe(true);
   });
 });

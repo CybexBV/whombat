@@ -1,5 +1,6 @@
 import {
   DESK_BOX_TONES,
+  DESK_PHOTO_EVERY_S,
   DESK_SCREEN_WORDS,
   DESK_SPOTLIGHT_S,
   DESK_TURN_S,
@@ -7,7 +8,7 @@ import {
   WEATHER_WORDS,
 } from '@whombat/core/domain';
 import { describe, expect, it } from 'vitest';
-import { SPOTLIGHT_S } from './forms';
+import { PHOTO_EVERY_S, SPOTLIGHT_S } from './forms';
 import { EN, NL, resolveScreenLanguage, screenFormatLocale } from './i18n/catalog';
 import { TURN_S } from './pager';
 import { METER_TONES, SERVER_SHOW_VIEWS, SERVER_SHOWS, serverShow, sizeOf, VIEW_SIZES } from './specs';
@@ -46,7 +47,8 @@ describe('the screen’s words', () => {
     expect(serverShowWords()).toBe(SERVER_SHOW_WORDS);
   });
 
-  it('are Settings’ words where both say them', () => {
+  // The screen keeps its own copies because the box's console takes this package without core.
+  it('keep the contract’s words, meter tones and timings in their own copies', () => {
     for (const [key, own] of Object.entries(SCREEN_WORDS.own))
       expect(own.name).toBe(DESK_SCREEN_WORDS.own[key as keyof typeof DESK_SCREEN_WORDS.own].name);
     expect(SCREEN_WORDS.pill).toEqual(DESK_SCREEN_WORDS.pill);
@@ -56,12 +58,12 @@ describe('the screen’s words', () => {
     expect(SCREEN_WORDS.news.empty).toBe(NEWS_WORDS.widgetEmpty);
     expect(SCREEN_WORDS.news.problem).toBe(NEWS_WORDS.widgetProblem);
     expect(SCREEN_WORDS.spotlight).toEqual(DESK_SCREEN_WORDS.spotlight);
-  });
-
-  it('colour a server’s meters at the box’s own tones', () => {
     expect(METER_TONES.cpu).toEqual(DESK_BOX_TONES.cpu);
     expect(METER_TONES.memory).toEqual(DESK_BOX_TONES.memory);
     expect(METER_TONES.storage).toEqual(DESK_BOX_TONES.storage);
+    expect(TURN_S).toEqual(DESK_TURN_S);
+    expect(SPOTLIGHT_S).toBe(DESK_SPOTLIGHT_S);
+    expect(PHOTO_EVERY_S).toEqual(DESK_PHOTO_EVERY_S);
   });
 
   it('name every part of a server, and size it by what it draws', () => {
@@ -72,11 +74,6 @@ describe('the screen’s words', () => {
     expect(sizeOf({ type: 'server' })).toBe(VIEW_SIZES.server);
     expect(sizeOf({ type: 'server', opts: { show: 'cpu' } })).toBe(VIEW_SIZES.chart);
     expect(sizeOf({ type: 'server', opts: { show: 'temp' } })).toBe(VIEW_SIZES[SERVER_SHOW_VIEWS.temp]);
-  });
-
-  it('turn pages at the contract’s pace, and give a moment the contract’s minute', () => {
-    expect(TURN_S).toEqual(DESK_TURN_S);
-    expect(SPOTLIGHT_S).toBe(DESK_SPOTLIGHT_S);
   });
 
   it('fill their blanks and leave unknown ones', () => {

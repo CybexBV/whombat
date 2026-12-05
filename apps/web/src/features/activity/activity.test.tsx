@@ -110,11 +110,6 @@ describe('activity feed (WS-13…WS-17)', () => {
     expect(screen.getByText('Wrote log 1')).toBeTruthy();
   });
 
-  it('says so when no steps came yet', () => {
-    feed([]);
-    expect(screen.getByText('No steps reported yet.')).toBeTruthy();
-  });
-
   it('is on the run page under ACTIVITY', async () => {
     renderApp('/runs/1907');
     const section = await screen.findByRole('region', { name: 'Activity' });

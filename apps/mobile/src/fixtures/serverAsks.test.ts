@@ -42,36 +42,6 @@ const send = (method: string, body: unknown): RequestInit => ({
 });
 
 describe('Asks you first in the demo world', () => {
-  it('starts at Before risky actions and keeps what you choose', async () => {
-    const w = world();
-    const before: { server: { asksFirst?: string } } = await w.call(
-      api.hosts.getServer,
-      '/hosts/servers/thetitan',
-    );
-    expect(before.server.asksFirst).toBe('risky');
-    const saved: { asksFirst?: string } = await w.call(
-      api.hosts.updateServer,
-      '/hosts/servers/thetitan',
-      send('PATCH', { asksFirst: 'never' }),
-    );
-    expect(saved.asksFirst).toBe('never');
-    const after: { server: { asksFirst?: string } } = await w.call(
-      api.hosts.getServer,
-      '/hosts/servers/thetitan',
-    );
-    expect(after.server.asksFirst).toBe('never');
-    const settings: { asksFirst?: string } = await w.call(
-      api.hosts.serverSettings,
-      '/hosts/servers/thetitan/settings',
-    );
-    expect(settings.asksFirst).toBe('never');
-    const fleet: { servers: { id: string; asksFirst?: string }[] } = await w.call(
-      api.hosts.fleet,
-      '/hosts/fleet',
-    );
-    expect(fleet.servers.find((s) => s.id === 'pve-01')?.asksFirst).toBe('risky');
-  });
-
   it('shows Neo’s command on thetitan as a card, and “Don’t ask again” stops asking there', async () => {
     const w = world();
     const page: { messages: { card: { kind: string } | null }[] } = await w.call(
@@ -103,7 +73,7 @@ describe('Asks you first in the demo world', () => {
 describe('Renaming in the demo world', () => {
   type Named = { id: string; name: string };
 
-  it('keeps a server’s name, says it everywhere and puts the id back for null', async () => {
+  it('keeps a server’s name, says it everywhere, puts the id back for null and refuses a name another has', async () => {
     const w = world();
     const saved: { name?: string | null } = await w.call(
       api.hosts.updateServer,
@@ -126,30 +96,10 @@ describe('Renaming in the demo world', () => {
     await w.call(api.hosts.updateServer, '/hosts/servers/thetitan', send('PATCH', { name: null }));
     const back: { server: { name?: string } } = await w.call(api.hosts.getServer, '/hosts/servers/thetitan');
     expect(back.server.name).toBeUndefined();
-  });
-
-  it('refuses a name another server goes by, on the name', async () => {
-    const w = world();
+    // A name another server goes by is refused, on the name.
     const res = await w.raw('/hosts/servers/thetitan', send('PATCH', { name: 'PVE-01' }));
     expect(res.status).toBe(409);
     const body = (await res.json()) as { error: { fields: { name?: string[] } } };
     expect(body.error.fields.name?.length).toBe(1);
-  });
-
-  it('keeps a connection’s label, on Home and in its list', async () => {
-    const w = world();
-    const saved: { connection: { label: string } } = await w.call(
-      api.connections.update,
-      '/connections/con_ha',
-      send('PATCH', { label: 'House' }),
-    );
-    expect(saved.connection.label).toBe('House');
-    const home: { things: Named[] } = await w.call(api.home.overview, '/home');
-    expect(home.things.find((t) => t.id === 'connection:con_ha')?.name).toBe('House');
-    const list: { connections: { id: string; label: string }[] } = await w.call(
-      api.connections.list,
-      '/connections',
-    );
-    expect(list.connections.find((c) => c.id === 'con_ha')?.label).toBe('House');
   });
 });

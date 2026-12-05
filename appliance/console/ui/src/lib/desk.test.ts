@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { parseState } from './api';
 import { constList, deskSocketSource, deskWordsSource } from './contractsSource';
 import {
-  AGENT_FACES,
   ALERT_TONES,
   ASK_CHOICES,
   BOX_PARTS,
@@ -32,7 +31,6 @@ import {
   SESSION_FROM,
   TALK_REASONS,
   TALK_STATES,
-  TASK_STATES,
   TILE_ICONS,
   TONES,
   text,
@@ -49,33 +47,10 @@ describe('the copied shapes', () => {
     expect(PHONE_REASONS).toEqual(constList(deskWordsSource, 'DESK_PHONE_REASONS'));
     expect(DESK_LOCKED_VIEWS).toEqual(constList(deskWordsSource, 'DESK_LOCKED_VIEWS'));
     expect(BOX_PARTS).toEqual(constList(deskWordsSource, 'DESK_BOX_PARTS'));
+    // The page parses these bounds without a named copy: a change in the contracts must show up here.
     expect(deskWordsSource).toContain('export const DESK_BOX_POINTS = 60;');
-  });
-
-  it('know the PIN’s lengths and the lock’s camera members (0.103, DK-26, DK-30)', () => {
     expect(deskWordsSource).toContain('export const DESK_PIN_MIN = 4;');
     expect(deskWordsSource).toContain('export const DESK_PIN_MAX = 6;');
-    for (const member of ['pinDigits:', 'camera:', 'present:']) expect(deskSocketSource).toContain(member);
-  });
-
-  it('know This Whombat beside servers and the next four of each, four at most (0.104, DK-39, DK-41)', () => {
-    expect(deskSocketSource).toContain('self: DeskBox.optional()');
-    expect(deskSocketSource).toContain('extraServers: z.array(DeskServer).max(4).optional()');
-    expect(deskSocketSource).toContain('extraTiles: z.array(DeskTile).max(4).optional()');
-    expect(deskSocketSource).toContain('servers: z.array(DeskServer).max(4),');
-  });
-
-  it('know the agent by its face (0.123, OA-08, CG-337)', () => {
-    expect(deskSocketSource).toContain('face: AgentFace');
-    expect(deskSocketSource).not.toContain('look: AgentRole');
-    expect(AGENT_FACES).toEqual(['dusty', 'banjo', 'neo', 'skipper', 'hazel']);
-  });
-
-  it('know the lock that stays and the camera looking for someone (0.107, DK-72, DK-74)', () => {
-    expect(deskSocketSource).toContain('stays: z.boolean().optional()');
-    expect(deskSocketSource).toContain('presence: DeskPresence.optional()');
-    for (const member of ['camera: z.boolean()', 'watching: z.boolean()', 'here: z.boolean()'])
-      expect(deskSocketSource).toContain(member);
   });
 });
 
@@ -113,15 +88,6 @@ describe('asks and the conversation (0.108, DK-60…DK-64, CG-192, CG-196)', () 
     expect(SESSION_FROM).toEqual(constList(deskSocketSource, 'DESK_SESSION_FROM'));
     expect(SESSION_ASK_STATES).toEqual(constList(deskSocketSource, 'DESK_SESSION_ASK_STATES'));
     expect(constList(deskSocketSource, 'DESK_DECISIONS')).toEqual(['approve', 'decline', 'deny']);
-    for (const member of [
-      'deny:',
-      'approveWithPin:',
-      'inTalk:',
-      'talkSession:',
-      'talkClose:',
-      "'pin_needed'",
-    ])
-      expect(deskSocketSource).toContain(member);
   });
 
   it('reads Deny, the PIN to approve and the conversation’s ask only as Whombat said them', () => {
@@ -221,18 +187,6 @@ describe('task feedback (0.116, TF-14…TF-17, CG-280, CG-284)', () => {
     expect(deskSocketSource).toContain('export const DESK_ASK_CHOICES = DESK_CHOICE_SCOPES.length;');
     expect(ASK_CHOICES).toBe(2);
     expect(deskSocketSource).toContain('export const DESK_TASK_STATES = TASK_CARD_STATES;');
-    expect(TASK_STATES).toEqual(['running', 'ok', 'warning', 'error', 'lost']);
-    for (const member of [
-      'choices: z.array(DeskAskChoice)',
-      'from: text(40).optional()',
-      'label: text(120)',
-      'working: DeskSessionWorking.optional()',
-      'task: DeskSessionTask.optional()',
-      'doing: text(120).optional()',
-      'title: text(120),',
-      "'not_offered'",
-    ])
-      expect(deskSocketSource).toContain(member);
   });
 
   it('reads an ask’s choices in their order, and who asks', () => {

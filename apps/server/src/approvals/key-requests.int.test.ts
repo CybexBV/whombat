@@ -4,7 +4,7 @@
  * `can` (clamped to its cap) with the same signed `Keys` event Configure writes, and wakes the agent, whose
  * next turn holds the key (for “Browse the web”: network).
  */
-import { decide, KEY_CATALOG, type KeyId, keyRowTier, WHOMBAT_TOOL_NAMES } from '@whombat/core';
+import { decide, type KeyId, keyRowTier, WHOMBAT_TOOL_NAMES } from '@whombat/core';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { performAction } from '../commands/agent-tools';
@@ -98,10 +98,8 @@ describe('an agent asks for a key', () => {
       .select()
       .from(messages)
       .where(eq(messages.id, approval.messageId ?? ''));
-    expect(card).toMatchObject({
-      authorId: IDS.dusty,
-      text: 'I need “Browse the web” to go on. Only a person can give me a key.',
-    });
+    expect(card?.authorId).toBe(IDS.dusty);
+    expect(card?.text).toContain('“Browse the web”');
     const [ask] = await t.services.db
       .select()
       .from(events)
@@ -215,41 +213,22 @@ describe('deciding a key request', () => {
     expect(reply).toMatchObject({ authorId: IDS.mara, text: '@Dusty, I didn’t give you “Browse the web”.' });
   });
 
-  it('gives Merge into main at ask, the whole Merge row with it (MD-04)', async () => {
-    expect(await tierOf(IDS.dusty, 'merge.main')).toBe('cannot');
-    const request = await asked(IDS.dusty, 'merge.main');
-    const card = await load(request.approvalId);
-    expect(card.whatHappens[0]).toBe('Give Dusty “Merge into main”, still asking a person each time');
+  // Keys of a risk row: a yes gives them at Ask (never On), the whole row with them, signed by the person, and asking
+  // again is refused while they are held.
+  it.each([
+    ['merge.main', 'cannot', 'merge'],
+    ['branch.main.push', null, 'branch.main.push'],
+    ['deploy', 'cannot', null],
+  ] as const)('gives %s at ask, replacing what it held (%s)', async (keyId, held, row) => {
+    expect(await tierOf(IDS.dusty, keyId)).toBe(held);
+    const request = await asked(IDS.dusty, keyId);
     await t.commit(IDS.mara, decideApproval, { number: request.number, decision: 'approve' });
-    expect(await tierOf(IDS.dusty, 'merge.main')).toBe('ask');
-    expect(await tierOf(IDS.dusty, 'merge')).toBe('ask');
-    expect(keyRowTier(await loadGrants(t.services.db, IDS.dusty), 'merge')).toBe('ask');
-    // Asking again: held at ask, a person switches it to On in Settings → Agent.
-    await expect(askFor(IDS.dusty, 'merge.main')).rejects.toMatchObject({
-      message: expect.stringContaining('Dusty already holds “Merge into main” and asks a person each time.'),
-    });
-  });
-
-  it('gives Push to main at ask, never On (contracts CT-222)', async () => {
-    expect(await tierOf(IDS.dusty, 'branch.main.push')).toBeNull();
-    const request = await asked(IDS.dusty, 'branch.main.push');
-    await t.commit(IDS.mara, decideApproval, { number: request.number, decision: 'approve' });
-    expect(await tierOf(IDS.dusty, 'branch.main.push')).toBe('ask');
-    expect(keyRowTier(await loadGrants(t.services.db, IDS.dusty), 'branch.main.push')).toBe('ask');
-    await expect(askFor(IDS.dusty, 'branch.main.push')).rejects.toMatchObject({
-      message: expect.stringContaining('Dusty already holds “Push to main” and asks a person each time.'),
-    });
-  });
-
-  it('gives a key that always asks at ask, replacing a cannot grant', async () => {
-    expect(await tierOf(IDS.dusty, 'deploy')).toBe('cannot');
-    const request = await asked(IDS.dusty, 'deploy');
-    await t.commit(IDS.mara, decideApproval, { number: request.number, decision: 'approve' });
-    expect(await tierOf(IDS.dusty, 'deploy')).toBe('ask');
+    expect(await tierOf(IDS.dusty, keyId)).toBe('ask');
+    if (row) expect(keyRowTier(await loadGrants(t.services.db, IDS.dusty), row)).toBe('ask');
     const [changed] = await keysEventsFor(request.approvalId);
-    expect(changed).toMatchObject({
-      actorId: IDS.mara,
-      text: `Gave Dusty a new key that asks first: ${KEY_CATALOG.deploy.label}`,
+    expect(changed).toMatchObject({ actorId: IDS.mara, kind: 'Keys' });
+    await expect(askFor(IDS.dusty, keyId)).rejects.toMatchObject({
+      message: expect.stringContaining('already holds'),
     });
   });
 });

@@ -11,7 +11,6 @@ import {
   buildWidget,
   controlOriginOf,
   embedCsp,
-  FRAME_BANNED,
   FRAME_STORAGE_MODULE,
   frameSourceViolations,
   frameViolations,
@@ -136,6 +135,5 @@ describe('the frame bundle (FD-28 (7), AP-429)', () => {
     ];
     for (const use of uses) expect(frameViolations(use), use).not.toEqual([]);
     expect(frameViolations('"no cookies, stored data, form contents"')).toEqual([]);
-    expect(FRAME_BANNED.length).toBeGreaterThan(0);
   });
 });

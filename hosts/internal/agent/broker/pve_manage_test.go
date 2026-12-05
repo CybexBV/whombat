@@ -301,11 +301,13 @@ func TestPVEConfigSetAllowlist(t *testing.T) {
 		{"ct mount point", testCT, proto.ManageRequest{Set: map[string]string{"mp2": "tank:4,mp=/srv"}}, "", ""},
 		{"ct volume mount point options", testCT, proto.ManageRequest{Set: map[string]string{"mp0": "local-zfs:subvol-200-disk-1,mp=/data,size=20G,backup=1"}}, "", ""},
 	}
+	// One fake for the table: its routes never change, only its record does.
+	f := newFakePVE(t)
+	f.on("POST /nodes/pve1/qemu/100/config", func(url.Values) fakeResp { return okResp(nil) })
+	f.on("PUT /nodes/pve1/lxc/200/config", func(url.Values) fakeResp { return okResp(nil) })
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			f := newFakePVE(t)
-			f.on("POST /nodes/pve1/qemu/100/config", func(url.Values) fakeResp { return okResp(nil) })
-			f.on("PUT /nodes/pve1/lxc/200/config", func(url.Values) fakeResp { return okResp(nil) })
+			f.reset()
 			m := newTestManage(t, f)
 			req := tc.req
 			req.Op = proto.OpConfigSet
@@ -350,10 +352,11 @@ func TestPVEDiskResize(t *testing.T) {
 		{testCT, "mp0", "21G", ""},
 		{testCT, "mp1", "+1G", proto.CodeNotAllowed}, // bind mount
 	}
+	f := newFakePVE(t)
+	f.on("PUT /nodes/pve1/qemu/100/resize", func(url.Values) fakeResp { return okResp(upidFor("resize", "100")) })
+	f.on("PUT /nodes/pve1/lxc/200/resize", func(url.Values) fakeResp { return okResp(upidFor("resize", "200")) })
 	for _, tc := range cases {
-		f := newFakePVE(t)
-		f.on("PUT /nodes/pve1/qemu/100/resize", func(url.Values) fakeResp { return okResp(upidFor("resize", "100")) })
-		f.on("PUT /nodes/pve1/lxc/200/resize", func(url.Values) fakeResp { return okResp(upidFor("resize", "200")) })
+		f.reset()
 		m := newTestManage(t, f)
 		r := manageOp(t, m, tc.g, proto.ManageRequest{Op: proto.OpDiskResize, Disk: tc.disk, Size: tc.size})
 		if tc.code != "" {
@@ -431,8 +434,8 @@ func TestPVEErrorMapping(t *testing.T) {
 		{errResp(500, "hotplug problem - "+strings.Repeat("x", 600)), CodePlatformError, "hotplug problem - " + strings.Repeat("x", 482)},
 		{errResp(401, "No ticket"), CodePlatformError, "Proxmox VE refused the agent's manage token"},
 	}
+	f := newFakePVE(t)
 	for _, tc := range cases {
-		f := newFakePVE(t)
 		resp := tc.resp
 		f.on("POST /nodes/pve1/qemu/100/config", func(url.Values) fakeResp { return resp })
 		m := newTestManage(t, f)

@@ -19,8 +19,10 @@ import { IDS, useAutomationWorld } from '../test/automations';
 import type { TestServer } from '../test/harness';
 import { controlAutomationRun, createAutomation, runAutomationNow } from './commands';
 import { proposeAutomationPlan } from './plans';
+import { settleUntilQuiet } from './testing/settle';
 
 const w = useAutomationWorld();
+settleUntilQuiet(w);
 let work: string;
 
 beforeAll(async () => {
@@ -189,15 +191,14 @@ describe('a member in the channel', () => {
       expect(tools).not.toContain(name);
     const auth: AgentAuth = { dispatchId: theirs, agentId: IDS.dusty, burrowId: w.burrowId };
     expect((await callTool(w.services, auth, 'automation_read', {})).isError).toBe(true);
-    const proposed = await w
-      .commit(IDS.dusty, proposeAutomationPlan, {
+    await expect(
+      w.commit(IDS.dusty, proposeAutomationPlan, {
         name: 'Members’ automation',
         description: 'Posts in a channel.',
         definition: posting(channel),
         dispatchId: theirs,
-      } as never)
-      .catch((err: Error) => err);
-    expect(proposed instanceof Error || (proposed as { status: string }).status !== 'ok').toBe(true);
+      } as never),
+    ).rejects.toMatchObject({ code: 'forbidden' });
 
     const owners = await channelTurn(channel, IDS.mara);
     const ownerTools = (await mcpToolList(w.services, IDS.dusty, owners)).map((t) => t.name);

@@ -28,13 +28,11 @@ describe('one passkey setup status', () => {
     expect(view).toMatchObject({ phase: 'empty', action: T.setup });
     expect(view.title).not.toContain('Touch');
   });
-  it('finishes setup for an account key that is not linked locally, without offering to add one', () => {
+  it('finishes setup for a key not linked here or on another Whombat, without offering to add one', () => {
     expect(passkeySetupView({ ...facts, linked: false })).toMatchObject({
       phase: 'incomplete',
       action: T.finish,
     });
-  });
-  it('finishes setup when another Whombat has not been linked', () => {
     expect(passkeySetupView({ ...facts, allLinked: false })).toMatchObject({
       phase: 'incomplete',
       action: T.finish,
@@ -52,14 +50,13 @@ describe('one passkey setup status', () => {
       action: T.finish,
     });
   });
-  it('says all three uses are ready only with verified recovery', () => {
+  it('says all three uses are ready only with verified recovery, or without backups set up', () => {
     expect(passkeySetupView({ ...facts, bringBack: backup('ready', 'verified') })).toMatchObject({
       phase: 'ready',
       action: null,
       meta: T.readyMeta,
     });
-  });
-  it('does not claim backups were checked when they have not been set up', () => {
+    // Backups not set up: ready, without claiming they were checked.
     expect(passkeySetupView({ ...facts, bringBack: backup('none') })).toMatchObject({
       phase: 'ready',
       action: null,

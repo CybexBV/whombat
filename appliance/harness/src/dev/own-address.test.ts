@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { ports } from '../lib/paths.ts';
 import type { EnvState } from './env.ts';
 import { ownAddressControlEnv, ownAddressManagerEnv, relayDoorArgs } from './own-address.ts';
@@ -63,14 +63,9 @@ describe('the own address in a harness environment (plan §4, MG-161)', () => {
       OWN_ADDRESS_LBL: 'off',
     });
     expect(() => ownAddressControlEnv({ WB_MGD_OWN_ADDRESS_LBL: 'yes' })).toThrow(/on or off/);
-  });
-
-  it('gives control Link’s daily label cap when set', () => {
+    // Link's daily label cap and its weekly report's address.
     expect(ownAddressControlEnv({ WB_MGD_LINK_LABELS_PER_DAY: '2' })).toEqual({ LINK_LABELS_PER_DAY: '2' });
     expect(() => ownAddressControlEnv({ WB_MGD_LINK_LABELS_PER_DAY: 'two' })).toThrow(/whole number/);
-  });
-
-  it('gives control the address of its weekly Link report when set', () => {
     expect(ownAddressControlEnv({ WB_MGD_LINK_REPORT_TO: 'ops@example.com' })).toEqual({
       LINK_REPORT_TO: 'ops@example.com',
     });
@@ -82,31 +77,6 @@ describe('the own address in a harness environment (plan §4, MG-161)', () => {
     for (const mode of ['staging', 'on', 'off', 'pebble:https://127.0.0.1:14000/dir'])
       expect(ownAddressManagerEnv({ WB_MGD_OWN_ADDRESS: mode })).toEqual({ WHOMBAT_OWN_ADDRESS: mode });
     expect(() => ownAddressManagerEnv({ WB_MGD_OWN_ADDRESS: 'yes' })).toThrow(/want off, on/);
-  });
-
-  describe('control’s environment', () => {
-    const saved = { zone: process.env.WB_MGD_OWN_ADDRESS_ZONE, lbl: process.env.WB_MGD_OWN_ADDRESS_LBL };
-    afterEach(() => {
-      for (const [k, val] of [
-        ['WB_MGD_OWN_ADDRESS_ZONE', saved.zone],
-        ['WB_MGD_OWN_ADDRESS_LBL', saved.lbl],
-      ] as const) {
-        if (val === undefined) delete process.env[k];
-        else process.env[k] = val;
-      }
-    });
-
-    it('carries the stack’s settings through', () => {
-      process.env.WB_MGD_OWN_ADDRESS_ZONE = 'box.example.com';
-      process.env.WB_MGD_OWN_ADDRESS_LBL = 'on';
-      const e = controlEnv({} as EnvState, '/nonexistent');
-      expect(e.OWN_ADDRESS_ZONE).toBe('box.example.com');
-      expect(e.OWN_ADDRESS_LBL).toBe('on');
-      delete process.env.WB_MGD_OWN_ADDRESS_ZONE;
-      delete process.env.WB_MGD_OWN_ADDRESS_LBL;
-      const off = controlEnv({} as EnvState, '/nonexistent');
-      expect('OWN_ADDRESS_ZONE' in off || 'OWN_ADDRESS_LBL' in off).toBe(false);
-    });
   });
 });
 

@@ -1,8 +1,10 @@
 /**
- * Full Proxmox support against the real hosts service (proxmox.md PX-02, PX-03, PX-05): `whombat-hosts serve`
- * with `rackoon-sim --allow-manage`, whose Proxmox node shale answers manage ops from memory. Owners'
- * routes read and change backup jobs in the contract's shape; Whombat's tools read the choices, create a container,
- * follow its task until its card in the chat says it is done and Dusty is woken to tell the person, and back it up.
+ * Whombat against the real hosts service (one-whombat-servers.md ONE-DH20; proxmox.md PX-02, PX-03, PX-05):
+ * `whombat-hosts serve` on a unix socket with a fresh service token and `rackoon-sim --allow-manage`, whose Proxmox
+ * node shale answers manage ops from memory. The fleet and a detail map to the contract and live frames come through;
+ * owners' routes read and change backup jobs in the contract's shape; Whombat's tools read the choices, create a
+ * container, follow its task until its card in the chat says it is done and Dusty is woken to tell the person, and back
+ * it up.
  * Skipped unless `WHOMBAT_HOSTS_BIN` and `WHOMBAT_HOSTS_SIM` name the built binaries (`go build -o …
  * ./cmd/whombat-hosts ./cmd/rackoon-sim` in `hosts/`; public CI's `hosts-real` job does that).
  */
@@ -11,10 +13,11 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { HostManageReadResult, HostManageResult } from '@whombat/core';
+import { HostFleet, HostManageReadResult, HostManageResult, HostServerDetail } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { dispatches, followedTasks, messages } from '../db/schema/index';
+import type { BusFrame } from '../realtime/bus';
 import { IDS } from '../seed/test-world';
 import { setConnectionKeys } from '../test/connections';
 import { useTestServer } from '../test/harness';
@@ -40,6 +43,7 @@ const t = present
   : null;
 
 const procs: ChildProcess[] = [];
+const frames: BusFrame[] = [];
 let personCookie = '';
 let whombat = { agentId: '', dmId: '' };
 
@@ -132,6 +136,9 @@ describe.skipIf(!present)('Proxmox through the real hosts service', () => {
     });
     whombat = { agentId: made.agentId, dmId: made.dmId };
     await setConnectionKeys(t.services, whombat.agentId, { read: 'can', write: 'can' });
+    t.services.bus.onFrame((f) => {
+      if (f.topic.startsWith('hosts:')) frames.push(f);
+    });
     startHosts(t.services);
     await waitFor(async () => (await rest('GET', '/status')).body.healthy);
     await ensureServersConnection(t.services);
@@ -189,6 +196,22 @@ describe.skipIf(!present)('Proxmox through the real hosts service', () => {
     for (const p of procs) p.kill('SIGTERM');
     if (dir) rmSync(dir, { recursive: true, force: true });
   });
+
+  it('shows the simulated servers through Whombat, mapped to the contract, with live frames', async () => {
+    const status = await rest('GET', '/status');
+    expect(status.body.agentUrl).toMatch(/^wss:\/\/127\.0\.0\.1:/);
+    const fleet = await waitFor(async () => {
+      const f = await rest('GET', '/fleet');
+      return (f.body.servers as unknown[] | undefined)?.length === 5 ? f.body : null;
+    }, 30_000);
+    expect(HostFleet.safeParse(fleet).error).toBeUndefined();
+    const detail = await rest('GET', '/servers/basalt');
+    expect(detail.status).toBe(200);
+    expect(HostServerDetail.safeParse(detail.body).error).toBeUndefined();
+    expect((await rest('GET', '/servers/basalt/metrics?range=1h')).status).toBe(200);
+    // Reports come every 30 s here: the next one brings a frame.
+    await waitFor(() => frames.find((f) => f.event.type === 'hosts.server'), 60_000);
+  }, 120_000);
 
   it('reads and pauses a backup job through the person’s routes', async () => {
     const list = await waitFor(async () => {

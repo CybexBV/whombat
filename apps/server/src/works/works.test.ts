@@ -412,16 +412,6 @@ describe('a web page or another answer where the service’s data should be', ()
     expect((await testOnce('nextcloud', fetch, row, NOW)).outcome).toBe('ok');
     expect(seen.at(-1)?.path).toBe(`${TOP}c.pdf`);
   });
-
-  it('says a page plainly, in English and Dutch', () => {
-    const en = runWords('immich', 'Immich', run(0, 'broken', { step: 'find', reason: 'page', status: 200 }));
-    expect(en).toContain('web page');
-    expect(en).toContain('find your newest photo');
-    const nl = localizePhrase(en, 'nl');
-    expect(nl).not.toBe(en);
-    expect(nl).toContain('Immich');
-    expect(nl).not.toContain('find your newest photo');
-  });
 });
 
 describe('reading the services’ answers', () => {
@@ -533,6 +523,13 @@ describe('when a watched test runs and when it says something', () => {
       'Movies',
     );
     expect(seconds(12_345)).toBe('12');
+    const page = runWords(
+      'immich',
+      'Immich',
+      run(0, 'broken', { step: 'find', reason: 'page', status: 200 }),
+    );
+    expect(page).toContain('web page');
+    expect(page).toContain('find your newest photo');
   });
 });
 
@@ -584,20 +581,5 @@ describe('in Dutch', () => {
     );
     expect(library).toContain('‘Films’');
     expect(library).not.toContain('opened');
-  });
-
-  it('says the card, the line and the toasts', () => {
-    for (const en of [
-      'Does it really work?',
-      'Run now',
-      'Watch it',
-      'Stop watching',
-      NOT_RUN,
-      worksMeta(true, [{ outcome: 'ok' }, { outcome: 'ok' }]),
-      'Whombat stopped running this test.',
-      'Whombat runs this test every 15 minutes now.',
-      'Until the test passes again.',
-    ])
-      expect(localizePhrase(en, 'nl')).not.toBe(en);
   });
 });

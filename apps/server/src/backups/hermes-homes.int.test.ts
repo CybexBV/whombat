@@ -52,7 +52,7 @@ interface Person {
   session: string;
   file: Buffer;
 }
-const people: Record<'mara', Person> = {} as never;
+let mara: Person;
 
 const url = (path: string, params: Record<string, string>) => `/api/v1${buildPath(path, params)}`;
 
@@ -188,71 +188,59 @@ async function contentsOf(file: Buffer): Promise<{ homes: string[]; archives: st
 
 beforeAll(async () => {
   runner = await startTestRunner(t.baseUrl, { thinkMs: 20, tickMs: 20 });
-  for (const [key, id, words] of [['mara', IDS.mara, 'Mara keeps bees on the roof.']] as const) {
-    people[key] = {
-      id,
-      account: await accountOf(t.services, id),
-      cookie: (await sessionFor(t.services, id)).cookie,
-      chat: await chatWith(t.services, t.burrowId, IDS.dusty, id),
-      words,
-      root: '',
-      session: '',
-      file: Buffer.alloc(0),
-    };
-  }
+  mara = {
+    id: IDS.mara,
+    account: await accountOf(t.services, IDS.mara),
+    cookie: (await sessionFor(t.services, IDS.mara)).cookie,
+    chat: await chatWith(t.services, t.burrowId, IDS.dusty, IDS.mara),
+    words: 'Mara keeps bees on the roof.',
+    root: '',
+    session: '',
+    file: Buffer.alloc(0),
+  };
 }, 60_000);
 
 describe('the person’s Hermes home through a backup file', () => {
-  it('has their memory and a thread on a Hermes session', async () => {
-    for (const p of Object.values(people)) {
-      const wrote = await call(
-        'PUT',
-        url(api.memory.write.path, { burrow: 'burrow-hq', file: 'user' }),
-        p.cookie,
-        { text: p.words },
-      );
-      expect(wrote.status, JSON.stringify(wrote.body)).toBe(200);
-      p.root = await say(p, 'Hello there, how are you today?');
-      const first = await turnOf(p.root);
-      expect(first.threadRootId).toBe(p.root);
-      p.session = first.providerSessionId as string;
-      // The session is in the person's profile (OP-08), with the thread's one turn.
-      expect(turnsIn(p)).toBe(1);
-    }
-    expect((await memoryOf(people.mara)).user.text).toBe(people.mara.words);
-  }, 60_000);
+  it('carries their memory and their thread’s Hermes session through a lost home and back', async () => {
+    const p = mara;
+    // Their memory, and a thread on a Hermes session in their profile with its one turn.
+    const wrote = await call(
+      'PUT',
+      url(api.memory.write.path, { burrow: 'burrow-hq', file: 'user' }),
+      p.cookie,
+      { text: p.words },
+    );
+    expect(wrote.status, JSON.stringify(wrote.body)).toBe(200);
+    p.root = await say(p, 'Hello there, how are you today?');
+    const first = await turnOf(p.root);
+    expect(first.threadRootId).toBe(p.root);
+    p.session = first.providerSessionId as string;
+    expect(turnsIn(p)).toBe(1);
+    expect((await memoryOf(p)).user.text).toBe(p.words);
 
-  it('makes a file of their memories: their home', async () => {
-    for (const p of Object.values(people)) p.file = await makeFile(p);
-    const mara = await contentsOf(people.mara.file);
-    expect(mara.homes).toContain('person');
-    expect(mara.archives).toContain(people.mara.words);
-  }, 60_000);
+    // A file of their memories holds their home.
+    p.file = await makeFile(p);
+    const contents = await contentsOf(p.file);
+    expect(contents.homes).toContain('person');
+    expect(contents.archives).toContain(p.words);
 
-  it('after the home is lost, restores the file: memory back, and the thread resumes its session', async () => {
+    // The home is lost.
     for (const name of ['memories', 'scripted-hermes'])
       rmSync(join(hermesPersonProfile(runner.hermesRoot), name), { recursive: true, force: true });
-    for (const p of Object.values(people)) {
-      expect((await memoryOf(p)).user.text).toBe('');
-      expect(existsSync(sessionFile(p))).toBe(false);
-    }
+    expect((await memoryOf(p)).user.text).toBe('');
+    expect(existsSync(sessionFile(p))).toBe(false);
 
-    for (const p of Object.values(people)) {
-      const restored = await restoreFile(p);
-      expect(restored, JSON.stringify(restored)).toMatchObject({ status: 'done' });
-      expect(restored.summary?.categories.find((c) => c.id === 'memories')?.added).toBeGreaterThan(0);
-    }
-    for (const p of Object.values(people)) {
-      expect((await memoryOf(p)).user.text).toBe(p.words);
-      expect(turnsIn(p)).toBe(1);
-    }
+    // Restored: the memory is back, and so is the session.
+    const restored = await restoreFile(p);
+    expect(restored, JSON.stringify(restored)).toMatchObject({ status: 'done' });
+    expect(restored.summary?.categories.find((c) => c.id === 'memories')?.added).toBeGreaterThan(0);
+    expect((await memoryOf(p)).user.text).toBe(p.words);
+    expect(turnsIn(p)).toBe(1);
 
     // The thread's next turn picks the session up again: the same session, on its first try, now with two turns.
-    for (const p of Object.values(people)) {
-      const next = await turnOf(await say(p, 'And one more thing, please.', p.root));
-      expect(next.providerSessionId).toBe(p.session);
-      expect(next.attempts).toBe(1);
-      expect(turnsIn(p)).toBe(2);
-    }
-  }, 90_000);
+    const next = await turnOf(await say(p, 'And one more thing, please.', p.root));
+    expect(next.providerSessionId).toBe(p.session);
+    expect(next.attempts).toBe(1);
+    expect(turnsIn(p)).toBe(2);
+  }, 180_000);
 });

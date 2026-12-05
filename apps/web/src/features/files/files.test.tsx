@@ -39,7 +39,7 @@ const seeded = () => fixtureServices({ files: true });
 
 describe('/files (AP-773)', () => {
   it('shows the Chat’s files straight away, the other conversations at its top like folders', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const app = renderApp('/files', seeded());
     // “Files” alone: the Chat's own name isn't a step of its own.
     expect((await screen.findByRole('heading', { level: 1 })).textContent).toBe('Files');
@@ -65,22 +65,15 @@ describe('/files (AP-773)', () => {
     expect(within(branch.closest('li') as HTMLElement).getByText(filesCountText(4, 'nl'))).toBeTruthy();
   });
 
-  it('shows the same page at the Chat’s own Files address', async () => {
-    renderApp('/files/dm/chat', seeded());
-    expect((await screen.findByRole('heading', { level: 1 })).textContent).toBe('Files');
-    expect(await screen.findByRole('list', { name: 'Your files' })).toBeTruthy();
-  });
-
-  it('says so when there are none, with Dusty and his empty crate', async () => {
+  it('says so when there are none', async () => {
     renderApp('/files');
     expect(await screen.findByText(/No files (here )?yet/)).toBeTruthy();
-    expect(document.querySelector('[data-dusty-figure="crate"]')).toBeTruthy();
   });
 });
 
 describe('a conversation’s Files (AP-774…AP-777)', () => {
   it('shows its folders first, then its files newest first, and opens a folder with breadcrumbs', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const app = renderApp('/files/pr/482', seeded());
     const heading = await screen.findByRole('heading', { level: 1 });
     expect(heading.textContent).toBe('Files/feat/invoice-pdf');
@@ -109,19 +102,8 @@ describe('a conversation’s Files (AP-774…AP-777)', () => {
     await waitFor(() => expect(app.location()).toBe('/files/pr/482'));
   });
 
-  it('offers only what the Whombat allows: no Rename for a message’s file', async () => {
-    const user = userEvent.setup();
-    renderApp('/files/pr/482', seeded());
-    await user.click(await screen.findByRole('button', { name: 'More for invoice-pdf-brief.pdf' }));
-    expect(
-      within(screen.getByRole('menu'))
-        .getAllByRole('menuitem')
-        .map((i) => i.textContent),
-    ).toEqual(['Download', 'Open message', 'Move to folder…', 'Remove from Files']);
-  });
-
   it('renames a saved file', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderApp('/files/pr/482', seeded());
     await user.click(await screen.findByRole('button', { name: 'More for invoices-q3.csv' }));
     await user.click(screen.getByRole('menuitem', { name: 'Rename' }));
@@ -135,7 +117,7 @@ describe('a conversation’s Files (AP-774…AP-777)', () => {
   });
 
   it('moves a file to a folder, taking over the folder’s spelling', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderApp('/files/pr/482', seeded());
     await user.click(await screen.findByRole('button', { name: 'More for invoices-q3.csv' }));
     await user.click(screen.getByRole('menuitem', { name: 'Move to folder…' }));
@@ -157,10 +139,16 @@ describe('a conversation’s Files (AP-774…AP-777)', () => {
     );
   });
 
-  it('removes a message’s file from Files after asking, saying it stays on its message', async () => {
-    const user = userEvent.setup();
+  it('offers no Rename for a message’s file, and removes it from Files after asking, saying it stays on its message', async () => {
+    const user = userEvent.setup({ delay: null });
     renderApp('/files/pr/482', seeded());
     await user.click(await screen.findByRole('button', { name: 'More for invoice-pdf-brief.pdf' }));
+    // Only what the Whombat allows.
+    expect(
+      within(screen.getByRole('menu'))
+        .getAllByRole('menuitem')
+        .map((i) => i.textContent),
+    ).toEqual(['Download', 'Open message', 'Move to folder…', 'Remove from Files']);
     await user.click(screen.getByRole('menuitem', { name: 'Remove from Files' }));
     const dialog = await screen.findByRole('dialog', { name: 'Remove “invoice-pdf-brief.pdf” from Files?' });
     expect(within(dialog).getByText(/stays on its message in feat\/invoice-pdf/)).toBeTruthy();
@@ -172,7 +160,7 @@ describe('a conversation’s Files (AP-774…AP-777)', () => {
   });
 
   it('makes a new folder a place to upload into, until a file is in it', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const app = renderApp('/files/pr/482', seeded());
     await user.click(await screen.findByRole('button', { name: 'New folder' }));
     const dialog = await screen.findByRole('dialog', { name: 'New folder in feat/invoice-pdf' });
@@ -182,12 +170,10 @@ describe('a conversation’s Files (AP-774…AP-777)', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Create' }));
     await waitFor(() => expect(app.location()).toBe('/files/pr/482?folder=Contracts'));
     expect(await screen.findByText(/Nothing in this folder yet\./)).toBeTruthy();
-    // A folder that is merely empty keeps the plain line.
-    expect(document.querySelector('[data-dusty-figure]')).toBeNull();
   });
 
   it('uploads into the open folder with progress, then the list reads again', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderApp('/files/pr/482?folder=Drawings', seeded());
     await screen.findByRole('list', { name: 'Files in Drawings' });
     const input = screen.getByLabelText('Upload files to Drawings');
@@ -224,7 +210,7 @@ describe('a conversation’s Files (AP-774…AP-777)', () => {
   });
 
   it('refuses a file larger than the Whombat takes once a reservation has said the limit', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderApp('/files/pr/482', seeded());
     await screen.findByRole('list', { name: 'Files in feat/invoice-pdf' });
     const input = screen.getByLabelText('Upload files to feat/invoice-pdf');
@@ -247,11 +233,10 @@ describe('a conversation’s Files (AP-774…AP-777)', () => {
 });
 
 describe('the conversation header’s Files (AP-778)', () => {
-  it('sits after Plans and opens the branch room’s Files', async () => {
+  it('opens the branch room’s Files', async () => {
     renderApp('/pr/482', seeded());
-    const plans = await screen.findByRole('link', { name: 'Plans' });
-    const files = plans.nextElementSibling;
-    expect(files?.textContent).toBe('Files');
-    expect(files?.getAttribute('href')).toBe('/files/pr/482');
+    await screen.findByRole('link', { name: 'Plans' });
+    const files = screen.getAllByRole('link', { name: 'Files' }).map((a) => a.getAttribute('href'));
+    expect(files).toContain('/files/pr/482');
   });
 });

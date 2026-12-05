@@ -49,9 +49,14 @@ describe('roomEntries', () => {
     expect(rooms[1]?.label).toBe('# General');
   });
 
-  it('gives a member only the channels', () => {
-    const rooms = roomEntries({ role: 'member', privateUnread: 3, channels: [channel('shop')] });
-    expect(rooms.map((r) => r.kind)).toEqual(['channel']);
+  it('gives a member only the channels, and says where the assistant works', () => {
+    const rooms = roomEntries({
+      role: 'member',
+      privateUnread: 3,
+      channels: [channel('ops', { working: true }), channel('shop')],
+    });
+    expect(rooms.map((r) => r.kind)).toEqual(['channel', 'channel']);
+    expect(rooms.map((r) => r.working)).toEqual([true, false]);
   });
 
   it('gives an admin New channel, and the owner and admins the lock of a picked channel', () => {
@@ -65,15 +70,6 @@ describe('roomEntries', () => {
     expect(locked(roomEntries({ role: 'member', privateUnread: 0, channels }))).toEqual([]);
   });
 
-  it('says where the assistant works', () => {
-    const rooms = roomEntries({
-      role: 'member',
-      privateUnread: 0,
-      channels: [channel('ops', { working: true }), channel('shop')],
-    });
-    expect(rooms.map((r) => r.working)).toEqual([true, false]);
-  });
-
   it('offers no New channel on a Whombat that doesn’t answer its channels', () => {
     const rooms = roomEntries({ role: 'owner', privateUnread: 0, channels: null });
     expect(rooms.map((r) => r.kind)).toEqual(['private']);
@@ -81,11 +77,6 @@ describe('roomEntries', () => {
       'private',
       'new',
     ]);
-  });
-
-  it('speaks Dutch', () => {
-    const rooms = roomEntries({ role: 'owner', privateUnread: 0, channels: [], locale: 'nl' });
-    expect(rooms[0]?.label).toBe('Privé');
   });
 });
 
@@ -166,9 +157,6 @@ describe('roomMenu', () => {
     expect(ids(find(owner, NEW_CHANNEL), all)).toBeNull();
     const shop = find(owner, 'cnv_shop');
     expect(shop && roomMenu(shop, all)?.title).toBe('# shop');
-    expect(shop && roomMenu(shop, all, 'nl')?.sections[0]?.[0]?.title).not.toBe(
-      shop && roomMenu(shop, all)?.sections[0]?.[0]?.title,
-    );
   });
 
   it('reads back only the ids it sent', () => {
@@ -214,7 +202,10 @@ describe('roomLabel and channelHint', () => {
       privateUnread: 0,
       channels: [channel('shop', { mentions: 1 })],
     });
-    expect(named && roomLabel(named)).not.toBe(named && roomLabel({ ...named, mentions: 0 }));
+    // A mention is said instead of the unread count.
+    expect(named?.kind === 'channel' && roomLabel({ ...named, unread: 5 })).toBe(
+      '# shop, mentioned you once',
+    );
   });
 
   it('says the count of mentions, that the assistant works there and that only the people picked see it', () => {
@@ -227,8 +218,7 @@ describe('roomLabel and channelHint', () => {
     expect(label).toContain('# ops');
     expect(label).toContain('2');
     expect(label).toContain('Dusty');
-    expect(label).not.toBe(room && roomLabel({ ...room, locked: false }, 'en', 'Dusty'));
-    expect(room && roomLabel(room, 'nl', 'Dusty')).not.toBe(label);
+    expect(label).toContain('Only the people you picked');
   });
 
   it('names the assistant, and tells a talk-only member it doesn’t answer them', () => {

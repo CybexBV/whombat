@@ -3,12 +3,12 @@
  * minute), the service's refusals mapped to the session's codes, the person's devices only, and the audit rule — one record per
  * pairing that ends `done` however many reads see it, one per removal, none for a failure, and never an address.
  */
-import { BLUETOOTH_RESULT_KEEP_S, type BluetoothState } from '@whombat/protocol/session';
+import { BLUETOOTH_RESULT_KEEP_S } from '@whombat/protocol/session';
 import { describe, expect, it, vi } from 'vitest';
 import { type CommandScope, currentCommandScope, runInCommandScope } from '../commit/scope';
 import { ApiError } from '../lib/errors';
 import type { Services } from '../services';
-import { BluetoothCallError, type BluetoothPort } from './bluetooth-client';
+import { BluetoothCallError, type BluetoothPort, BluetoothSocketClient } from './bluetooth-client';
 import { FakeBluetooth } from './fake-bluetooth';
 import {
   type BluetoothRecord,
@@ -126,7 +126,7 @@ describe('reading the box’s Bluetooth (BT-S02)', () => {
     expect(bluetoothFor(fake)).toBe(bluetoothFor(fake));
     expect(
       bluetoothFor({ config: { WHOMBAT_BLUETOOTH_SOCKET: '/run/whombat-bluetooth/bluetooth.sock' } }),
-    ).not.toBe(null);
+    ).toBeInstanceOf(BluetoothSocketClient);
     expect(
       bluetoothFor({
         config: {
@@ -433,11 +433,5 @@ describe('addresses stay out of logs and records (BT-10)', () => {
     const text = t.logged() + JSON.stringify(t.records);
     for (const address of ADDRESSES) expect(text).not.toContain(address);
     expect(text).toContain('MX Master 3S');
-  });
-
-  it('keeps a state the contract allows', async () => {
-    const t = setup();
-    const state = (await t.bluetooth.state()) as BluetoothState;
-    expect(state.devices[0]?.connected).toBe(true);
   });
 });

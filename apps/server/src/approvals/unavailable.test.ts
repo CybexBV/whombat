@@ -19,17 +19,15 @@ const DEPLOY = {
 
 describe('unavailableAction', () => {
   it('refuses what has no executor, with what to do instead', () => {
-    expect(unavailableAction(REFUND, registry())).toBe(
-      'Whombat can’t issue refunds here: no payment system is connected. Ask a person to do it, and say what exactly.',
-    );
+    expect(unavailableAction(REFUND, registry())).toMatch(/can’t issue refunds.*Ask a person/);
     expect(unavailableAction(DEPLOY, registry())).toMatch(
-      /^perform_action can’t deploy here: Whombat has no deploy workflow for this repository\. That is only one way: deploy the way the project is deployed/,
+      /no deploy workflow.*deploy the way the project is deployed/,
     );
     // It points the agent at its own commands, never at tools it isn't served.
     expect(unavailableAction(DEPLOY, registry())).not.toMatch(/ssh_upload|ssh_exec/);
     expect(
       unavailableAction({ type: 'message_external', params: { to: 'a@b.test', body: 'hi' } }, registry()),
-    ).toMatch(/^Whombat can’t send messages outside this Whombat here/);
+    ).toMatch(/can’t send messages outside/);
     // A configured deploy workflow (or anything with an executor) is fine.
     expect(unavailableAction(DEPLOY, registry('deploy'))).toBeNull();
   });
@@ -38,18 +36,14 @@ describe('unavailableAction', () => {
     expect(
       notPerformable({ type: 'push_shared_branch', params: { repo: 'o/r', branch: 'release', sha: 'abcd' } }),
     ).toMatch(/^Pushes aren’t actions/);
-    expect(notPerformable({ type: 'custom', params: { name: 'Run CI', keyId: 'ci.run', data: {} } })).toBe(
-      'Whombat has nothing to run for “Run CI”. If you hold its key, do it yourself; if it needs a person’s yes, ask with request_approval.',
-    );
+    const custom = notPerformable({ type: 'custom', params: { name: 'Run CI', keyId: 'ci.run', data: {} } });
+    expect(custom).toContain('“Run CI”');
+    expect(custom).toContain('request_approval');
   });
 
   it('an approved request nobody can carry out says nothing happened', () => {
-    expect(nothingHappened(REFUND)).toBe(
-      'no payment system is connected to Whombat, so no refund was issued.',
-    );
-    expect(nothingHappened(DEPLOY)).toBe(
-      'no deploy workflow is set up on this Whombat, so nothing was deployed.',
-    );
+    expect(nothingHappened(REFUND)).toContain('no refund was issued');
+    expect(nothingHappened(DEPLOY)).toContain('nothing was deployed');
   });
 });
 

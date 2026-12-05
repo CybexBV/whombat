@@ -131,25 +131,25 @@ describe('consoles through the session', () => {
     expect(r.events.slice(0, 2)).toEqual(['open', 'message']);
   });
 
-  // 600 KB through the encrypted session takes about a second alone and several on a busy CI runner.
   it('carries messages larger than a frame and the window, paced by credit', async () => {
     const { session, got } = world();
     await connected(session);
     const socket = session.openConsole(target) as ConsoleSocket;
     const r = record(socket);
     await until(() => r.messages.length === 1);
-    // A VNC screen update: larger than the 256 KiB window and the fake's 16 KiB frames.
+    // A VNC screen update: just larger than the 256 KiB window, and many of the fake's 16 KiB frames.
     const big = frame(
       0,
-      new Uint8Array(600_000).map((_, i) => i % 253),
+      new Uint8Array(280_000).map((_, i) => i % 253),
     );
     socket.send(big);
     expect(socket.bufferedAmount).toBeGreaterThan(0);
-    await until(() => r.messages.length === 2, 15_000);
+    // Most of a second alone; more on a busy machine.
+    await until(() => r.messages.length === 2, 10_000);
     expect(got.at(-1)).toEqual(big);
     expect(r.messages[1]).toEqual(big);
     await until(() => socket.bufferedAmount === 0);
-  }, 20_000);
+  });
 
   it('says why it was refused, in the appliance’s words', async () => {
     const { session } = world();

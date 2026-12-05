@@ -12,16 +12,11 @@ import {
 } from './statusLevel';
 
 describe('status level', () => {
-  it('maps a thing’s status onto the four levels', () => {
-    expect(thingStatusLevel('bad')).toBe('notWorking');
+  it('maps a thing’s and a server’s status onto the four levels, a server waiting for its first report as learning', () => {
     expect(thingStatusLevel('offline')).toBe('notWorking');
     expect(thingStatusLevel('warn')).toBe('needsLook');
     expect(thingStatusLevel('learning')).toBe('learning');
-    expect(thingStatusLevel('ok')).toBe('connected');
     expect(thingStatusLevel('unknown')).toBe('connected');
-  });
-
-  it('maps a server’s status, waiting for its first report as learning', () => {
     expect(serverStatusLevel('offline')).toBe('notWorking');
     expect(serverStatusLevel('pending')).toBe('learning');
     expect(serverStatusLevel('ok')).toBe('connected');

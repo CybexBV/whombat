@@ -92,7 +92,6 @@ describe('backup socket response policy', () => {
     [200, '{"ok":true}', { ok: true }],
     [503, '{"reason":"busy"}', { reason: 'busy' }],
     [404, 'not JSON', null],
-    [200, '', null],
     [204, '', null],
   ])('returns status %s and permissively decoded JSON', async (status, body, parsed) => {
     const path = await listen((_req, res) => res.writeHead(status).end(body));

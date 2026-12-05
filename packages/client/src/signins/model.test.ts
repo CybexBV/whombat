@@ -1,14 +1,6 @@
 import type { ClientStatus, ProviderSignIn } from '@whombat/core/domain';
 import { describe, expect, it } from 'vitest';
-import {
-  CLIENT_PROVIDERS,
-  type ClientsList,
-  clientOf,
-  clientReady,
-  clientUsable,
-  needsClient,
-  type SignInsList,
-} from './model';
+import { type ClientsList, clientOf, clientReady, clientUsable, type SignInsList } from './model';
 
 const client = (provider: 'claude' | 'codex', version: string | null): ClientStatus => ({
   provider,
@@ -38,12 +30,6 @@ const signedIn = (provider: 'claude' | 'codex'): SignInsList => ({
 });
 
 describe('only Claude Code is an installed client (chatgpt-no-client.md AP-5610)', () => {
-  it('lists Claude Code alone as a client', () => {
-    expect(CLIENT_PROVIDERS).toEqual(['claude']);
-    expect(needsClient('claude')).toBe(true);
-    expect(needsClient('codex')).toBe(false);
-  });
-
   it('ignores a Codex client an older Whombat still lists', () => {
     const older = list(client('claude', '2.1.302'), client('codex', '0.162.1'));
     expect(clientOf(older, 'claude')?.installed?.version).toBe('2.1.302');

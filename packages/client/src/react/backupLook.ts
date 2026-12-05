@@ -19,6 +19,20 @@ import type { ApplianceSession } from '../session/types';
 
 /** How often an opening backup, or a bring-back still going, is read again. */
 export const LOOK_FOLLOW_MS = 1500;
+/** How long typing in the search waits before the box is asked. */
+export const LOOK_SEARCH_WAIT_MS = 250;
+
+let followMs = LOOK_FOLLOW_MS;
+let searchWaitMs = LOOK_SEARCH_WAIT_MS;
+
+/**
+ * Tests read an opening backup again and ask for a search after a few milliseconds, so a flow waits on the change and
+ * not on the clock. Nothing else calls it; no argument puts both back.
+ */
+export function setBackupLookMsForTests(ms: { follow?: number; searchWait?: number } = {}): void {
+  followMs = ms.follow ?? LOOK_FOLLOW_MS;
+  searchWaitMs = ms.searchWait ?? LOOK_SEARCH_WAIT_MS;
+}
 
 const contentsKey = (lookId: string | null) => [QUERY_ROOT, 'backup.lookContents', { lookId }, {}] as const;
 const itemsKey = (lookId: string | null, category: BackupLookCategory | null, query: string) =>
@@ -53,7 +67,7 @@ export function useBackupLook(session: ApplianceSession | null | undefined, chec
     queryKey: contentsKey(lookId),
     enabled: !!session && !!lookId && opened?.state !== 'failed',
     queryFn: () => sessionOps.backupLookContents(session as ApplianceSession, { lookId: lookId as string }),
-    refetchInterval: (q) => (lookMoving(q.state.data?.look) ? LOOK_FOLLOW_MS : false),
+    refetchInterval: (q) => (lookMoving(q.state.data?.look) ? followMs : false),
     retry: false,
   });
   const look = contents.data?.look ?? opened;
@@ -85,9 +99,6 @@ export function useBackupLook(session: ApplianceSession | null | undefined, chec
   };
 }
 
-/** How long typing in the search waits before the box is asked. */
-export const LOOK_SEARCH_WAIT_MS = 250;
-
 /** `value`, once it stopped changing for `ms`. */
 function useSettled(value: string, ms: number): string {
   const [settled, setSettled] = useState(value);
@@ -106,7 +117,7 @@ export function useBackupLookItems(
   category: BackupLookCategory | null,
   typed: string,
 ) {
-  const query = useSettled(typed.trim(), LOOK_SEARCH_WAIT_MS);
+  const query = useSettled(typed.trim(), searchWaitMs);
   const q = useInfiniteQuery<
     BackupLookContentsOutput,
     Error,

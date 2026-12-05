@@ -110,28 +110,21 @@ describe('the email (EP-15)', () => {
       openUrl: 'https://w.example/burrow-hq',
       settingsUrl: 'https://w.example/burrow-hq/settings?tab=notifications',
     });
-    expect(subject).toBe('2 things waiting for you in Whombat');
-    expect(text).toBe(
-      [
-        'Hi Mara,',
-        '',
-        'While you were away:',
-        '',
-        '· Joris mentioned you in #billing-v2',
-        '  “Can you check the VAT rounding?”',
-        '  https://w.example/burrow-hq/c/billing-v2?message=msg_1',
-        '',
-        '· Joris wrote to you',
-        '  “**Lunch?**”',
-        '  https://w.example/x',
-        '',
-        'Open Whombat: https://w.example/burrow-hq',
-        '',
-        'You get this at most once an hour when something waits for you. Change it or turn it off in Settings → Notifications:',
-        'https://w.example/burrow-hq/settings?tab=notifications',
-        '',
-      ].join('\n'),
-    );
+    expect(subject).toContain('2 things');
+    // Each item: its line, its words as a quote (as written, not formatted), its link.
+    for (const fact of [
+      'Mara',
+      '· Joris mentioned you in #billing-v2',
+      '“Can you check the VAT rounding?”',
+      'https://w.example/burrow-hq/c/billing-v2?message=msg_1',
+      '· Joris wrote to you',
+      '“**Lunch?**”',
+      'https://w.example/x',
+      'https://w.example/burrow-hq',
+      'https://w.example/burrow-hq/settings?tab=notifications',
+    ])
+      expect(text).toContain(fact);
+    expect(text).toContain('once an hour');
   });
 
   it('one item names it in the subject; many are cut at ten', () => {
@@ -172,6 +165,6 @@ describe('capabilities (CT-175, EP-16, HE-56)', () => {
       { ...config, VAPID_PUBLIC_KEY: 'p', VAPID_PRIVATE_KEY: 'q' },
       silentLogger,
     );
-    expect(configured.vapid()).toEqual({ publicKey: 'p', privateKey: 'q' });
+    expect(webPushAvailable(configured)).toBe(true);
   });
 });

@@ -160,17 +160,19 @@ describe('Touch my passkey', () => {
       },
       'backup.passkeyKey.set': () => ({ bringBack: { ...bringBack, setup: 'saving' } }),
     });
+    const asked: string[][] = [];
     const out = await armBackupKey({
       session: app.s,
       appliance: WHOMBAT,
       me: 'acc_mara',
       platform: {
         prf: async ({ credentialIds }) => {
-          expect(credentialIds).toEqual(['shared-new']);
+          asked.push([...credentialIds]);
           return { credentialId: 'shared-new', output: PRF(), userHandle: newer.userHandle };
         },
       },
     });
+    expect(asked).toEqual([['shared-new']]);
     expect(out.kind).toBe('armed');
     expect(app.calls.at(-1)?.input).toMatchObject({ credentialId: 'shared-new' });
   });
@@ -388,8 +390,11 @@ describe('the paper copy', () => {
       made: '2026-11-04',
     });
     expect(kitMaterialOf(text)?.adopted).toEqual(adopted);
-    const scanned = kitFromScan(kitQrPayload(text) ?? '');
+    const qr = kitQrPayload(text);
+    expect(qr?.startsWith('wbkit-qr1:')).toBe(true);
+    const scanned = kitFromScan(qr ?? '');
     expect(scanned && kitMaterialOf(scanned)?.adopted).toEqual(adopted);
+    expect(kitFromScan('hello')).toBeNull();
   });
 });
 

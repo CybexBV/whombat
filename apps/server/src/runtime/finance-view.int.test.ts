@@ -288,20 +288,7 @@ describe('what Finance gave back stays in the owner’s Chat', () => {
 
   it('a flat room’s older Finance answer reads as one line to a turn whose window has moved past it', async () => {
     // A task chat: one of the owner's flat rooms with the assistant.
-    const room = newId('conversation');
-    await db().insert(conversations).values({
-      id: room,
-      burrowId: TEST_BURROW_ID,
-      kind: 'dm',
-      slug: 'dusty--mara--tsk_books',
-      title: 'Dusty',
-      topic: '',
-      dmAgentId: IDS.dusty,
-      dmPersonId: IDS.mara,
-      taskKey: 'tsk_books',
-      chatTitle: 'The books',
-      createdAt: new Date(),
-    });
+    const room = await taskChat('tsk_books');
     const books = await flatTurn(room);
     await readBooks(books);
     const res = await callTool(t.services, books, 'post_message', {

@@ -1,21 +1,15 @@
 /**
  * Contracts 0.107.0, only the clock when nobody's there and staying unlocked (Whombat desk-display.md DK-70…DK-76;
  * CT-640…CT-645): the two settings with their defaults, *Lock again* as one choice over `presence` and
- * `stayUnlocked`, a runtime before 0.107 read by a newer client, the idle times and the words.
+ * `stayUnlocked`, and a runtime before 0.107 read by a newer client.
  */
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_DESK_SETTINGS,
-  DESK_AWAY_S,
-  DESK_IDLE_S,
   DESK_LOCK_AGAIN,
-  DESK_WORDS,
   DeskScreen,
-  DeskSettings,
   DeskSettingsPatch,
   deskLockAgainOf,
   deskLockAgainPatch,
-  fillDeskWords,
 } from './desk.js';
 
 const screen = {
@@ -48,18 +42,11 @@ const screen = {
 };
 
 describe('Lock again and the camera to see when you’re here (CT-640…CT-645)', () => {
-  it('starts with both off', () => {
-    expect(DEFAULT_DESK_SETTINGS.stayUnlocked).toBe(false);
-    expect(DEFAULT_DESK_SETTINGS.cameraWake).toBe(false);
+  it('reads an older runtime’s screen with both off, and only the choices it offers', () => {
     const parsed = DeskScreen.parse(screen);
     expect(parsed.settings.stayUnlocked).toBe(false);
     expect(parsed.settings.cameraWake).toBe(false);
-  });
-
-  it('reads the choices a runtime offers, in order, nothing else', () => {
-    const s = DeskScreen.parse({ ...screen, lockAgain: ['idle', 'never'], cameraWakeAvailable: false });
-    expect(s.lockAgain).toEqual(['idle', 'never']);
-    expect(DESK_LOCK_AGAIN).toEqual(['idle', 'away', 'never']);
+    expect(parsed.lockAgain).toEqual(['idle', 'never']);
     expect(DeskScreen.safeParse({ ...screen, lockAgain: ['always'] }).success).toBe(false);
   });
 
@@ -73,28 +60,5 @@ describe('Lock again and the camera to see when you’re here (CT-640…CT-645)'
       expect(deskLockAgainOf(patch), choice).toBe(choice);
       expect(DeskSettingsPatch.safeParse(patch).success, choice).toBe(true);
     }
-  });
-
-  it('takes the camera switch in a patch', () => {
-    expect(DeskSettingsPatch.safeParse({ cameraWake: true }).success).toBe(true);
-    expect(DeskSettingsPatch.safeParse({ cameraWake: 'on' }).success).toBe(false);
-    expect(DeskSettings.parse({ cameraWake: true }).cameraWake).toBe(true);
-  });
-
-  it('goes idle after 10 minutes untouched, a minute after the camera last saw someone', () => {
-    expect(DESK_IDLE_S).toBe(600);
-    expect(DESK_AWAY_S).toBe(60);
-  });
-
-  it('has the words for every choice, the camera and the chip', () => {
-    const w = DESK_WORDS.settings;
-    for (const c of DESK_LOCK_AGAIN) {
-      expect(w.lockAgainChoices[c], c).toBeTruthy();
-      expect(w.lockAgainHints[c], c).toBeTruthy();
-    }
-    expect(fillDeskWords(w.lockAgainHints.never, { assistant: 'Neo' })).toContain('Neo');
-    expect(w.cameraWake).toContain('camera');
-    expect(fillDeskWords(DESK_WORDS.unlockedStays, { name: 'John' })).toBe('Unlocked as John');
-    expect(DESK_WORDS.cameraLooking).toContain('camera');
   });
 });

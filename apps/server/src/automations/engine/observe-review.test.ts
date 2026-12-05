@@ -9,6 +9,10 @@ describe('the commit a review names', () => {
     // “reviewed …” names it even when it has only digits.
     expect(namedCommit(['Approve — reviewed 1234567'])).toBe('1234567');
     expect(namedCommit(['Approve — reviewed `8C94527`.'])).toBe('8c94527');
+    expect(namedCommit(['Changes needed `3ea45072d`'])).toBe('3ea45072d');
+    expect(namedCommit(['Approve — 8c94527fb1c624336cfabe7ba406560bcd0493b6'])).toBe(
+      '8c94527fb1c624336cfabe7ba406560bcd0493b6',
+    );
   });
 
   it('is none when the verdict’s line names no commit, or there is no verdict', () => {
@@ -20,21 +24,10 @@ describe('the commit a review names', () => {
   });
 
   it('is an id of digits alone when the line presents it as the commit', () => {
-    expect(namedCommit(['Changes needed — `701385852`'])).toBe('701385852');
     expect(namedCommit(['Approve, see `701385852` for the fix.'])).toBe('701385852');
-    expect(namedCommit(['Approve 701385852'])).toBe('701385852');
-    expect(namedCommit(['Changes needed — 701385852'])).toBe('701385852');
     expect(namedCommit(['Changes needed — 701385852: one case is left.'])).toBe('701385852');
     expect(namedCommit(['Approve: commit 7013858'])).toBe('7013858');
     expect(namedCommit(['**Approve** (at 7013858).'])).toBe('7013858');
-    expect(namedCommit(['> Approve — 7013858'])).toBe('7013858');
-  });
-
-  it('keeps the forms that already named a commit', () => {
-    expect(namedCommit(['Changes needed `3ea45072d`'])).toBe('3ea45072d');
-    expect(namedCommit(['Approve — 8c94527fb1c624336cfabe7ba406560bcd0493b6'])).toBe(
-      '8c94527fb1c624336cfabe7ba406560bcd0493b6',
-    );
   });
 
   it('prefers “reviewed”, then backticks, then the id after the verdict', () => {

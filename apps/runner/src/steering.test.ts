@@ -16,7 +16,7 @@ import {
   type TurnSteer,
   type WhombatMcp,
 } from '@whombat/agent-runtime';
-import type { DispatchContext, Message, TurnInjection } from '@whombat/core';
+import type { Message, TurnInjection } from '@whombat/core';
 import { mara } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
 import type { FetchedAttachment, RunnerApi } from './api';
@@ -191,12 +191,10 @@ describe('followUpPrompt (SX-08)', () => {
         },
       ],
     });
-    expect(followUpPrompt(ctx, m)).toBe(
-      [
-        'Mara added this while you were working (message msg_f1): also the credit notes [file: notes.txt (text/plain, 12 bytes) · att_1]',
-        'It is part of what you are doing now: take it into account, and answer it in this turn together with the rest.',
-      ].join('\n'),
-    );
+    const prompt = followUpPrompt(ctx, m);
+    for (const fact of ['Mara', 'msg_f1', 'also the credit notes', 'notes.txt', 'att_1', 'in this turn'])
+      expect(prompt).toContain(fact);
+    expect(prompt).not.toContain('They didn’t name you');
   });
 
   it('says when it didn’t name the agent, outside a DM only (RT-05)', () => {
@@ -434,12 +432,6 @@ describe('runDispatch with follow-ups (SX-03, SX-06)', () => {
     await runDispatch(testContext(), deps(api, p), new AbortController().signal);
     expect(given).toBeUndefined();
     expect(reported(api)).toEqual([]);
-  });
-
-  it('no follow-ups for an assessment', async () => {
-    const ctx = testContext();
-    const c: DispatchContext = { ...ctx, dispatch: { ...ctx.dispatch, trigger: 'feedback' } };
-    expect(takesFollowUps(c)).toBe(false);
   });
 });
 

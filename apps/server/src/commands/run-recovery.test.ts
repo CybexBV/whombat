@@ -8,31 +8,22 @@ import { asSentence, workspaceProblemLines } from './run-recovery';
 describe('workspaceProblemLines', () => {
   it('reads a checkout problem once, and keeps the reason’s own period', () => {
     const [line] = workspaceProblemLines([
-      {
-        step: 'checkout',
-        message:
-          'could not check out acme/whombat-website@feat/fb-nrzj-x1fz-house-rules-accents: Nobody has connected GitHub on this Whombat yet. Connect it once in Settings → Connections → GitHub (every agent then uses it).',
-      },
+      { step: 'checkout', message: 'could not check out acme/web@feat/x: Nobody has connected GitHub yet.' },
     ]);
-    expect(line).toBe(
-      'Whombat couldn’t check out acme/whombat-website@feat/fb-nrzj-x1fz-house-rules-accents: Nobody has connected GitHub on this Whombat yet. Connect it once in Settings → Connections → GitHub (every agent then uses it).',
-    );
+    expect(line).toMatch(/^Whombat /);
+    expect(line?.match(/check out/g)).toHaveLength(1);
+    expect(line).toContain('acme/web@feat/x: Nobody has connected GitHub yet.');
     expect(asSentence(line as string)).toBe(line);
   });
 
   it('other steps keep their words, and get a period only when they have none', () => {
-    const lines = workspaceProblemLines([
+    const [push, land] = workspaceProblemLines([
       { step: 'push', message: 'GitHub refused the push' },
       { step: 'land', message: 'feat/x moved in the clone.' },
     ]);
-    expect(lines).toEqual([
-      'Whombat couldn’t push my commits: GitHub refused the push',
-      'Whombat couldn’t put my commits in the clone: feat/x moved in the clone.',
-    ]);
-    expect(lines.map(asSentence)).toEqual([
-      'Whombat couldn’t push my commits: GitHub refused the push.',
-      'Whombat couldn’t put my commits in the clone: feat/x moved in the clone.',
-    ]);
+    expect(push).toMatch(/: GitHub refused the push$/);
+    expect(asSentence(push as string)).toBe(`${push}.`);
+    expect(asSentence(land as string)).toBe(land);
     expect(asSentence('Is it there?')).toBe('Is it there?');
   });
 });

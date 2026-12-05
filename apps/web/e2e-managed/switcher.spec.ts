@@ -5,9 +5,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import { agreeToTerms, type Console, claimFresh, consoles, fake, fresh, signIn, skipToApp } from './support';
 
-/** Where the review screenshots go (`MANAGED_SHOTS_DIR`, default the repository's `tmp/shots`). */
-const SHOTS = process.env.MANAGED_SHOTS_DIR ?? '../../tmp/shots';
-
 const switcher = (page: Page) => page.locator('[data-whombat-switcher]');
 
 /** The spare box, found on this network from the list's Claim; ends in its app. */
@@ -46,7 +43,6 @@ test('the burrow name switches between the organization’s Whombats', async ({ 
   await expect(here).toContainText('This Whombat');
   await expect(other).toContainText('Burrow HQ');
   await expect(page.getByRole('button', { name: 'All Whombats' })).toBeVisible();
-  await page.screenshot({ path: `${SHOTS}/whombat-switcher-open.png` });
 
   // Esc closes it; choosing the other Whombat opens it in place.
   await page.keyboard.press('Escape');
@@ -70,12 +66,10 @@ test('the burrow name switches between the organization’s Whombats', async ({ 
     .click();
   const field = page.getByRole('textbox', { name: `Name for ${spare}` });
   await field.fill('Spare room');
-  await page.screenshot({ path: `${SHOTS}/whombat-rename.png` });
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(field).toHaveCount(0);
   await expect(page.getByRole('list', { name: 'Whombats' })).toContainText('Spare room');
   await page.getByRole('button', { name: 'Open Burrow HQ' }).click();
   await switcher(page).click();
   await expect(page.locator(`[data-whombat="${spare}"]`)).toContainText('Spare room');
-  await page.screenshot({ path: `${SHOTS}/whombat-switcher-named.png` });
 });

@@ -2,8 +2,13 @@
  * Whombat Feedback fixtures: every value parses against its core schema, and `createFixtureFetch()` serves
  * `api.feedback.*` as the contracts describe (reads validate, writes commit, stale revisions conflict).
  */
-import { api, FeedbackIntegrationHealth } from '@whombat/core/contracts';
-import { FeedbackIntegration, FeedbackReport, reportCardLabel, reportCardState } from '@whombat/core/domain';
+import { FeedbackIntegrationHealth } from '@whombat/core/contracts';
+import {
+  type FeedbackIntegration,
+  FeedbackReport,
+  reportCardLabel,
+  reportCardState,
+} from '@whombat/core/domain';
 import { describe, expect, it } from 'vitest';
 import {
   FEEDBACK_REPORTS,
@@ -48,18 +53,6 @@ function settingsOf(integration: FeedbackIntegration) {
 }
 
 describe('feedback fixtures', () => {
-  it('parse, and every report went to Mara’s Feedback room', () => {
-    for (const r of FEEDBACK_REPORTS) {
-      expect(FeedbackReport.parse(r).conversationId).toBe('cnv_feedback-mara');
-      expect(r.intake.conversationId).toBe('cnv_feedback-mara');
-    }
-    expect(FeedbackIntegration.parse(feedbackIntegration)).toMatchObject({
-      conversationId: 'cnv_feedback-mara',
-      chat: { id: 'cnv_feedback-mara' },
-      handoff: 'on',
-    });
-  });
-
   it('give each report state its card line', () => {
     expect(FEEDBACK_REPORTS.map((r) => reportCardState(reportCardOf(r)))).toEqual([
       'Burrow Billing · Triaged · Likely bug',
@@ -74,18 +67,6 @@ describe('feedback fixtures', () => {
 });
 
 describe('createFixtureFetch() feedback endpoints', () => {
-  it('reads validate against the contracts; unknown ids 404', async () => {
-    const f = createFixtureFetch();
-    const list = await call(f, '/integrations');
-    expect(() => api.feedback.listIntegrations.response.parse(list.body)).not.toThrow();
-    const detail = await call(f, `/integrations/${feedbackIntegration.id}`);
-    expect(() => api.feedback.getIntegration.response.parse(detail.body)).not.toThrow();
-    const report = await call(f, `/reports/${reportLikelyBug.id}`);
-    expect(() => api.feedback.getReport.response.parse(report.body)).not.toThrow();
-    expect((await call(f, '/reports/fbr_nope')).status).toBe(404);
-    expect((await call(f, '/integrations/fbi_nope')).status).toBe(404);
-  });
-
   it('creates an integration and refuses invalid settings with field paths', async () => {
     const f = createFixtureFetch();
     const bad = await call(f, '/integrations', 'POST', {

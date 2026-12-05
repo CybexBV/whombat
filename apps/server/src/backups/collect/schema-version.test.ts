@@ -35,25 +35,20 @@ describe('the schema version a new backup file is written as', () => {
     expect(all.schemaVersion()).toBe(6);
   });
 
-  it('is 7 with a channel in it', async () => {
-    const all = new CollectOut(services, () => {});
-    await new CategoryOut('messages', spool, all).record(conversation('channel'));
-    expect(all.schemaVersion()).toBe(7);
-  });
-
-  it('is 7 with a channel only in its directory, as a backup of files alone names it', () => {
-    const all = new CollectOut(services, () => {});
-    all.directory.set('cnv_channel', conversation('channel') as never);
-    expect(all.schemaVersion()).toBe(7);
-  });
-
-  it('is 7 with a member in its directory, also one the owner removed', () => {
-    const all = new CollectOut(services, () => {});
-    all.directory.set(
+  it('is 7 with a channel in its records or only in its directory, or with a member, also one the owner removed', async () => {
+    const recorded = new CollectOut(services, () => {});
+    await new CategoryOut('messages', spool, recorded).record(conversation('channel'));
+    expect(recorded.schemaVersion()).toBe(7);
+    // A backup of files alone names the channel only in its directory.
+    const named = new CollectOut(services, () => {});
+    named.directory.set('cnv_channel', conversation('channel') as never);
+    expect(named.schemaVersion()).toBe(7);
+    const member = new CollectOut(services, () => {});
+    member.directory.set(
       'prn_noor',
       person({ access: 'ask', removedAt: '2026-11-20T10:00:00.000Z', role: 'member' }),
     );
-    expect(all.schemaVersion()).toBe(7);
+    expect(member.schemaVersion()).toBe(7);
   });
 
   it('is 8 with a picked channel or an admin, so a release that would open the channel to everyone refuses it', async () => {

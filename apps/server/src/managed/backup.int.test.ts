@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { BackupRecoveryMaterial } from '@whombat/protocol/session';
 import { desc, eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { applianceEvents, commandReceipts } from '../db/schema/index';
 import { IDS } from '../seed/test-world';
 import { useManagedRuntime } from '../test/managed';
@@ -234,31 +234,12 @@ describe('backup destinations beyond the REST server (MD-17, CT-142)', () => {
       manifestKey: `ed25519:${Buffer.alloc(32, 7).toString('base64')}`,
       head: { seq: 42, manifestSha256: 'ab'.repeat(32), at: '2026-09-28T19:00:00Z' },
     });
-    expect(material.head).toBeDefined();
     answer = (path) =>
       path === '/v1/recovery-material' ? { status: 200, body: material } : { status: 500, body: null };
     const got = await c.request('backup.recoveryMaterial', {});
     expect(got).toMatchObject({ t: 'result', output: material });
     // What the person's app reads with this contract keeps it too (the withheld-checkpoint check, BK review I-2).
     expect(BackupRecoveryMaterial.parse((got as { output: unknown }).output).head).toEqual(material.head);
-  });
-
-  it('the attached backup disk', async () => {
-    const c = await m.client(owner);
-    answer = () => ({
-      status: 200,
-      body: { repositoryId: 'r-disk', appendOnly: 'not-enforced', generation: 5, kind: 'disk' },
-    });
-    expect(
-      await c.request('backup.configureDestination', { repository: 'disk:', allowInit: true }),
-    ).toMatchObject({ t: 'result', output: { kind: 'disk', repositoryId: 'r-disk' } });
-    const [event] = await m.t.services.db
-      .select()
-      .from(applianceEvents)
-      .where(eq(applianceEvents.type, 'backup.destination_set'))
-      .orderBy(desc(applianceEvents.seq))
-      .limit(1);
-    expect(event?.payload).toMatchObject({ kind: 'disk', host: 'disk' });
   });
 });
 
@@ -271,8 +252,7 @@ describe('quarantine', () => {
     m.runtime.watchQuarantine(marker, 50);
     expect(m.t.services.maintenance.quarantined).toBe(false);
     writeFileSync(marker, '{"kind":"whombat.quarantine/1"}');
-    await new Promise((resolve) => setTimeout(resolve, 150));
-    expect(m.t.services.maintenance.quarantined).toBe(true);
+    await vi.waitFor(() => expect(m.t.services.maintenance.quarantined).toBe(true));
     expect(m.t.services.maintenance.paused).toBe(true);
     expect(await m.t.services.runtime.claimOne('rnr_test', ['claude'])).toBeNull();
     const before = m.manager.pushes.length;
@@ -286,10 +266,7 @@ describe('quarantine', () => {
     });
     expect(m.manager.pushes.length).toBe(before);
     rmSync(marker);
-    await new Promise((resolve) => setTimeout(resolve, 150));
-    expect(m.t.services.maintenance.quarantined).toBe(false);
-    const [row] = await m.t.services.db.select().from(applianceEvents).where(eq(applianceEvents.seq, 1));
-    expect(row).toBeTruthy();
+    await vi.waitFor(() => expect(m.t.services.maintenance.quarantined).toBe(false));
   });
 });
 

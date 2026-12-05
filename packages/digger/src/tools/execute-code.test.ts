@@ -234,32 +234,8 @@ print(parsed["k"], retry(flaky, max_attempts=3, delay=0))
     expect(afters.length).toBe(befores.length);
   });
 
-  it('gives a script’s file search the real file names: none when nothing matches, and names starting with a bracket', async () => {
+  it('gives a script’s file search the real file names, at any depth for a bare pattern and kept to a named folder', async () => {
     await writeFile(join(work, '[draft] plan.md'), 'x', 'utf8');
-    const ctx = makeCtx();
-    let registry: ToolRegistry | null = null;
-    const execTool = createExecuteCodeTool({ registry: () => registry });
-    registry = createTurnRegistry({
-      policy: ctx.policy,
-      sandbox: ctx.sandbox,
-      hermesHome,
-      extra: [execTool],
-    });
-
-    const script = `
-from hermes_tools import search_files
-import json
-print(json.dumps([search_files("*.none", target="files", path=".")["files"], search_files("*.md", target="files", path=".")["files"]]))
-`;
-    const res = await registry.execute({ name: EXECUTE_CODE_TOOL_NAME, input: { code: script } }, ctx);
-    const body = JSON.parse(res.output) as { status: string; output: string };
-    expect(body.status).toBe('success');
-    const [none, plans] = JSON.parse(body.output.trim()) as string[][];
-    expect(none).toEqual([]);
-    expect(plans).toEqual(['[draft] plan.md']);
-  });
-
-  it('finds files at any depth for a bare file pattern, and keeps a pattern with a folder to that folder', async () => {
     await mkdir(join(work, 'src', 'deep'), { recursive: true });
     await writeFile(join(work, 'top.py'), 'x', 'utf8');
     await writeFile(join(work, 'src', 'mid.py'), 'x', 'utf8');
@@ -278,6 +254,8 @@ print(json.dumps([search_files("*.none", target="files", path=".")["files"], sea
 from hermes_tools import search_files
 import json
 print(json.dumps([
+    search_files("*.none", target="files", path=".")["files"],
+    search_files("*.md", target="files", path=".")["files"],
     sorted(search_files("*.py", target="files", path=".")["files"]),
     sorted(search_files("src/*.py", target="files", path=".")["files"]),
     sorted(search_files("ignored", target="files", path=".", file_glob="low.*")["files"]),
@@ -286,7 +264,9 @@ print(json.dumps([
     const res = await registry.execute({ name: EXECUTE_CODE_TOOL_NAME, input: { code: script } }, ctx);
     const body = JSON.parse(res.output) as { status: string; output: string };
     expect(body.status).toBe('success');
-    const [bare, inFolder, byFileGlob] = JSON.parse(body.output.trim()) as string[][];
+    const [none, plans, bare, inFolder, byFileGlob] = JSON.parse(body.output.trim()) as string[][];
+    expect(none).toEqual([]);
+    expect(plans).toEqual(['[draft] plan.md']);
     expect(bare).toEqual(['src/deep/low.py', 'src/mid.py', 'top.py']);
     expect(inFolder).toEqual(['src/mid.py']);
     expect(byFileGlob).toEqual(['src/deep/low.py']);
@@ -461,7 +441,11 @@ print(json.dumps({
       makeCtx(),
     );
     expect(nestedStopped).toBe(true);
-    expect((JSON.parse(res.output) as { status: string }).status).toBe('timeout');
+    expect(res.ok).toBe(false);
+    expect(JSON.parse(res.output)).toMatchObject({
+      status: 'timeout',
+      error: expect.stringContaining('timed out'),
+    });
   });
 
   it('stops a tool call the script started when the script’s process dies by itself', async () => {
@@ -579,7 +563,7 @@ print("TAIL ghp_1234567890abcdefghij123456")
     expect(JSON.parse(strIdxErr.output).hint).toContain('DICTS');
   });
 
-  it('kills process group and writes cgroup.kill on AbortSignal Stop and on timeout, and handles missing/refusing launcher', async () => {
+  it('kills process group and writes cgroup.kill on AbortSignal Stop, and handles missing/refusing launcher', async () => {
     const cgroupRoot = join(root, 'cgroups');
     await mkdir(cgroupRoot, { recursive: true });
     const cgLauncher = join(root, 'cg-launcher.sh');
@@ -630,13 +614,6 @@ time.sleep(30)
     expect(entries.length).toBe(1);
     const killVal = await readFile(join(cgroupRoot, entries[0] as string, 'cgroup.kill'), 'utf8');
     expect(killVal).toBe('1');
-
-    // Timeout case (1s)
-    const timedOut = await tool.run({ code: 'import time; time.sleep(10)', timeout: 1 }, makeCtx());
-    expect(timedOut.ok).toBe(false);
-    const timeoutBody = JSON.parse(timedOut.output) as { status: string; error: string };
-    expect(timeoutBody.status).toBe('timeout');
-    expect(timeoutBody.error).toContain('timed out');
 
     // Missing launcher fails cleanly
     const noLauncher = await tool.run({ code: 'print(1)' }, makeCtx({ env: { PATH: process.env.PATH } }));

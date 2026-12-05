@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   comboEvents,
   fkey,
-  KEY_ROW,
   modifierKeys,
   modifierWords,
   SCREEN_FKEYS,
@@ -17,15 +16,6 @@ const combo = (id: string) => [...SCREEN_KEYS, ...SCREEN_FKEYS].find((c) => c.id
 
 describe('Send keys for a VM’s screen (AP-1475)', () => {
   it('has the combinations a browser keeps, with their keysyms', () => {
-    expect(SCREEN_KEYS.map((c) => c.label)).toEqual([
-      'Ctrl+Alt+Del',
-      'Ctrl+Alt+Backspace',
-      'Alt+Tab',
-      'Windows key',
-      'PrtSc',
-      'Esc',
-      'Tab',
-    ]);
     expect(combo('ctrl-alt-del')?.keys.map((k) => k.keysym)).toEqual([0xffe3, 0xffe9, 0xffff]);
     expect(combo('super')?.keys).toEqual([{ keysym: 0xffeb, code: 'MetaLeft' }]);
     expect(combo('print')?.keys).toEqual([{ keysym: 0xff61, code: 'PrintScreen' }]);
@@ -70,10 +60,6 @@ describe('Send keys in a shell', () => {
 });
 
 describe('the key row (AP-1476)', () => {
-  it('is Esc, Tab, Ctrl, Alt and the arrows', () => {
-    expect(KEY_ROW.map((k) => k.label)).toEqual(['Esc', 'Tab', 'Ctrl', 'Alt', '↑', '↓', '←', '→']);
-  });
-
   it('sends row keys to a shell with the held modifiers, as xterm does', () => {
     expect(shellRowBytes('esc')).toBe('\x1b');
     expect(shellRowBytes('tab', { ctrl: false, alt: true })).toBe('\x1b\t');

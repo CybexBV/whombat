@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { AgentModelRuntime, AgentRuntime } from './agent.js';
 import {
   AGENT_EFFORTS,
-  AgentModelFallback,
   effortsFor,
   modelOf,
   type ProviderModel,
@@ -78,14 +77,5 @@ describe('schemas', () => {
     expect(ProviderCheck.parse({ ...check, models: claude }).models).toHaveLength(3);
     expect(ProviderCheck.parse(check).models).toBeUndefined();
     expect(() => ProviderModelSchema.parse({ ...claude[0], id: '' })).toThrow();
-  });
-
-  it('a fallback names where the model wasn’t available', () => {
-    const fallback = {
-      model: 'fable',
-      where: { kind: 'account', name: 'Sara' },
-      at: '2026-10-10T12:00:00.000Z',
-    };
-    expect(AgentModelFallback.parse(fallback)).toEqual(fallback);
   });
 });

@@ -17,7 +17,7 @@ func TestParseAlert(t *testing.T) {
 		if sc.Alert == nil || sc.Alert.Kind != "own_address_foreign" || !sc.Alert.Since.Equal(now.Add(-time.Hour)) {
 			t.Fatalf("%s: %+v", state, sc.Alert)
 		}
-		if !strings.Contains(Render(sc, now, 80, 0, nil), "security certificate for your Whombat’s address") {
+		if !strings.Contains(Render(sc, now, 80, 0, nil), "WARNING") {
 			t.Fatalf("%s: no warning on the text console", state)
 		}
 	}

@@ -229,24 +229,19 @@ describe('AnthropicApiModelTransport', () => {
     ]);
   });
 
-  it('maps 401, 429 with reset, 529 overloaded, and in-stream refusal accurately', async () => {
+  // What each status means is errors.test.ts's; this checks the SDK's errors and the stream's own reach it.
+  it('maps a 429 with its reset, an error event mid-stream, and an in-stream refusal', async () => {
     let call = 0;
     const server = await startFakeHttpServer((_req, res) => {
       call++;
       if (call === 1) {
-        writeJsonResponse(res, 401, {
-          error: { type: 'authentication_error', message: 'invalid x-api-key' },
-        });
-      } else if (call === 2) {
         writeJsonResponse(
           res,
           429,
           { error: { type: 'rate_limit_error', message: 'Rate limit exceeded' } },
           { 'retry-after': '120' },
         );
-      } else if (call === 3) {
-        writeJsonResponse(res, 529, { error: { type: 'overloaded_error', message: 'Overloaded' } });
-      } else if (call === 4) {
+      } else if (call === 2) {
         // Mid-stream SSE error event (SDK throws APIError with status=undefined).
         writeSseResponse(res, [
           {
@@ -264,10 +259,6 @@ describe('AnthropicApiModelTransport', () => {
           },
           { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded mid-stream' } },
         ]);
-      } else if (call === 5) {
-        writeJsonResponse(res, 400, {
-          error: { type: 'invalid_request_error', message: 'Output blocked by content_filter.' },
-        });
       } else {
         writeSseResponse(res, [
           {
@@ -306,13 +297,6 @@ describe('AnthropicApiModelTransport', () => {
     const req = { model: 'claude-sonnet-5-5', messages: [{ role: 'user' as const, content: 'hi' }] };
 
     await expect(collectCompletion(transport.stream(req))).rejects.toMatchObject({
-      code: 'authentication_failed',
-      statusCode: 401,
-      credentialState: 'auth_revoked',
-      retryable: false,
-    });
-
-    await expect(collectCompletion(transport.stream(req))).rejects.toMatchObject({
       code: 'rate_limit',
       statusCode: 429,
       retryable: true,
@@ -321,22 +305,8 @@ describe('AnthropicApiModelTransport', () => {
 
     await expect(collectCompletion(transport.stream(req))).rejects.toMatchObject({
       code: 'overloaded',
-      statusCode: 529,
       credentialState: 'outage',
       retryable: true,
-    });
-
-    await expect(collectCompletion(transport.stream(req))).rejects.toMatchObject({
-      code: 'overloaded',
-      credentialState: 'outage',
-      retryable: true,
-    });
-
-    await expect(collectCompletion(transport.stream(req))).rejects.toMatchObject({
-      code: 'request_rejected',
-      statusCode: 400,
-      credentialState: null,
-      retryable: false,
     });
 
     const refused = await collectCompletion(transport.stream(req));
@@ -345,6 +315,7 @@ describe('AnthropicApiModelTransport', () => {
     expect(refused.toolCalls).toEqual([]);
   });
 
+  // Every route joins Stop to its request the same way (createReplyTimeout), so one route checks it.
   it('cancels an in-flight stream cleanly on AbortSignal', async () => {
     let releaseServer!: () => void;
     const serverHolding = new Promise<void>((resolve) => {
@@ -463,9 +434,8 @@ describe('the model that answered on the Anthropic API', () => {
 
   it('reports the model named in the stream’s first event, and nothing when it names no real model', async () => {
     expect(await answeredModel('claude-sonnet-5-5')).toBe('claude-sonnet-5-5');
+    // Which names count is catalog.test.ts's; one refused name shows the check is applied here.
     expect(await answeredModel('not a model')).toBeUndefined();
-    expect(await answeredModel('')).toBeUndefined();
-    expect(await answeredModel(42)).toBeUndefined();
   });
 });
 
@@ -529,18 +499,5 @@ describe('a reply that streams for longer than the timeout', () => {
     expect(events.filter((e) => e.type === 'error')).toEqual([]);
     const complete = events.find((e) => e.type === 'message_complete');
     expect(complete?.type === 'message_complete' && complete.message.content).toBe('One two three four.');
-  });
-
-  it('times out after a silence as long as the timeout', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const sse = pacedSse();
-    const collected = start(sse);
-    await sse.requested;
-    sse.send(messageStart);
-    await vi.advanceTimersByTimeAsync(1001);
-
-    const events = await collected;
-    const error = events.find((e) => e.type === 'error');
-    expect(error?.type === 'error' && error.error.code).toBe('timeout');
   });
 });

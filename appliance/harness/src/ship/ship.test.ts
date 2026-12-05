@@ -80,7 +80,7 @@ describe('release ids', () => {
     ).toBe('whombat-20260928.6');
   });
 
-  it('orders every whombat- id after every pve- id of its environment, as the helper orders hosts (PI-23)', () => {
+  it('orders every whombat- id after every pve- id of its environment, as the helper orders hosts, and builds no pve- id (PI-23)', () => {
     const p = (s: string) => parseReleaseId(s) as NonNullable<ReturnType<typeof parseReleaseId>>;
     expect(p('pve-dev-20261020.7')).toMatchObject({ env: 'dev', gen: 0, day: '20261020', n: 7 });
     expect(compareIds(p('whombat-dev-20261020.1'), p('pve-dev-20261021.7'))).toBeGreaterThan(0);
@@ -95,9 +95,7 @@ describe('release ids', () => {
     expect(newestBefore(['pve-20261002.5', 'pve-20260930.2'], p('whombat-20261020.1'), 'prod')).toBe(
       'pve-20261002.5',
     );
-  });
-
-  it('builds no pve- id (PI-23)', () => {
+    // No pve- id is built any more.
     expect(prodId('pve-20261002.5').gen).toBe(0);
     expect(() => newProdId('pve-20261020.1')).toThrow(/whombat-YYYYMMDD.N/);
     expect(newProdId('whombat-20261020.1').gen).toBe(1);
@@ -241,9 +239,14 @@ describe('release notes', () => {
 
   it('summarizes in at most 500 characters and renders markdown', () => {
     const n = notes();
-    expect(n.summary).toBe(
-      'whombat-20260929.1: Whombat 0.2.0-20260929080000.abcdef1 (was 0.1.0-195421a), a new system image (the box restarts once), 1 database change (expand). 3 changes since whombat-20260928.6.',
-    );
+    for (const fact of [
+      'whombat-20260929.1',
+      '0.2.0-20260929080000.abcdef1',
+      '0.1.0-195421a',
+      'expand',
+      'whombat-20260928.6',
+    ])
+      expect(n.summary).toContain(fact);
     const long = notes({ knownIssues: Array.from({ length: 5 }, () => 'x'.repeat(200)) });
     expect(long.summary.length).toBeLessThanOrEqual(500);
     const md = renderMarkdown(n);
@@ -276,8 +279,6 @@ describe('release notes', () => {
       migrations: [{ tag: '0049_x', version: 50 }],
       builtFrom: { contracts: '1.0.0' },
     });
-    expect(r).not.toHaveProperty('apiLevel');
-    expect(r).not.toHaveProperty('features');
   });
 });
 
@@ -374,6 +375,8 @@ describe('arguments', () => {
     ).toEqual(['whombat-20260928.6', 'whombat-20260928.4']);
     expect(parseShipArgs(['validate', 'whombat-20260929.7', '--serial']).validate.serial).toBe(true);
     expect(parseShipArgs(['validate', 'whombat-20260929.7']).validate.serial).toBe(false);
+    expect(parseShipArgs(['validate', 'whombat-20260929.2', '--rerun-gates']).validate.rerunGates).toBe(true);
+    expect(parseShipArgs(['validate', 'whombat-20260929.2']).validate.rerunGates).toBe(false);
   });
 
   it('refuses what a stage doesn’t take', () => {
@@ -383,24 +386,6 @@ describe('arguments', () => {
     expect(() => parseShipArgs(['build', 'x', '--previous', 'a', '--previous', 'b'])).toThrow(/given twice/);
     expect(() => parseShipArgs(['validate', 'x', '--jobs'])).toThrow(/needs a value/);
     expect(() => validateDuration('two hours')).toThrow(/bad duration/);
-  });
-
-  it('says where the stages and options that went with DEV went (ONE-01, ONE-19)', () => {
-    expect(() => parseShipArgs(['publish-dev', 'whombat-20260929.1'])).toThrow(
-      /candidate publishes a release to Beta/,
-    );
-    expect(() => parseShipArgs(['promote-prod', 'whombat-20260929.1', '--yes'])).toThrow(
-      /whombat-ops promote <id> --yes/,
-    );
-    expect(() => parseShipArgs(['all', 'whombat-20260929.1'])).toThrow(/went with DEV/);
-    for (const o of ['--dev-only', '--ahead-of-line'])
-      expect(() => parseShipArgs(['build', 'whombat-20260929.1', o])).toThrow(/the DEV twin went with DEV/);
-    for (const o of ['--twin', '--reuse-host-twin', '--dev-allow-downgrade-from', '--override-input'])
-      expect(() => parseShipArgs(['build', 'whombat-20260929.1', o, 'x'])).toThrow(
-        /the DEV twin went with DEV/,
-      );
-    expect(() => parseShipArgs(['status', '--dev'])).toThrow(/DEV is gone/);
-    expect(parseShipArgs(['status']).command).toBe('status');
   });
 });
 
@@ -429,12 +414,12 @@ describe('failures and pauses in words', () => {
       failedChecks: ['runtime'],
       at: 1_790_580_000,
     };
-    expect(describeFailure({ failureDetail: full })).toBe(
-      'whombat-dev-20260929.3 started but failed its health checks (the Whombat service). This Whombat went back to the release it ran before.',
-    );
+    const words = describeFailure({ failureDetail: full });
+    expect(words).toContain('whombat-dev-20260929.3');
+    expect(words).toContain('health checks');
     expect(
       describePause({ pauseReason: 'device_failed', pauseDetail: { device: 'wb-a', failureDetail: full } }),
-    ).toMatch(/^device_failed: wb-a — whombat-dev-20260929.3 started but failed its health checks/);
+    ).toMatch(/^device_failed: wb-a — whombat-dev-20260929.3 .*health checks/);
     expect(describePause({ pauseReason: 'operator', pauseDetail: null })).toBe('operator');
   });
 });
@@ -566,16 +551,14 @@ describe('validate: the VM upgrade gates on another machine (WB_UPGRADE_GATES_RU
   const runner = '/repo/appliance/release/upgrade-gates';
   const args = ['--candidate', '/r/c/build.json', '--previous', '/r/p/build.json', '--out', '/l/ug.json'];
 
-  it('runs this tree’s runner here when nothing is named', () => {
+  it('runs this tree’s runner here when nothing is named, else the named command without this machine’s lock', () => {
     expect(upgradeGatesCommand(runner, [...args, '--no-lock'], {})).toEqual({
       cmd: runner,
       args: [...args, '--no-lock'],
       elsewhere: false,
     });
     expect(upgradeGatesCommand(runner, args, { WB_UPGRADE_GATES_RUN: '  ' }).elsewhere).toBe(false);
-  });
-
-  it('hands the named command the runner’s arguments, without this machine’s lock', () => {
+    // A named command gets the runner's arguments, without this machine's lock.
     const there = upgradeGatesCommand(runner, [...args, '--no-lock'], {
       WB_UPGRADE_GATES_RUN: ' /ops/bin/gates-elsewhere  --ttl 3h ',
     });
@@ -637,24 +620,19 @@ describe('the live-agent scenarios in an environment of their own (IN-108)', () 
   };
 
   it('derives the live environment from the caller’s: -live home and container, ports +400, live agents', () => {
-    expect(liveEnv({ home: '/h/mgd-ship', container: 'whombat-mgd-pg-ship', ports })).toEqual({
+    const env = liveEnv({ home: '/h/mgd-ship', container: 'whombat-mgd-pg-ship', ports });
+    expect(env).toMatchObject({
       WB_MGD_HOME: '/h/mgd-ship-live',
       WB_MGD_PG_CONTAINER: 'whombat-mgd-pg-ship-live',
       WB_MGD_PG_PORT: '55893',
       CONTROL_PORT: '5900',
-      CONTROL_ADMIN_PORT: '5901',
-      CONTROL_PANEL_PORT: '5902',
-      RELAY_PORT: '5910',
-      RELAY_ADMIN_PORT: '5911',
-      RUNTIME_PORT: '5920',
-      WB_MGD_DIRECT_PORT: '5921',
-      WEB_PORT: '5930',
-      RESTIC_PORT: '5940',
-      WB_MGD_TUF_PORT: '5949',
-      EMBED_PORT: '5950',
       WB_MGD_HOSTS_AGENT_PORT: '5953',
       WB_MGD_AGENTS: 'live',
     });
+    // Every port of the caller's moves, so the two environments never share one.
+    const moved = Object.entries(env).filter(([k]) => k.endsWith('_PORT'));
+    expect(moved).toHaveLength(Object.keys(ports).length);
+    for (const [, port] of moved) expect(Object.values(ports).map(String)).not.toContain(port);
   });
 
   it('runs them unless --scenarios selects others', () => {
@@ -825,16 +803,14 @@ describe('validate reuses a passing gates.json of the same build (ru-ship-fix4)'
     },
   });
 
-  it('reuses a passing record of this build and these pins', () => {
+  it('reuses a passing record of this build and these pins, and nothing else', () => {
     expect(reusableGates(rec(), want)).toEqual({ reuse: true });
     expect(reusableGates(rec({ pinsSha256 }), want)).toEqual({ reuse: true });
     // A complete run stands for a run that skips something.
     expect(reusableGates(rec(), { ...want, skips: skipNotes({ ...full, demo: false }) })).toEqual({
       reuse: true,
     });
-  });
-
-  it('runs them again for another build, other pins, a failure or a skip', () => {
+    // They run again for another build, other pins, a failure or a skip.
     const why = (r: ReturnType<typeof reusableGates>) => (r.reuse ? 'reused' : r.why);
     expect(why(reusableGates(null, want))).toBe('no gates.json');
     expect(why(reusableGates(rec({}, { ok: false }), want))).toBe('it did not pass');
@@ -844,11 +820,6 @@ describe('validate reuses a passing gates.json of the same build (ru-ship-fix4)'
     expect(
       why(reusableGates(rec({}, { complete: false, notes: ['demo skipped (--no-demo)'] }), want)),
     ).toMatch(/left out what this run wants: demo skipped/);
-  });
-
-  it('parses --rerun-gates', () => {
-    expect(parseShipArgs(['validate', 'whombat-20260929.2', '--rerun-gates']).validate.rerunGates).toBe(true);
-    expect(parseShipArgs(['validate', 'whombat-20260929.2']).validate.rerunGates).toBe(false);
   });
 });
 
@@ -961,7 +932,6 @@ describe('two branches after build.json (IN-115)', () => {
     expect(() => verifyChain(dir, id, 'gates')).toThrow(
       /gates.json follows dev-soak.json, which no gates.json follows/,
     );
-    expect(sha256Hex('x')).toHaveLength(64);
   });
 });
 
@@ -978,20 +948,23 @@ describe('the parallel parts of validate (IN-116)', () => {
   });
 
   it('waits for both parts even when one fails', async () => {
-    let slowDone = false;
-    await expect(
-      together(
-        () => Promise.reject(new Error('validate failed')),
-        () =>
-          new Promise((r) =>
-            setTimeout(() => {
-              slowDone = true;
-              r(true);
-            }, 50),
-          ),
-      ),
-    ).rejects.toThrow('validate failed');
-    expect(slowDone).toBe(true);
+    let finishSlow: (v: boolean) => void = () => {};
+    let settled = false;
+    const both = together(
+      () => Promise.reject(new Error('validate failed')),
+      () =>
+        new Promise<boolean>((r) => {
+          finishSlow = r;
+        }),
+    ).finally(() => {
+      settled = true;
+    });
+    both.catch(() => {});
+    // The failed part alone doesn't settle it: the slow one is still running.
+    await new Promise((r) => setImmediate(r));
+    expect(settled).toBe(false);
+    finishSlow(true);
+    await expect(both).rejects.toThrow('validate failed');
     await expect(
       together(
         async () => 1,

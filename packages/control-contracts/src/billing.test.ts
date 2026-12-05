@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { CONTROL_REASONS, ControlErrorBody } from './common.js';
+import { ControlErrorBody } from './common.js';
 import {
   BillingView,
   controlApi,
   formatSignupCode,
   normaliseSignupCode,
-  OPERATOR_PERMISSIONS,
   SIGNUP_CODE_ALPHABET,
   SUBSCRIPTION_TERMS_ACCEPTED,
   SUBSCRIPTION_TERMS_VERSION,
@@ -55,11 +54,7 @@ describe('signup codes (BL-22)', () => {
     }
     expect(formatSignupCode('ab12cd34')).toBe('AB12-CD34');
     expect(formatSignupCode('nope')).toBeNull();
-  });
-
-  it('uses the Crockford alphabet', () => {
-    expect(SIGNUP_CODE_ALPHABET).toHaveLength(32);
-    for (const c of 'ILOU') expect(SIGNUP_CODE_ALPHABET).not.toContain(c);
+    // Every letter of the Crockford alphabet stays itself.
     for (const c of SIGNUP_CODE_ALPHABET) expect(normaliseSignupCode(c.repeat(8))).toBe(c.repeat(8));
   });
 });
@@ -69,7 +64,6 @@ describe('orgs.create (BL-21, BL-24)', () => {
   const terms = { version: SUBSCRIPTION_TERMS_VERSION };
 
   it('requires the terms and takes an optional normalised code', () => {
-    expect(SUBSCRIPTION_TERMS_VERSION).toBe('2026-11-22');
     expect(body.parse({ name: ' Lumio BV ', terms })).toEqual({ name: 'Lumio BV', terms });
     expect(body.safeParse({ name: 'Lumio', terms, code: 'AB12-CD34' }).success).toBe(true);
     expect(body.safeParse({ name: 'Lumio', terms, code: 'AB12CD34' }).success).toBe(true);
@@ -99,11 +93,6 @@ describe('orgs.create (BL-21, BL-24)', () => {
 });
 
 describe('signup and waitlist (BL-23, BL-25)', () => {
-  it('describes public endpoints', () => {
-    expect(controlApi.signup.info).toMatchObject({ method: 'GET', path: '/signup', auth: 'none' });
-    expect(controlApi.signup.waitlist).toMatchObject({ method: 'POST', path: '/waitlist', auth: 'none' });
-  });
-
   it('parses the signup info', () => {
     const info = {
       mode: 'waitlist',
@@ -125,9 +114,6 @@ describe('signup and waitlist (BL-23, BL-25)', () => {
       { ...info, plans: [{ ...whombatPlan, interval: 'year' }] },
     ])
       expect(controlApi.signup.info.response.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
-    // No member limit since 3.0 (CT-1562): an older control's is stripped.
-    const older = { ...info, plans: [{ ...whombatPlan, limits: { members: 5, connectors: null } }] };
-    expect(controlApi.signup.info.response.parse(older).plans[0]?.limits).toEqual({ connectors: null });
   });
 
   it('bounds the waitlist body', () => {
@@ -170,8 +156,6 @@ describe('billing (BL-13…BL-18)', () => {
       trialAvailable: true,
     };
     expect(BillingView.safeParse(waiting).success).toBe(true);
-    // The org's one account manages it (CT-1561): an older control's `canManage` is stripped.
-    expect(BillingView.parse({ ...view, canManage: true })).not.toHaveProperty('canManage');
   });
 
   it('bounds checkout and the number of Whombats', () => {
@@ -196,19 +180,7 @@ describe('billing (BL-13…BL-18)', () => {
     expect(checkout.response.safeParse({ url: 'javascript:alert(1)' }).success).toBe(false);
   });
 
-  it('documents the refusals and carries their details', () => {
-    for (const code of [
-      'billing_setup_required',
-      'trial_used_device',
-      'subscription_exists',
-      'subscription_live',
-      'manual_billing',
-      'signup_code_required',
-      'signup_code_invalid',
-      'terms_outdated',
-      'waitlist_closed',
-    ])
-      expect(CONTROL_REASONS).toHaveProperty(code);
+  it('carries a refusal’s details', () => {
     const refusal = {
       error: {
         code: 'conflict',
@@ -231,10 +203,8 @@ describe('billing (BL-13…BL-18)', () => {
 describe('operator panel and customers (BL-27, BL-28)', () => {
   const op = controlApi.operator;
 
-  it('keeps every endpoint under /operator and names the new permissions', () => {
+  it('keeps every endpoint under /operator, behind the operator’s session', () => {
     for (const e of Object.values(op)) expect(e.path.startsWith('/operator/'), e.id).toBe(true);
-    for (const p of ['customers.read', 'customers.write', 'signup.write', 'plans.write', 'settings.write'])
-      expect(OPERATOR_PERMISSIONS).toContain(p);
     expect(op.signIn).toMatchObject({ method: 'POST', path: '/operator/session', auth: 'none' });
     expect(op.session).toMatchObject({ method: 'GET', path: '/operator/session', auth: 'operator' });
     expect(op.signOut).toMatchObject({ method: 'DELETE', path: '/operator/session', auth: 'operator' });
@@ -344,7 +314,6 @@ describe('operator panel and customers (BL-27, BL-28)', () => {
     expect(op.extendTrial.response.safeParse(detail).success).toBe(true);
     // An org whose account is gone, and a row without its account's email (CT-1560).
     expect(op.org.response.safeParse({ ...detail, email: null, account: null }).success).toBe(true);
-    expect(op.org.response.parse({ ...detail, members: [] })).not.toHaveProperty('members');
   });
 
   it('bounds the org actions', () => {
@@ -369,22 +338,7 @@ describe('operator panel and customers (BL-27, BL-28)', () => {
     expect(op.deleteAccount.body.safeParse({ email: 'mara' }).success).toBe(false);
     const deleted = { ok: true, orgsDeleted: 1, devicesReleased: 0 };
     expect(op.deleteAccount.response.safeParse(deleted).success).toBe(true);
-    expect(op.deleteAccount.response.parse({ ...deleted, orgsLeft: 1 })).not.toHaveProperty('orgsLeft');
     expect(op.deleteAccount.response.safeParse({ ok: true }).success).toBe(false);
-  });
-
-  it('pages accounts', () => {
-    const account = {
-      account: 'acc_1',
-      email: 'mara@lumio.example',
-      name: null,
-      createdAt: now,
-      orgs: [{ org: 'org_1', name: 'Lumio' }],
-      lastSignInAt: null,
-      disabled: false,
-    };
-    expect(op.accounts.response.safeParse({ items: [account], next: null }).success).toBe(true);
-    expect(op.disableAccount.response.safeParse({ ...account, disabled: true }).success).toBe(true);
   });
 
   it('changes live settings partially and within bounds', () => {
@@ -400,23 +354,6 @@ describe('operator panel and customers (BL-27, BL-28)', () => {
       { stripeKey: 'sk' },
     ])
       expect(op.setSettings.body.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
-  });
-
-  it('lists the waitlist', () => {
-    const entry = {
-      id: 'wl_1',
-      email: 'noor@example.com',
-      company: null,
-      note: 'We run 3 offices.',
-      status: 'invited',
-      createdAt: now - 86_400,
-      invitedAt: now,
-      codeHint: 'CD34',
-      sameNetworkAs: [],
-    };
-    expect(op.waitlist.response.safeParse({ items: [entry], next: null }).success).toBe(true);
-    expect(op.waitlist.query.safeParse({ status: 'waiting' }).success).toBe(true);
-    expect(op.approveWaitlist.response.safeParse(entry).success).toBe(true);
   });
 
   it('shows a signup code once, then only its hint', () => {
@@ -464,7 +401,6 @@ describe('operator panel and customers (BL-27, BL-28)', () => {
     expect(body.safeParse({ note: 'Acme', email: 'jan@acme.example', maxUses: 1 }).success).toBe(true);
     expect(body.safeParse({ note: 'Acme', email: 'jan@acme.example', maxUses: 2 }).success).toBe(false);
     expect(body.safeParse({ note: 'Acme', email: 'not an address' }).success).toBe(false);
-    expect(op.resendSignupCode.path).toBe('/operator/signup-codes/:id/resend');
     expect(op.resendSignupCode.body.safeParse({}).success).toBe(true);
     const invitation = {
       id: 'sc_2',

@@ -152,13 +152,9 @@ describe('a business that changed its VAT id', () => {
     issueDate,
   });
 
-  it('is found by its earlier VAT id on an invoice dated before the change', () => {
+  it('is found by its earlier VAT id before the change, and by its VAT id of now from the day of the change', () => {
     const routing = routeFor('purchase_invoice', buyerOnly(OLD, '2026-11-20'), changed, sourceHints([]));
     expect(routing).toMatchObject({ decision: 'assigned', rule: 'buyer_vat_id', candidates: [HOLDING.id] });
-    expect(dossierKindFor(buyerOnly(OLD, '2026-11-20'), changed, sourceHints([]))).toBe('purchase_invoice');
-  });
-
-  it('is found by its VAT id of now from the day of the change', () => {
     expect(
       routeFor(
         'purchase_invoice',
@@ -178,7 +174,8 @@ describe('a business that changed its VAT id', () => {
 describe('a VAT id history read by its days', () => {
   const [V1, V2, V3] = ['NL000099950B01', 'NL000099951B01', 'NL000099952B01'];
 
-  it('follows changes saved in the order of their days', () => {
+  it('follows changes saved in the order of their days, and has nothing without changes', () => {
+    expect(vatIdTimeline([])).toEqual([]);
     expect(
       vatIdTimeline([
         { version: 2, effectiveFrom: '2026-03-01', from: V1, to: V2 },
@@ -207,9 +204,5 @@ describe('a VAT id history read by its days', () => {
     expect(to(V3, '2026-07-15')).toMatchObject({ decision: 'assigned', candidates: [HOLDING.id] });
     expect(to(V1, '2026-07-15').decision).toBe('ask');
     expect(to(V3, '2026-12-01')).toMatchObject({ decision: 'assigned', candidates: [HOLDING.id] });
-  });
-
-  it('has nothing without changes', () => {
-    expect(vatIdTimeline([])).toEqual([]);
   });
 });

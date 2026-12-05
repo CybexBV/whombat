@@ -225,6 +225,8 @@ let app: FastifyInstance;
 let runner: Runner | null = null;
 let port = 0;
 let baseUrl = '';
+/** Claims the runner finished (each a long poll of at most `waitMs`), so a test can wait for the next ones. */
+let claims = 0;
 /** The sign-ins outlive a restart, like the box's credentials root. */
 const signIns = signInsEnv();
 
@@ -246,8 +248,9 @@ async function boot() {
     sql: testDb.sql,
     mailer: new MemoryMailer(),
     log,
-    // The engine takes over at once instead of after the production handover's two 5 s lock checks (TS-S07).
-    automations: { lockCheckMs: 50 },
+    // The engine takes over at once instead of after the production handover's two 5 s lock checks (TS-S07), and a
+    // commit that brings it work runs it at once instead of a second later.
+    automations: { lockCheckMs: 50, kickMs: 20 },
   });
   // Mara's GitHub token is read through the fake gh, after a restart too.
   providerLogins(services, { commands: { gh: FAKE_GH } });
@@ -258,8 +261,15 @@ async function boot() {
   if (address && typeof address === 'object') port = address.port;
   baseUrl = `http://127.0.0.1:${port}`;
   services.automations.start();
+  const api = createRunnerApi(baseUrl, 'dev-runner-token');
+  const claim = api.claim;
+  api.claim = async (body, signal) => {
+    const dispatch = await claim(body, signal);
+    claims++;
+    return dispatch;
+  };
   runner = new Runner({
-    api: createRunnerApi(baseUrl, 'dev-runner-token'),
+    api,
     registry,
     managed: testPolicy(),
     serverUrl: baseUrl,
@@ -490,11 +500,12 @@ describe('golden path: a reported bug with a screenshot, through “Suspected bu
     };
     await shutdown();
     await boot();
-    // The new engine active (its boot recovery and first pass done), two more passes, and a few runner claims (300 ms
-    // long polls) on the new processes.
+    // The new engine active (its boot recovery and first pass done), two more passes, and runner claims on the new
+    // processes in between: the second one began after the pass, so it would have taken anything the pass replayed.
     await waitFor(() => services.automations.isActive, 5000, 'the engine to take over');
     await services.automations.tick();
-    await new Promise((r) => setTimeout(r, 1000));
+    const claimed = claims;
+    await waitFor(() => claims >= claimed + 2, 5000, 'two runner claims');
     await services.automations.tick();
     const after = {
       posts: (
@@ -518,7 +529,8 @@ describe('golden path: a reported bug with a screenshot, through “Suspected bu
     await ok('mara', 'POST', `/conversations/${IDS.general}/messages`, {
       text: 'Something is broken, a bug!',
     });
-    await new Promise((r) => setTimeout(r, 1500));
+    // A pass of the engine reads the message's event: it would have started a run by the time it ends.
+    await services.automations.tick();
     const runs = await services.db
       .select()
       .from(automationRuns)

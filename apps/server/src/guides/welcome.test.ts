@@ -123,12 +123,6 @@ describe('the welcome', () => {
     expect(actionsOf(mailCard)[0]?.label).not.toMatch(/IMAP/);
   });
 
-  it('says one find as it', () => {
-    const [found] = post(welcomeSteps({ finds: [ha], looking: false }));
-    expect(found?.text).toMatch(/look after it\?$/);
-    expect(cardOf(found).body).toBe(copy.foundBody(true));
-  });
-
   it('with nothing found yet says what it can do and that the finds come later; then mail', () => {
     const [hello, mail] = post(welcomeSteps({ finds: [], looking: true }));
     expect(hello?.card).toBeNull();

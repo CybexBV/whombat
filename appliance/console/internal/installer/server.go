@@ -115,6 +115,8 @@ type Server struct {
 
 	// How long the network checks wait for an address (DHCP may still be at it when the installer starts).
 	addrWait time.Duration
+	// How long Restart lets its answer reach the page before the machine reboots.
+	rebootDelay time.Duration
 
 	mu        sync.Mutex
 	preflight Preflight
@@ -137,7 +139,8 @@ type Server struct {
 
 // New makes a server; ctx bounds everything it starts (checks, the install).
 func New(ctx context.Context, image Image, mediumLabel string, sys System) *Server {
-	s := &Server{image: image, mediumLabel: mediumLabel, sys: sys, ctx: ctx, addrWait: 20 * time.Second}
+	s := &Server{image: image, mediumLabel: mediumLabel, sys: sys, ctx: ctx, addrWait: 20 * time.Second,
+		rebootDelay: 500 * time.Millisecond}
 	s.preflight = Preflight{Status: "done", Checks: []Check{}, Disks: []Disk{}}
 	s.install = Install{Status: "idle", Log: []string{}}
 	s.choice = s.defaultChoice()
@@ -299,6 +302,8 @@ func (s *Server) check(id, host string) (Check, []Disk) {
 // address waits up to addrWait for the machine to have an address.
 func (s *Server) address() string {
 	end := time.Now().Add(s.addrWait)
+	// Never look less often than the wait is long, so a short wait (the tests') ends on time.
+	poll := min(500*time.Millisecond, s.addrWait)
 	for {
 		if a := s.sys.Address(); a != "" || !time.Now().Before(end) {
 			return a
@@ -306,7 +311,7 @@ func (s *Server) address() string {
 		select {
 		case <-s.ctx.Done():
 			return ""
-		case <-time.After(500 * time.Millisecond):
+		case <-time.After(poll):
 		}
 	}
 }
@@ -498,8 +503,9 @@ func (s *Server) Restart() bool {
 	}
 	if !s.rebooting {
 		s.rebooting = true
+		delay := s.rebootDelay
 		go func() {
-			time.Sleep(500 * time.Millisecond) // let the answer reach the page
+			time.Sleep(delay) // let the answer reach the page
 			_ = s.sys.Reboot()
 		}()
 	}

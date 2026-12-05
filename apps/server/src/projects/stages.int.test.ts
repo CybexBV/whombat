@@ -236,9 +236,9 @@ describe('the order of stages', () => {
     expect(sends(lead)).toEqual([]);
 
     // Only the person's Go ahead approves it: then the same lead goes on, against that commit.
-    expect(String(await t.commit(IDS.dusty, startPlanStep, { planId, stepId }).catch((e) => e))).toMatch(
-      /person|forbidden/i,
-    );
+    await expect(t.commit(IDS.dusty, startPlanStep, { planId, stepId })).rejects.toMatchObject({
+      code: 'forbidden',
+    });
     expect((await t.commit(IDS.mara, startPlanStep, { planId, stepId })).status).toBe('ok');
     await projectsPass(t.services);
     ({ m } = await milestone(projectId));

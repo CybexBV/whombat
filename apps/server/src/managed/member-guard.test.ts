@@ -28,7 +28,14 @@ describe('the member guard', () => {
   });
 
   it('refuses an op that isn’t a member’s, whatever its input', async () => {
-    for (const op of ['members.list', 'conversations.bootstrap', 'channels.create', 'approvals.decide'])
+    // No channel bell either: a channel notifies a member by its own rules.
+    for (const op of [
+      'members.list',
+      'conversations.bootstrap',
+      'channels.create',
+      'approvals.decide',
+      'conversations.setNotify',
+    ])
       await expect(guardMemberOp(services, member, { op, channel: 'app' }, {}), op).rejects.toMatchObject({
         code: 'not_found',
       });
@@ -47,12 +54,6 @@ describe('the member guard', () => {
     await expect(
       guardMemberOp(services, member, { op: 'enroll.invite.accept', channel: 'enroll' }, {}),
     ).resolves.toBeUndefined();
-  });
-
-  it('has no channel bell for a member: a channel notifies them by its own rules', async () => {
-    await expect(
-      guardMemberOp(services, member, { op: 'conversations.setNotify', channel: 'app' }, {}),
-    ).rejects.toMatchObject({ code: 'not_found' });
   });
 
   it('shows a member only the live channels, and an admin the archived ones too', async () => {

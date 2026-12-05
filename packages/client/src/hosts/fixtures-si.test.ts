@@ -51,37 +51,6 @@ describe('stream SI’s fixtures (Add a server by signing in once)', () => {
     expect(fleet().find((s) => s.id === 'pve-03')?.status).toBe('ok');
   });
 
-  it('update a server that is already added (SI-08) and give a taken name a free one (SI-07)', () => {
-    const { walk } = world();
-    expect(walk(signIn({ address: '10.100.1.21' })).last).toMatchObject({
-      state: 'ready',
-      already: true,
-      serverId: 'pve-01',
-    });
-    expect(walk(signIn({ address: '10.100.0.22' })).last.serverName).toBe('pve-02-2');
-  });
-
-  it('refuse a wrong password, and say where a server can’t reach this Whombat', () => {
-    const { walk } = world();
-    const wrong = walk(signIn({ auth: { kind: 'password', password: 'wrong' } }));
-    expect(wrong.seen).toEqual(['connecting', 'failed']);
-    expect(wrong.last.error).toEqual({
-      code: 'sign_in_failed',
-      message: 'Couldn’t sign in to 10.100.0.14: the user name or password isn’t right.',
-    });
-    const far = walk(signIn({ address: '10.20.0.5' }));
-    expect(far.last.error?.code).toBe('cant_reach_whombat');
-    expect(far.last.detail).toContain('install.sh: cannot reach');
-    const sudo = walk(signIn({ username: 'john', auth: { kind: 'vault', entryId: 'vlt_1' } }));
-    expect(sudo.last.error?.code).toBe('sudo_password_needed');
-  });
-
-  it('turn away a body that isn’t one, and a job that isn’t there', () => {
-    const { start, handle } = world();
-    expect(start({ address: '10.100.0.14' })?.status).toBe(400);
-    expect(handle({ method: 'GET', path: '/installs/nope', query: {}, body: {} })?.status).toBe(404);
-  });
-
   it('make a pre-approved command for a level, which adds web-04 once it has run', () => {
     const { handle, fleet } = world();
     const made = HostEnrollment.parse(

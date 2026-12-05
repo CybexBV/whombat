@@ -1,11 +1,10 @@
 /**
- * The fake Bluetooth service (bluetooth-server.md BT-S09): what it lists while looking, each way a device pairs on a
- * stepped clock, the service's refusals, and every state within the contract.
+ * The fake Bluetooth service (bluetooth-server.md BT-S09): each way a device pairs on a stepped clock, the service's
+ * refusals, and every state within the contract.
  */
 import {
   BLUETOOTH_PAIRING_S,
   BLUETOOTH_RESULT_KEEP_S,
-  BLUETOOTH_SCAN_S,
   BluetoothState,
   bluetoothStateValid,
 } from '@whombat/protocol/session';
@@ -55,41 +54,6 @@ async function codeOf(p: Promise<unknown>): Promise<string> {
 }
 
 describe('the fake Bluetooth service (BT-S09)', () => {
-  it('has two paired devices, connected first, and lists what it finds strongest first without the phone', async () => {
-    const t = setup();
-    const before = await t.state();
-    expect(before.adapter?.powered).toBe(true);
-    expect(before.devices.map((d) => [d.name, d.kind, d.connected, d.battery])).toEqual([
-      ['Keychron K3', 'keyboard', true, 80],
-      ['WH-1000XM5', 'headphones', false, undefined],
-    ]);
-    expect(before.scan).toBeNull();
-
-    const first = await t.fake.scan();
-    expect(first.devices.map((d) => d.name)).toEqual(['MX Master 3S']);
-    t.later(5_000);
-    const { scan } = await t.state();
-    expect(scan?.devices.map((d) => d.name)).toEqual([
-      'MX Master 3S',
-      'Magic Keyboard',
-      'JBL Flip 6',
-      'Xbox Wireless Controller',
-      'Old Speaker',
-    ]);
-    expect(scan?.devices.map((d) => d.address)).not.toContain(PIXEL);
-    expect(scan?.devices.every((d) => !d.connected && d.signal !== undefined)).toBe(true);
-  });
-
-  it('looks for a minute, and a minute more when asked again', async () => {
-    const t = setup();
-    const first = await t.fake.scan();
-    t.later(50_000);
-    const again = await t.fake.scan();
-    expect(Date.parse(again.until) - Date.parse(first.until)).toBe(50_000);
-    t.later(BLUETOOTH_SCAN_S * 1000);
-    expect((await t.state()).scan).toBeNull();
-  });
-
   it('pairs a mouse without a code: pairing, connecting, then done and paired, looking stopped', async () => {
     const t = setup();
     await t.found();

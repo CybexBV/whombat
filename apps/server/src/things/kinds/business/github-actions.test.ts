@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import type { ThingPageButton, ThingPageKpi, ThingPageNotice, ThingPagePanel } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { slotProblems } from '../slots';
-import { type ButtonSpec, seenOfView } from './common';
+import type { ButtonSpec } from './common';
 import {
   ACTIONS_CHECKS,
   type ActionsAnswers,
@@ -21,7 +21,6 @@ import {
   actionsView,
   autoRepos,
   canTake,
-  GITHUB_ACTIONS_KIND,
   historyOf,
   repoList,
   repoOf,
@@ -189,11 +188,6 @@ describe('the page', () => {
     });
   });
 
-  it('draws no Retry without a button, as the health pass builds it', () => {
-    const view = actionsView(input(actionsSnapshot(answers(), now), { button: undefined }));
-    expect(table(view.panels, 'latest').rows[0]?.cells.retry).toBeUndefined();
-  });
-
   it('lists the runners, offline first, with what a busy one runs', () => {
     const view = actionsView(input(actionsSnapshot(answers(), now)));
     const runners = panel(view.panels, 'runners') as List;
@@ -246,11 +240,6 @@ describe('this week', () => {
     expect(week?.kind === 'chart' && week.series[0]?.values).toEqual([null, null, null, null, null, 1, 1]);
     expect(panel(actionsView(input(actionsSnapshot(answers(), now))).panels, 'week')).toBeUndefined();
   });
-
-  it('keeps the card’s figures', () => {
-    const seen = seenOfView(actionsCardView(input(actionsSnapshot(answers(), now))), ['running', 'failing']);
-    expect(seen.glance.facts?.map((f) => f.value)).toEqual(['1', '1']);
-  });
 });
 
 describe('Worth a look', () => {
@@ -267,35 +256,23 @@ describe('Worth a look', () => {
     expect(view.status).toMatchObject({ status: 'bad' });
   });
 
-  it('waits half an hour before a job every runner that could take is busy with', () => {
+  it('waits half an hour before a job every runner that could take is busy with, or one for GitHub’s own runners', () => {
+    const later = new Date('2026-10-21T20:15:00Z');
     const runners = fixture('runners.json') as { runners: { status: string; busy: boolean }[] };
     const busy = { runners: runners.runners.map((r) => ({ ...r, status: 'online', busy: true })) };
-    const s = actionsSnapshot(answers({ runners: [{ scope: REPO, org: null, body: busy }] }), now);
-    expect(waitingTooLong(s, now)).toEqual([]);
-    const later = new Date('2026-10-21T20:15:00Z');
-    expect(waitingTooLong(s, later).map((w) => w.why)).toEqual(['busy']);
-  });
-
-  it('waits half an hour for GitHub’s own runners', () => {
+    const allBusy = actionsSnapshot(answers({ runners: [{ scope: REPO, org: null, body: busy }] }), now);
+    expect(waitingTooLong(allBusy, now)).toEqual([]);
+    expect(waitingTooLong(allBusy, later).map((w) => w.why)).toEqual(['busy']);
     const queued = fixture('jobs-queued.json') as { jobs: Record<string, unknown>[] };
     const hosted = { jobs: queued.jobs.map((j) => ({ ...j, labels: ['ubuntu-latest'] })) };
-    const s = actionsSnapshot(answers({ jobs: new Map([[`${REPO}/9004`, hosted]]) }), now);
-    expect(waitingTooLong(s, now)).toEqual([]);
-    expect(waitingTooLong(s, new Date('2026-10-21T20:15:00Z')).map((w) => w.why)).toEqual(['github']);
+    const github = actionsSnapshot(answers({ jobs: new Map([[`${REPO}/9004`, hosted]]) }), now);
+    expect(waitingTooLong(github, now)).toEqual([]);
+    expect(waitingTooLong(github, later).map((w) => w.why)).toEqual(['github']);
   });
 
   it('says which checks a read couldn’t see whole', () => {
     const s = actionsSnapshot(answers({ runs: new Map([[REPO, null]]) }), now);
     expect(s.missed).toEqual([REPO]);
     expect(actionsSkipped(s)).toEqual([ACTIONS_CHECKS.failing, ACTIONS_CHECKS.waiting]);
-  });
-
-  it('declares what it watches and what asks first', () => {
-    expect(GITHUB_ACTIONS_KIND.checks?.map((c) => c.check)).toEqual([
-      ACTIONS_CHECKS.failing,
-      ACTIONS_CHECKS.runner,
-      ACTIONS_CHECKS.waiting,
-    ]);
-    expect(Object.keys(GITHUB_ACTIONS_KIND.actions ?? {})).toEqual(['retry']);
   });
 });

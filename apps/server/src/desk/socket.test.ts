@@ -187,12 +187,6 @@ describe('the desk socket (§2.3, DK-S18)', () => {
     expect(statSync(path).mode & 0o777).toBe(0o660);
   });
 
-  it('answers the state', async () => {
-    const res = await call('GET', '/v1/desk/state');
-    expect(res.status).toBe(200);
-    expect(res.json).toMatchObject({ v: 1, pairing: { code: 'KXQM' }, lock: { state: 'locked' } });
-  });
-
   it('passes typed requests on, checked', async () => {
     expect((await call('POST', '/v1/desk/unlock', { v: 1, pin: '123456' })).json).toEqual({
       v: 1,
@@ -450,6 +444,7 @@ describe('the desk socket (§2.3, DK-S18)', () => {
     const audioWav = 'A'.repeat(DESK_AUDIO_BASE64_MAX);
     expect((await call('POST', '/v1/desk/talk', { v: 1, audioWav, continue: true })).status).toBe(200);
     expect(calls.at(-1)).toBe(`talk audio ${(DESK_AUDIO_BASE64_MAX / 4) * 3} true`);
+    // Far past any route's limit the connection is cut, so the call fails rather than answering.
     await expect(
       call('POST', '/v1/desk/talk/get', { v: 1, id: audioWav.slice(0, 600_000) }),
     ).rejects.toThrow();

@@ -70,12 +70,8 @@ describe('the one question about notifications', () => {
     expect(prompt.state()).toEqual({ shown: false, busy: false });
   });
 
-  it('asks in the web’s words, naming the assistant', () => {
-    const copy = pushPromptCopy('Dusty');
-    expect(copy.title).toContain('Dusty');
-    expect(copy.turnOn).toBe('Turn on');
-    expect(copy.notNow).toBe('Not now');
-    expect(copy.text).toContain('Settings');
+  it('names the assistant, or the agent when it has no name', () => {
+    expect(pushPromptCopy('Dusty').title).toContain('Dusty');
     expect(pushPromptCopy(null).title).toContain('your agent');
   });
 });

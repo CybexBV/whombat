@@ -32,9 +32,7 @@ describe('fastFor (CR-R01)', () => {
     // A model or list the runner doesn't know: nothing is sent (turnFast).
     expect(fastFor(true, MODELS, 'claude-x', false)).toBeNull();
     expect(fastFor(true, null, 'opus', false)).toBeNull();
-  });
-
-  it('never through the AI gateway (CR-R08)', () => {
+    // Never through the AI gateway.
     expect(fastFor(true, MODELS, 'opus', true)).toBeNull();
     expect(fastFor(false, MODELS, 'sol', true)).toBeNull();
   });
@@ -82,20 +80,8 @@ describe('turnRan (CR-R05…CR-R08)', () => {
     });
   });
 
-  it('a fallback to a default without fast replies: unavailable (CR-R07)', () => {
-    expect(turnRan(facts({ sent: { effort: 'high', fast: null }, wanted: true, offered: null }))).toEqual({
-      model: null,
-      effort: 'high',
-      fast: false,
-      fastSkipped: 'unavailable',
-    });
-  });
-
-  it('none that the contract would refuse', () => {
+  it('the model that answered when none was sent; what was sent always wins; none the contract would refuse', () => {
     expect(turnRan(facts({ sent: { model: 'x'.repeat(121), effort: 'high' } }))).toBeNull();
-  });
-
-  it('the model that answered when none was sent; what was sent always wins', () => {
     expect(turnRan(facts({ sent: { effort: 'high' }, answered: 'opus' }))?.model).toBe('opus');
     expect(turnRan(facts({ sent: { model: 'sol', effort: 'high' }, answered: 'opus' }))?.model).toBe('sol');
     expect(turnRan(facts({ sent: { effort: 'high' }, answered: null }))?.model).toBeNull();

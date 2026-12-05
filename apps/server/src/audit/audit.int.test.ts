@@ -26,13 +26,14 @@ describe('seeded world', () => {
     const report = await verifyBurrowChain(t.services.db, t.burrowId);
     expect(report.failures).toEqual([]);
     expect(report.ok).toBe(true);
-    // burrow.created + one message.posted per message + the explicit history.
-    expect(report.checked).toBe(1 + 20 + 10);
     const rows = await t.services.db
       .select()
       .from(events)
       .where(eq(events.burrowId, t.burrowId))
       .orderBy(asc(events.seq));
+    // Every event of the burrow was checked, whatever the seed holds.
+    expect(rows.length).toBeGreaterThan(1);
+    expect(report.checked).toBe(rows.length);
     expect(rows[0]?.prevHash).toBe(GENESIS_HASH);
     expect(rows.map((r) => r.seq)).toEqual(rows.map((_, i) => i + 1));
     // Chain order follows the clock.
@@ -47,8 +48,7 @@ describe('seeded world', () => {
     });
     const [dusty] = await t.services.db.select().from(principals).where(eq(principals.id, IDS.dusty));
     expect(blocked?.signer).toBe(dusty?.publicKey);
-    expect(dusty?.fingerprint).toBe('1035 d0ed');
-    expect(fingerprintOf(dusty?.publicKey ?? '')).toBe('1035 d0ed');
+    expect(dusty?.fingerprint).toBe(fingerprintOf(dusty?.publicKey ?? ''));
   });
 
   it('never stores a secret key in the clear', async () => {

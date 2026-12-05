@@ -3,7 +3,7 @@ import { deployApproval, SEED_NOW } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
 import { worldContext } from '../test/world';
 import { approvalScreen } from './approval';
-import { phoneDeviceWords, phoneLanguage, teamReportTone } from './teamReports';
+import { phoneDeviceWords, phoneLanguage } from './teamReports';
 
 describe('what the phone sends with a report', () => {
   it('names the device and its system in a few words', () => {
@@ -29,14 +29,6 @@ describe('what the phone sends with a report', () => {
   });
 });
 
-describe('a status’s tone', () => {
-  it('warns when the team asks, is good when a fix is there', () => {
-    expect(teamReportTone('needs_information')).toBe('warn');
-    expect(teamReportTone('available')).toBe('ok');
-    expect(teamReportTone('investigating')).toBe('neutral');
-  });
-});
-
 describe('the assistant’s draft report on its approval screen', () => {
   const draftCard = (over: Partial<Approval> = {}): Approval =>
     deployApproval({
@@ -58,7 +50,7 @@ describe('the assistant’s draft report on its approval screen', () => {
       ...over,
     });
 
-  it('goes now or not at all, even where a later time is offered, and Edit opens its draft', () => {
+  it('goes now or not at all, even where a later time is offered, and Edit opens its draft until answered', () => {
     const model = approvalScreen(draftCard(), worldContext(), undefined, SEED_NOW.toISOString());
     expect(model.footer).toMatchObject({
       kind: 'answers',
@@ -69,9 +61,7 @@ describe('the assistant’s draft report on its approval screen', () => {
     });
     expect(model.facts?.tonight).toBeNull();
     expect(model.editDraft).toBe('trd_AAAAAAAAAAAAAAAAAAAAAA');
-  });
-
-  it('offers no Edit once answered', () => {
+    // No Edit once answered.
     const decided = draftCard({ state: 'declined', decidedAt: SEED_NOW.toISOString() });
     expect(approvalScreen(decided, worldContext()).editDraft).toBeNull();
   });

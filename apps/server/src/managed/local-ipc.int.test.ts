@@ -120,15 +120,22 @@ describe('admin socket', () => {
     expect(first.status).toBe(200);
     expect(DrainStatus.parse(first.body)).toMatchObject({ requestId: 'upd-1', draining: true, safe: true });
     expect(m.t.services.maintenance.draining).toBe(true);
-    // A session command answers `unavailable` meanwhile.
+    // A session command answers `unavailable` meanwhile, once it has waited for the drain to end (shortened here).
     const mara = await m.enroll(IDS.mara);
     const c = await m.client(mara);
-    expect(
-      await c.request('messages.send', {
-        params: { burrow: 'burrow-hq', conversationId: IDS.general },
-        body: { text: 'during drain' },
-      }),
-    ).toMatchObject({ t: 'error', code: 'unavailable', retryable: true });
+    const gate = m.t.services.maintenance;
+    const settleMs = gate.settleMs;
+    gate.settleMs = 50;
+    try {
+      expect(
+        await c.request('messages.send', {
+          params: { burrow: 'burrow-hq', conversationId: IDS.general },
+          body: { text: 'during drain' },
+        }),
+      ).toMatchObject({ t: 'error', code: 'unavailable', retryable: true });
+    } finally {
+      gate.settleMs = settleMs;
+    }
     expect((await call('/drain', { ...drain, requestId: 'backup-9', reason: 'backup' })).status).toBe(409);
     expect((await call('/drain', drain)).status).toBe(200);
     expect((await call('/resume', { v: 1, requestId: 'backup-9' })).status).toBe(409);
@@ -140,8 +147,11 @@ describe('admin socket', () => {
   it('a lease that isn’t renewed opens the gate by itself', async () => {
     await call('/drain', { v: 1, requestId: 'crashed', reason: 'update', scope: 'all', leaseMs: 1_000 });
     expect(m.t.services.maintenance.draining).toBe(true);
-    await new Promise((resolve) => setTimeout(resolve, 1_200));
-    expect(m.t.services.maintenance.held).toBeNull();
+    // Done as soon as the lease runs out, rather than after a fixed sleep a busy machine could overrun.
+    await vi.waitFor(() => expect(m.t.services.maintenance.held).toBeNull(), {
+      timeout: 5_000,
+      interval: 20,
+    });
   });
 
   it('holds new writes at the pipeline under a `writes` barrier until resume', async () => {
@@ -276,7 +286,8 @@ describe('ask before updating (ask-before-updating.md)', () => {
     },
   });
 
-  it('a manager that can’t hold updates offers no switch', async () => {
+  it('the owner’s switch and yes reach the manager, signed; no switch without one that can hold updates', async () => {
+    // A manager that can't hold updates offers no switch.
     expect(await call('/facts', facts({}))).toMatchObject({ status: 200 });
     const c = await m.client(await m.enroll(IDS.mara));
     expect(await c.request('appliance.update.ask', { askFirst: true })).toMatchObject({
@@ -284,11 +295,8 @@ describe('ask before updating (ask-before-updating.md)', () => {
       code: 'not_implemented',
     });
     expect(m.manager.askFirst).toBe(false);
-  });
 
-  it('the owner’s switch and yes reach the manager, signed; a release that no longer waits is refused', async () => {
     expect(await call('/facts', facts({ askFirst: false }))).toMatchObject({ status: 200 });
-    const c = await m.client(await m.enroll(IDS.mara));
     expect(await c.request('appliance.update.ask', { askFirst: true })).toMatchObject({
       t: 'result',
       output: { askFirst: true },
@@ -343,18 +351,16 @@ describe('when to update (update-window.md)', () => {
     },
   });
 
-  it('a manager that doesn’t keep hours offers no choice', async () => {
+  it('the owner’s hours reach the manager in the Whombat’s time zone, signed; Update now skips them', async () => {
+    // A manager that doesn't keep hours offers no choice.
     expect(await call('/facts', facts({}))).toMatchObject({ status: 200 });
     const c = await m.client(await m.enroll(IDS.mara));
     expect(
       await c.request('appliance.update.window', { anyTime: false, start: '03:00', end: '06:00' }),
     ).toMatchObject({ t: 'error', code: 'not_implemented' });
-  });
 
-  it('the owner’s hours reach the manager in the Whombat’s time zone, signed; Update now skips them', async () => {
     m.manager.window = { ...anyTime };
     expect(await call('/facts', facts({ window: anyTime }))).toMatchObject({ status: 200 });
-    const c = await m.client(await m.enroll(IDS.mara));
     expect(
       await c.request('appliance.update.window', { anyTime: false, start: '04:00', end: '04:00' }),
     ).toMatchObject({ t: 'error', code: 'bad_request' });

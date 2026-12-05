@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { feedbackEndpoints } from '../contracts/feedback.js';
-import { FEEDBACK_MCP_TOOLS } from '../contracts/mcp-feedback.js';
-import { CARD_KINDS, MessageCard, PostableCard, StoredCard } from '../domain/cards.js';
+import { MessageCard, PostableCard, StoredCard } from '../domain/cards.js';
 import {
   AssessmentCard,
   assessmentDetailRows,
@@ -10,7 +9,6 @@ import {
   FEEDBACK_DECISION_ACTION_LABELS,
   FEEDBACK_REMOVED_TEXT,
   FeedbackAssessment,
-  FeedbackAssessmentStatus,
   FeedbackAssessmentSubmission,
   type FeedbackAssessmentSubmissionInput,
   redactedConclusion,
@@ -51,7 +49,6 @@ const issuesOf = (input: unknown) => {
 
 describe('FeedbackAssessmentSubmission (CT-193)', () => {
   it('is the MCP input and splits into a valid assessment and conclusion', () => {
-    expect(FEEDBACK_MCP_TOOLS.submit_assessment.input).toBe(FeedbackAssessmentSubmission);
     const { assessment, conclusion } = splitSubmission(FeedbackAssessmentSubmission.parse(base));
     expect(FeedbackAssessment.parse(assessment)).toEqual(assessment);
     expect(assessment).not.toHaveProperty('reply');
@@ -68,11 +65,8 @@ describe('FeedbackAssessmentSubmission (CT-193)', () => {
     });
   });
 
-  it('keeps the assessment’s own rules', () => {
+  it('keeps the assessment’s own rules, and needs a reply of at most 700 characters', () => {
     expect(issuesOf({ ...base, duplicateOf: null })).toEqual(['duplicateOf: Name the report it duplicates.']);
-  });
-
-  it('needs a reply of at most 700 characters', () => {
     expect(issuesOf({ ...base, reply: ' ' })).toHaveLength(1);
     expect(issuesOf({ ...base, reply: 'x'.repeat(701) })).toHaveLength(1);
   });
@@ -146,7 +140,6 @@ describe('the assessment card', () => {
   };
 
   it('is a server-made card kind, stored by reference', () => {
-    expect(CARD_KINDS).toContain('assessment');
     expect(MessageCard.parse(card)).toEqual(AssessmentCard.parse(card));
     expect(StoredCard.parse({ kind: 'assessment', reportId: 'fbr_contact' })).toEqual({
       kind: 'assessment',
@@ -176,21 +169,7 @@ describe('the assessment card', () => {
 
 describe('decisions on reports', () => {
   it('feedback.decide takes an option index', () => {
-    expect(feedbackEndpoints.decide.path).toBe('/burrows/:burrow/feedback/reports/:id/decision');
     expect(feedbackEndpoints.decide.body.safeParse({ option: 3 }).success).toBe(true);
     expect(feedbackEndpoints.decide.body.safeParse({ option: 4 }).success).toBe(false);
-  });
-
-  it('reads an assessment status without a conclusion yet', () => {
-    const status = {
-      state: 'done',
-      reason: null,
-      attempts: 1,
-      dispatchId: null,
-      updatedAt: '2026-09-30T14:05:00.000Z',
-      result: null,
-      workspace: null,
-    };
-    expect(FeedbackAssessmentStatus.parse(status)).toEqual(status);
   });
 });

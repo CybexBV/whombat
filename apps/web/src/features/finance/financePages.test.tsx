@@ -1,7 +1,7 @@
 /**
  * Finance's document page and reports (Whombat finance.md): what gets booked in plain words with the payment and the
  * checks, To do's stepper and Enter approving and moving on, profit and loss first, the VAT return's answer with its
- * empty boxes folded and “No VAT on it” only where a box takes it, and drafts that tell an invoice from its payment.
+ * empty boxes folded and “No VAT on it” only where a box takes it, and a bank line that points at its invoice.
  */
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -194,15 +194,7 @@ describe('the reports', () => {
   });
 });
 
-describe('a draft’s title', () => {
-  it('tells an invoice from the payment in All bookings', async () => {
-    renderApp(`/finance/reports?report=bookings&admin=${HOLD}`, fixtureServices({ finance: 'seeded' }));
-    await waitFor(() => expect(document.querySelector('[data-draft-title]')).not.toBeNull());
-    const titles = [...document.querySelectorAll('[data-draft-title]')].map((t) => t.textContent ?? '');
-    expect(titles).toContain('Invoice from Acme Supplies B.V. · 2026-0412');
-    expect(titles.some((t) => t.startsWith('Paid Acme Supplies B.V.'))).toBe(true);
-  });
-
+describe('a bank line without a draft', () => {
   it('points a bank line without a draft at the invoice that waits for the owner', async () => {
     const services = fixtureServices({ finance: 'seeded' });
     const { lines } = await read<{ lines: FinanceBankLine[] }>(services, f.bankLines, { limit: 200 });

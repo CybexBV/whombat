@@ -259,25 +259,28 @@ describe('managed connector: attempts that get stuck or are given up (open-speed
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('gives up immediately during admission even when the source ignores cancellation', async () => {
+  it('gives up at once before or during admission: no ticket asked, no relay socket for a ticket that came late', async () => {
+    const unasked = vi.fn<TicketSource>();
+    await expect(
+      connector({ tickets: unasked }).c.connect({ class: 'bulk', signal: AbortSignal.abort() }),
+    ).rejects.toMatchObject({ reason: 'closed' });
+    expect(unasked).not.toHaveBeenCalled();
+
     vi.useFakeTimers();
-    const tickets = vi.fn<TicketSource>(() => new Promise(() => {}));
+    // A source that ignores cancellation and hands its ticket over after the attempt was given up.
+    let issue: (t: { ticket: string; relayUrl: string }) => void = () => {};
+    const tickets = vi.fn<TicketSource>(() => new Promise((r) => (issue = r)));
     const { c } = connector({ tickets });
     const giveUp = new AbortController();
+    FakeRelaySocket.last = null;
     const pending = c.connect({ class: 'interactive', signal: giveUp.signal });
     giveUp.abort();
+    issue({ ticket: 'eyJ.ticket.sig', relayUrl: 'wss://relay.test/v1/connect' });
     await expect(pending).rejects.toMatchObject({ reason: 'closed' });
     expect(tickets.mock.calls[0]?.[0].signal?.aborted).toBe(true);
     expect(vi.getTimerCount()).toBe(0);
-  });
-
-  it('asks for no ticket when the attempt was already given up', async () => {
-    const tickets = vi.fn<TicketSource>();
-    const { c } = connector({ tickets });
-    await expect(c.connect({ class: 'bulk', signal: AbortSignal.abort() })).rejects.toMatchObject({
-      reason: 'closed',
-    });
-    expect(tickets).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(FakeRelaySocket.last).toBeNull();
   });
 
   it('can open with a fresh ticket after a silent admission request timed out', async () => {
@@ -312,17 +315,5 @@ describe('managed connector: attempts that get stuck or are given up (open-speed
     giveUp.abort();
     await expect(pending).rejects.toMatchObject({ reason: 'closed' });
     expect(ws.readyState).toBe(3);
-  });
-
-  it('opens no relay socket when the attempt was given up while the ticket came', async () => {
-    let issue: (t: { ticket: string; relayUrl: string }) => void = () => {};
-    const { c } = connector({ tickets: () => new Promise((r) => (issue = r)) });
-    const giveUp = new AbortController();
-    FakeRelaySocket.last = null;
-    const pending = c.connect({ class: 'interactive', signal: giveUp.signal });
-    giveUp.abort();
-    issue({ ticket: 'eyJ.ticket.sig', relayUrl: 'wss://relay.test/v1/connect' });
-    await expect(pending).rejects.toMatchObject({ reason: 'closed' });
-    expect(FakeRelaySocket.last).toBeNull();
   });
 });

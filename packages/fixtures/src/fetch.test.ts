@@ -1,11 +1,11 @@
 /**
- * `createFixtureFetch()` read responses validate against their contract's `.response` schema, and the send-message /
- * approve-decline-undo / agent writes behave as the mock's storyline describes.
+ * `createFixtureFetch()` answers every read it serves as its contract's `.response` schema allows (one table, which a new
+ * read must join), and the send-message / approve-decline-undo / agent writes behave as the mock's storyline describes.
  */
 
 import { type AnyEndpoint, API_ENDPOINTS, api } from '@whombat/core/contracts';
 import { describe, expect, it } from 'vitest';
-import { createFixtureFetch } from './fetch.js';
+import { createFixtureFetch, IMPLEMENTED } from './fetch.js';
 
 const BASE = 'http://fixtures.local/api/v1';
 
@@ -21,64 +21,77 @@ async function getJson(fetchFn: typeof fetch, path: string): Promise<unknown> {
   return res.json();
 }
 
+/** A path for every read the fixture fetch serves, under `/api/v1`. */
+const B = '/burrows/burrow-hq';
+const READS: Record<string, string> = {
+  'burrows.slugCheck': '/burrows/slug-check?slug=new-burrow',
+  'onboarding.get': `${B}/onboarding`,
+  'conversations.bootstrap': `${B}/bootstrap`,
+  'conversations.list': `${B}/conversations`,
+  'conversations.get': `${B}/conversations/cnv_pr482`,
+  'messages.list': `${B}/conversations/cnv_dm-dusty/messages`,
+  'messages.get': `${B}/messages/msg_dm-dusty-dusty-0941`,
+  'messages.thread': `${B}/messages/msg_dm-dusty-dusty-0941/thread`,
+  'prs.list': `${B}/prs`,
+  'prs.get': `${B}/prs/482`,
+  'prs.file': `${B}/prs/482/file?path=${encodeURIComponent('billing/pdf/render.ts')}`,
+  'runs.get': `${B}/runs/1907`,
+  'approvals.get': `${B}/approvals/12`,
+  'work.needsYou': `${B}/needs-you`,
+  'agent.get': `${B}/agent`,
+  'agent.commandAllowances': `${B}/agent/command-allowances`,
+  'audit.list': `${B}/audit`,
+  'audit.get': `${B}/audit/evt_burrow`,
+  'audit.export': `${B}/audit/export?actor=everyone&kind=all`,
+  'search.query': `${B}/search?q=rounding+order+VAT+invoices`,
+  'search.getAnswer': `${B}/search/answers/ans_vat-rounding`,
+  'canvases.list': `${B}/canvases`,
+  'canvases.get': `${B}/canvases/invoice-pdf-export-plan`,
+  'canvases.content': `${B}/canvases/invoice-pdf-export-plan/content`,
+  'host.info': `${B}/host`,
+  'memory.mine': `${B}/memory`,
+  'memory.notes': `${B}/agent/notes`,
+  'skills.library': `${B}/skills/library`,
+  'skills.librarySkill': `${B}/skills/library/skill?name=obsidian`,
+  'skills.librarySkillFile': `${B}/skills/library/skill/file?name=notion&path=references%2Fapi.md`,
+  'skills.hubSearch': `${B}/skills/hub/search`,
+  'skills.hubPreview': `${B}/skills/hub/preview?identifier=anthropics/skills/skills/pdf`,
+  'skills.hubUpdates': `${B}/skills/hub/updates`,
+  'feedback.listIntegrations': `${B}/feedback/integrations`,
+  'feedback.getIntegration': `${B}/feedback/integrations/fbi_billing-portal`,
+  'feedback.getReport': `${B}/feedback/reports/fbr_vat-rounding`,
+  'vault.list': `${B}/vault`,
+  'vault.get': `${B}/vault/vlt_homeassistant`,
+  'vault.uses': `${B}/vault/vlt_homeassistant/uses?limit=2`,
+  'vaultNetworks.list': '/vault/networks',
+  'spend.overview': `${B}/spend`,
+  'spend.week': `${B}/spend/week`,
+  'usage.list': `${B}/usage`,
+  'services.list': `${B}/agent/services`,
+  'schedules.list': `${B}/agent/schedules`,
+  'deployments.list': `${B}/deployments?environment=Production&service=api`,
+  'deployments.environments': `${B}/deployments/environments`,
+};
+
 describe('read endpoints validate against their contract response schema', () => {
-  it('bootstrap, conversations, messages and the agent', async () => {
+  it('answers every read it serves in its contract’s shape', async () => {
+    const reads = API_ENDPOINTS.filter((ep) => ep.method === 'GET' && IMPLEMENTED.has(ep.id));
+    // A read the fixture fetch starts to serve joins the table.
+    expect(reads.map((ep) => ep.id).sort()).toEqual(Object.keys(READS).sort());
     const fetchFn = createFixtureFetch();
-    const boot = endpoint('conversations.bootstrap').response.parse(
-      await getJson(fetchFn, '/burrows/burrow-hq/bootstrap'),
-    ) as {
-      principals: { id: string; kind: string }[];
-      sidebar: { branchRooms: { id: string }[]; dms: { id: string; link: unknown }[] };
-    };
-    expect(boot.principals.filter((p) => p.kind === 'agent').map((p) => p.id)).toEqual(['prn_dusty']);
-    expect(boot.sidebar.branchRooms.map((r) => r.id)).toEqual(['cnv_pr482']);
-    expect(boot.sidebar.dms.map((d) => [d.id, d.link])).toEqual([
-      ['cnv_dm-dusty', { type: 'dm' }],
-      ['cnv_feedback-mara', { type: 'dm', room: 'feedback' }],
-    ]);
-    const list = endpoint('conversations.list').response.parse(
-      await getJson(fetchFn, '/burrows/burrow-hq/conversations'),
-    ) as { conversations: { id: string }[] };
-    for (const { id } of list.conversations) {
-      endpoint('conversations.get').response.parse(
-        await getJson(fetchFn, `/burrows/burrow-hq/conversations/${id}`),
-      );
-      endpoint('messages.list').response.parse(
-        await getJson(fetchFn, `/burrows/burrow-hq/conversations/${id}/messages`),
-      );
+    for (const ep of reads) {
+      const res = await fetchFn(`${BASE}${READS[ep.id]}`);
+      expect(res.status, ep.id).toBe(200);
+      const body = ep.id === 'audit.export' ? await res.text() : await res.json();
+      const parsed = ep.response.safeParse(body);
+      expect(parsed.success ? null : parsed.error.issues.slice(0, 3), ep.id).toBeNull();
     }
-    const agent = endpoint('agent.get').response.parse(
-      await getJson(fetchFn, '/burrows/burrow-hq/agent'),
-    ) as {
-      agent: { id: string; face: string };
-      currentRun: { number: number } | null;
-    };
-    expect(agent.agent).toMatchObject({ id: 'prn_dusty', face: 'dusty' });
-    expect(agent.currentRun?.number).toBe(1907);
   });
 
-  it('audit.export returns a CSV of the filtered events', async () => {
-    const fetchFn = createFixtureFetch();
-    const res = await fetchFn(`${BASE}/burrows/burrow-hq/audit/export?actor=everyone&kind=all`);
-    expect(res.status).toBe(200);
-    expect(res.headers.get('content-type')).toBe('text/csv');
-    const csv = await res.text();
-    expect(() => endpoint('audit.export').response.parse(csv)).not.toThrow();
-    const [header, ...rows] = csv.trim().split('\r\n');
-    expect(header).toBe(
-      'event,time,actor,actor_type,kind,type,text,where,key,key_note,on_behalf_of,decided,fingerprint,verified,seq,hash,signature,vault',
-    );
-    expect(rows.length).toBeGreaterThan(0);
-  });
-
-  it('search.query', async () => {
+  it('search.query, and search.ask answers the seeded query and returns a none status for anything else', async () => {
     const fetchFn = createFixtureFetch();
     const body = await getJson(fetchFn, '/burrows/burrow-hq/search?q=rounding+order+VAT+invoices');
     expect(() => endpoint('search.query').response.parse(body)).not.toThrow();
-  });
-
-  it('search.ask answers the seeded query and returns a none status for anything else', async () => {
-    const fetchFn = createFixtureFetch();
     const asked = await fetchFn(`${BASE}/burrows/burrow-hq/search/answers`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -120,61 +133,6 @@ describe('read endpoints validate against their contract response schema', () =>
     const list = await getJson(fetchFn, '/burrows/burrow-hq/conversations/cnv_pr482/messages');
     const texts = (list as { messages: { text: string }[] }).messages.map((m) => m.text);
     expect(texts).toContain(postedBody.message.text);
-  });
-
-  it('prs.file shows each file with its +add −del (CT-241)', async () => {
-    const fetchFn = createFixtureFetch();
-    const pr = (await getJson(fetchFn, '/burrows/burrow-hq/prs/482')) as {
-      pr: { files: { path: string; add: number; del: number }[] };
-    };
-    for (const f of pr.pr.files) {
-      const body = await getJson(
-        fetchFn,
-        `/burrows/burrow-hq/prs/482/file?path=${encodeURIComponent(f.path)}`,
-      );
-      const view = endpoint('prs.file').response.parse(body) as { add: number; del: number };
-      expect([view.add, view.del]).toEqual([f.add, f.del]);
-    }
-    const missing = await fetchFn(`${BASE}/burrows/burrow-hq/prs/482/file?path=nope.ts`);
-    expect(missing.status).toBe(404);
-  });
-
-  it('canvases.get', async () => {
-    const fetchFn = createFixtureFetch();
-    const body = await getJson(fetchFn, '/burrows/burrow-hq/canvases/invoice-pdf-export-plan');
-    expect(() => endpoint('canvases.get').response.parse(body)).not.toThrow();
-  });
-
-  it('canvases.content, work.needsYou and deployments (contracts 0.55)', async () => {
-    const fetchFn = createFixtureFetch();
-    const content = await getJson(fetchFn, '/burrows/burrow-hq/canvases/invoice-pdf-export-plan/content');
-    expect(endpoint('canvases.content').response.parse(content)).toMatchObject({
-      markdown: expect.stringContaining('# Invoice PDF export'),
-    });
-    const needs = await getJson(fetchFn, '/burrows/burrow-hq/needs-you');
-    expect(endpoint('work.needsYou').response.parse(needs)).toEqual({ count: 1 });
-    const list = endpoint('deployments.list').response.parse(
-      await getJson(fetchFn, '/burrows/burrow-hq/deployments?environment=Production&service=api'),
-    ) as { deployments: { id: string }[] };
-    expect(list.deployments.map((d) => d.id)).toEqual(['dpl_api-prod-3', 'dpl_api-prod-2', 'dpl_api-prod-1']);
-    const board = endpoint('deployments.environments').response.parse(
-      await getJson(fetchFn, '/burrows/burrow-hq/deployments/environments'),
-    ) as {
-      environments: { environment: string; services: { service: string; current: { id: string } }[] }[];
-    };
-    expect(board.environments.map((e) => e.environment)).toEqual(['production', 'staging']);
-    expect(board.environments[0]?.services.map((s) => [s.service, s.current.id])).toEqual([
-      ['api', 'dpl_api-prod-2'],
-      ['web', 'dpl_web-prod-1'],
-    ]);
-  });
-});
-
-describe('unimplemented endpoints 404', () => {
-  it('runs.log is out of scope', async () => {
-    const fetchFn = createFixtureFetch();
-    const res = await fetchFn(`${BASE}/burrows/burrow-hq/runs/1907/log`);
-    expect(res.status).toBe(404);
   });
 });
 
@@ -295,19 +253,6 @@ describe('writes', () => {
       expect(events.find((e) => e.type === type)?.aboutId).toBe('prn_dusty');
   });
 
-  it('only knows run #1907 and approval #12', async () => {
-    const fetchFn = createFixtureFetch();
-    expect((await fetchFn(`${BASE}/burrows/burrow-hq/runs/42`)).status).toBe(404);
-    expect((await fetchFn(`${BASE}/burrows/burrow-hq/approvals/99`)).status).toBe(404);
-    const decide = await fetchFn(`${BASE}/burrows/burrow-hq/approvals/99/decide`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ decision: 'approve' }),
-    });
-    expect(decide.status).toBe(404);
-    expect((await fetchFn(`${BASE}/burrows/burrow-hq/approvals/12`)).status).toBe(200);
-  });
-
   it('decline then undo returns the approval to pending', async () => {
     const fetchFn = createFixtureFetch();
     const decide = await fetchFn(`${BASE}/burrows/burrow-hq/approvals/12/decide`, {
@@ -394,34 +339,6 @@ describe('writes', () => {
     expect(notes.limit).toBe(1500);
   });
 
-  it('lists Mara’s skills in one list and removes a learned one (CT-1210…CT-1216, CT-1433, CT-1582)', async () => {
-    const fetchFn = createFixtureFetch();
-    const library = api.skills.library.response.parse(
-      await getJson(fetchFn, '/burrows/burrow-hq/skills/library'),
-    );
-    const learned = library.items.filter((i) => i.origin === 'learned').map((i) => i.name);
-    expect(learned).toEqual(['billing-deploy', 'grafana-billing-report']);
-    expect(new Set(library.items.map((i) => i.origin))).toEqual(new Set(['builtin', 'hub', 'learned']));
-    expect(library.items.find((i) => i.name === 'gif-search')?.status).toBe('removed');
-    expect(library.items.find((i) => i.name === 'claude-code')?.status).toBe('off');
-    expect(library.items.find((i) => i.name === 'notion')?.needs.env.map((e) => e.name)).toEqual([
-      'NOTION_API_KEY',
-    ]);
-    expect(library.categories.map((c) => c.category)).toContain('productivity');
-    const one = api.skills.librarySkill.response.parse(
-      await getJson(fetchFn, '/burrows/burrow-hq/skills/library/skill?name=obsidian'),
-    );
-    expect([one.item.changed, one.original?.changes.length]).toEqual([true, 1]);
-    const removed = await fetchFn(`${BASE}/burrows/burrow-hq/skills/library/remove`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ name: 'grafana-billing-report' }),
-    });
-    expect(api.skills.libraryRemove.response.parse(await removed.json()).item).toBeNull();
-    const shared = await fetchFn(`${BASE}/burrows/burrow-hq/skills/library/share`, { method: 'POST' });
-    expect(shared.status).toBe(404);
-  });
-
   it('browses Hermes’s hub, previews, installs a clean skill and refuses a blocked one (CT-1413…CT-1415)', async () => {
     const fetchFn = createFixtureFetch();
     const post = (path: string, body: unknown) =>
@@ -501,19 +418,7 @@ describe('FixtureFetchOptions (TODO 16.4: forcing quiet loading/error states)', 
 
     const ok = await getJson(fetchFn, '/burrows/burrow-hq/bootstrap');
     expect(() => endpoint('conversations.bootstrap').response.parse(ok)).not.toThrow();
-  });
-
-  it('failing is a fixed set: a retry of the same endpoint keeps failing', async () => {
-    const fetchFn = createFixtureFetch({ failing: new Set(['audit.list']) });
-    const first = await fetchFn(`${BASE}/burrows/burrow-hq/audit`);
-    const second = await fetchFn(`${BASE}/burrows/burrow-hq/audit`);
-    expect(first.status).toBe(500);
-    expect(second.status).toBe(500);
-  });
-
-  it('with no options, behaves exactly like createFixtureFetch() (no latency, nothing failing)', async () => {
-    const fetchFn = createFixtureFetch({});
-    const res = await fetchFn(`${BASE}/burrows/burrow-hq/agent`);
-    expect(res.status).toBe(200);
+    // A fixed set: asking again keeps failing.
+    expect((await fetchFn(`${BASE}/burrows/burrow-hq/agent`)).status).toBe(500);
   });
 });

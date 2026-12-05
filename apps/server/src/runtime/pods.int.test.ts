@@ -1,6 +1,6 @@
 /**
- * The person's Hermes through the server (hermes-native.md HN-W10, HN-W11; one-person.md OP-08): two of Mara's conversations, and two
- * threads of her Chat (HN-T01), run at once in her pod, neither waits for the other nor fails as “still busy”; her
+ * The person's Hermes through the server (hermes-native.md HN-W10, HN-W11; one-person.md OP-08): two of Mara's conversations run at once
+ * in her pod (threads side by side are the server's claim rule, thread-claims.int.test.ts), neither waits for the other nor fails as “still busy”; her
  * Hermes-home steps still work, quiescing the pod. The scripted Hermes in the runner's stand-in sandbox (`startTestRunner`), so this needs Postgres for the turns'
  * claims, messages and Hermes-home steps.
  */
@@ -72,18 +72,6 @@ describe('the person’s Hermes', () => {
     expect(b.text).toBe(CANNED_REPLY);
     // One pod, with each turn's session bound while it ran.
     expect(runner.pods?.pods()).toHaveLength(1);
-  });
-
-  it('runs two threads of a person’s Chat at once in their pod', async () => {
-    const chat = await chatWith(t.services, t.burrowId, IDS.dusty, IDS.mara);
-    await waitFor(() => runner.pods?.pods().every((p) => p.turns === 0), 15_000, 'the pod idle');
-    // Each top-level message in Chat opens its own thread (chat-channel.md CHT-02), and threads run side by side (HN-T01).
-    const first = await say(chat, '@Dusty what is in the PDF cache?');
-    const second = await say(chat, '@Dusty and how big is it?');
-    await waitFor(() => runner.pods?.pods().some((p) => p.turns === 2), 15_000, 'two live turns in the pod');
-    const a = await waitFor(() => replyTo(first), 20_000, 'the first thread’s reply');
-    const b = await waitFor(() => replyTo(second), 20_000, 'the second thread’s reply');
-    expect([a.text, b.text]).toEqual([CANNED_REPLY, CANNED_REPLY]);
   });
 
   it('quiesces the person’s pod for a Hermes-home step, and the next turn starts it again', async () => {

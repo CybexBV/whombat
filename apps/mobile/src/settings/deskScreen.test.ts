@@ -100,7 +100,7 @@ describe('the preview', () => {
   it('names the scenarios and Try it with the assistant', () => {
     expect(deskScenarioOptions('Neo').map((o) => o.value)).toEqual(['now', 'wrong', 'busy']);
     expect(deskScenarioOptions('Neo')[2]?.label).toContain('Neo');
-    expect(deskTryLabel('wrong', 'Neo')).toContain('Something’s wrong');
+    expect(deskTryLabel('busy', 'Neo')).toContain('Neo');
   });
   it('reads the name, the sentence and the hero', async () => {
     const api = fakeApi();
@@ -115,17 +115,15 @@ describe('the preview', () => {
 });
 
 describe('the Whombat’s name for the top bar', () => {
-  it('gives the phone’s name when the box keeps another', () => {
+  it('gives the phone’s name, as one line the top bar takes, only when the box keeps another', () => {
     expect(deskNameToGive('Home', { whombatName: null })).toBe('Home');
     expect(deskNameToGive('Home', { whombatName: 'Office' })).toBe('Home');
-  });
-  it('gives nothing when it is the same, unknown, or the box keeps no name', () => {
+    // Nothing when it is the same, unknown, or the box keeps no name.
     expect(deskNameToGive('Home', { whombatName: 'Home' })).toBeNull();
     expect(deskNameToGive(null, { whombatName: null })).toBeNull();
     expect(deskNameToGive('Home', {})).toBeNull();
     expect(deskNameToGive('Home', undefined)).toBeNull();
-  });
-  it('makes it one line the top bar takes', () => {
+    // One line the top bar takes.
     expect(deskNameToGive('  Home\n office ', { whombatName: null })).toBe('Home office');
     expect(deskNameToGive('x'.repeat(60), { whombatName: null })).toHaveLength(40);
     expect(deskNameToGive(' ​ ', { whombatName: null })).toBeNull();

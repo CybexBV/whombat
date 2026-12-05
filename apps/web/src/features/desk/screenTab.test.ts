@@ -5,7 +5,6 @@ import {
   deskNameToGive,
   moveServer,
   placeServer,
-  scenarioName,
   screenPartOpen,
   screenParts,
   screenTabShown,
@@ -44,11 +43,6 @@ describe('the tab and its parts', () => {
     expect(validateScreenPart('night')).toBe('night');
     expect(validateScreenPart('shows')).toBeUndefined();
     expect(validateScreenPart('keys')).toBeUndefined();
-  });
-
-  it('names the scenarios with the assistant', () => {
-    expect(scenarioName('busy', 'Neo')).toBe('Neo at work');
-    expect(scenarioName('now', 'Neo')).toBe('Now');
   });
 });
 

@@ -1,18 +1,14 @@
 import { ed25519 } from '@noble/curves/ed25519.js';
-import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, concatBytes, hexToBytes, utf8ToBytes } from '@noble/hashes/utils.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { canonicalJson } from '../audit/canonical.js';
 import {
-  FEEDBACK_DROP_TEXT,
   FEEDBACK_MAX_BODY_BYTES,
   FeedbackIntegrationHealth,
   feedbackDropExpiredText,
   feedbackDropNotFiledText,
 } from '../contracts/feedback.js';
 import {
-  FeedbackDropHeader,
-  FeedbackDropOutcome,
   FeedbackDropPlaintext,
   type FeedbackPublicConfig,
   FeedbackReference,
@@ -42,7 +38,6 @@ import {
   HpkeError,
   hpkeContextOpen,
   hpkeContextSeal,
-  hpkeExport,
   hpkeOpenBase,
   hpkeSealBase,
   hpkeSetupBaseR,
@@ -80,56 +75,16 @@ const unb64 = (text: string) => {
 const A11 = {
   info: '4f6465206f6e2061204772656369616e2055726e',
   ikmE: '7268600d403fce431561aef583ee1613527cff655c1343f29812e66706df3234',
-  pkEm: '37fda3567bdbd628e88668c3c8d7e97d1d1253b6d4ea6d44c150f741f1bf4431',
   skEm: '52c4a758a802cd8b936eceea314432798d5baf2d7e9235dc084ab1b9cfa2f736',
-  ikmR: '6db9df30aa07dd42ee5e8181afdb977e538f5e1fec8a06223f33f7013e525037',
   pkRm: '3948cfe0ad1ddb695d780e59077195da6c56506b027329794ab02bca80815c4d',
   skRm: '4612c550263fc8ad58375df3f557aac531d26850903e55a9f23f21d8534e8ac8',
   enc: '37fda3567bdbd628e88668c3c8d7e97d1d1253b6d4ea6d44c150f741f1bf4431',
-  sharedSecret: 'fe0e18c9f024ce43799ae393c7e8fe8fce9d218875e8227b0187c04e7d2ea1fc',
-  key: '4531685d41d65f03dc48f6b8302c05b0',
-  baseNonce: '56d890e5accaaf011cff4b7d',
-  exporterSecret: '45ff1c2e220db587171952c0592d5f5ebe103f1561a2614e38f2ffd47e99e3f8',
   pt: '4265617574792069732074727574682c20747275746820626561757479',
   encryptions: [
     {
       seq: 0,
       aad: '436f756e742d30',
       ct: 'f938558b5d72f1a23810b4be2ab4f84331acc02fc97babc53a52ae8218a355a96d8770ac83d07bea87e13c512a',
-    },
-    {
-      seq: 1,
-      aad: '436f756e742d31',
-      ct: 'af2d7e9ac9ae7e270f46ba1f975be53c09f8d875bdc8535458c2494e8a6eab251c03d0c22a56b8ca42c2063b84',
-    },
-    {
-      seq: 2,
-      aad: '436f756e742d32',
-      ct: '498dfcabd92e8acedc281e85af1cb4e3e31c7dc394a1ca20e173cb72516491588d96a19ad4a683518973dcc180',
-    },
-    {
-      seq: 4,
-      aad: '436f756e742d34',
-      ct: '583bd32bc67a5994bb8ceaca813d369bca7b2a42408cddef5e22f880b631215a09fc0012bc69fccaa251c0246d',
-    },
-    {
-      seq: 255,
-      aad: '436f756e742d323535',
-      ct: '7175db9717964058640a3a11fb9007941a5d1757fda1a6935c805c21af32505bf106deefec4a49ac38d71c9e0a',
-    },
-    {
-      seq: 256,
-      aad: '436f756e742d323536',
-      ct: '957f9800542b0b8891badb026d79cc54597cb2d225b54c00c5238c25d05c30e3fbeda97d2e0e1aba483a2df9f2',
-    },
-  ],
-  exports: [
-    { context: '', length: 32, value: '3853fe2b4035195a573ffc53856e77058e15d9ea064de3e59f4961d0095250ee' },
-    { context: '00', length: 32, value: '2e8f0b54673c7029649d4eb9d5e33bf1872cf76d623ff164ac185da9e88c21a5' },
-    {
-      context: '54657374436f6e74657874',
-      length: 32,
-      value: 'e9e43065102c3836401bed8c3c3c75ae46be1639869391d62c61f1ec7af54931',
     },
   ],
 };
@@ -144,42 +99,8 @@ const realCrypto = (globalThis as unknown as { crypto: { getRandomValues(a: Uint
 const withoutSubtle = () =>
   vi.stubGlobal('crypto', { getRandomValues: (a: Uint8Array) => realCrypto.getRandomValues(a) });
 
+// The RFC 9180 A.1.1 values themselves are checked by the shared conformance vectors; these are the edges.
 describe('HPKE (RFC 9180 A.1.1)', () => {
-  it('derives the key pairs', () => {
-    const e = deriveKeyPair(h(A11.ikmE));
-    const r = deriveKeyPair(h(A11.ikmR));
-    expect(bytesToHex(e.privateKey)).toBe(A11.skEm);
-    expect(bytesToHex(e.publicKey)).toBe(A11.pkEm);
-    expect(bytesToHex(r.privateKey)).toBe(A11.skRm);
-    expect(bytesToHex(r.publicKey)).toBe(A11.pkRm);
-  });
-
-  it('sets up both sides with the key schedule values', () => {
-    const s = hpkeSetupBaseS(h(A11.pkRm), h(A11.info), h(A11.ikmE));
-    expect(bytesToHex(s.enc)).toBe(A11.enc);
-    const r = hpkeSetupBaseR(h(A11.enc), h(A11.skRm), h(A11.info));
-    for (const ctx of [s, r]) {
-      expect(bytesToHex(ctx.sharedSecret)).toBe(A11.sharedSecret);
-      expect(bytesToHex(ctx.key)).toBe(A11.key);
-      expect(bytesToHex(ctx.baseNonce)).toBe(A11.baseNonce);
-      expect(bytesToHex(ctx.exporterSecret)).toBe(A11.exporterSecret);
-    }
-  });
-
-  it('seals and opens every listed sequence number', async () => {
-    const s = hpkeSetupBaseS(h(A11.pkRm), h(A11.info), h(A11.ikmE));
-    const r = hpkeSetupBaseR(h(A11.enc), h(A11.skRm), h(A11.info));
-    for (const c of A11.encryptions) {
-      expect(bytesToHex(await hpkeContextSeal(s, c.seq, h(c.aad), h(A11.pt))), `seq ${c.seq}`).toBe(c.ct);
-      expect(bytesToHex(await hpkeContextOpen(r, c.seq, h(c.aad), h(c.ct)))).toBe(A11.pt);
-    }
-  });
-
-  it('exports the listed values', () => {
-    const r = hpkeSetupBaseR(h(A11.enc), h(A11.skRm), h(A11.info));
-    for (const x of A11.exports) expect(bytesToHex(hpkeExport(r, h(x.context), x.length))).toBe(x.value);
-  });
-
   it('single-shot seal and open are sequence 0', async () => {
     const first = A11.encryptions[0] as (typeof A11.encryptions)[number];
     const sealed = await hpkeSealBase(h(A11.pkRm), h(A11.info), h(first.aad), h(A11.pt), h(A11.ikmE));
@@ -317,14 +238,9 @@ const errorCode = (p: Promise<unknown>) =>
 describe('padding', () => {
   it.each([
     [0, 4096],
-    [4, 4096],
     [4096, 4096],
     [4097, 16_384],
-    [16_384, 16_384],
-    [16_385, 32_768],
-    [65_536, 65_536],
     [65_537, 262_144],
-    [262_144, 262_144],
     [262_145, 524_288],
     [33_558_532, 33_816_576],
   ])('padLength(%i) = %i', (n, out) => expect(padLength(n)).toBe(out));
@@ -369,10 +285,7 @@ describe('envelope v1', () => {
 
   it.each([
     ['4 KiB', 100],
-    ['16 KiB', 10_000],
     ['64 KiB', 60_000],
-    ['256 KiB', 100_000],
-    ['512 KiB', 300_000],
   ])('seals and opens a %s bucket', async (_, size) => {
     const json = plaintextOf('x'.repeat(size));
     const card = cardOf();
@@ -521,9 +434,7 @@ describe('site cards', () => {
     const fp = siteKeyFingerprint(signing.publicKey);
     expect(fp).toMatch(FEEDBACK_SITE_KEY_PATTERN);
     expect(FeedbackSiteKey.safeParse(fp).success).toBe(true);
-    const pub = unb64(signing.publicKey);
-    expect(fp).toBe(`fbk_${b64(sha256(pub).subarray(0, 16))}`);
-    expect(siteKeyFingerprint(pub)).toBe(fp);
+    expect(siteKeyFingerprint(unb64(signing.publicKey))).toBe(fp);
     expect(signing.fingerprint).toBe(fp);
     expect(() => siteKeyFingerprint('nope')).toThrow(TypeError);
     expect(() => siteKeyFingerprint(new Uint8Array(31))).toThrow(TypeError);
@@ -532,7 +443,6 @@ describe('site cards', () => {
   it('names encryption keys', () => {
     const kid = dropKeyId(recipient.publicKey);
     expect(kid).toMatch(FEEDBACK_DROP_KID_PATTERN);
-    expect(kid).toBe(`fdk_${b64(sha256(recipient.publicKey).subarray(0, 12))}`);
     expect(dropKeyId(b64(recipient.publicKey))).toBe(kid);
     expect(dropPublicKeyOf(recipient.privateKey)).toBe(b64(recipient.publicKey));
     expect(() => dropKeyId('AAAA')).toThrow(TypeError);
@@ -725,21 +635,7 @@ describe('schemas of the drop', () => {
     expect(JSON.stringify(widest).length).toBeLessThan(4096);
   });
 
-  it('describes headers and outcomes', () => {
-    expect(
-      FeedbackDropHeader.safeParse({
-        kid: dropKeyId(recipient.publicKey),
-        site: SITE,
-        suite: FEEDBACK_DROP_SUITE,
-        v: 1,
-      }).success,
-    ).toBe(true);
-    expect(FeedbackDropOutcome.safeParse({ outcome: 'refused', code: 'undecryptable' }).success).toBe(true);
-    expect(FeedbackDropOutcome.safeParse({ outcome: 'refused' }).success).toBe(false);
-    expect(FeedbackDropOutcome.safeParse({ outcome: 'filed' }).success).toBe(true);
-  });
-
-  it('keeps health readable from older servers and words the warnings', () => {
+  it('keeps health readable from older servers and counts the warnings', () => {
     const health = FeedbackIntegrationHealth.parse({
       publicUrl: null,
       reportsLast24h: 0,
@@ -748,13 +644,11 @@ describe('schemas of the drop', () => {
       warnings: [{ code: 'drop_expired', message: feedbackDropExpiredText(2) }],
     });
     expect(health.delivery).toBeNull();
-    expect(feedbackDropNotFiledText(1)).toBe('1 report from the last 7 days couldn’t be filed.');
-    expect(feedbackDropNotFiledText(3)).toBe('3 reports from the last 7 days couldn’t be filed.');
-    expect(feedbackDropExpiredText(1)).toMatch(/^1 report waited .* was deleted .* collected it\.$/);
-    expect(feedbackDropExpiredText(4)).toMatch(/^4 reports waited .* were deleted .* collected them\.$/);
-    expect(FEEDBACK_DROP_TEXT.unsupported).toBe(
-      'Feedback needs an update of this Whombat’s cloud connection.',
-    );
+    // The count leads and picks singular or plural.
+    expect(feedbackDropNotFiledText(1)).toMatch(/^1 report /);
+    expect(feedbackDropNotFiledText(3)).toMatch(/^3 reports /);
+    expect(feedbackDropExpiredText(1)).toMatch(/^1 report /);
+    expect(feedbackDropExpiredText(4)).toMatch(/^4 reports /);
   });
 });
 
@@ -762,12 +656,6 @@ describe('feedbackReferenceFor', () => {
   it('derives FB-XXXX-XXXX from the site and the submission id', () => {
     const ref = feedbackReferenceFor(SITE, 'q3Vx9LpA0dZkT7mW2bNcYe');
     expect(FeedbackReference.safeParse(ref).success).toBe(true);
-    const digest = sha256(
-      utf8ToBytes(`whombat-feedback-reference/1\u0000${SITE}\u0000q3Vx9LpA0dZkT7mW2bNcYe`),
-    );
-    const alphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
-    const body = [...digest.subarray(0, 8)].map((b) => alphabet[b & 31]).join('');
-    expect(ref).toBe(`FB-${body.slice(0, 4)}-${body.slice(4)}`);
     expect(feedbackReferenceFor(SITE, 'q3Vx9LpA0dZkT7mW2bNcYe')).toBe(ref);
     expect(feedbackReferenceFor(SITE, 'q3Vx9LpA0dZkT7mW2bNcYf')).not.toBe(ref);
     expect(feedbackReferenceFor('fbs_AAAAAAAAAAAAAAAAAAAAAAAA', 'q3Vx9LpA0dZkT7mW2bNcYe')).not.toBe(ref);

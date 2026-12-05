@@ -14,9 +14,7 @@ import {
   ENDPOINT_ENROLLED_VIA,
   EnrollClaimLocalInput,
   EnrollClaimLocalProveInput,
-  LOCAL_CLAIM_PROVE_MINOR,
 } from './enrollment.js';
-import { APP_ERROR_CODES } from './errors.js';
 import {
   LOCAL_LINK_KINDS,
   LOCAL_LINK_PATHS,
@@ -24,19 +22,10 @@ import {
   localLinkFor,
   parseLocalLink,
 } from './local-links.js';
-import {
-  HostMailSetInput,
-  HostMailTestInput,
-  MAIL_ERROR_CODES,
-  MAIL_TEST_STATES,
-  MAIL_TEST_TEXT,
-  MailAuditPayload,
-  mailSettingsProblem,
-} from './mail.js';
+import { HostMailSetInput, HostMailTestInput, MailAuditPayload, mailSettingsProblem } from './mail.js';
 import { Hello, Welcome } from './messages.js';
 import { OPERATION_SAFETY } from './operation-safety.js';
 import { createOperationAllowlist, SESSION_OPERATIONS } from './operations.js';
-import { APPLIANCE_EVENT_TYPES } from './providers.js';
 import {
   HostTailscaleOnInput,
   normalizeTailscaleLoginServer,
@@ -45,70 +34,7 @@ import {
   tailscaleLoginUrlTrusted,
 } from './tailscale.js';
 import * as version from './version.js';
-import {
-  AGENT_LOOK_MINOR,
-  APP_UPDATES_MINOR,
-  AUTOMATIONS_WITHOUT_AI_MINOR,
-  BOX_WEBPUSH_MINOR,
-  CHANNEL_ACCESS_MINOR,
-  EXPOSURE_MINOR,
-  FINANCE_ADDRESS_MATCH_MINOR,
-  FINANCE_ADDRESS_MINOR,
-  FINANCE_AI_READING_MINOR,
-  FINANCE_AI_SHARED_MAIL_MINOR,
-  FINANCE_ANSWERS_MINOR,
-  FINANCE_ARRIVAL_LOOKUP_MINOR,
-  FINANCE_BANK_LINK_MINOR,
-  FINANCE_BUSINESS_GROUPS_MINOR,
-  FINANCE_BUSINESS_STOP_MINOR,
-  FINANCE_COST_ANSWERS_MINOR,
-  FINANCE_DEADLINES_MINOR,
-  FINANCE_ECB_RATES_MINOR,
-  FINANCE_EENMANSZAAK_MINOR,
-  FINANCE_FILES_MINOR,
-  FINANCE_FORMS_MINOR,
-  FINANCE_GUARDS_MINOR,
-  FINANCE_ICP_MINOR,
-  FINANCE_MAIL_TRIAL_MINOR,
-  FINANCE_MINOR,
-  FINANCE_NAME_MATCH_MINOR,
-  FINANCE_NO_DRAFT_REASON_MINOR,
-  FINANCE_NUMBERLESS_MINOR,
-  FINANCE_ONE_PAYMENT_ROW_MINOR,
-  FINANCE_PAYMENT_PAIRS_MINOR,
-  FINANCE_PAYS_ITEM_MINOR,
-  FINANCE_PERIOD_PACKAGE_MINOR,
-  FINANCE_RATES_BEFORE_START_MINOR,
-  FINANCE_RECEIPTS_MINOR,
-  FINANCE_REMATCH_MINOR,
-  FINANCE_SAME_SUPPLIER_MINOR,
-  FINANCE_SAME_WAY_MINOR,
-  FINANCE_SETUP_LATER_MINOR,
-  FINANCE_SUPPLIER_CHOICE_MINOR,
-  FINANCE_SUPPLIER_HINT_MINOR,
-  FINANCE_TODO_MINOR,
-  FINANCE_TODO_SETUP_MINOR,
-  FINANCE_VAT_FILED_MINOR,
-  FINANCE_VAT_SCHEME_MINOR,
-  FINANCE_YEAR_END_MINOR,
-  HELPDESK_MINOR,
-  HOSTED_PASSKEY_ENROLL_MINOR,
-  IGNORE_QUESTION_MINOR,
-  LOCALE_MINOR,
-  MEMBERS_MINOR,
-  OFFSITE_MINOR,
-  OUTSIDE_CHANGES_MINOR,
-  PERSONAL_PASSKEY_MINOR,
-  PROTECTED_MINOR,
-  SCREENS_IN_APP_MINOR,
-  SESSION_PROTOCOL,
-  SOFTWARE_PAGE_MINOR,
-  T3_REVIEW_MORE_ROUNDS_MINOR,
-  UNIFIED_APP_MINOR,
-  UPDATE_WINDOW_MINOR,
-  VIEWING_MINOR,
-  WINDOWS_MINOR,
-} from './version.js';
+import { SESSION_PROTOCOL } from './version.js';
 
 const BOX = '12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH';
 const SECRET = 'Zm9vYmFyYmF6cXV4cXV1eDEyMzQ';
@@ -140,71 +66,7 @@ describe('the edition (CT-1300, CT-1301)', () => {
     expect(DirectIdentity.safeParse({ v: 1, appliance: BOX, edition: 'home' }).success).toBe(false);
   });
 
-  it('counts the additions in the session minor: 1 is the local claim’s proof round, 2 the hello’s claim link, 3 mail automations, 4 Find My, 5 its timeline, 6 own names, 7 account pages, 8 the 1Password sync', () => {
-    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: AGENT_LOOK_MINOR });
-    expect(AGENT_LOOK_MINOR).toBe(101);
-    expect(HOSTED_PASSKEY_ENROLL_MINOR).toBe(89);
-    expect(BOX_WEBPUSH_MINOR).toBe(89);
-    expect(UNIFIED_APP_MINOR).toBe(88);
-    expect(FINANCE_SUPPLIER_CHOICE_MINOR).toBe(90);
-    expect(FINANCE_BUSINESS_GROUPS_MINOR).toBe(91);
-    expect(FINANCE_BUSINESS_STOP_MINOR).toBe(92);
-    expect(FINANCE_TODO_SETUP_MINOR).toBe(93);
-    expect(FINANCE_RATES_BEFORE_START_MINOR).toBe(94);
-    expect(FINANCE_AI_SHARED_MAIL_MINOR).toBe(95);
-    expect(FINANCE_SAME_WAY_MINOR).toBe(100);
-    expect(FINANCE_ARRIVAL_LOOKUP_MINOR).toBe(96);
-    expect(FINANCE_SETUP_LATER_MINOR).toBe(97);
-    expect(FINANCE_ONE_PAYMENT_ROW_MINOR).toBe(99);
-    expect(FINANCE_SUPPLIER_HINT_MINOR).toBe(98);
-    expect(SCREENS_IN_APP_MINOR).toBe(87);
-    // 76 to 85 were Whombat House's, retired with it.
-    expect(FINANCE_PAYMENT_PAIRS_MINOR).toBe(86);
-    expect(FINANCE_NO_DRAFT_REASON_MINOR).toBe(75);
-    expect(FINANCE_SAME_SUPPLIER_MINOR).toBe(74);
-    expect(FINANCE_ICP_MINOR).toBe(73);
-    expect(FINANCE_VAT_FILED_MINOR).toBe(72);
-    expect(FINANCE_AI_READING_MINOR).toBe(71);
-    expect(SOFTWARE_PAGE_MINOR).toBe(70);
-    expect(FINANCE_COST_ANSWERS_MINOR).toBe(68);
-    expect(FINANCE_REMATCH_MINOR).toBe(67);
-    expect(FINANCE_NAME_MATCH_MINOR).toBe(66);
-    expect(FINANCE_BANK_LINK_MINOR).toBe(65);
-    expect(FINANCE_RECEIPTS_MINOR).toBe(62);
-    expect(FINANCE_VAT_SCHEME_MINOR).toBe(61);
-    expect(FINANCE_PERIOD_PACKAGE_MINOR).toBe(54);
-    expect(FINANCE_DEADLINES_MINOR).toBe(52);
-    expect(FINANCE_ECB_RATES_MINOR).toBe(45);
-    expect(FINANCE_YEAR_END_MINOR).toBe(44);
-    expect(FINANCE_EENMANSZAAK_MINOR).toBe(43);
-    expect(FINANCE_ANSWERS_MINOR).toBe(40);
-    expect(FINANCE_ADDRESS_MATCH_MINOR).toBe(41);
-    expect(FINANCE_FORMS_MINOR).toBe(39);
-    expect(FINANCE_NUMBERLESS_MINOR).toBe(38);
-    expect(FINANCE_PAYS_ITEM_MINOR).toBe(37);
-    expect(FINANCE_GUARDS_MINOR).toBe(36);
-    expect(FINANCE_MAIL_TRIAL_MINOR).toBe(35);
-    expect(FINANCE_ADDRESS_MINOR).toBe(31);
-    expect(FINANCE_TODO_MINOR).toBe(33);
-    expect(FINANCE_FILES_MINOR).toBe(32);
-    expect(FINANCE_MINOR).toBe(30);
-    expect(IGNORE_QUESTION_MINOR).toBe(29);
-    expect(HELPDESK_MINOR).toBe(28);
-    expect(VIEWING_MINOR).toBe(27);
-    expect(CHANNEL_ACCESS_MINOR).toBe(26);
-    expect(PERSONAL_PASSKEY_MINOR).toBe(25);
-    expect(MEMBERS_MINOR).toBe(24);
-    expect(UPDATE_WINDOW_MINOR).toBe(23);
-    expect(AUTOMATIONS_WITHOUT_AI_MINOR).toBe(22);
-    expect(PROTECTED_MINOR).toBe(22);
-    expect(T3_REVIEW_MORE_ROUNDS_MINOR).toBe(20);
-    expect(LOCALE_MINOR).toBe(21);
-    expect(EXPOSURE_MINOR).toBe(22);
-    expect(APP_UPDATES_MINOR).toBe(22);
-    expect(OUTSIDE_CHANGES_MINOR).toBe(22);
-    expect(WINDOWS_MINOR).toBe(22);
-    expect(OFFSITE_MINOR).toBe(22);
-    expect(LOCAL_CLAIM_PROVE_MINOR).toBe(1);
+  it('carries the claim link in the hello, which a box from before reads without', () => {
     const hello = {
       t: 'hello',
       versions: [SESSION_PROTOCOL],
@@ -240,14 +102,6 @@ describe('the claim on the box’s own page (CT-1302)', () => {
       expect(OPERATION_SAFETY[op as keyof typeof OPERATION_SAFETY].retry, op).toBe('never');
       expect(SESSION_OPERATIONS.get(op)?.ephemeral, op).toBe(op !== 'enroll.claim.local');
     }
-    for (const code of [
-      'claim_local_unavailable',
-      'claim_start_missing',
-      'claim_proof_missing',
-      'claim_update_app',
-      'claim_rate_limited',
-    ])
-      expect(APP_ERROR_CODES).toHaveProperty(code);
   });
 
   it('proves with the tags alone: nothing about the person fits in that request', () => {
@@ -372,16 +226,6 @@ describe('links the box makes (CT-1304, CT-1305)', () => {
     expect(SESSION_OPERATIONS.get('enroll.link.create')).toMatchObject({ channel: 'app', secret: true });
     expect(SESSION_OPERATIONS.get('enroll.link.accept')).toMatchObject({ channel: 'enroll', secret: true });
     expect(ENDPOINT_ENROLLED_VIA).toContain('link');
-    for (const code of [
-      'link_unavailable',
-      'link_invalid',
-      'link_expired',
-      'link_used',
-      'invite_invalid',
-      'invite_used',
-      'invite_expired',
-    ])
-      expect(APP_ERROR_CODES).toHaveProperty(code);
   });
 });
 
@@ -431,8 +275,6 @@ describe('Tailscale’s own login server (CT-1306)', () => {
   });
 
   it('is in the signed appliance log with the owner and the server, nothing secret', () => {
-    for (const type of ['tailscale.on', 'tailscale.off', 'tailscale.sign_in'])
-      expect(APPLIANCE_EVENT_TYPES).toContain(type);
     expect(Object.keys(TailscaleAuditPayload.shape).sort()).toEqual(
       ['byAccountId', 'loginServer', 'loginServerChanged', 'signOut'].sort(),
     );
@@ -456,7 +298,6 @@ describe('the owner’s mail server (CT-1308)', () => {
       expect(OPERATION_SAFETY[op].retry, op).toBe('never');
     }
     expect(OPERATION_SAFETY['host.mail.remove'].destructive).toBe(true);
-    for (const code of MAIL_ERROR_CODES) expect(APP_ERROR_CODES).toHaveProperty([code]);
   });
 
   it('takes no login without encryption, and keeps the stored password when none is sent', () => {
@@ -475,10 +316,7 @@ describe('the owner’s mail server (CT-1308)', () => {
     expect(HostMailTestInput.safeParse({ to: 'someone@else.org' }).success).toBe(false);
   });
 
-  it('words every test result, and logs the server without the login', () => {
-    for (const state of MAIL_TEST_STATES) expect(MAIL_TEST_TEXT[state], state).toBeTruthy();
-    expect(APPLIANCE_EVENT_TYPES).toContain('mail.set');
-    expect(APPLIANCE_EVENT_TYPES).toContain('mail.removed');
+  it('logs the server without the login', () => {
     const server = MailAuditPayload.shape.server.unwrap();
     expect(Object.keys(server.shape).sort()).toEqual(['from', 'host', 'port', 'security']);
   });
@@ -492,7 +330,5 @@ describe('the box’s own Web Push key (CT-1307)', () => {
     const response = api.devices.vapidKey.response;
     expect(response.safeParse({ publicKey: 'B'.repeat(87) }).success).toBe(true);
     expect(response.safeParse({ publicKey: 'nope' }).success).toBe(false);
-    expect(APP_ERROR_CODES).toHaveProperty(['push.web_unavailable']);
-    expect(APP_ERROR_CODES).toHaveProperty('passkeys_unavailable_here');
   });
 });

@@ -1,9 +1,8 @@
 /**
- * The migration lock (docs/decisions/bp-distribution.md BP-F05): two migrators at once apply every migration
- * exactly once; a held lock makes the next one wait and then give up with the holder named; a failing
- * migration changes nothing; drizzle's bookkeeping stays interchangeable with drizzle's own migrator; a history
- * that isn't a prefix of this build's is refused (a backup from before the baseline, or of the chain before it, with its
- * own reason); a backup from before the unused tables were dropped migrates on without a checkpoint.
+ * The migration lock (docs/decisions/bp-distribution.md BP-F05): a held lock makes the next migrator wait and then
+ * give up with the holder named (two at once over a newer schema is compat.int.test.ts'); a failing migration changes
+ * nothing; drizzle's bookkeeping stays interchangeable with drizzle's own migrator; a backup from before the unused
+ * tables were dropped migrates on without a checkpoint. Refused histories are migrate.security.int.test.ts'.
  */
 import { randomBytes } from 'node:crypto';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -14,22 +13,21 @@ import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import postgres from 'postgres';
 import { afterAll, describe, expect, it } from 'vitest';
 import { loadConfig } from '../config';
-import { MOVE_RELEASE, PRE_BASELINE, PRE_MOVE } from './compat';
+import { createTestDb } from '../test/db-resource';
 import {
   appliedMigrations,
   MIGRATION_LOCK,
   MIGRATIONS_FOLDER,
-  type Migration,
   MigrationLockTimeout,
   readMigrations,
   runMigrations,
-  schemaCompatibility,
 } from './migrate';
 
 const base = loadConfig().DATABASE_URL;
 const names: string[] = [];
 const pools: postgres.Sql[] = [];
 const dirs: string[] = [];
+const copies: Awaited<ReturnType<typeof createTestDb>>[] = [];
 
 async function admin(statement: string) {
   const conn = postgres(base, { max: 1, onnotice: () => {} });
@@ -49,10 +47,26 @@ async function freshDb(): Promise<string> {
   return url.toString();
 }
 
+/** A database already migrated by this build: a copy of the suite's migrated template, much quicker than migrating. */
+async function migratedDb(): Promise<string> {
+  const made = await createTestDb(1);
+  copies.push(made);
+  return made.url;
+}
+
 function pool(url: string, max = 1): postgres.Sql {
   const sql = postgres(url, { max, onnotice: () => {} });
   pools.push(sql);
   return sql;
+}
+
+/** A promise and the function that resolves it. */
+function signal(): { gate: Promise<void>; done: () => void } {
+  let done: () => void = () => {};
+  const gate = new Promise<void>((resolve) => {
+    done = resolve;
+  });
+  return { gate, done };
 }
 
 /** A copy of the migrations folder, changed by `edit(journal entries, dir)`. */
@@ -99,62 +113,51 @@ function withMore(): string {
 afterAll(async () => {
   for (const p of pools) await p.end({ timeout: 5 }).catch(() => {});
   for (const n of names) await admin(`drop database if exists "${n}" with (force)`);
+  for (const c of copies) await c.drop();
   for (const d of dirs) rmSync(d, { recursive: true, force: true });
 });
 
 const all = readMigrations();
 
 describe('runMigrations', () => {
-  it('two migrators at once: every migration applied exactly once', async () => {
-    const url = await freshDb();
-    const [a, b] = await Promise.all([runMigrations(pool(url)), runMigrations(pool(url))]);
-    const applied = [...a.applied, ...b.applied];
-    expect(applied.sort()).toEqual(all.map((m) => m.tag).sort());
-    // One of them did all the work, the other found nothing left.
-    expect([a.applied.length, b.applied.length].sort((x, y) => x - y)).toEqual([0, all.length]);
-    expect(a.latest).toBe(all.at(-1)?.tag);
-    expect(b.latest).toBe(all.at(-1)?.tag);
-    const rows = await appliedMigrations(pool(url));
-    expect(rows).toHaveLength(all.length);
-    expect(schemaCompatibility(rows, all)).toEqual({ ok: true, applied: all.length, pending: [] });
-  });
-
   it('waits for a held lock, tells who holds it, then gives up with a clear message', async () => {
-    const url = await freshDb();
+    const url = await migratedDb();
+    const more = withMore();
     const holder = pool(url);
-    const release = (() => {
-      let done: () => void = () => {};
-      const gate = new Promise<void>((resolve) => {
-        done = resolve;
-      });
-      return { gate, done };
-    })();
+    const release = signal();
+    const locked = signal();
     const held = holder.begin(async (tx) => {
       await tx`select pg_advisory_xact_lock(${MIGRATION_LOCK})`;
+      locked.done();
       await release.gate;
     });
-    await new Promise((r) => setTimeout(r, 200));
+    await locked.gate;
     const waits: string[] = [];
-    const err = await runMigrations(pool(url), { timeoutMs: 800, onWait: (l) => waits.push(l) }).catch(
-      (e: unknown) => e,
-    );
+    const err = await runMigrations(pool(url), {
+      folder: more,
+      timeoutMs: 400,
+      onWait: (l) => waits.push(l),
+    }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(MigrationLockTimeout);
     expect((err as Error).message).toMatch(/locked by another migration \(Postgres backend pid \d+/);
     expect(waits[0]).toMatch(/^waiting for another migration \(Postgres backend pid \d+/);
-    expect(await appliedMigrations(pool(url))).toEqual([]);
+    expect(await appliedMigrations(pool(url))).toHaveLength(all.length);
 
     // Once the holder commits, the waiting migrator goes ahead.
-    const waiting = runMigrations(pool(url), { timeoutMs: 10_000 });
-    await new Promise((r) => setTimeout(r, 300));
+    const queued = signal();
+    const waiting = runMigrations(pool(url), {
+      folder: more,
+      timeoutMs: 10_000,
+      onWait: () => queued.done(),
+    });
+    await queued.gate;
     release.done();
     await held;
-    expect((await waiting).applied).toHaveLength(all.length);
+    expect((await waiting).applied).toEqual(MORE.map((m) => m.tag));
   });
 
   it('a failing migration leaves the database as it was', async () => {
-    const url = await freshDb();
-    const sql = pool(url);
-    await runMigrations(sql);
+    const sql = pool(await migratedDb());
     expect(await appliedMigrations(sql)).toHaveLength(all.length);
     const broken = folderWith((dir, journal) => {
       writeFileSync(
@@ -244,52 +247,5 @@ describe('a backup from before the unused tables were dropped', () => {
     expect(kept?.text).toBe('Kept');
     const [server] = await sql<{ n: number }[]>`select count(*)::int as n from check_servers`;
     expect(server?.n).toBe(1);
-  });
-});
-
-describe('schemaCompatibility', () => {
-  const later = (tag: string, i: number): Migration => ({
-    tag,
-    when: (all.at(-1)?.when ?? 0) + 1000 * (i + 1),
-    hash: tag.repeat(8),
-    statements: [],
-  });
-  const build = [...all, later('9001_a', 0), later('9002_b', 1)];
-  const rows = build.map((m) => ({ hash: m.hash, createdAt: m.when }));
-  it('accepts a prefix and lists what is pending', () => {
-    expect(schemaCompatibility(rows.slice(0, all.length), build)).toEqual({
-      ok: true,
-      applied: all.length,
-      pending: ['9001_a', '9002_b'],
-    });
-  });
-  it('refuses a database newer than the build', () => {
-    const result = schemaCompatibility([...rows, { hash: 'x', createdAt: 1 }], build);
-    expect(result.ok).toBe(false);
-    expect(!result.ok && result.reason).toMatch(/the database is newer than this build/);
-  });
-  it('refuses another history', () => {
-    const other = rows.map((r, i) => (i === 2 ? { ...r, hash: 'f'.repeat(64) } : r));
-    const result = schemaCompatibility(other, build);
-    expect(!result.ok && result.reason).toMatch(/migration 3 of the database isn’t this build’s/);
-  });
-  it('refuses a backup from before the baseline with its own reason (one-agent.md OA-S83)', () => {
-    const old = [
-      { hash: PRE_BASELINE.hash, createdAt: PRE_BASELINE.when },
-      ...Array.from({ length: 138 }, (_, i) => ({ hash: `old${i}`, createdAt: PRE_BASELINE.when + i + 1 })),
-    ];
-    const result = schemaCompatibility(old, build);
-    expect(!result.ok && result.reason).toMatch(
-      /before Whombat’s baseline: its 139 migrations start with 0000_init/,
-    );
-  });
-  it('refuses a backup of the chain before this one’s baseline, naming the release that restores it', () => {
-    const older = [
-      { hash: PRE_MOVE.hash, createdAt: PRE_MOVE.when },
-      ...Array.from({ length: 75 }, (_, i) => ({ hash: `older${i}`, createdAt: PRE_MOVE.when + i + 1 })),
-    ];
-    const result = schemaCompatibility(older, build);
-    expect(result.ok).toBe(false);
-    expect(!result.ok && result.reason).toContain(`restored with ${MOVE_RELEASE} first`);
   });
 });

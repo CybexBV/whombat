@@ -116,11 +116,13 @@ beforeAll(async () => {
 });
 
 describe('places at the box’s own address', () => {
-  it('are apart from the local network’s: visitors on the internet never take the person’s', async () => {
-    // Two visitor addresses take every place the address has for devices nobody let in.
-    for (const from of ['203.0.113.7', '203.0.113.8'])
+  it('are shared and apart from the local network’s: visitors on the internet never take the person’s', async () => {
+    // Two visitor addresses take every place the address has for devices nobody let in, neither more than its part.
+    for (const from of ['203.0.113.7', '203.0.113.8']) {
       for (let i = 0; i < UNENROLLED_DOOR_PER_PEER; i++)
         expect((await arrive(DOOR, { from })).answer.t).toBe('welcome');
+      expect((await arrive(DOOR, { from })).answer).toMatchObject({ t: 'error', code: 'too_many' });
+    }
     expect(sessions().unenrolledDoorSize).toBe(MAX_UNENROLLED_DOOR_SESSIONS);
     expect((await arrive(DOOR, { from: '203.0.113.9' })).answer).toMatchObject({
       t: 'error',
@@ -130,17 +132,6 @@ describe('places at the box’s own address', () => {
     for (let i = 0; i < MAX_UNENROLLED_DIRECT_SESSIONS; i++)
       expect((await arrive(LAN)).answer.t).toBe('welcome');
     expect(sessions().unenrolledDirectSize).toBe(MAX_UNENROLLED_DIRECT_SESSIONS);
-    await leaveAll();
-  });
-
-  it('are shared: one visitor address holds no more than its part', async () => {
-    for (let i = 0; i < UNENROLLED_DOOR_PER_PEER; i++)
-      expect((await arrive(DOOR, { from: '203.0.113.7' })).answer.t).toBe('welcome');
-    expect((await arrive(DOOR, { from: '203.0.113.7' })).answer).toMatchObject({
-      t: 'error',
-      code: 'too_many',
-    });
-    expect((await arrive(DOOR, { from: '203.0.113.8' })).answer.t).toBe('welcome');
     await leaveAll();
   });
 

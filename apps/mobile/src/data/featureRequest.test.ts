@@ -157,9 +157,7 @@ describe('a field in a row above the keyboard', () => {
   it('scrolls only as far as the form needs, and not at all when it shows', () => {
     expect(revealBy({ top: 200, bottom: 400 }, list)).toBe(0);
     expect(revealBy({ top: 420, bottom: 560 }, list)).toBe(560 + REVEAL_MARGIN - 500);
-  });
-
-  it('keeps the top of a form taller than what is left in view, where the field is', () => {
+    // A form taller than what is left in view keeps its top where the field is.
     expect(revealBy({ top: 300, bottom: 900 }, list)).toBe(300 - REVEAL_MARGIN - 100);
     expect(revealBy({ top: 90, bottom: 600 }, list)).toBe(0);
   });

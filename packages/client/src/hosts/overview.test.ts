@@ -122,12 +122,10 @@ describe('a server row (OVP-02…OVP-08)', () => {
     expect(r.cpu.avg).not.toBeNull();
   });
 
-  it('says No sensor without a temperature', () => {
+  it('says No sensor without a temperature, and draws no line with fewer than two readings', () => {
     const r = overviewServerRow(server({ temperature: null }), NOW, TZ);
     expect([r.temp.value, r.temp.sub, r.temp.share, r.temp.noSensor]).toEqual(['–', 'No sensor', null, true]);
-  });
-
-  it('draws no line with fewer than two readings', () => {
+    // No line with fewer than two readings.
     expect(overviewServerRow(server({ cpu24h: [null, 4] }), NOW, TZ).cpu.points).toEqual([]);
     expect(overviewServerRow(server({ cpu24h: [] }), NOW, TZ).cpu.avg).toBeNull();
   });

@@ -133,19 +133,20 @@ func TestTailscaledRestartedAlone(t *testing.T) {
 	}
 	f.restarted()
 	m.State(ctx)
-	deadline := time.Now().Add(5 * time.Second)
-	for !f.prefsNow().WantRunning {
-		if time.Now().After(deadline) {
-			t.Fatalf("not on again: %v", f.callsSoFar())
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	// The turn-on runs in the background.
+	waitFor(t, func() bool { return f.prefsNow().WantRunning })
 	waitFor(t, func() bool { return m.State(ctx).State == protocol.TailscaleStateNeedsSignIn })
-	// Forgotten again within the minute: not again yet.
+	// Forgotten again within the minute: not again yet. The read decides that before it starts anything in the
+	// background, so no turn-on was started when it returns.
+	m.wantMu.Lock()
+	resumed := m.resumedAt
+	m.wantMu.Unlock()
 	f.restarted()
 	m.State(ctx)
-	time.Sleep(100 * time.Millisecond)
-	if f.prefsNow().WantRunning {
+	m.wantMu.Lock()
+	again := !m.resumedAt.Equal(resumed)
+	m.wantMu.Unlock()
+	if again || f.prefsNow().WantRunning {
 		t.Fatal("turned on again within a minute")
 	}
 }
@@ -241,20 +242,25 @@ func TestNoLinkRightAfterASignIn(t *testing.T) {
 	f := &fakeTailscaled{t: t, st: rawStatus{BackendState: "NeedsLogin"}, prefs: rawPrefs{WantRunning: true},
 		login: "https://login.tailscale.com/a/c0ffee"}
 	m := newManager(t, startFake(t, f), nil)
-	m.linkGrace = 200 * time.Millisecond
 	ctx := context.Background()
 	asked := func() int { return strings.Count(strings.Join(f.callsSoFar(), "|"), "login-interactive") }
+	// waitedLonger moves the start of the wait back past the grace instead of sleeping through it.
+	waitedLonger := func() {
+		m.wantMu.Lock()
+		m.noLinkSince = m.noLinkSince.Add(-2 * m.linkGrace)
+		m.wantMu.Unlock()
+	}
 	m.State(ctx)
 	m.State(ctx)
 	if asked() != 0 {
 		t.Fatal("asked for a link at once")
 	}
-	// The sign-in completes: running, and the wait starts again from nothing.
+	// The sign-in completes after a long wait: running, and the wait starts again from nothing.
+	waitedLonger()
 	f.mu.Lock()
 	f.st = runningAs("whombat-r7m4.tail1234.ts.net.")
 	f.mu.Unlock()
 	m.State(ctx)
-	time.Sleep(250 * time.Millisecond)
 	f.mu.Lock()
 	f.st = rawStatus{BackendState: "NeedsLogin"}
 	f.mu.Unlock()
@@ -263,7 +269,7 @@ func TestNoLinkRightAfterASignIn(t *testing.T) {
 		t.Fatal("the wait didn't start again")
 	}
 	// Still without a link after the grace: signed out by the tailnet, a link is asked for.
-	time.Sleep(250 * time.Millisecond)
+	waitedLonger()
 	if s := m.State(ctx); s.State != protocol.TailscaleStateStarting || asked() != 1 {
 		t.Fatalf("%+v asked %d", s, asked())
 	}

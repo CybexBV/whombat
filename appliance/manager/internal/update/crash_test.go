@@ -3,6 +3,7 @@ package update_test
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -16,23 +17,32 @@ type scenario struct {
 	setup func(w *testworld.World)
 	done  func(*update.State) bool
 	check func(t *testing.T, w *testworld.World)
+	// from, when set, is the first crash point exercised: a scenario whose path up to it is another scenario's crashes
+	// only where it goes its own way.
+	from string
 }
+
+// fromActivation is where a failing candidate's path leaves a good one's: before it, a bad runtime is a good runtime
+// and a host that won't boot a good host, and their crash matrices cover those points.
+const fromActivation = "persist:WaitingForSafeBoundary->Activating:before"
 
 type occurrence struct {
 	point string
 	n     int
 }
 
-// crashMatrix runs the scenario once to discover every crash point, then for each point (and up to
-// three occurrences of repeated points) runs a fresh world that crashes there, restarts the
-// manager (new engine over the same journal) and the helper, and checks the end state.
-// fast shortens waits so each run needs few steps (every step fsyncs the journal).
+// fast shortens the policy's waits so a test needs few steps (every step fsyncs the journal, and a
+// failing candidate is checked every HealthInterval until VerifyTimeout). Most tests take it; the
+// ones about the defaults themselves (attempts, intervals) don't.
 func fast(w *testworld.World) {
 	w.Policy.HealthInterval, w.Policy.VerifyTimeout, w.Policy.HealthyStreak = time.Minute, 3*time.Minute, 2
 	w.Policy.MaxAttempts, w.Policy.DrainPoll = 2, time.Minute
 	w.NewEngine()
 }
 
+// crashMatrix runs the scenario once to discover every crash point, then for each point (and up to
+// three occurrences of repeated points) runs a fresh world that crashes there, restarts the
+// manager (new engine over the same journal) and the helper, and checks the end state.
 func crashMatrix(t *testing.T, sc scenario) {
 	w := testworld.New(t)
 	fast(w)
@@ -41,11 +51,17 @@ func crashMatrix(t *testing.T, sc scenario) {
 		t.Fatal(err)
 	}
 	sc.check(t, w)
+	start := 0
+	if sc.from != "" {
+		if start = slices.Index(w.Points, sc.from); start < 0 {
+			t.Fatalf("crash point %s never reached: %v", sc.from, w.Points)
+		}
+	}
 	count := map[string]int{}
 	var occ []occurrence
-	for _, p := range w.Points {
+	for i, p := range w.Points {
 		count[p]++
-		if count[p] <= 3 {
+		if count[p] <= 3 && i >= start {
 			occ = append(occ, occurrence{p, count[p]})
 		}
 	}
@@ -117,6 +133,7 @@ func TestCrashAtEveryTransitionBadRuntimeRollback(t *testing.T) {
 	t.Parallel()
 	crashMatrix(t, scenario{
 		setup: offer(testworld.RuntimeBad),
+		from:  fromActivation,
 		done:  testworld.AwaitsControl, // rolled back; only control has it retried (MG-56)
 		check: func(t *testing.T, w *testworld.World) {
 			st := w.State()
@@ -158,6 +175,7 @@ func TestCrashAtEveryTransitionHostBootFallback(t *testing.T) {
 	t.Parallel()
 	crashMatrix(t, scenario{
 		setup: offer(testworld.HostNoBoot),
+		from:  fromActivation,
 		done:  testworld.AwaitsControl,
 		check: func(t *testing.T, w *testworld.World) {
 			st := w.State()

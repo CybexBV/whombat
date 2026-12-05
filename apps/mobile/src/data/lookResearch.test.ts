@@ -73,17 +73,6 @@ describe('Needs you rows with research (AP-5920; needs-you-list.md NYL-02, NYL-0
     expect(row.buttons.map((b) => [b.kind, b.more])).toEqual([['talk', true]]);
     expect(phoneRowOpens(row)).toEqual({ to: 'href', href: '/chat?thread=msg_look-ha' });
   });
-
-  it('fixed: green in Neo’s group; once it failed, as before', () => {
-    const fixed = rowOf(
-      item({ research: research({ state: 'fixed', title: 'Zigbee works again', fix: undefined }) }),
-    );
-    expect(fixed).toMatchObject({ group: 'assistant', title: 'Zigbee works again' });
-    expect(fixed.says?.fixed).toBe(true);
-    const failed = rowOf(item({ research: research({ state: 'failed' }) }));
-    expect(failed).toMatchObject({ group: 'you', says: null, title: 'Home Assistant needs a look' });
-    expect(failed.buttons[0]).toMatchObject({ kind: 'handle', look: 'primary' });
-  });
 });
 
 describe('the sheet with research (AP-5921)', () => {

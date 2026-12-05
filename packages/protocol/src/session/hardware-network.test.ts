@@ -1,31 +1,17 @@
 /** Contracts 0.102.0: the box's hardware report, its network and Wi-Fi over the session (CT-560…CT-572). */
 
 import { describe, expect, it } from 'vitest';
-import { APP_ERROR_CODES } from './errors.js';
-import {
-  HardwareDevice,
-  HostHardware,
-  HostHardwareOutput,
-  hardwareProblems,
-  hostText,
-  hostTextSchema,
-} from './hardware.js';
+import { HardwareDevice, HostHardware, hardwareProblems, hostText, hostTextSchema } from './hardware.js';
 import {
   HostNetwork,
-  HostNetworkOutput,
-  HostWifiScanOutput,
   NETWORK_CHANGE_PHASES,
   NetworkAuditPayload,
   networkChangeDone,
   ssidValid,
-  WIFI_ERROR_CODES,
-  WIFI_ERROR_STATUS,
-  WifiErrorDetails,
   wifiSignalFromDbm,
 } from './network.js';
 import { operationSafety, resendAfterNotFound } from './operation-safety.js';
 import { createOperationAllowlist, SESSION_OPERATIONS } from './operations.js';
-import { APPLIANCE_EVENT_TYPES, ApplianceEventType } from './providers.js';
 import { decodeTolerant } from './tolerant.js';
 
 const OPS = ['host.hardware', 'host.network', 'host.wifi.scan', 'host.wifi.join', 'host.wifi.forget'];
@@ -64,7 +50,7 @@ const network: HostNetwork = {
 };
 
 describe('the box’s hardware and network over the session (CT-568, CT-572)', () => {
-  it('has five session-native app ops; the join is secret', () => {
+  it('has five session-native app ops; the join is secret, and neither it nor a forget is resent', () => {
     const allow = createOperationAllowlist();
     for (const op of OPS) {
       const spec = SESSION_OPERATIONS.get(op);
@@ -75,9 +61,6 @@ describe('the box’s hardware and network over the session (CT-568, CT-572)', (
       expect(spec?.mutating, op).toBe(!READS.includes(op));
       expect(spec?.ephemeral, op).toBe(false);
     }
-  });
-
-  it('never resends a join or a forget by itself', () => {
     for (const op of READS) expect(operationSafety(op), op).toEqual({ destructive: false, retry: 'safe' });
     for (const op of ['host.wifi.join', 'host.wifi.forget']) {
       expect(operationSafety(op), op).toEqual({ destructive: false, retry: 'never' });
@@ -100,23 +83,6 @@ describe('the box’s hardware and network over the session (CT-568, CT-572)', (
     expect(forget?.safeParse({ ssid: 'Office' }).success).toBe(true);
     expect(forget?.safeParse({ ssid: 'Office', passphrase: 'correct horse battery' }).success).toBe(false);
     for (const op of READS) expect(SESSION_OPERATIONS.get(op)?.input.safeParse({}).success, op).toBe(true);
-  });
-
-  it('answers null with a reason where there is nothing to read', () => {
-    expect(HostHardwareOutput.parse({ hardware: null, reason: 'not_managed' }).reason).toBe('not_managed');
-    expect(HostHardwareOutput.parse({ hardware }).hardware?.kernel).toBe('6.18.53');
-    expect(HostNetworkOutput.parse({ network, reason: undefined }).network?.online).toBe(true);
-    expect(HostWifiScanOutput.parse({ scan: null, reason: 'no_wifi' }).reason).toBe('no_wifi');
-    expect(HostWifiScanOutput.safeParse({ scan: null, reason: 'offline' }).success).toBe(false);
-  });
-
-  it('refuses with codes that have a description and a status', () => {
-    for (const code of WIFI_ERROR_CODES) {
-      expect(APP_ERROR_CODES, code).toHaveProperty(code);
-      expect(WIFI_ERROR_STATUS[code], code).toBeTruthy();
-    }
-    expect(WIFI_ERROR_STATUS.in_use).toBe('conflict');
-    expect(WifiErrorDetails.parse({ code: 'not_saved' })).toEqual({ code: 'not_saved' });
   });
 
   it('lets an older app read a newer kind or state without failing the answer', () => {
@@ -178,15 +144,6 @@ describe('Wi-Fi (CT-564…CT-567)', () => {
 });
 
 describe('Wi-Fi in the audit log (CT-571)', () => {
-  it('records joins and forgets by name, where they came from and the change', () => {
-    expect(APPLIANCE_EVENT_TYPES).toContain('network.wifi_joined');
-    expect(ApplianceEventType.parse('network.wifi_forgotten')).toBe('network.wifi_forgotten');
-    const p = { ssid: 'Home', via: 'screen', changeId: 'c-k3q9xv2m' };
-    expect(NetworkAuditPayload.parse(p)).toEqual(p);
-    expect(NetworkAuditPayload.safeParse({ ...p, via: 'console' }).success).toBe(false);
-    expect(NetworkAuditPayload.safeParse({ ...p, changeId: 'k3q9xv2m' }).success).toBe(false);
-  });
-
   it('never keeps a passphrase: parsing before writing strips it', () => {
     const parsed = NetworkAuditPayload.parse({
       ssid: 'Home',

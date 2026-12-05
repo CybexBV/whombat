@@ -76,10 +76,4 @@ describe('examples/feedback', () => {
       expect(html, file).not.toMatch(/<style|\sstyle="/);
     }
   });
-
-  it('the Lumio example sends a page name and a request id, never tokens or ids', () => {
-    const source = read('lumio/feedback.js');
-    expect(source).toMatch(/custom: \{ page: pageName\(location\.pathname\) \}/);
-    expect(source).not.toMatch(/localStorage|sessionStorage|document\.cookie/);
-  });
 });

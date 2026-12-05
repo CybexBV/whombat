@@ -59,15 +59,15 @@ func TestUpdateReasons(t *testing.T) {
 func TestLastInstallCommand(t *testing.T) {
 	fetch := fetchCommand("sha256//abc=")
 	sys := lastInstallCommand("systemd", fetch, "https://10.100.0.7:8443", "", updBuild, 1760950000)
-	for _, want := range []string{"systemd-run --quiet --collect --unit=whombat-agent-reinstall-1760950000 ",
-		"/bin/sh /var/lib/whombat-agent/last-install.sh", "--pinnedpubkey", "https://10.100.0.7:8443/install.sh >", lastInstallLog, lastInstallOK, updBuild} {
+	for _, want := range []string{"systemd-run", "whombat-agent-reinstall-1760950000",
+		"last-install.sh", "--pinnedpubkey", "https://10.100.0.7:8443/install.sh >", lastInstallLog, lastInstallOK, updBuild} {
 		if !strings.Contains(sys, want) {
 			t.Errorf("systemd: no %q in %s", want, sys)
 		}
 	}
 	for _, kind := range []string{"openrc", "sysv", "unraid"} {
 		cmd := lastInstallCommand(kind, fetch, "https://10.100.0.7:8443", "", updBuild, 1)
-		for _, want := range []string{"setsid /bin/sh /var/lib/whombat-agent/last-install.sh ", "/install.sh >", "last-install.pid", lastInstallOK} {
+		for _, want := range []string{"setsid", "last-install.sh", "/install.sh >", lastInstallOK} {
 			if !strings.Contains(cmd, want) {
 				t.Errorf("%s: no %q in %s", kind, want, cmd)
 			}
@@ -566,31 +566,6 @@ func TestAgentLastInstall(t *testing.T) {
 	}
 }
 
-func TestAgentLastInstallFails(t *testing.T) {
-	f := newUpdFixture(t, true, func(c *Config) { c.AgentInstallWait = 200 * time.Millisecond })
-	fa := f.add("flint", updOld, "", func(r *proto.Report) { r.Policy.HostShell = true })
-	f.c.json(http.MethodPatch, "/api/v1/servers/flint", map[string]any{"remote_control": map[string]bool{"host_shell": true}}, 200, nil)
-	fa.mu.Lock()
-	fa.execAnswer = func(req proto.ExecRequest) proto.ExecResponse {
-		if strings.HasPrefix(req.Command, "tail ") {
-			return proto.ExecResponse{Output: "install.sh: cannot reach https://10.100.0.7:8443/install.sh\nwhombat-agent: install ended (1)\n"}
-		}
-		if !strings.Contains(req.Command, "systemd-run") {
-			return proto.ExecResponse{ExitCode: 1}
-		}
-		return proto.ExecResponse{Output: lastInstallOK + "\n"}
-	}
-	fa.mu.Unlock()
-	f.c.json(http.MethodPost, "/api/v1/agents/update", map[string]any{"servers": []string{"flint"}}, 202, nil)
-	waitFor(t, "failed", 5*time.Second, func() bool { return f.info("flint").State == updStateFailed })
-	if u := f.info("flint"); !strings.Contains(u.Message, "cannot reach") || !u.CanInstall {
-		t.Fatalf("failed: %+v", u)
-	}
-	if f.e.h.agentSettingsJSON()["halted_version"] != (*string)(nil) {
-		t.Fatal("a failed last install halted the updates")
-	}
-}
-
 // TestAgentLastInstallStopsEarly: an install that ended without restarting
 // the agent (here: install.sh could not be fetched) fails the update as
 // soon as its log says so, not after AgentInstallWait, so the next server
@@ -607,13 +582,21 @@ func TestAgentLastInstallStopsEarly(t *testing.T) {
 		if strings.HasPrefix(req.Command, "tail ") {
 			return proto.ExecResponse{Output: "whombat-agent: last install of " + updBuild + "\ncurl: (7) Failed to connect to 10.100.1.160 port 8443\nwhombat-agent: install ended (7)\n"}
 		}
+		if !strings.Contains(req.Command, "systemd-run") { // a systemd server's install runs in its own unit
+			return proto.ExecResponse{ExitCode: 1}
+		}
 		return proto.ExecResponse{Output: lastInstallOK + "\n"}
 	}
 	fa.mu.Unlock()
 	f.c.json(http.MethodPost, "/api/v1/agents/update", map[string]any{"servers": []string{"flint"}}, 202, nil)
 	waitFor(t, "failed", 10*time.Second, func() bool { return f.info("flint").State == updStateFailed })
-	if u := f.info("flint"); !strings.Contains(u.Message, "Failed to connect") {
+	// The log's reason shows, the install can be tried again, and a failed
+	// last install doesn't halt the updates.
+	if u := f.info("flint"); !strings.Contains(u.Message, "Failed to connect") || !u.CanInstall {
 		t.Fatalf("failed: %+v", u)
+	}
+	if f.e.h.agentSettingsJSON()["halted_version"] != (*string)(nil) {
+		t.Fatal("a failed last install halted the updates")
 	}
 	waitFor(t, "the rollout's end", 5*time.Second, func() bool {
 		s := f.e.h.agentUpdates()

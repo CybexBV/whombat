@@ -54,14 +54,12 @@ describe('the claimed console names the burrows', () => {
     expect(readConsole()).toEqual({ v: 1, state: 'claimed', url: URL });
   });
 
-  it('creating the first burrow puts its name on the console', async () => {
+  it('creating the first burrow puts its name on the console, and a second is refused', async () => {
     const created = await createBurrow(m.t.services, accountId, 'Dusty’s Burrow');
     firstBurrow = created.burrowId;
     owner = created.principalId;
     await eventually({ v: 1, state: 'claimed', url: URL, burrows: { first: 'Dusty’s Burrow', more: 0 } });
-  });
-
-  it('a second burrow is refused; the console keeps the one', async () => {
+    // A second burrow is refused; the console keeps the one.
     await expect(createBurrow(m.t.services, accountId, 'Wombat Labs')).rejects.toMatchObject({
       code: 'conflict',
     });

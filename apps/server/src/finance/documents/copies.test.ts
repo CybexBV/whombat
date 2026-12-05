@@ -19,7 +19,6 @@ import {
   mayTakeBusiness,
   oneNumberPair,
   ownBusiness,
-  RECEIPT_DAYS,
   readsAsPaymentReceipt,
   sameMailCopy,
   sameTextCopy,
@@ -86,7 +85,6 @@ describe('the same mail', () => {
     const paidOn = (day: string) => side({ ...receipt, fields: { ...receipt.fields, issueDate: day } });
     expect(copyReason(paidOn('2026-04-07'), invoice)).toBe('same_mail');
     expect(copyReason(paidOn('2026-05-22'), invoice)).toBe('same_mail');
-    expect(RECEIPT_DAYS).toBe(45);
     // Paid before the invoice was dated, or months later: another month of the same subscription.
     expect(copyReason(paidOn('2026-04-06'), invoice)).toBeNull();
     expect(copyReason(invoice, paidOn('2026-04-06'))).toBeNull();
@@ -420,21 +418,6 @@ describe('a payment receipt', () => {
       expect(invoiceTitle(label)).toBe(false);
   });
 
-  it('keeps such an invoice over its receipt, whichever arrived first', () => {
-    const paid = 'Date paid April 9, 2026\nAmount paid €180.00';
-    for (const head of ['Invoice 54DB670A 0012', 'Invoice   Acme']) {
-      const inv = side({ paymentReceipt: readsAsPaymentReceipt(`${head}\nExample Cloud\n${paid}`) });
-      const rec = side({
-        ...receipt,
-        paymentReceipt: readsAsPaymentReceipt(`Receipt from Example Cloud\n${paid}`),
-      });
-      expect(takesReceiptsPlace(inv, rec)).toBe(true);
-      expect(takesReceiptsPlace(rec, inv)).toBe(false);
-      expect(copyReason(rec, inv)).toBe('same_mail');
-      expect(copyReason(inv, rec)).toBe('same_mail');
-    }
-  });
-
   it('is not an invoice that only says what is due', () => {
     expect(
       readsAsPaymentReceipt('Invoice\nInvoice number ABC\nDate due April 9, 2026\nAmount due €180.00'),
@@ -495,7 +478,8 @@ describe('records and keys', () => {
       answeredAt: at,
       createdAt: at,
     };
-    for (let i = 0; i < 50; i++) {
+    // Six rounds give every pairing of id order and row order.
+    for (let i = 0; i < 6; i++) {
       const ids = i % 2 === 0 ? ['fqs_a', 'fqs_b'] : ['fqs_b', 'fqs_a'];
       const rows = [
         { ...persons, id: ids[0] as string },

@@ -83,7 +83,15 @@ describe('the stored key and view', () => {
 
   it('the view is null while off and never carries the key', () => {
     expect(webSearchView({ webSearch: null })).toBeNull();
-    expect(webSearchView({ webSearch: stored })).toEqual(stored);
+    // A row as the database gives it: the sealed key beside the settings, and a stray key field in them.
+    const row = {
+      id: 'brw_a',
+      webSearch: { ...stored, apiKey: KEY },
+      webSearchKeyEnc: sealWebSearchKey(custody, 'brw_a', KEY),
+    };
+    const view = webSearchView(row);
+    expect(view).toEqual(stored);
+    expect(JSON.stringify(view)).not.toContain(row.webSearchKeyEnc);
   });
 
   it('a turn gets the key only when it is the person’s and the key opens', () => {

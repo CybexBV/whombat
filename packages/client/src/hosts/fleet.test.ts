@@ -56,19 +56,27 @@ describe('bulk power', () => {
     expect(bulkDoneText('stop', 1, [{ name: 'web', message: '' }])).toBe('Nothing happened. Not web.');
   });
 
-  it('runs three at a time, in order', async () => {
-    let running = 0;
-    let most = 0;
-    const done: number[] = [];
-    await runLimited([1, 2, 3, 4, 5, 6, 7], 3, async (n) => {
-      running++;
-      most = Math.max(most, running);
-      await new Promise((r) => setTimeout(r, 1));
-      done.push(n);
-      running--;
+  it('runs three at a time, starting them in order', async () => {
+    const started: number[] = [];
+    const finish: (() => void)[] = [];
+    const flush = async () => {
+      for (let i = 0; i < 5; i++) await Promise.resolve();
+    };
+    const all = runLimited([1, 2, 3, 4, 5, 6, 7], 3, (n) => {
+      started.push(n);
+      return new Promise<void>((r) => finish.push(r));
     });
-    expect(most).toBe(3);
-    expect(done.sort()).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(started).toEqual([1, 2, 3]);
+    // One ends, the next one starts; never more than three at once.
+    finish.shift()?.();
+    await flush();
+    expect(started).toEqual([1, 2, 3, 4]);
+    while (finish.length) {
+      finish.shift()?.();
+      await flush();
+    }
+    await all;
+    expect(started).toEqual([1, 2, 3, 4, 5, 6, 7]);
   });
 });
 
@@ -185,40 +193,5 @@ describe('the System tab', () => {
     // The enrollment's control level would write over what the server allows (AP-2994).
     expect(updateCommand(`${cmd} --control full`)).toBe(updateCommand(cmd));
     expect(updateCommand(`${cmd} --control=watch`)).toBe(updateCommand(cmd));
-  });
-});
-
-describe('the fixture world', () => {
-  it('creates a guest from all the form’s fields', () => {
-    const w = createHostsFixtures(NOW);
-    const out = w.handle({
-      method: 'POST',
-      path: '/servers/pve-02/manage',
-      query: {},
-      body: {
-        op: 'guest.create',
-        params: {
-          platform: 'pve',
-          kind: 'container',
-          name: 'dns-2',
-          start: true,
-          set: { ostemplate: 'local:vztmpl/x.tar.zst', memory: '512', cores: '1' },
-        },
-      },
-    });
-    expect(out?.body).toMatchObject({ ok: true, newId: 'pve:146' });
-    const d = HostServerDetail.parse(
-      w.handle({ method: 'GET', path: '/servers/pve-02', query: {}, body: {} })?.body,
-    );
-    expect(d.proxmox?.guests.container?.guests.some((x) => x.name === 'dns-2' && x.state === 'running')).toBe(
-      true,
-    );
-    const refused = w.handle({
-      method: 'POST',
-      path: '/servers/pve-02/manage',
-      query: {},
-      body: { op: 'guest.create', params: { kind: 'container', name: 'x', set: {} } },
-    });
-    expect(refused?.status).toBe(400);
   });
 });

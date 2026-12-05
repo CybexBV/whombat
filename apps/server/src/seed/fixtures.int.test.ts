@@ -1,10 +1,8 @@
 /**
  * Seeds `@whombat/fixtures`'s `seedWorld()` into a throwaway database (through `seedWorldSource()`, the
- * exact path `pnpm db:seed` uses) and compares the real server's responses against
- * `createFixtureFetch()`'s responses for the same requests — bootstrap, each conversation, each
- * conversation's messages, the thread, the run, the approval, the agents list, each agent profile, the
- * audit list (with filters/counts), search results and canvas meta. Only genuinely volatile fields are
- * normalized before comparing. See `docs/decisions/seed-wiring.md`.
+ * exact path `pnpm db:seed` uses) and compares the real server's audit list against `createFixtureFetch()`'s
+ * for the same request, so the browser's fixture mode keeps showing what a seeded server shows. Only
+ * genuinely volatile fields are normalized before comparing. See `docs/decisions/seed-wiring.md`.
  *
  * A standalone setup (its own db and services, called in-process as a session would), not `test/harness.ts#useTestServer()`: that harness
  * hardcodes `testWorld()`, and other workstreams' tests depend on that default.
@@ -29,7 +27,6 @@ let testDb: TestDb & { drop: () => Promise<void> };
 let services: Services;
 const caller = inProcessApi(() => services);
 let cookie: string;
-let _seedSource: string;
 const fixtureFetch = createFixtureFetch();
 
 let pendingDb: ReturnType<typeof createTestDb> | undefined;
@@ -39,8 +36,7 @@ beforeAll(async () => {
   testDb = await pendingDb;
   const config = loadConfig({ DATABASE_URL: testDb.url, NODE_ENV: 'test', LOG_LEVEL: 'silent' });
   services = createServices({ config, sql: testDb.sql, mailer: new MemoryMailer(), log: testLogger() });
-  const { world, source } = await seedWorldSource();
-  _seedSource = source;
+  const { world } = await seedWorldSource();
   await loadSeedWorld(services, world);
   cookie = (await sessionFor(services, MARA_ID)).cookie;
 });
@@ -102,18 +98,6 @@ function stripVolatile(value: unknown): unknown {
     return out;
   }
   return value;
-}
-
-async function _expectSameShape(
-  ep: AnyEndpoint,
-  params: Record<string, string | number> = {},
-  query?: Record<string, unknown>,
-) {
-  const [server, fixture] = await Promise.all([
-    serverCall(ep, params, query),
-    fixtureCall(ep, params, query),
-  ]);
-  expect(stripVolatile(server), ep.id).toEqual(stripVolatile(fixture));
 }
 
 describe('seeded server vs createFixtureFetch()', () => {

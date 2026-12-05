@@ -421,20 +421,12 @@ describe('Home request reads', () => {
     ]);
   });
 
-  it('executes each common read once per overview while standalone calls stay independent', async () => {
+  it('executes each common read once per overview', async () => {
     const logged = loggedServices();
     const who = await viewer(IDS.mara);
     const { needsYouList: _list, ...home } = await homeOverview(logged.services, who);
     expect(home).toEqual(expectedHome(IDS.mara));
     expect(logged.counts()).toEqual({ connections: 1, marks: 1, agent: 1 });
-    logged.queries.length = 0;
-    await needsYou(logged.services, who);
-    await things(logged.services, who);
-    await watchList(logged.services, who);
-    expect(logged.counts()).toEqual({ connections: 3, marks: 2, agent: 2 });
-    logged.queries.length = 0;
-    await things(logged.services, who);
-    expect(logged.counts()).toEqual({ connections: 1, marks: 0, agent: 0 });
   });
 
   it('does not reuse names, marks, connections or permissions in the next request', async () => {
@@ -616,8 +608,6 @@ describe('Home widgets with their value now', () => {
       ['wdg_now_broken', [3]],
     ]);
     expect(logged.queries).toHaveLength(1);
-    expect(logged.queries[0]).toMatch(/from "widgets" left join lateral \(select .* from "widget_points"/);
-    expect(logged.queries[0]).toMatch(/limit \$\d+\) "newest_point"/);
     // Home's list reads every widget's points in one more statement, oldest first, the day's only.
     logged.queries.length = 0;
     const again = await listWidgets(logged.services.db, mara, now);

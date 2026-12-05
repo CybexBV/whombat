@@ -5,7 +5,7 @@
  * why, the guard's removals with their two answers —, its Connection tab without the agent's parts and with Remove
  * asking what becomes of the entries, the Vault's tag and line, and the Inbox card's answers.
  */
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { onePasswordAppText } from '@whombat/client';
 import { thingHref } from '@whombat/core';
@@ -20,7 +20,7 @@ import { burrow } from '@whombat/fixtures';
 import { describe, expect, it, vi } from 'vitest';
 import { createWebFixtureFetch } from '../../app/fixtureFetch';
 import type { OnePasswordFixtureKind } from '../../app/onePasswordFixtures';
-import { pinMockDate } from '../../test/clock';
+import { MOCK_NOW, pinMockDate } from '../../test/clock';
 import { fixtureServices, mockedServices, renderApp } from '../../test/renderApp';
 
 pinMockDate();
@@ -92,7 +92,13 @@ describe('the 1Password connection’s page', () => {
   });
 
   it('says a pass is on its way after Sync now, and the last check once it ends', async () => {
-    const user = userEvent.setup();
+    // The fixture's pass and the page's polling run on held timers, so the pass ends without waiting for it.
+    vi.useFakeTimers({
+      now: MOCK_NOW,
+      shouldAdvanceTime: true,
+      toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+    });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderApp(PAGE, world('synced'));
     const part = await keptInStep();
     const sync = await within(part).findByRole('button', { name: ONEPASSWORD_WORDS.syncNow });
@@ -102,10 +108,11 @@ describe('the 1Password connection’s page', () => {
       (within(part).getByRole('button', { name: ONEPASSWORD_WORDS.syncNow }) as HTMLButtonElement).disabled,
     ).toBe(true);
     // The page reads again while the pass runs, until it has ended.
-    await waitFor(() => expect(within(part).queryByText(onePasswordAppText().syncing)).toBeNull(), {
-      timeout: 8_000,
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(7_000);
     });
-  }, 15_000);
+    await waitFor(() => expect(within(part).queryByText(onePasswordAppText().syncing)).toBeNull());
+  });
 
   it('says why it waits for 1Password’s limit and when it tries again', async () => {
     renderApp(PAGE, world('waiting'));

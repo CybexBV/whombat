@@ -266,7 +266,7 @@ describe('DirectSDK lifecycle, concurrency, and stream edge cases', () => {
     }
   });
 
-  it('clears visible thinking on a thinking-only turn while preserving signed thinking in replayCarrier, and supports client.close() mid-flight', async () => {
+  it('clears visible thinking on a thinking-only turn while preserving signed thinking in replayCarrier, and stays usable after close() before a call', async () => {
     const dir = makeTemp('digger-think-only-');
     const cfg = writeFakeConfig(dir, 'think.json', {
       thinking: 'Considering next step.',
@@ -309,10 +309,11 @@ describe('DirectSDK lifecycle, concurrency, and stream edge cases', () => {
 
   it('resets idle deadline on active stream chunks and times out a stalled child cleanly', async () => {
     const dir = makeTemp('digger-liveness-');
-    // 5 chunks * 40ms = 200ms total > 130ms idle timeout -> succeeds because each chunk resets deadline!
+    // 5 chunks 250ms apart take 1.25 s, longer than the 1 s idle timeout: it succeeds only because each chunk resets
+    // the deadline. The child's start and each gap may each run 750ms late on a busy machine before it fails.
     const liveCfg = writeFakeConfig(dir, 'live.json', {
       textChunks: ['a', 'b', 'c', 'd', 'e'],
-      chunkDelayMs: 40,
+      chunkDelayMs: 250,
     });
     const liveClient = new ClaudeModelTransport({
       mode: 'subscription',
@@ -326,7 +327,7 @@ describe('DirectSDK lifecycle, concurrency, and stream edge cases', () => {
         liveClient.stream({
           model: 'sonnet',
           messages: [{ role: 'user', content: 'stream' }],
-          timeoutMs: 180,
+          timeoutMs: 1_000,
         }),
       );
       expect(done.text).toBe('abcde');

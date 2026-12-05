@@ -1,7 +1,7 @@
 /**
- * Upload limits under abuse (security review of docs/decisions/bp-attachments.md BP-A04, BP-A15): discarding an
- * upload does not give its place in the hourly rate back, and concurrent reserves cannot go past the burrow's
- * quota together.
+ * Upload limits (docs/decisions/bp-attachments.md BP-A04, BP-A15): a per-account hourly rate on every device, which
+ * discarding an upload does not give back, and a per-burrow storage quota that concurrent reserves cannot go past
+ * together.
  */
 import { api, buildPath } from '@whombat/core';
 import { sql } from 'drizzle-orm';
@@ -23,9 +23,11 @@ const t = useTestServer({
   },
 });
 let mara: Record<string, string> = {};
+let maraPhone: Record<string, string> = {};
 
 beforeAll(async () => {
   mara = { cookie: (await sessionFor(t.services, IDS.mara)).cookie };
+  maraPhone = { authorization: (await sessionFor(t.services, IDS.mara)).bearer };
 });
 
 async function discard(who: Record<string, string>, attachmentId: string) {
@@ -37,9 +39,11 @@ async function discard(who: Record<string, string>, attachmentId: string) {
 }
 
 describe('upload limits under abuse', () => {
-  it('reserving and discarding still counts toward the hourly rate', async () => {
+  it('an account gets a limited number of uploads an hour, on every device; discarding still counts', async () => {
     for (let i = 0; i < 3; i++) {
-      const res = await reserve(t.api, mara, { conversationId: IDS.general, name: `${i}.txt`, size: 10 });
+      // The last one from her phone: the rate is the account's.
+      const who = i === 2 ? maraPhone : mara;
+      const res = await reserve(t.api, who, { conversationId: IDS.general, name: `${i}.txt`, size: 10 });
       expect(res.statusCode).toBe(201);
       expect((await discard(mara, res.json().attachment.id)).statusCode).toBe(200);
     }
@@ -80,6 +84,14 @@ describe('upload limits under abuse', () => {
       .select({ bytes: sql<number>`coalesce(sum(${attachments.size}), 0)::int` })
       .from(attachments);
     expect(bytes).toBeLessThanOrEqual(1024 * 1024);
+    // Out of the hour again, the next is refused for the quota, and says so.
+    await t.services.db.update(uploadReservations).set({ createdAt: new Date(Date.now() - 2 * 3_600_000) });
+    const over = await reserve(t.api, mara, { conversationId: IDS.general, name: 'big-5.bin', size });
+    expect(over.statusCode).toBe(413);
+    expect(over.json().error).toMatchObject({
+      code: 'too_large',
+      details: { reason: 'quota', limit: 1024 * 1024 },
+    });
   });
 
   it('the sweep prunes reservation records once they are out of the rate window', async () => {

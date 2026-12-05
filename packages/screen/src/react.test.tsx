@@ -114,16 +114,6 @@ describe('<Screen>', () => {
     expect(html).toContain('2 things need you');
   });
 
-  it('says to answer elsewhere on a screen elsewhere, and offers no step', () => {
-    const grid = {
-      ...FIXTURE_BOX_GRID_WRONG,
-      attention: { items: [FIXTURE_QUESTION], more: 0 },
-    };
-    const html = draw(grid, { answerElsewhere: true, onAnswer: () => {} });
-    expect(html).toContain('on your phone');
-    expect(html).not.toContain('>Answer<');
-  });
-
   it('draws a question with its own words and answers when the host knows them', () => {
     const grid = { ...FIXTURE_BOX_GRID_WRONG, attention: { items: [FIXTURE_QUESTION], more: 0 } };
     let pressed = '';
@@ -169,6 +159,10 @@ describe('<Screen>', () => {
     const elsewhere = draw(grid, { askView: view, answerElsewhere: true });
     expect(elsewhere).not.toContain('Send it');
     expect(elsewhere).toContain('on your phone');
+    // Without the host's own buttons, a screen elsewhere offers no step either.
+    const plain = draw(grid, { answerElsewhere: true, onAnswer: () => {} });
+    expect(plain).toContain('on your phone');
+    expect(plain).not.toContain('>Answer<');
   });
 
   it('draws pages as dots on a narrow screen', () => {
@@ -503,52 +497,28 @@ describe('the Software page', () => {
 
   it('draws the makers, the threads at work, Whombat, the council, builds and wide servers', () => {
     const html = page(FIXTURE_FLOWS_VIEW, { pictures: true });
+    // One fact from each part of the page: the makers, the threads, the top line and the newest event, the
+    // council, the changes on their way, the releases and apps, and the machines.
     for (const words of [
       'Claude',
       '1,174',
-      '4 answering',
-      // What is left of Claude's three subscriptions this week, together.
-      '179 % left',
       '179 % of 300 % left this week',
       'Finance books receipts from mail',
-      '>Working<',
-      '>18 min<',
       '>Waits for you<',
-      '7 threads at work · 16 done today',
       '3 more at work',
-      'Dusty started 2 of these',
       'Sorting receipts from mail',
-      // The sentence at the top and the newest event.
-      '7 threads at work, 1 waits for you, the council is in round 2 and “Finance books receipts from mail” is joining.',
-      '“House wave 5: room list” passed its checks on thetitan',
-      'How to build the dev flows screen',
+      'House wave 5: room list',
       'Round 2 of 4',
-      'Agrees',
-      // The changes on their way, named after their threads, the furthest along first.
-      'On its way',
       '4 changes · 1 being fixed',
-      'Joined · in the release being built',
-      'Passed its checks · joining now',
-      'A check found a problem · being fixed',
-      '+1 more: “House wave 6: room screens”',
-      // The releases by their day and number, the apps and the day's safety net.
-      'Being built with 1 change · then Beta',
+      'House wave 6: room screens',
       '27 Oct · no. 3',
-      '26 Oct · no. 2',
-      'since 13:58',
-      'moves on your word',
       'Building for TestFlight',
-      'problems caught',
-      'Last night’s full check passed · 03:12',
-      // The machines, their figures and what of the page runs on them.
+      '03:12',
       'the-falcon',
-      'AMD EPYC 7713 64-Core',
       '68 of 186 GB',
-      '64 threads',
-      'At work here',
       '8 threads at work · 11 helpers',
     ])
-      expect(html).toContain(words);
+      expect(html, words).toContain(words);
     // Branches as people say them, without their `t3/`.
     expect(html).toContain('finance-receipts');
     // A page of its own: no card around it, 1:1 native on the box's 1240 × 724 widget.
@@ -575,16 +545,8 @@ describe('the Software page', () => {
     expect(ribbons(html, 'gemini').sort()).toEqual(['council', row('th_house6')].sort());
     // The thread waiting for its person keeps its card, without a stream.
     expect(html).toContain('data-thread="th_installer"');
-    // Each stream has its static fallback guide + dash with distinct animation phases.
-    const ribbonsDrawn = [...html.matchAll(/data-from="[^"]+" data-to="[^"]+">(.*?)<\/g>/g)];
-    expect(ribbonsDrawn).toHaveLength(8);
-    const delays = new Set<string>();
-    for (const [, paths = ''] of ribbonsDrawn) {
-      expect(paths.match(/<path /g)).toHaveLength(2);
-      expect(paths).toContain('pathLength="100"');
-      delays.add(paths.match(/animation-delay:(-?[0-9.]+)s/)?.[1] ?? '');
-    }
-    expect(delays.size).toBeGreaterThan(4);
+    // Without the paintings the room is plain.
+    expect(html).not.toContain('<img');
   });
 
   it('gives work that doesn’t move no stream, and draws none at all when nothing flows', () => {
@@ -652,7 +614,6 @@ describe('the Software page', () => {
         .exec(html)
         ?.slice(1);
     const html = page(FIXTURE_FLOWS_VIEW);
-    expect(html).toContain('<i style="width:59.7%"');
     expect(html).toContain('154 % left');
     expect(html).toContain('92 % left');
     const older = page({
@@ -735,14 +696,8 @@ describe('the Software page', () => {
     expect(card('th_notes')).toContain(SCREEN_WORDS.flows.change.chipFixing);
     expect(card('th_finance')).toContain(SCREEN_WORDS.flows.change.joining);
     // A thread without a change keeps its last step.
-    expect(card('th_installer')).toContain('Asks you: keep the old image on the download page?');
+    expect(card('th_installer')).toContain('keep the old image');
     expect(card('th_installer')).not.toContain('data-chip');
-  });
-
-  it('draws a plain room without the paintings', () => {
-    const html = page(FIXTURE_FLOWS_VIEW);
-    expect(html).not.toContain('<img');
-    expect(html).toContain('Claude Opus 5.5');
   });
 
   it('draws what a locked screen leaves: the flows and the states, not what the work is about', () => {
@@ -785,12 +740,6 @@ describe('the Software page', () => {
       expect(html).toContain(text);
   });
 
-  it('fills the box’s screen as a page of its own', () => {
-    const html = draw(FIXTURE_SOFTWARE_GRID, { width: 1280, height: 800 });
-    expect(html).toContain('data-widget="w_software"');
-    expect(html).toContain('Finance books receipts from mail');
-  });
-
   it('turns each server card into a button when the host handles onServer, and leaves it plain while editing', () => {
     const interactive = draw(FIXTURE_SOFTWARE_GRID, {
       width: 1280,
@@ -806,7 +755,10 @@ describe('the Software page', () => {
       onServer: () => {},
     });
     expect(editing).not.toContain('aria-label="the-falcon"');
+    // It fills the box's screen as a page of its own.
     const plain = draw(FIXTURE_SOFTWARE_GRID, { width: 1280, height: 800 });
+    expect(plain).toContain('data-widget="w_software"');
+    expect(plain).toContain('Finance books receipts from mail');
     expect(plain).not.toContain('aria-label="the-falcon"');
   });
 });

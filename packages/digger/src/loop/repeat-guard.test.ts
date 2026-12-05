@@ -147,7 +147,7 @@ describe('calls that only read', () => {
 });
 
 describe('checking again later', () => {
-  it('does not count identical calls spaced at least the spacing apart', () => {
+  it('does not count identical calls spaced at least the spacing apart, and the spacing can be set', () => {
     const config = resolveRepeatGuardConfig();
     expect(config.spacingMs).toBe(DEFAULT_REPEAT_SPACING_MS);
     const status = tool('job_status', true).tool;
@@ -157,17 +157,19 @@ describe('checking again later', () => {
       step(state, config, status, call, 'pending', i * DEFAULT_REPEAT_SPACING_MS),
     );
     expect(outcomes.every((o) => o === 'ran')).toBe(true);
-  });
 
-  it('lets the blocked call through once enough time has passed, and the spacing can be set', () => {
-    const config = resolveRepeatGuardConfig({ spacingMs: 10_000 });
+    const tenSeconds = resolveRepeatGuardConfig({ spacingMs: 10_000 });
     const send = tool('send_message', false).tool;
-    const call = { id: 's', name: 'send_message', input: { text: 'Hi' } };
-    const state = createRepeatGuardState();
-    for (let i = 0; i < 4; i += 1) expect(step(state, config, send, call, 'sent', i * 1000)).toBe('ran');
-    expect(checkToolRepeat(state, call, send, config, 4_000)).toMatchObject({ kind: 'block', count: 5 });
+    const sendCall = { id: 's', name: 'send_message', input: { text: 'Hi' } };
+    const sends = createRepeatGuardState();
+    for (let i = 0; i < 4; i += 1)
+      expect(step(sends, tenSeconds, send, sendCall, 'sent', i * 1000)).toBe('ran');
+    expect(checkToolRepeat(sends, sendCall, send, tenSeconds, 4_000)).toMatchObject({
+      kind: 'block',
+      count: 5,
+    });
     // Ten seconds after the last send, the same send counts as a new one.
-    expect(checkToolRepeat(state, call, send, config, 13_000)).toBeUndefined();
+    expect(checkToolRepeat(sends, sendCall, send, tenSeconds, 13_000)).toBeUndefined();
   });
 
   it('counts from the end of a slow call that changes something, and from the start of one that only reads', async () => {

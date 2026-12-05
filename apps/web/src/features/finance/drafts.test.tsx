@@ -12,7 +12,7 @@ const rowOf = (selector: string, text: string) =>
   [...document.querySelectorAll<HTMLElement>(selector)].find((el) => el.textContent?.includes(text));
 
 describe('a draft booking the owner changes', () => {
-  it('holds a bank line’s guess on suspense back until the owner chooses its account', async () => {
+  it('holds a bank line’s guess on suspense back until the owner chooses its account, its bank line as the bank gave it', async () => {
     const user = userEvent.setup();
     renderApp('/finance/bank', fixtureServices({ finance: 'seeded' }));
     await waitFor(() => expect(rowOf('[data-bank-line]', 'Transfer')).toBeTruthy());
@@ -28,8 +28,19 @@ describe('a draft booking the owner changes', () => {
     await user.click(within(row()).getByRole('button', { name: 'Choose…' }));
     await user.click(within(row()).getByRole('menuitem', { name: 'Change the booking' }));
     const form = await screen.findByRole('dialog');
+    // The line on the bank account stays as the bank gave it.
+    await waitFor(() => expect(form.querySelector('[data-bank-account-line]')).toBeTruthy());
+    const bank = form.querySelector('[data-bank-account-line]') as HTMLElement;
+    expect((within(bank).getByRole('combobox', { name: 'Account' }) as HTMLSelectElement).value).toBe('1100');
+    for (const name of ['Account', 'VAT'])
+      expect((within(bank).getByRole('combobox', { name }) as HTMLSelectElement).disabled).toBe(true);
+    for (const name of ['Debit', 'Credit'])
+      expect((within(bank).getByRole('textbox', { name }) as HTMLInputElement).disabled).toBe(true);
+    expect(within(bank).queryByRole('button')).toBeNull();
+    // The other line is still the owner's to place.
     const parked = form.querySelector('[data-draft-row][data-unchosen]') as HTMLElement;
     const account = within(parked).getByRole('combobox', { name: 'Account' }) as HTMLSelectElement;
+    expect(account.disabled).toBe(false);
     expect(account.value).toBe('');
     await waitFor(() => expect(within(account).getByRole('option', { name: /^1800/ })).toBeTruthy());
     await user.selectOptions(account, '1800');

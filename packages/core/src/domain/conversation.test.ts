@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ChatThread, threadPreview } from './conversation.js';
+import { threadPreview } from './conversation.js';
 
 describe('a list row’s preview of a message', () => {
   it('reads a link as its words and a bare address without its scheme', () => {
@@ -28,33 +28,5 @@ describe('a list row’s preview of a message', () => {
     expect(long.endsWith('…')).toBe(true);
     expect(threadPreview('abcdef', 4)).toBe('abc…');
     expect(threadPreview('  \n\n ')).toBe('');
-  });
-});
-
-describe('a thread’s repository', () => {
-  const thread = {
-    conversationId: 'cnv_1',
-    room: 'chat',
-    rootId: 'msg_1',
-    authorId: 'prn_agent',
-    text: 'Hunt for bugs · shop',
-    createdAt: '2026-11-17T08:00:00.000Z',
-    replyCount: 0,
-    lastAt: '2026-11-17T08:00:00.000Z',
-    working: false,
-  };
-
-  it('is optional, with or without an icon', () => {
-    expect(ChatThread.parse(thread).repo).toBeUndefined();
-    expect(ChatThread.parse({ ...thread, repo: null }).repo).toBeNull();
-    expect(ChatThread.parse({ ...thread, repo: { fullName: 'acme/shop', name: 'shop' } }).repo?.name).toBe(
-      'shop',
-    );
-    expect(
-      ChatThread.parse({
-        ...thread,
-        repo: { fullName: 'acme/shop', name: 'shop', iconUrl: '/api/v1/burrows/acme/attachments/att_1' },
-      }).repo?.iconUrl,
-    ).toBe('/api/v1/burrows/acme/attachments/att_1');
   });
 });

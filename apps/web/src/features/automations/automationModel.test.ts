@@ -11,7 +11,7 @@ import {
   stepOutcome,
   suggestsAChange,
 } from './AutomationRunScreen';
-import { listedSchedules, nextRunWords, overviewWords } from './automationModel';
+import { listedSchedules, nextRunWords } from './automationModel';
 
 describe('the run page', () => {
   it('says what a step came to', () => {
@@ -317,14 +317,6 @@ describe('the list (AP-1084)', () => {
 });
 
 describe('the overview (Whombat automation-chat.md)', () => {
-  it('names the agent in the title’s words and the field', () => {
-    const words = overviewWords('Dusty');
-    expect(words.subtitle).toContain('Dusty');
-    expect(words.intro).toContain('tell Dusty');
-    expect(words.placeholderShort).toBe('Tell Dusty…');
-    expect(words.placeholder.startsWith('Tell Dusty ')).toBe(true);
-  });
-
   it('lists running and paused schedules, and ended ones only when Resume renews them', () => {
     const s = (
       id: string,

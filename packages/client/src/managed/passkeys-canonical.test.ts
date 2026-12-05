@@ -48,11 +48,8 @@ const extensionShaped = {
 };
 
 describe('canonical WebAuthn JSON (AP-805)', () => {
-  it('is what the Whombat refuses as it comes from some providers', () => {
+  it('turns what the Whombat refuses, as it comes from some providers, into the same bytes in the contract’s shape', () => {
     expect(EnrollPasskeyInput.safeParse(enroll(extensionShaped)).success).toBe(false);
-  });
-
-  it('becomes the same bytes in the contract’s shape', () => {
     const a = canonicalAssertion(extensionShaped);
     expect(EnrollPasskeyInput.safeParse(enroll(a)).success).toBe(true);
     expect(a).toEqual({

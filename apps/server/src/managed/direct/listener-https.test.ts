@@ -96,12 +96,13 @@ describe('pages only over HTTPS (LNK-10)', () => {
     expect((await plain('/burrow/c/general')).body).not.toContain('<');
   });
 
-  it('without any HTTPS address it says how to get one: the box’s screen before the claim, the app after', async () => {
+  it('without any HTTPS address it says how to get one, differently once claimed; with them it names each', async () => {
     addresses = [];
     expect((await plain('/')).body).toBe(httpsOnlyText([]));
-    expect(httpsOnlyText([])).toMatch(/screen/);
-    expect(httpsOnlyText([], false)).toBe(httpsOnlyText([]));
-    expect(httpsOnlyText([], true)).toMatch(/Whombat Link or Tailscale in the Whombat app/);
+    expect(httpsOnlyText([], true)).not.toBe(httpsOnlyText([], false));
+    const two = httpsOnlyText(['https://a.example.com/', 'https://b.example.com/']);
+    expect(two).toContain('https://a.example.com/');
+    expect(two).toContain('https://b.example.com/');
   });
 
   it('serves the page over HTTPS on the Tailscale name', async () => {
@@ -138,14 +139,5 @@ describe('pages only over HTTPS (LNK-10)', () => {
       ws.once('error', reject);
     });
     ws.close();
-  });
-});
-
-describe('httpsOnlyText', () => {
-  it('names one, two or more addresses in plain words', () => {
-    expect(httpsOnlyText(['https://a.example.com/'])).toBe('This Whombat opens at https://a.example.com/');
-    expect(httpsOnlyText(['https://a.example.com/', 'https://b.example.com/'])).toBe(
-      'This Whombat opens at https://a.example.com/ or https://b.example.com/',
-    );
   });
 });

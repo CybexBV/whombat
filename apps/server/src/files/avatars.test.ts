@@ -3,9 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { AVATAR_MAX_BYTES } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { makePng } from '../test/files';
-import { AVATAR_REFUSALS, avatarName, checkAvatar } from './avatars';
-import { sha256OfKey } from './service';
-import { blobKey } from './store';
+import { checkAvatar } from './avatars';
 
 const b64 = (bytes: Buffer) => bytes.toString('base64');
 
@@ -72,23 +70,5 @@ describe('checkAvatar', () => {
     expect(checkAvatar(b64(webp(1025, 300)))).toEqual({ ok: false, reason: 'too_large' });
     expect(checkAvatar(b64(webp(30_000, 300)))).toEqual({ ok: false, reason: 'too_large' });
     expect(checkAvatar(b64(makePng(32, 1024)))).toMatchObject({ ok: true });
-  });
-
-  it('says why in words people read', () => {
-    expect(AVATAR_REFUSALS.too_big).toBe('That photo is too big. Photos can be up to 32 KB.');
-    expect(AVATAR_REFUSALS.type).toBe('Choose a JPEG, PNG or WebP photo.');
-  });
-});
-
-describe('photo rows', () => {
-  it('have a name from their type, never one a person chose', () => {
-    expect(avatarName('image/png')).toBe('photo.png');
-    expect(avatarName('image/webp')).toBe('photo.webp');
-    expect(avatarName('image/jpeg')).toBe('photo.jpg');
-  });
-
-  it('keep their blob by sha256', () => {
-    const sha = 'ab'.repeat(32);
-    expect(sha256OfKey(blobKey(sha))).toBe(sha);
   });
 });

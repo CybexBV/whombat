@@ -338,11 +338,9 @@ describe('Admission pure transforms (ported from DirectSDK upstream tests)', () 
     expect(cap.unparsedCalls).toEqual([{ id: 'tu1', nativeName: 'mcp__digger__f', rawArguments: '{"x":' }]);
     expect((cap.message?.content as unknown[] | undefined)?.length).toBe(1);
 
-    // Transport phrases.
-    expect(transportPhrase('UpstreamIdle')).toBe('response ended prematurely');
-    expect(transportPhrase('ConnectionResetError')).toBe('connection reset');
-    expect(transportPhrase('TimeoutError')).toBe('timed out');
-    expect(transportPhrase('')).toBe('');
+    // Transport phrases: a dotted label is looked up by its last part; unknown labels add nothing.
+    expect(transportPhrase('httpcore.TimeoutError')).toBe('timed out');
+    expect(transportPhrase('SomethingElse')).toBe('');
   });
 });
 

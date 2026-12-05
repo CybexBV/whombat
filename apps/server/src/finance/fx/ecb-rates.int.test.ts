@@ -22,7 +22,7 @@ import {
   withReverseChargeVat,
 } from '@whombat/core/finance';
 import { and, eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   financeAccounts,
   financeCounterparties,
@@ -269,6 +269,12 @@ afterAll(() => {
   t.services.clock = realClock;
 });
 
+// A test that moves the clock or answers for the ECB itself and fails midway must not leave the next on its day.
+beforeEach(() => {
+  t.services.clock = () => THURSDAY;
+  before = null;
+});
+
 let receipt = '';
 
 describe('asking the ECB', () => {
@@ -353,7 +359,6 @@ describe('asking the ECB', () => {
     const [draft] = await drafts(friday);
     expect(draft).toMatchObject({ fxDate: '2026-12-04' });
     expect(draft?.lines.find((l) => l.itemRef)?.fxRate).toBe(invertEcbRate('1.0841'));
-    t.services.clock = () => THURSDAY;
   });
 
   it('drafts a weekend invoice at Friday’s rate at once, and never takes the rate before a skipped working day', async () => {
@@ -388,7 +393,6 @@ describe('asking the ECB', () => {
     const [draft] = await drafts(tuesday);
     expect(draft).toMatchObject({ fxDate: '2026-12-08' });
     expect(draft?.lines.find((l) => l.itemRef)?.fxRate).toBe(invertEcbRate('1.0860'));
-    t.services.clock = () => THURSDAY;
   });
 
   it('takes the last rate before a weekend, and the document page names it', async () => {
@@ -830,7 +834,7 @@ describe('the rate on a draft', () => {
     expect(rejected.statusCode, rejected.body).toBe(200);
   });
 
-  it('proposes at the owner’s own rate after they rejected the draft at the ECB’s', async () => {
+  it('proposes at the owner’s own rate after they rejected the draft at the ECB’s, never one so small it comes to nothing', async () => {
     const draft = await ecbDraft('2026-1015');
     const rejected = await call('POST', `/proposals/${draft.id}/reject`, { expectedVersion: draft.version });
     expect(rejected.statusCode, rejected.body).toBe(200);
@@ -838,7 +842,15 @@ describe('the rate on a draft', () => {
     const page = (await call('GET', `/dossiers/${dossierId}`)).json();
     // The ECB's rate is still there: the owner's wins all the same.
     expect(page.ecbRate).toMatchObject({ currency: 'USD', date: '2026-12-02' });
-    const dossier = page.dossier;
+    // An own rate so small the invoice would come to nothing is refused, rather than an empty draft.
+    const tiny = await call('POST', `/dossiers/${dossierId}/act`, {
+      action: 'ready',
+      expectedVersion: page.dossier.version,
+      fxRate: '0.00001',
+    });
+    expect([tiny.statusCode, reason(tiny)]).toEqual([400, 'fx_too_small']);
+    expect(await drafts(dossierId)).toEqual([]);
+    const dossier = (await call('GET', `/dossiers/${dossierId}`)).json().dossier;
     const ready = await call('POST', `/dossiers/${dossierId}/act`, {
       action: 'ready',
       expectedVersion: dossier.version,
@@ -850,20 +862,6 @@ describe('the rate on a draft', () => {
     expect(
       new Set(own?.lines.filter((l) => l.sourceCurrency).map((l) => `${l.fxRate} ${l.fxSource}`)),
     ).toEqual(new Set(['0.95 manual']));
-  });
-
-  it('refuses an own rate so small the invoice would come to nothing, rather than an empty draft', async () => {
-    const draft = await ecbDraft('2026-1016');
-    await call('POST', `/proposals/${draft.id}/reject`, { expectedVersion: draft.version });
-    const dossierId = draft.dossierId as string;
-    const dossier = (await call('GET', `/dossiers/${dossierId}`)).json().dossier;
-    const tiny = await call('POST', `/dossiers/${dossierId}/act`, {
-      action: 'ready',
-      expectedVersion: dossier.version,
-      fxRate: '0.00001',
-    });
-    expect([tiny.statusCode, reason(tiny)]).toEqual([400, 'fx_too_small']);
-    expect(await drafts(dossierId)).toEqual([]);
   });
 
   it('keeps the ECB day on a VAT correction of a booking at the ECB’s rate', async () => {

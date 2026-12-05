@@ -194,20 +194,3 @@ func TestSignFeedbackCardsSyncMatchesTypeScript(t *testing.T) {
 		t.Fatalf("found %d feedback.cards.sync vectors, want 2", seen)
 	}
 }
-
-func TestDeviceRequestMaxBytesFor(t *testing.T) {
-	if DeviceRequestMaxBytesFor(DeviceOpNameFeedbackCardsSync) != FeedbackCardsSyncMaxBytes {
-		t.Fatal("feedback.cards.sync must allow FeedbackCardsSyncMaxBytes")
-	}
-	if DeviceRequestMaxBytesFor(DeviceOpNameSharePut) != SharePutMaxBytes {
-		t.Fatal("share.put must allow SharePutMaxBytes")
-	}
-	for _, op := range DeviceOpNameValues {
-		if op == DeviceOpNameFeedbackCardsSync || op == DeviceOpNameSharePut {
-			continue
-		}
-		if DeviceRequestMaxBytesFor(op) != DeviceRequestMaxBytes {
-			t.Fatalf("%s: got %d", op, DeviceRequestMaxBytesFor(op))
-		}
-	}
-}

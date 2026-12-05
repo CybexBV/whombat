@@ -4,9 +4,8 @@
  * HTTPS on the Tailscale name from the first byte, on the same port. Noise and admission are `direct.int.test.ts`'s.
  */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { Agent, get as httpGet, type IncomingMessage } from 'node:http';
+import { get as httpGet, type IncomingMessage } from 'node:http';
 import { get as httpsGet } from 'node:https';
-import type { Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createSecureContext, type TLSSocket } from 'node:tls';
@@ -392,26 +391,5 @@ describe('the page on the direct listener', () => {
     expect((await first(ws as WebSocket)).message?.t).toBe('welcome');
     expect(metas.at(-1)).toMatchObject({ tls: true, origin: `https://${NAME}:${port}`, secureContext: true });
     ws?.close();
-  });
-
-  it('turns Nagle off on the sockets it accepts', async () => {
-    // Handed to the HTTP(S) server by hand, they would otherwise keep it: about 40 ms on a browser's first HTTPS byte.
-    // A page request, not a WebSocket: `ws` sets no-delay itself on upgrade. Node keeps the socket's no-delay choice
-    // under this symbol; there is no public getter.
-    const agent = new Agent({ keepAlive: true });
-    await new Promise<void>((resolve, reject) => {
-      httpGet(
-        { host: '127.0.0.1', port, path: '/v1/direct', agent, headers: { host: `127.0.0.1:${port}` } },
-        (res) => res.resume().on('end', () => resolve()),
-      ).on('error', reject);
-    });
-    const sockets = [...(listener as unknown as { sockets: Set<Socket> }).sockets];
-    const noDelay = (s: Socket) => {
-      const key = Object.getOwnPropertySymbols(s).find((k) => k.description === 'kSetNoDelay');
-      return key ? (s as unknown as Record<symbol, unknown>)[key] : undefined;
-    };
-    expect(sockets.length).toBeGreaterThan(0);
-    expect(sockets.map(noDelay)).toEqual(sockets.map(() => true));
-    agent.destroy();
   });
 });

@@ -9,11 +9,8 @@ import { buildScript, defaultDeploySh, flakeAt } from './context.ts';
 describe('where deploy.sh is', () => {
   const cloud = expandHome('~/Code/whombat-cloud/infra/hetzner/deploy.sh');
 
-  it('is the one named', () => {
+  it('is the one named, whombat-cloud’s otherwise', () => {
     expect(defaultDeploySh({ WB_DEPLOY_SH: '/x/deploy.sh' })).toBe('/x/deploy.sh');
-  });
-
-  it('is whombat-cloud’s otherwise', () => {
     expect(defaultDeploySh({})).toBe(cloud);
   });
 });

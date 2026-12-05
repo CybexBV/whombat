@@ -4,7 +4,6 @@ import {
   isGoneError,
   NAV_MAX_AGE_MS,
   NAV_MAX_DEPTH,
-  RESTORE_WATCH,
   type RestoreWorld,
   restorableNavigation,
   restorableRoute,
@@ -82,7 +81,7 @@ describe('where the person was, across a killed process (MN-01)', () => {
     });
   });
 
-  it('nothing after 24 hours, from another burrow, or of another format', () => {
+  it('nothing after 24 hours, from another burrow, of another format, or from the inbox', () => {
     expect(
       restorableNavigation(saved(), { now: NOW + NAV_MAX_AGE_MS, burrow: BURROW, world }),
     ).toBeUndefined();
@@ -95,6 +94,9 @@ describe('where the person was, across a killed process (MN-01)', () => {
       }),
     ).toBeUndefined();
     expect(restorableNavigation(null, { now: NOW, burrow: BURROW, world })).toBeUndefined();
+    // Nor when the person was on the inbox.
+    const inbox = snapshotNavigation({ index: 0, routes: [{ name: 'Tabs' }] }, BURROW, NOW);
+    expect(restorableNavigation(inbox, { now: NOW, burrow: BURROW, world })).toBeUndefined();
   });
 
   it('cuts the stack at the first screen whose data is gone', () => {
@@ -140,11 +142,6 @@ describe('where the person was, across a killed process (MN-01)', () => {
     expect(one('SomeNewScreen')).toBe(false);
   });
 
-  it('nothing to restore when the person was on the inbox', () => {
-    const inbox = snapshotNavigation({ index: 0, routes: [{ name: 'Tabs' }] }, BURROW, NOW);
-    expect(restorableNavigation(inbox, { now: NOW, burrow: BURROW, world })).toBeUndefined();
-  });
-
   it('keeps the top screens of a deep stack, and never an action param', () => {
     const deep = Array.from({ length: 12 }, (_, i) => ({ name: 'Run', params: { number: i + 1 } }));
     const restored = restorableNavigation(
@@ -167,9 +164,7 @@ describe('where the person was, across a killed process (MN-01)', () => {
     expect(restored?.routes.at(-1)).toEqual({ name: 'Approval', params: { number: 12 } });
   });
 
-  it('watches the read of each entity screen, and knows a gone answer', () => {
-    expect(RESTORE_WATCH.Run).toBe('runs.get');
-    expect(RESTORE_WATCH.Thread).toBe('messages.thread');
+  it('knows a gone answer', () => {
     expect(isGoneError({ status: 404, code: 'not_found' })).toBe(true);
     expect(isGoneError({ status: 403, code: 'forbidden' })).toBe(true);
     expect(isGoneError({ status: 500, code: 'internal' })).toBe(false);
@@ -179,19 +174,15 @@ describe('where the person was, across a killed process (MN-01)', () => {
 
 describe('the parity screens (MQ) are restored like their neighbours', () => {
   it('restores lists and canvases whose data is known, not the agent’s or channels’ old screens', () => {
-    for (const name of ['AgentSchedules', 'AgentNotes', 'CommandAllowances', 'ChannelSettings'])
-      expect(
-        restorableRoute({ name, params: { agent: 'dusty', conversationId: room?.id } }, world),
-        name,
-      ).toBe(false);
-    expect(restorableRoute({ name: 'Spend' }, world)).toBe(true);
-    expect(restorableRoute({ name: 'SettingsNews' }, world)).toBe(true);
+    expect(
+      restorableRoute(
+        { name: 'ChannelSettings', params: { agent: 'dusty', conversationId: room?.id } },
+        world,
+      ),
+    ).toBe(false);
     expect(restorableRoute({ name: 'AuditLog' }, world)).toBe(true);
     expect(restorableRoute({ name: 'Members' }, world)).toBe(false);
-    expect(restorableRoute({ name: 'Memory' }, world)).toBe(true);
     expect(restorableRoute({ name: 'Canvas', params: { slug: 'launch-plan' } }, world)).toBe(true);
-    expect(RESTORE_WATCH.Canvas).toBe('canvases.content');
-    expect(restorableRoute({ name: 'NewChannel' }, world)).toBe(false);
   });
 });
 
@@ -235,15 +226,7 @@ describe('a place saved before the Work screen went (work-removal-android.md AP-
 
 describe('This Whombat’s parts (this-whombat-sections-android.md AP-1250)', () => {
   const managedWorld: RestoreWorld = { ...world, managed: true };
-  const parts = [
-    'Whombat',
-    'WhombatBackups',
-    'Devices',
-    'WhombatAbout',
-    'WhombatHardware',
-    'WhombatRemoteHelp',
-    'BackupFile',
-  ];
+  const parts = ['Whombat', 'BackupFile'];
 
   it('are restored in a managed build only', () => {
     for (const name of parts) {

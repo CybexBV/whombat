@@ -2,7 +2,6 @@ import { PUSH_PREVIEW_BODY_RE, PUSH_PREVIEW_TITLE_RE, PushPreview } from '@whomb
 import { plainMessageText } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import {
-  approvalPushGroup,
   buildPushPreview,
   GENERIC_PUSH_TEXT,
   genericPushText,
@@ -10,7 +9,6 @@ import {
   previewBody,
   previewLine,
   previewTitle,
-  threadPushGroup,
   withoutCodeBlocks,
 } from './push-preview';
 
@@ -133,13 +131,5 @@ describe('withoutCodeBlocks (NT-14)', () => {
     // A backtick fence's info string has no backtick: inline code, not a fence.
     expect(withoutCodeBlocks('```inline``` stays')).toBe('```inline``` stays');
     expect(withoutCodeBlocks('no code `here`')).toBe('no code `here`');
-  });
-});
-
-describe('groups (NT-15)', () => {
-  it('one per thread or approval', () => {
-    expect(threadPushGroup('cnv_1', null)).toBe('thread:cnv_1:main');
-    expect(threadPushGroup('cnv_1', 'msg_2')).toBe('thread:cnv_1:msg_2');
-    expect(approvalPushGroup('approval_3')).toBe('approval:approval_3');
   });
 });

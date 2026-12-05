@@ -6,7 +6,6 @@ import {
   customerReads,
   FEATURE_NOTE_MAX,
   featureDecideBody,
-  featureDecidedToast,
   featureRequestLabel,
   featureValueLabel,
 } from './featureRequest';
@@ -54,12 +53,6 @@ describe('a feature request’s card', () => {
     expect(featureValueLabel(7)).toBe('Value 7 of 10');
     expect(featureValueLabel(null)).toBe('Not scored');
     expect(featureRequestLabel({ title: 'Schedule rollouts' })).toBe('Feature request: Schedule rollouts');
-  });
-
-  it('says who tells the customer once the answer is kept', () => {
-    for (const choice of ['approve', 'build', 'decline', 'ask'] as const)
-      expect(featureDecidedToast(choice, 'Neo')).toContain('Neo');
-    expect(featureDecidedToast('build', 'Neo')).not.toBe(featureDecidedToast('approve', 'Neo'));
   });
 
   it('is a card while it waits and a line after, its own text folded in once resolved', () => {

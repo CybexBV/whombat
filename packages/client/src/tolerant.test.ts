@@ -8,7 +8,6 @@ import {
   decodeForUi,
   decodeRealtimeEvent,
   isUnsupportedCard,
-  NEEDS_NEWER_APP,
   UNSUPPORTED_CARD,
   unsupportedItems,
 } from './tolerant';
@@ -146,9 +145,5 @@ describe('the typed client decodes tolerantly in production too (AP-255)', () =>
     expect(onContractDrift).toHaveBeenCalledWith(
       expect.objectContaining({ endpointId: 'conversations.list' }),
     );
-  });
-
-  it('the placeholder text is the product’s', () => {
-    expect(NEEDS_NEWER_APP).toBe('This needs a newer version of the app.');
   });
 });

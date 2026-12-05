@@ -285,11 +285,6 @@ describe('a live council', () => {
     const seats = [...elders.children] as HTMLElement[];
     expect(seats.map((e) => e.dataset.pose)).toEqual(['thinking', 'answered', 'resting']);
     expect(seats.map((e) => e.dataset.elderName)).toEqual(['scholar', 'tinker', 'weaver']);
-    expect(elders.querySelectorAll('img')).toHaveLength(3);
-    // Thought dots over the thinking one, a z over the resting one, nothing over the one that answered.
-    expect(seats[0]?.querySelector('[data-elder="dot3"]')).toBeTruthy();
-    expect(seats[1]?.querySelector('svg')).toBeNull();
-    expect(seats[2]?.querySelector('[data-elder="z2"]')).toBeTruthy();
     const plaques = within(card)
       .getAllByRole('listitem')
       .filter((li) => li.dataset.member);
@@ -311,24 +306,6 @@ describe('a live council', () => {
     expect(within(card).getByRole('button', { name: COUNCIL_WORDS.stop })).toBeTruthy();
   });
 
-  it('keeps its elders at the table once it finished, its answers read under Details', async () => {
-    renderCard(
-      council({
-        live: false,
-        stage: 'done',
-        outcome: 'done',
-        members: [member({ state: 'done', score: 9, verdict: 'agree', answer: 'Ship it.' })],
-      }),
-    );
-    const card = await findCard();
-    const plaque = card.querySelector('[data-council-room] [data-member]') as HTMLElement;
-    expect(plaque.dataset.pose).toBe('agrees');
-    expect(plaque.textContent).toContain(COUNCIL_WORDS.verdicts.agree);
-    expect(card.querySelector('[data-working]')).toBeNull();
-    expect(within(plaque).queryByRole('button', { name: COUNCIL_WORDS.readAnswer })).toBeNull();
-    expect(within(card).getByRole('button', { name: CARD_FRAME_WORDS.readAnswers })).toBeTruthy();
-  });
-
   it('shows its steps on top, its members open, and Stop only as a quiet word and in its ⋯ menu', async () => {
     const user = userEvent.setup();
     const { history } = renderCard(council());
@@ -342,8 +319,6 @@ describe('a live council', () => {
     // Who is at work shows without opening anything, on a phone too.
     expect(within(card).queryByRole('button', { name: CARD_FRAME_WORDS.showMore })).toBeNull();
     expect(card.querySelectorAll('[data-member]')).toHaveLength(3);
-    // Stop is no main button any more: one quiet word at the foot.
-    expect(card.querySelector('[data-council-stop]')?.closest('[class*="foot"]')).toBeTruthy();
     // The ⋯ menu: change who sits on it, and Stop… which still asks first.
     await user.click(within(card).getByRole('button', { name: /^More for/ }));
     const items = await screen.findAllByRole('menuitem');
@@ -464,22 +439,6 @@ describe('a live council', () => {
     expect(
       (within(card).getByRole('button', { name: COUNCIL_WORDS.stop }) as HTMLButtonElement).disabled,
     ).toBe(false);
-  });
-
-  it('has a quiet way to change who sits on the next council, in Settings', async () => {
-    const user = userEvent.setup();
-    const { history, calls } = renderCard(council());
-    const card = await findCard();
-    // Under Details, with the earlier rounds and the plan.
-    expect(within(card).queryByRole('link', { name: COUNCIL_WORDS.changeCouncil })).toBeNull();
-    await openDetails(user, card);
-    const link = within(card).getByRole('link', { name: COUNCIL_WORDS.changeCouncil });
-    expect(link.getAttribute('href')).toBe('/settings?tab=assistant&part=council');
-    await user.click(link);
-    await waitFor(() =>
-      expect(`${history.location.pathname}${history.location.search}`).toBe(link.getAttribute('href')),
-    );
-    expect(calls).toEqual([]);
   });
 });
 

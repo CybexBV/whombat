@@ -229,10 +229,10 @@ func TestInstallerMacWithoutHelper(t *testing.T) {
 	}
 	// An Intel Mac gets the amd64 build.
 	sb2 := macSandbox(t, false)
+	// The Intel stand-in is no runnable agent, so the install's end doesn't
+	// matter here: only the build it chose.
 	out, errOut, err = sb2.install([]string{"FAKE_ARCH=x86_64", "FAKE_ARM64=0"}, "--token", "installer-test-token", "--download-base", sb2.staged)
-	if err == nil || !hasLine(out, "whombat-agent: os macOS 27.2.1 · amd64") {
-		// The Intel stand-in is no runnable agent: the install stops after
-		// the download, which is all this checks.
+	if !hasLine(out, "whombat-agent: os macOS 27.2.1 · amd64") {
 		t.Fatalf("intel: %v\n%s\n%s", err, out, errOut)
 	}
 }

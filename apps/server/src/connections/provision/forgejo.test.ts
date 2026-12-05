@@ -163,10 +163,7 @@ describe('Forgejo / Gitea sign in once (CS-35)', () => {
     knobs.totp = '123456';
     knobs.verbose = true;
     const missing = await refusalOf(provisionForgejo(input()));
-    expect([missing.code, missing.message]).toEqual([
-      'second_factor_needed',
-      'Enter the code from your authenticator app.',
-    ]);
+    expect(missing.code).toBe('second_factor_needed');
     const wrong = await refusalOf(provisionForgejo(input({ code: '000000' })));
     expect([wrong.code, wrong.reason]).toEqual(['sign_in_refused', 'code']);
   });
@@ -196,18 +193,14 @@ describe('Forgejo / Gitea sign in once (CS-35)', () => {
     knobs.totp = '123456';
     tokenNames = new Set(['whombat-20261008-1405']);
     const err = await refusalOf(provisionForgejo(input({ code: '123456' })));
-    expect([err.reason, err.message]).toEqual([
-      'code',
-      'The server used up that code. Wait for the next one from your authenticator app, then try again.',
-    ]);
+    expect(err.reason).toBe('code');
+    expect(err.message).toContain('used up');
   });
 
   it('says to use the username when an email address signed in', async () => {
     const err = await refusalOf(provisionForgejo(input({ account: 'mara@home.test' })));
-    expect([err.reason, err.message]).toEqual([
-      'password',
-      'Sign in with your username, not your email address.',
-    ]);
+    expect(err.reason).toBe('password');
+    expect(err.message).toContain('username');
     expect(stub.requests[0]?.path).toBe('/api/v1/users/mara%40home.test/tokens');
   });
 

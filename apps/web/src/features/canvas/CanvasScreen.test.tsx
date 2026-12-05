@@ -40,7 +40,7 @@ describe('CanvasScreen (fixture bootstrap)', () => {
 
 describe('CanvasScreen quiet states (TODO 16.4)', () => {
   it('shows a one-line error with Retry when the canvas fails to load', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderApp('/canvases/invoice-pdf-export-plan', fixtureServices({ failing: ['canvases.get'] }));
     expect(await screen.findByText('Couldn’t load this canvas. Try again in a moment.')).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Invoice PDF export' })).toBeNull();
@@ -122,7 +122,7 @@ describe('CanvasScreen (mocked server)', () => {
   }
 
   it('resolves a comment thread', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderApp('/canvases/invoice-pdf-export-plan', mockedWithFixtureDoc(mockServer()));
     await screen.findByRole('heading', { name: 'Invoice PDF export' });
 
@@ -132,21 +132,22 @@ describe('CanvasScreen (mocked server)', () => {
   });
 
   it('comments on the selected words, anchored where they are in the document', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const server = mockServer();
     renderApp('/canvases/invoice-pdf-export-plan', mockedWithFixtureDoc(server));
     await screen.findByRole('heading', { name: 'Invoice PDF export' });
-    const dom = await waitFor(() => {
-      const el = article().querySelector('.ProseMirror') as (HTMLElement & { editor?: Editor }) | null;
-      if (!el?.editor) throw new Error('no editor yet');
-      return el;
-    });
-    const editor = dom.editor as Editor;
     const quote = 'The PDF path never generates or reuses one.';
-    let from = -1;
-    editor.state.doc.descendants((node, pos) => {
-      if (from < 0 && node.isText && node.text?.includes(quote))
-        from = pos + (node.text?.indexOf(quote) ?? 0);
+    // The editor comes first and the document after it: wait until the words are in it.
+    const { dom, editor, from } = await waitFor(() => {
+      const el = article().querySelector('.ProseMirror') as (HTMLElement & { editor?: Editor }) | null;
+      const found = el?.editor;
+      if (!el || !found) throw new Error('no editor yet');
+      let at = -1;
+      found.state.doc.descendants((node, pos) => {
+        if (at < 0 && node.isText && node.text?.includes(quote)) at = pos + (node.text?.indexOf(quote) ?? 0);
+      });
+      if (at < 0) throw new Error('the document hasn’t come in yet');
+      return { dom: el, editor: found, from: at };
     });
     act(() => {
       editor
@@ -155,9 +156,9 @@ describe('CanvasScreen (mocked server)', () => {
         .setTextSelection({ from, to: from + quote.length })
         .run();
     });
-    // Tiptap's `focus()` moves focus into the editor a frame later: let that frame pass, as it does for a person, or the
-    // editor takes focus from the comment box while the comment is typed.
-    await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+    // Tiptap's `focus()` moves focus into the editor a frame later. Wait until it has, as it has for a person, or it
+    // takes focus from the comment box while the comment is typed and only the first letter is sent.
+    await waitFor(() => expect(editor.isFocused).toBe(true));
     // Mod-Alt-M (the "Comment" button does the same) opens the comment box for the selection.
     act(() => {
       dom.dispatchEvent(
@@ -166,7 +167,10 @@ describe('CanvasScreen (mocked server)', () => {
     });
     const box = await screen.findByRole('form', { name: 'New comment' });
     expect(within(box).getByText(quote)).toBeTruthy();
-    await user.type(within(box).getByLabelText('Comment'), 'Also for credit notes later?');
+    const field = within(box).getByLabelText('Comment') as HTMLTextAreaElement;
+    await waitFor(() => expect(document.activeElement).toBe(field));
+    await user.type(field, 'Also for credit notes later?');
+    expect(field.value).toBe('Also for credit notes later?');
     await user.click(within(box).getByRole('button', { name: 'Comment' }));
 
     await waitFor(() => expect(server.posted).toHaveLength(1));

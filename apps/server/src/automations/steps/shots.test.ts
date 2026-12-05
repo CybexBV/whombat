@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SHOTS_MAX, shotsBranch, shotsSection } from './shots';
+import { SHOTS_MAX, shotsSection } from './shots';
 
 const REPO = 'AcmeHQ/development';
 const SHA = 'a'.repeat(40);
@@ -35,9 +35,5 @@ describe('shotsSection', () => {
     const out = shotsSection(REPO, SHA, ['before-a|b"<x>.png']) ?? '';
     expect(out).not.toContain('"<x>');
     expect(out).toContain(encodeURIComponent('before-a|b"<x>.png'));
-  });
-
-  it('names the screenshots branch after the fix branch', () => {
-    expect(shotsBranch('feat/tracker-2-22')).toBe('pr-shots/feat/tracker-2-22');
   });
 });

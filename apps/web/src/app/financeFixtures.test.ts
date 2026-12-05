@@ -33,13 +33,6 @@ async function call(
 }
 
 describe('Finance fixture world', () => {
-  it('is off by default: nothing is answered', async () => {
-    const fx = createFinanceFixtures({ kind: 'off' });
-    expect(
-      await fx.handle(new Request(`http://fixtures.local/api/v1/burrows/${burrow.slug}/finance`)),
-    ).toBeNull();
-  });
-
   it('answers every read the screens make as the contracts say', async () => {
     const fx = createFinanceFixtures({ kind: 'seeded' });
     const today = new Date().toISOString().slice(0, 10);
@@ -100,42 +93,6 @@ describe('Finance fixture world', () => {
     }
   });
 
-  it('has the mock’s world: two businesses, three documents waiting for one, a draft to approve', async () => {
-    const fx = createFinanceFixtures({ kind: 'seeded' });
-    const status = f.status.response.parse((await call(fx, f.status)).body);
-    expect(status.administrations.map((a) => a.legalName)).toEqual([
-      'Voorbeeld Holding B.V.',
-      'Example Trading B.V.',
-    ]);
-    expect(status.staging.openQuestions).toBe(3);
-    expect(status.administrations[0]?.counts.draftProposals).toBeGreaterThan(0);
-    expect(status.diskEncrypted).toBe(false);
-  });
-
-  it('names the bank line of a payment another business made, and filters questions by reason', async () => {
-    const fx = createFinanceFixtures({ kind: 'seeded' });
-    const list = f.questionsList.response.parse(
-      (await call(fx, f.questionsList, {}, { status: 'open', reason: 'paid_by_other', limit: '200' })).body,
-    );
-    expect(list.questions.map((q) => q.reason)).toEqual(['paid_by_other']);
-    const lineId = list.questions[0]?.bankLineId;
-    expect(list.bankLines?.map((l) => l.id)).toEqual([lineId]);
-  });
-
-  it('gives an entry its trail back to its draft and document', async () => {
-    const fx = createFinanceFixtures({ kind: 'seeded' });
-    const entries = f.entriesList.response.parse(
-      (await call(fx, f.entriesList, {}, { administrationId: HOLD })).body,
-    ).entries;
-    const sale = entries.find((e) => e.kind === 'sales');
-    if (!sale) throw new Error('no sale');
-    const answer = f.entriesGet.response.parse((await call(fx, f.entriesGet, { entryId: sale.id })).body);
-    expect(answer.trail?.proposal?.entryId).toBe(sale.id);
-    expect(answer.trail?.dossierId).toBeTruthy();
-    expect(answer.trail?.approval?.version).toBe(1);
-    expect(entries.find((e) => e.reversesEntryId)?.reason).toBeTruthy();
-  });
-
   it('refuses a change made on an old version as stale, with the object as it is now', async () => {
     const fx = createFinanceFixtures({ kind: 'seeded' });
     const res = await call(
@@ -149,19 +106,6 @@ describe('Finance fixture world', () => {
     const details = (res.body.error as { details: { code: string; current: { id: string } } }).details;
     expect(details.code).toBe('stale');
     expect(details.current.id).toBe('fds_fxcloud');
-  });
-
-  it('routes a waiting document to a business, which answers its question', async () => {
-    const fx = createFinanceFixtures({ kind: 'seeded' });
-    await call(
-      fx,
-      f.dossiersRoute,
-      { dossierId: 'fds_fxcloud' },
-      {},
-      { expectedVersion: 1, administrationId: HOLD },
-    );
-    const status = f.status.response.parse((await call(fx, f.status)).body);
-    expect(status.staging.openQuestions).toBe(2);
   });
 
   it('books an approved proposal as a new journal entry', async () => {
@@ -196,46 +140,5 @@ describe('Finance fixture world', () => {
     expect(
       f.administrationsList.response.parse((await call(fx, f.administrationsList)).body).administrations,
     ).toEqual([]);
-  });
-
-  it('serves an original as a PDF', async () => {
-    const fx = createFinanceFixtures({ kind: 'seeded' });
-    const d = f.dossiersGet.response.parse(
-      (await call(fx, f.dossiersGet, { dossierId: 'fds_fxacme' })).body,
-    ).dossier;
-    const res = await fx.handle(
-      new Request(
-        `http://fixtures.local/api/v1/burrows/${burrow.slug}/finance/documents/${d.documents[0]?.document.id}/original`,
-      ),
-    );
-    expect(res?.headers.get('content-type')).toBe('application/pdf');
-    const text = new TextDecoder().decode(await res?.arrayBuffer());
-    expect(text.startsWith('%PDF-1.4')).toBe(true);
-    expect(text).toContain('Acme Supplies B.V.');
-  });
-
-  it('previews a bank statement with its balances, and other files without', async () => {
-    const fx = createFinanceFixtures({ kind: 'seeded' });
-    const preview = async (kind: string) =>
-      f.importsPreview.response.parse(
-        (
-          await call(
-            fx,
-            f.importsPreview,
-            {},
-            {},
-            {
-              administrationId: HOLD,
-              kind,
-              documentId: 'fdc_fxany',
-              target: 'books',
-            },
-          )
-        ).body,
-      ).import.preview;
-    const bank = (await preview('camt053'))?.bank;
-    expect(bank).toMatchObject({ iban: 'NL91ABNA0417164300', followsOn: true, addsUp: true });
-    expect((bank?.opening ?? 0) + 121000 - 209480).toBe(bank?.closing);
-    expect((await preview('xaf'))?.bank).toBeNull();
   });
 });

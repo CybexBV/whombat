@@ -12,7 +12,7 @@ import { demoClient } from '../demo/session';
 import { createFixtureServer } from '../fixtures/fixture-server';
 import { createClock } from '../lib/time';
 import { RESTORE_WATCH, restorableRoute } from '../navigation/persist';
-import { appScreenUrlForPath, LINKING_SCREENS } from '../navigation/routes';
+import { appScreenUrlForPath } from '../navigation/routes';
 import { minutesAfterSeed } from '../test/world';
 import { removeConfirm, restoreConfirm, skillRowLabel } from './skillLibrary';
 
@@ -28,14 +28,11 @@ const byName = (library: SkillLibrary, name: string) => {
 describe('links and restored places (AP-2361, AP-4150, AP-4967)', () => {
   it('opens the agent’s skills from the web’s addresses, the old Agent part too (AP-5571)', () => {
     // Every Settings address for skills opens the Skills and prompts page; `/skills` is the library itself.
-    expect(appScreenUrlForPath('/settings?tab=skills')).toBe('whombat://settings/skills');
     expect(appScreenUrlForPath('/settings?tab=agent&part=skills')).toBe('whombat://settings/skills');
     expect(appScreenUrlForPath('/settings/agent?part=skills')).toBe('whombat://settings/skills');
     expect(appScreenUrlForPath('/settings?tab=agent&part=keys')).toBe('whombat://settings/advanced/keys');
     expect(appScreenUrlForPath('/settings?tab=advanced&part=skills')).toBe('whombat://settings/skills');
     expect(appScreenUrlForPath('/burrow-hq/settings?tab=skills')).toBe('whombat://settings/skills');
-    expect(appScreenUrlForPath('/skills')).toBe('whombat://skills');
-    expect(LINKING_SCREENS).toMatchObject({ Skills: 'skills', Skill: 'skills/:name' });
   });
 
   it('restores the list and a skill by its name', () => {
@@ -109,23 +106,21 @@ describe('a row and the open skill (AP-2362, AP-5274, AP-5275, AP-5572, AP-5573)
 });
 
 describe('the demo world answers the library (AP-2365, AP-4155, AP-5575)', () => {
-  const setup = () => {
-    const server = createFixtureServer({
-      inner: createFixtureFetch(),
-      now: createClock(minutesAfterSeed(0), Date.now()),
-      setTimer: () => {},
-      assistant: true,
-    });
-    return demoClient(server.fetch);
-  };
   const params = { burrow: 'burrow-hq' };
   const ok = <T>(result: { status: string; data?: T }): T => {
     if (result.status !== 'ok' || result.data === undefined) throw new Error(result.status);
     return result.data;
   };
 
-  it('lists the agent’s skills with Hermes’s categories and switches one off by its name', async () => {
-    const client = setup();
+  it('lists, switches off, opens, restores and removes the agent’s skills by name', async () => {
+    const client = demoClient(
+      createFixtureServer({
+        inner: createFixtureFetch(),
+        now: createClock(minutesAfterSeed(0), Date.now()),
+        setTimer: () => {},
+        assistant: true,
+      }).fetch,
+    );
     const library = ok(await client.request(E.library, { params }));
     expect(library.agentName).toBeTruthy();
     expect(byName(library, 'xlsx')).toMatchObject({
@@ -140,17 +135,13 @@ describe('the demo world answers the library (AP-2365, AP-4155, AP-5575)', () =>
     expect(switched.item?.status).toBe('off');
     const again = ok(await client.request(E.library, { params }));
     expect(byName(again, 'xlsx').status).toBe('off');
-  });
 
-  it('opens a skill by its name, with its text', async () => {
-    const client = setup();
+    // Opens a skill by its name, with its text.
     const skill = ok(await client.request(E.skill, { params, query: { name: 'xlsx' } }));
     expect(skill.item.name).toBe('xlsx');
     expect(skill.text.length).toBeGreaterThan(0);
-  });
 
-  it('restores a changed built-in to Hermes’s and uninstalls a hub skill', async () => {
-    const client = setup();
+    // Restores a changed built-in to Hermes’s and uninstalls a hub skill.
     const restored = ok(await client.request(E.restore, { params, body: { name: 'obsidian' } }));
     expect(restored.item).toMatchObject({ name: 'obsidian', origin: 'builtin', changed: false });
     const removed = ok(await client.request(E.remove, { params, body: { name: 'canvas' } }));

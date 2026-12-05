@@ -112,10 +112,14 @@ describe('an XAF 3.2 audit file', () => {
 });
 
 describe('an audit file that doesn’t add up', () => {
-  it('says when the declared totals differ from the lines', () => {
+  it('says when the declared totals differ from the lines, or can’t be read exactly', () => {
     const file = parseXaf(changed('<totalDebit>1936.00</totalDebit>', '<totalDebit>1937.00</totalDebit>'));
     expect(codes(file)).toEqual(['balance_mismatch @ transactions totals']);
     expect(file.problems[0]?.blocking).toBe(true);
+    const inexact = parseXaf(
+      changed('<totalDebit>1936.00</totalDebit>', '<totalDebit>1936.001</totalDebit>'),
+    );
+    expect(codes(inexact)).toEqual(['balance_mismatch @ transactions totals']);
   });
 
   it('reads the invoices still open on the opening day from its subledger', () => {
@@ -161,10 +165,12 @@ describe('an audit file that doesn’t add up', () => {
     ]);
   });
 
-  it('says when the line count differs, or the opening balance doesn’t balance', () => {
-    expect(codes(parseXaf(changed('<linesCount>8</linesCount>', '<linesCount>9</linesCount>')))).toEqual([
-      'balance_mismatch @ transactions line count',
-    ]);
+  it('says when the line count differs or can’t be read, or the opening balance doesn’t balance', () => {
+    for (const count of ['9', '8 lines'])
+      expect(
+        codes(parseXaf(changed('<linesCount>8</linesCount>', `<linesCount>${count}</linesCount>`))),
+        count,
+      ).toEqual(['balance_mismatch @ transactions line count']);
     const opening = parseXaf(
       changed('<accID>0500</accID><amnt>8210.00</amnt>', '<accID>0500</accID><amnt>8200.00</amnt>'),
     );
@@ -250,11 +256,6 @@ describe('an audit file’s amounts, currency and references, exactly', () => {
     expect(codes(file)).toContain('unreadable @ opening line 2');
   });
 
-  it('counts a declared total it can’t read exactly as differing', () => {
-    const file = parseXaf(changed('<totalDebit>1936.00</totalDebit>', '<totalDebit>1936.001</totalDebit>'));
-    expect(codes(file)).toEqual(['balance_mismatch @ transactions totals']);
-  });
-
   it('refuses a currency whose decimals it doesn’t know', () => {
     const file = parseXaf(changed('<curCode>EUR</curCode>', '<curCode>CLF</curCode>'));
     expect(file.problems).toContainEqual({
@@ -306,25 +307,49 @@ describe('a value an audit file gives but that can’t be read', () => {
     };
   };
 
-  it('refuses an opening date it can’t read, never taking the first day for it', () => {
-    const { file, said } = unreadable(
-      '<opBalDate>2026-01-01</opBalDate>',
-      '<opBalDate>2026-03-1</opBalDate>',
-    );
-    expect(said).toEqual(['opening date']);
-    expect(file.opening?.date).toBeNull();
+  it('refuses an opening date it can’t read, given empty or with a zone past ±14:00, never taking the first day', () => {
+    for (const text of [
+      '2026-03-1',
+      '2026-01-01broken',
+      '',
+      ' ',
+      '2026-01-01+14:59',
+      '2026-01-01-14:01',
+      '2026-01-01T00:00:00+15:00',
+    ]) {
+      const { file, said } = unreadable(
+        '<opBalDate>2026-01-01</opBalDate>',
+        `<opBalDate>${text}</opBalDate>`,
+      );
+      expect(said, text).toEqual(['opening date']);
+      expect(file.opening?.date, text).toBeNull();
+    }
+    expect(unreadable('<opBalDate>2026-01-01</opBalDate>', '<opBalDate/>').said).toEqual(['opening date']);
     // Left out, the opening is on the first day, as before.
     expect(parseXaf(changed('<opBalDate>2026-01-01</opBalDate>', '')).problems).toEqual([]);
+    // The forms an xsd:date or a date-time takes, with a zone of at most ±14:00, are the day they start with.
+    for (const text of [
+      '2026-01-01Z',
+      '2026-01-01+01:00',
+      '2026-01-01T00:00:00',
+      '2026-01-01T00:00:00.000Z',
+      '2026-01-01+14:00',
+      '2026-01-01-14:00',
+      '2026-01-01T23:59:59+13:59',
+    ]) {
+      const read = parseXaf(changed('<opBalDate>2026-01-01</opBalDate>', `<opBalDate>${text}</opBalDate>`));
+      expect(read.problems, text).toEqual([]);
+      expect(read.opening?.date, text).toBe('2026-01-01');
+    }
   });
 
-  it('refuses a currency it can’t read, never reading the file in euros', () => {
-    const { file, said } = unreadable('<curCode>EUR</curCode>', '<curCode>EURO</curCode>');
-    expect(said).toEqual(['header currency']);
-    expect(file.header.currency).toBeNull();
-  });
-
-  it('refuses a currency given empty: only one left out is taken in euros', () => {
-    for (const blank of ['<curCode/>', '<curCode></curCode>', '<curCode> </curCode>']) {
+  it('refuses a currency it can’t read or given empty: only one left out is taken in euros', () => {
+    for (const blank of [
+      '<curCode>EURO</curCode>',
+      '<curCode/>',
+      '<curCode></curCode>',
+      '<curCode> </curCode>',
+    ]) {
       const { file, said } = unreadable('<curCode>EUR</curCode>', blank);
       expect(said, blank).toEqual(['header currency']);
       expect(file.header.currency, blank).toBeNull();
@@ -335,84 +360,26 @@ describe('a value an audit file gives but that can’t be read', () => {
     expect(without.problems).toEqual([{ code: 'missing_field', at: 'header currency', blocking: false }]);
   });
 
-  it('refuses a header day it can’t read', () => {
-    expect(unreadable('<startDate>2026-01-01</startDate>', '<startDate>2026-1-1</startDate>').said).toEqual([
-      'header start date',
-    ]);
-  });
-
-  it('reads the whole day it gives: one followed by anything but a time or a zone isn’t a day', () => {
-    const { file, said } = unreadable(
-      '<opBalDate>2026-01-01</opBalDate>',
-      '<opBalDate>2026-01-01broken</opBalDate>',
-    );
-    expect(said).toEqual(['opening date']);
-    expect(file.opening?.date).toBeNull();
-    for (const [field, text] of [
-      ['startDate', '2026-01-01 extra'],
-      ['endDate', '2026-12-31x'],
-      ['trDt', '2026-01-15T25:00:00'],
+  it('refuses a header, transaction or line day it can’t read or given empty', () => {
+    const lineDay =
+      '<nr>1</nr><accID>1300</accID><docRef>INV-2026-0001</docRef><effDate>2026-01-15</effDate>';
+    for (const [from, to, at] of [
+      ['<startDate>2026-01-01</startDate>', '<startDate>2026-1-1</startDate>', 'header start date'],
+      ['<startDate>2026-01-01</startDate>', '<startDate>2026-01-01 extra</startDate>', 'header start date'],
+      ['<startDate>2026-01-01</startDate>', '<startDate/>', 'header start date'],
+      ['<endDate>2026-12-31</endDate>', '<endDate>2026-12-31x</endDate>', 'header end date'],
+      ['<trDt>2026-01-15</trDt>', '<trDt>2026-01-32</trDt>', 'journal 70 transaction 2026001 date'],
+      ['<trDt>2026-01-15</trDt>', '<trDt>2026-01-15T25:00:00</trDt>', 'journal 70 transaction 2026001 date'],
+      ['<trDt>2026-01-15</trDt>', '<trDt></trDt>', 'journal 70 transaction 2026001 date'],
+      [lineDay, lineDay.replace('2026-01-15', '15-01-2026'), 'journal 70 transaction 2026001 line 1 date'],
+      [lineDay, lineDay.replace('2026-01-15', ''), 'journal 70 transaction 2026001 line 1 date'],
     ] as const) {
-      const from =
-        field === 'trDt'
-          ? '<trDt>2026-01-15</trDt>'
-          : `<${field}>${field === 'startDate' ? '2026-01-01' : '2026-12-31'}</${field}>`;
-      expect(unreadable(from, from.replace(/>[^<]+</, `>${text}<`)).said, field).toHaveLength(1);
+      const { file, said } = unreadable(from, to);
+      expect(said, to).toEqual([at]);
+      // A line's unreadable day is never its transaction's.
+      if (from === lineDay)
+        expect(file.journals.flatMap((j) => j.transactions)[0]?.lines[0]?.date).toBeNull();
     }
-    // The forms an xsd:date or a date-time takes are the day they start with.
-    for (const text of [
-      '2026-01-01Z',
-      '2026-01-01+01:00',
-      '2026-01-01T00:00:00',
-      '2026-01-01T00:00:00.000Z',
-    ]) {
-      const read = parseXaf(changed('<opBalDate>2026-01-01</opBalDate>', `<opBalDate>${text}</opBalDate>`));
-      expect(read.problems, text).toEqual([]);
-      expect(read.opening?.date, text).toBe('2026-01-01');
-    }
-  });
-
-  it('refuses an empty day it gives where a day is used, never reading it as one left out', () => {
-    for (const empty of ['<opBalDate></opBalDate>', '<opBalDate/>', '<opBalDate> </opBalDate>']) {
-      const { file, said } = unreadable('<opBalDate>2026-01-01</opBalDate>', empty);
-      expect(said, empty).toEqual(['opening date']);
-      expect(file.opening?.date, empty).toBeNull();
-    }
-    expect(unreadable('<startDate>2026-01-01</startDate>', '<startDate/>').said).toEqual([
-      'header start date',
-    ]);
-    expect(unreadable('<trDt>2026-01-15</trDt>', '<trDt></trDt>').said).toEqual([
-      'journal 70 transaction 2026001 date',
-    ]);
-    // An empty line day isn't the transaction's.
-    const { file, said } = unreadable(
-      '<nr>1</nr><accID>1300</accID><docRef>INV-2026-0001</docRef><effDate>2026-01-15</effDate>',
-      '<nr>1</nr><accID>1300</accID><docRef>INV-2026-0001</docRef><effDate></effDate>',
-    );
-    expect(said).toEqual(['journal 70 transaction 2026001 line 1 date']);
-    expect(file.journals.flatMap((j) => j.transactions)[0]?.lines[0]?.date).toBeNull();
-  });
-
-  it('takes a time zone of at most ±14:00', () => {
-    for (const text of ['2026-01-01+14:00', '2026-01-01-14:00', '2026-01-01T23:59:59+13:59']) {
-      const read = parseXaf(changed('<opBalDate>2026-01-01</opBalDate>', `<opBalDate>${text}</opBalDate>`));
-      expect(read.problems, text).toEqual([]);
-      expect(read.opening?.date, text).toBe('2026-01-01');
-    }
-    for (const text of ['2026-01-01+14:59', '2026-01-01-14:01', '2026-01-01T00:00:00+15:00']) {
-      const { file, said } = unreadable(
-        '<opBalDate>2026-01-01</opBalDate>',
-        `<opBalDate>${text}</opBalDate>`,
-      );
-      expect(said, text).toEqual(['opening date']);
-      expect(file.opening?.date, text).toBeNull();
-    }
-    // A day nothing reads stays unread, never refused.
-    const created = parseXaf(
-      changed('<dateCreated>2026-03-01</dateCreated>', '<dateCreated>2026-03-01+14:59</dateCreated>'),
-    );
-    expect(created.problems).toEqual([]);
-    expect(created.header.created).toBeNull();
   });
 
   it('refuses header days that run backwards, whichever import reads the file', () => {
@@ -422,26 +389,13 @@ describe('a value an audit file gives but that can’t be read', () => {
   });
 
   it('leaves a day nothing reads as it is: unread, never refused', () => {
-    const file = parseXaf(
-      changed('<dateCreated>2026-03-01</dateCreated>', '<dateCreated>2026-03-01x</dateCreated>'),
-    );
-    expect(file.problems).toEqual([]);
-    expect(file.header.created).toBeNull();
-  });
-
-  it('refuses a line’s day it can’t read, never taking its transaction’s day for it', () => {
-    const { file, said } = unreadable(
-      '<nr>1</nr><accID>1300</accID><docRef>INV-2026-0001</docRef><effDate>2026-01-15</effDate>',
-      '<nr>1</nr><accID>1300</accID><docRef>INV-2026-0001</docRef><effDate>15-01-2026</effDate>',
-    );
-    expect(said).toEqual(['journal 70 transaction 2026001 line 1 date']);
-    expect(file.journals.flatMap((j) => j.transactions)[0]?.lines[0]?.date).toBeNull();
-  });
-
-  it('refuses a transaction’s day it can’t read', () => {
-    expect(unreadable('<trDt>2026-01-15</trDt>', '<trDt>2026-01-32</trDt>').said).toEqual([
-      'journal 70 transaction 2026001 date',
-    ]);
+    for (const text of ['2026-03-01x', '2026-03-01+14:59']) {
+      const file = parseXaf(
+        changed('<dateCreated>2026-03-01</dateCreated>', `<dateCreated>${text}</dateCreated>`),
+      );
+      expect(file.problems, text).toEqual([]);
+      expect(file.header.created, text).toBeNull();
+    }
   });
 
   it('refuses a debit or credit side it can’t read, never reading the amount’s sign for it', () => {
@@ -467,10 +421,5 @@ describe('a value an audit file gives but that can’t be read', () => {
     const { file, said } = unreadable('    </openingBalance>', subledger);
     expect(said).toEqual(['open item 1 side']);
     expect(file.opening?.items).toEqual([]);
-  });
-
-  it('counts a declared line count it can’t read as differing', () => {
-    const file = parseXaf(changed('<linesCount>8</linesCount>', '<linesCount>8 lines</linesCount>'));
-    expect(codes(file)).toEqual(['balance_mismatch @ transactions line count']);
   });
 });

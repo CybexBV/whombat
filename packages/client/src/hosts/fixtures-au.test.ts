@@ -1,5 +1,5 @@
 /** Agent updates in the fixture worlds (agent-updates-app.md AP-2990): the five servers' states and a press. */
-import { HostAgentSettings, HostServerSettings } from '@whombat/core/domain';
+import { HostServerSettings } from '@whombat/core/domain';
 import { describe, expect, it } from 'vitest';
 import { agentUpdatesView } from './agent-updates';
 import { createHostsFixtures } from './fixtures';
@@ -30,19 +30,6 @@ function world() {
 }
 
 describe('the agent updates fixture world', () => {
-  it('starts with each of the row’s cases', () => {
-    const w = world();
-    expect(w.view('pve-02').row?.updated).toMatch(/^updated 3/);
-    expect(w.view('blackbox').row?.action?.kind).toBe('install');
-    expect(w.view('pve-01').row?.command).toBe(true);
-    expect(w.view('thetitan').row?.text).toContain('installing updates');
-    expect(w.view('the-falcon').row?.action?.kind).toBe('retry');
-    expect(HostAgentSettings.parse(w.call('GET', '/agents/settings')?.body)).toEqual({
-      autoUpdate: true,
-      halted: false,
-    });
-  });
-
   it('updates for a few seconds after a press, then runs the new version', () => {
     const w = world();
     expect(w.call('POST', '/servers/blackbox/agent/update')).toEqual({
@@ -58,18 +45,6 @@ describe('the agent updates fixture world', () => {
       row: { text: 'Kept up to date' },
     });
     // Where Whombat may not run it, the install command is the way.
-    w.view('pve-01');
     expect(w.call('POST', '/servers/pve-01/agent/update')?.status).toBe(409);
-  });
-
-  it('turned off, thetitan waits for Update now; on, it updates by itself once its updates are in', () => {
-    const w = world();
-    w.call('PATCH', '/agents/settings', { autoUpdate: false });
-    expect(w.view('thetitan', false).row?.action?.kind).toBe('now');
-    w.call('PATCH', '/agents/settings', { autoUpdate: true });
-    w.tick(2 * 60_000);
-    expect(w.view('thetitan').row?.text).toContain('Updating');
-    w.tick(10_000);
-    expect(w.view('thetitan').version).toBe(FIXTURE_AGENT_NEW);
   });
 });

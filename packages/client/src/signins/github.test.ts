@@ -55,20 +55,15 @@ describe('a person’s own GitHub sign-in (essentials item 6, CT-181)', () => {
     expect(githubModeAvailable(undefined, 'device')).toBe(true);
   });
 
-  it('says who the connection acts as', () => {
-    expect(githubSignInText('en').signedInAs('maraokafor')).toBe('Signed in as @maraokafor');
-    expect(githubSignInText('en').dev.readyToConnect('maraokafor')).toBe(
-      'You’re signed in to GitHub as @maraokafor. Connect it to bring in repos; everything on GitHub happens as @maraokafor.',
+  it('says who the connection acts as, in the page’s language', () => {
+    for (const locale of ['en', 'nl-NL']) {
+      const words = githubSignInText(locale);
+      expect(words.signedInAs('maraokafor')).toContain('@maraokafor');
+      expect(words.dev.readyToConnect('maraokafor')).toContain('@maraokafor');
+      expect(words.device.open('github.com')).toContain('github.com');
+    }
+    expect(githubSignInText('nl-NL').signedInAs('maraokafor')).not.toBe(
+      githubSignInText('en').signedInAs('maraokafor'),
     );
-  });
-
-  it('speaks the page’s language, keeping the login and the address', () => {
-    const nl = githubSignInText('nl-NL');
-    expect(nl.signedInAs('maraokafor')).toContain('@maraokafor');
-    expect(nl.signedInAs('maraokafor')).not.toBe(githubSignInText('en').signedInAs('maraokafor'));
-    expect(nl.dev.readyToConnect('maraokafor')).toContain('@maraokafor');
-    expect(nl.device.open('github.com')).toContain('github.com');
-    expect(nl.token.save).not.toBe(githubSignInText('en').token.save);
-    expect(nl.name).toBe('GitHub');
   });
 });

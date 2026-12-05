@@ -45,10 +45,6 @@ describe('Finance formatters', () => {
     expect(exactTotal([Number.MAX_SAFE_INTEGER, 1])).toBeNull();
   });
 
-  it('writes the VAT return’s whole euros without decimals', () => {
-    expect(wholeEuros(12600, 'en-GB')).toBe('€12,600');
-  });
-
   it('writes a compared box in whole euros, and a few cents as cents', () => {
     expect(boxAmount(1260000, 'en-GB')).toBe('€12,600');
     expect(boxAmount(50, 'en-GB')).toBe('€0.50');

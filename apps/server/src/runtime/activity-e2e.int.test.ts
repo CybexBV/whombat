@@ -122,10 +122,9 @@ describe('scripted Hermes → runner → server', () => {
       const [row] = await t.services.db.select().from(dispatches).where(eq(dispatches.id, d.id));
       return row?.state === 'done';
     });
-    const { activities: rows } = (await list(`dispatchId=${d.id}`)) as {
-      activities: { key: string; kind: string }[];
-    };
+    const { activities: rows } = await list(`dispatchId=${d.id}`);
     // Its reply goes out through post_message: the server's record of that call, nothing from the runner.
+    expect(rows.map((r) => r.tool)).toContain('whombat.post_message');
     expect(rows.every((r) => /^1:mcp-/.test(r.key) && r.kind === 'whombat')).toBe(true);
   });
 });

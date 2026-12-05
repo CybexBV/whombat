@@ -107,13 +107,23 @@ describe('control’s ticket refusal, told apart by the directory (AP-693)', () 
     expect(error).toBeInstanceOf(ApplianceRefusedError);
     expect(error).toMatchObject({ reason: 'appliance_retired' });
     expect(asked).toEqual([`/orgs/${ORG}/tickets`, `/orgs/${ORG}/devices`]);
+    // The connector hands the same reason to the session.
+    const connector = createManagedConnector({
+      tickets: controlTickets(http, { orgId: ORG, device: DEVICE }),
+      secure: {} as never,
+      identity: async () => 'me',
+      appliance: { peerId: 'p' },
+      channel: 'app',
+    });
+    await expect(
+      connector.connect({ class: 'interactive', signal: new AbortController().signal }),
+    ).rejects.toMatchObject({ reason: 'appliance_retired' });
   });
 
   it('one it doesn’t list is retried (an unreported claim looks the same), and given up after ten minutes', async () => {
     let t = 0;
     const { http } = control({ ticket: NO_SUCH_DEVICE });
     const tickets = controlTickets(http, { orgId: ORG, device: DEVICE }, { now: () => t });
-    expect(UNLISTED_GIVE_UP_MS).toBe(600_000);
     await expect(tickets(request)).rejects.toMatchObject({ reason: 'appliance_unlisted' });
     t = UNLISTED_GIVE_UP_MS - 1;
     await expect(tickets(request)).rejects.toMatchObject({ reason: 'appliance_unlisted' });
@@ -205,23 +215,6 @@ describe('control’s ticket refusal, told apart by the directory (AP-693)', () 
       expect(asked).toEqual([`/orgs/${ORG}/tickets`]);
     }
   });
-
-  it('the connector names the refusal for the session', async () => {
-    const { http } = control({
-      ticket: NO_SUCH_DEVICE,
-      devices: { status: 200, body: { devices: [row(DEVICE, 'retired')] } },
-    });
-    const connector = createManagedConnector({
-      tickets: controlTickets(http, { orgId: ORG, device: DEVICE }),
-      secure: {} as never,
-      identity: async () => 'me',
-      appliance: { peerId: 'p' },
-      channel: 'app',
-    });
-    await expect(
-      connector.connect({ class: 'interactive', signal: new AbortController().signal }),
-    ).rejects.toMatchObject({ reason: 'appliance_retired' });
-  });
 });
 
 describe('the session’s reasons (AP-693)', () => {
@@ -233,31 +226,35 @@ describe('the session’s reasons (AP-693)', () => {
       backoff: { initialMs: 1, maxMs: 2 },
     });
     const seen: ConnectionState[] = [];
-    session.onState((s) => seen.push(s));
+    // Resolves on the first open or closed state, so the test waits for the event, not a clock.
+    const settled = new Promise<void>((resolve) => {
+      session.onState((s) => {
+        seen.push(s);
+        if (s.status === 'open' || s.status === 'closed') resolve();
+      });
+    });
     session.connect();
-    return { session, seen };
-  };
-  const settled = async (seen: ConnectionState[]) => {
-    for (let i = 0; i < 200 && !seen.some((s) => s.status === 'open' || s.status === 'closed'); i++)
-      await new Promise((r) => setTimeout(r, 2));
+    return { session, seen, settled };
   };
 
   it('retired and gone end the session for good; reconnectNow doesn’t revive it', async () => {
     for (const reason of ['appliance_retired', 'appliance_gone'] as const) {
-      const { session, seen } = states(reason);
-      await settled(seen);
+      const { session, seen, settled } = states(reason);
+      await settled;
       expect(session.state()).toEqual({ status: 'closed', reason });
       expect(seen.some((s) => s.status === 'reconnecting')).toBe(false);
+      const before = seen.length;
       session.reconnectNow();
-      await new Promise((r) => setTimeout(r, 10));
+      await Promise.resolve();
+      expect(seen).toHaveLength(before);
       expect(session.state()).toMatchObject({ status: 'closed', reason });
     }
   });
 
   it('unlisted is retried with its own reason, and offline stays offline', async () => {
     for (const reason of ['appliance_unlisted', 'offline'] as const) {
-      const { session, seen } = states(reason);
-      await settled(seen);
+      const { session, seen, settled } = states(reason);
+      await settled;
       expect(session.state().status).toBe('open');
       expect(seen.filter((s) => s.status === 'reconnecting').map((s) => 'reason' in s && s.reason)).toEqual([
         reason,
@@ -292,12 +289,8 @@ describe('the list with retired Whombats (AP-694, AP-695)', () => {
 
   it('says “No Whombats in use” when every one is retired, “No Whombats yet” without any', () => {
     expect(appliancesEmptyText([old, live])).toBeNull();
-    expect(appliancesEmptyText([old, unknown])).toBe(
-      'No Whombats in use. Plug in another one, then claim it with the code on its screen.',
-    );
-    expect(appliancesEmptyText([])).toBe(
-      'No Whombats yet. Plug yours in, then claim it with the code on its screen.',
-    );
+    expect(appliancesEmptyText([old, unknown])).toMatch(/^No Whombats in use/);
+    expect(appliancesEmptyText([])).toMatch(/^No Whombats yet/);
   });
 
   it('looks nearby first when every Whombat is retired, as with none (AP-75)', () => {
@@ -307,9 +300,9 @@ describe('the list with retired Whombats (AP-694, AP-695)', () => {
   });
 
   it('says what happened, by the directory’s name or “Your Whombat”', () => {
-    expect(goneNotice('retired', 'Burrow HQ')).toBe('Burrow HQ was retired. It can’t be opened any more.');
-    expect(goneNotice('missing', 'Burrow HQ')).toBe('Burrow HQ isn’t in your organization any more.');
-    expect(goneNotice('retired', null)).toBe('Your Whombat was retired. It can’t be opened any more.');
-    expect(goneNotice('missing', '  ')).toBe('Your Whombat isn’t in your organization any more.');
+    expect(goneNotice('retired', 'Burrow HQ')).toMatch(/^Burrow HQ was retired/);
+    expect(goneNotice('missing', 'Burrow HQ')).toMatch(/^Burrow HQ isn’t in your organization/);
+    expect(goneNotice('retired', null)).toMatch(/^Your Whombat was retired/);
+    expect(goneNotice('missing', '  ')).toMatch(/^Your Whombat isn’t/);
   });
 });

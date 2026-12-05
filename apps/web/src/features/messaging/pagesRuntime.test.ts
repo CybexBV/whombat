@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { base64Of } from '@whombat/client/pages';
 import { pageFileType } from '@whombat/core';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const require = createRequire(import.meta.url);
 const SOURCE = readFileSync(require.resolve('@whombat/client/pages/pages-runtime.js'), 'utf8');
@@ -15,8 +15,15 @@ const text = (s: string) => new TextEncoder().encode(s);
 
 type Sent = { type: string; [k: string]: unknown };
 
+const OUTCOMES = new Set(['whombat.pages.shown', 'whombat.pages.failed', 'whombat.pages.open']);
+
 function run(files: Record<string, Uint8Array>) {
   const sent: Sent[] = [];
+  // Waiting for the page's outcome: settled by the message itself, not by looking again on a timer.
+  let outcome: (m: Sent) => void = () => {};
+  const outcomeSent = new Promise<Sent>((resolve) => {
+    outcome = resolve;
+  });
   let blobs = 0;
   URL.createObjectURL = () => `blob:test/${++blobs}`;
   const answer = (m: Sent) => {
@@ -40,25 +47,13 @@ function run(files: Record<string, Uint8Array>) {
     postMessage(json: string) {
       const m = JSON.parse(json) as Sent;
       sent.push(m);
+      if (OUTCOMES.has(m.type)) outcome(m);
       if (m.type === 'whombat.pages.need') answer(m);
     },
   };
   Object.assign(window, { ReactNativeWebView: native });
   new Function(SOURCE)();
-  const shown = () =>
-    new Promise<Sent>((resolve) => {
-      const check = () => {
-        const done = sent.find(
-          (m) =>
-            m.type === 'whombat.pages.shown' ||
-            m.type === 'whombat.pages.failed' ||
-            m.type === 'whombat.pages.open',
-        );
-        if (done) resolve(done);
-        else setTimeout(check, 5);
-      };
-      check();
-    });
+  const shown = () => outcomeSent;
   const show = (path: string, query = '') =>
     (window as unknown as { __whombatPages: (d: unknown) => void }).__whombatPages({
       type: 'whombat.pages.show',
@@ -175,11 +170,10 @@ describe('the page set viewer', () => {
     };
     script.src = 'evidence.js';
     document.head.append(script);
-    await new Promise((r) => setTimeout(r, 30));
+    await vi.waitFor(() => expect(loaded).toBe(true));
     expect(document.getElementById('later')?.getAttribute('src')).toMatch(/^blob:test\//);
     expect(img.getAttribute('src')).toMatch(/^blob:test\//);
     expect(script.textContent).toContain('window.__evidence');
-    expect(loaded).toBe(true);
     // A frame inside the page becomes a link that opens its page here.
     const frameLink = document.querySelector('a[data-whombat-frame-link]');
     expect(frameLink?.getAttribute('data-whombat-path')).toBe('cards/mockup.html');

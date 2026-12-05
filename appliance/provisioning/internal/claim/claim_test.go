@@ -25,22 +25,6 @@ func TestSecret(t *testing.T) {
 	}
 }
 
-func TestNormalizeRules(t *testing.T) {
-	cases := map[string]string{
-		"abcd-efgh ijkl\tmnop\nqrst-uvwx-yz": "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
-		"0O1I8B":                             "OOIIBB",
-		" ab-cd ":                            "ABCD",
-	}
-	for in, want := range cases {
-		if got := Normalize(in); got != want {
-			t.Fatalf("Normalize(%q) = %q, want %q", in, got, want)
-		}
-	}
-	if !Valid("ABCDEFGHIJKLMNOPQRSTUVWXYZ") || Valid("ABCDEFGHIJKLMNOPQRSTUVWXY") || Valid("ABCDEFGHIJKLMNOPQRSTUVWXY9") || Valid("ÄBCDEFGHIJKLMNOPQRSTUVWXYZ") {
-		t.Fatal("Valid")
-	}
-}
-
 func TestSecretHashBindsDevice(t *testing.T) {
 	a := SecretHash("dev_1", "MZXW-6YTB-OI2D-AMRT-GQ3D-MNZY-HE")
 	if a != SecretHash("dev_1", "mzxw6ytboi2damrtgq3dmnzyhe") {

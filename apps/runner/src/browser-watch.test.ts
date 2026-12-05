@@ -15,8 +15,11 @@ import { CdpClient } from './cdp';
 import { type BrowserCookie, PodKeptSites } from './kept-sites';
 import { StandInChromium, StandInChromiumHost, StandInKeptServer } from './test-devtools';
 
-/** Short enough for a test, in the real ones' proportions. */
-const FAST = { intervalMs: 20, commandMs: 100, closeMs: 200 };
+/**
+ * Short enough for a test. A stuck page or browser costs one `commandMs` a check, which is most of these tests' time;
+ * a healthy answer from the stand-in takes a few milliseconds, so 60 ms still leaves it a wide margin on a busy machine.
+ */
+const FAST = { intervalMs: 10, commandMs: 60, closeMs: 120 };
 
 const HETZNER = ['https://accounts.hetzner.com'];
 const cookie = (name: string, domain: string): BrowserCookie => ({
@@ -84,7 +87,8 @@ describe('the watchdog of the pod’s Chromium', () => {
           events.push(`stop (${host.ended} ended)`);
           await kept.renew({ devtools: async () => connect });
         },
-        onStopMs: 500,
+        // The renewal from a stuck Chromium never answers: this is how long that end waits for it.
+        onStopMs: 250,
         watch: FAST,
       },
       { name: 'pod_test', sites: null },
@@ -93,31 +97,17 @@ describe('the watchdog of the pod’s Chromium', () => {
     return { chromium, host, server, kept, browser, logs, events };
   }
 
-  it('leaves a healthy browser alone', async () => {
-    const { chromium, host, browser, events } = await setUp();
-    expect(await relayGet(browser.socket, '/json/version')).toBe(200);
-    chromium.pages = ['https://example.com/a', 'about:blank'];
-    // Three checks of both pages.
-    await until(() => chromium.count('Runtime.evaluate') >= 6);
-    expect(chromium.count('Target.closeTarget')).toBe(0);
-    // No page failed: no throwaway page either.
-    expect(chromium.count('Target.createBrowserContext')).toBe(0);
-    expect(host.starts).toBe(1);
-    expect(host.ended).toBe(0);
-    expect(events).toEqual(['start (0 ended)']);
-  });
-
   it('never starts a Chromium itself, and stops when the browser closes', async () => {
     const { chromium, host, browser } = await setUp();
-    // No connection yet: nothing to watch, nothing started.
-    await new Promise((r) => setTimeout(r, 60));
+    // No connection yet: nothing to watch, nothing started (that it stays so is shown after an end, below).
     expect(host.starts).toBe(0);
     expect(chromium.heard).toEqual([]);
     await relayGet(browser.socket, '/json/version');
     await until(() => chromium.count('Target.getTargets') >= 2);
     await browser.close();
     const heard = chromium.heard.length;
-    await new Promise((r) => setTimeout(r, 100));
+    // Five check intervals: a watch still running would have been heard.
+    await new Promise((r) => setTimeout(r, 50));
     expect(chromium.heard.length).toBe(heard);
     expect(host.starts).toBe(1);
   });

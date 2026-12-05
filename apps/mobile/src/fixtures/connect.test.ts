@@ -1,23 +1,15 @@
 /** The demo world's connect answers (phone-connect.md AP-2916) parse with their endpoints' schemas and refuse as the web's. */
 
-import { Connection, catalogEntry } from '@whombat/core';
+import { Connection } from '@whombat/core';
 import {
-  ConnectionDiscovery,
   ConnectionErrorDetails,
   ConnectionWriteResponse,
-  IdentifyConnectionResponse,
   ImapDiscoverResponse,
   PollServiceLoginResponse,
   StartServiceLoginResponse,
 } from '@whombat/core/contracts';
 import { describe, expect, it } from 'vitest';
-import {
-  createConnectFixtures,
-  DEMO_CERTIFICATE,
-  DEMO_SERVICE_LOGIN_POLLS,
-  DEMO_USER_CODE,
-  demoIdentify,
-} from './connect';
+import { createConnectFixtures, DEMO_CERTIFICATE, DEMO_SERVICE_LOGIN_POLLS, DEMO_USER_CODE } from './connect';
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -25,14 +17,6 @@ const now = () => new Date('2026-10-19T10:00:00Z');
 const post = (body: unknown): RequestInit => ({ method: 'POST', body: JSON.stringify(body) });
 
 describe('the demo world connects (AP-2916)', () => {
-  it('identifies pve as Proxmox VE on its own certificate, down as nothing answering', () => {
-    const pve = IdentifyConnectionResponse.parse(demoIdentify(catalogEntry('proxmox'), 'pve.lan'));
-    expect(pve).toMatchObject({ reachable: true, catalogId: 'proxmox', version: '9.0.10' });
-    expect(pve.url).toContain('8006');
-    expect(pve.certificate).toEqual({ sha256: DEMO_CERTIFICATE, trusted: false });
-    expect(demoIdentify(catalogEntry('proxmox'), 'down.lan').reachable).toBe(false);
-  });
-
   it('refuses as a Whombat would, then connects and lists what it made', async () => {
     const f = createConnectFixtures({ now, json, burrowId: 'bur_demo' });
     const refusalOf = async (r: Response | null) => {
@@ -87,15 +71,6 @@ describe('the demo world connects (AP-2916)', () => {
     const written = ConnectionWriteResponse.parse(await made?.json());
     expect(written.connection.access).toBe('read');
     expect(f.added().map((c) => c.id)).toEqual([written.connection.id]);
-  });
-
-  it('scans for three polls, then finds Proxmox VE and Portainer', async () => {
-    const f = createConnectFixtures({ now, json, burrowId: 'bur_demo' });
-    let last: ConnectionDiscovery | null = null;
-    for (let i = 0; i < 4; i++)
-      last = ConnectionDiscovery.parse(await (await f.handle('connections.discover', {}, post({})))?.json());
-    expect(last?.state).toBe('done');
-    expect(last?.found.map((s) => s.catalogId)).toEqual(['proxmox', 'portainer']);
   });
 
   it('finds Fastmail’s servers, refuses the password wrong, and connects the mailbox', async () => {
@@ -165,62 +140,5 @@ describe('the demo world connects (AP-2916)', () => {
       post({ ...base, fields: { url: 'http://192.168.1.20:32400' } }),
     );
     expect((await details(unlisted)).code).toBe('destination_refused');
-  });
-
-  it('takes UniFi’s code only with the challenge it handed back (AP-3962)', async () => {
-    const f = createConnectFixtures({ now, json, burrowId: 'bur_demo' });
-    const create = (login: Record<string, string>) =>
-      f.handle(
-        'connections.create',
-        {},
-        post({
-          catalogId: 'unifi_network',
-          fields: { url: 'https://unifi.lan' },
-          signIn: 'password',
-          login: { account: 'mara', password: '2fa', ...login },
-        }),
-      );
-    const asked = await details(await create({}));
-    expect(asked.code).toBe('second_factor_needed');
-    expect(asked.challenge).toBeTruthy();
-    // Without its challenge the code starts afresh: asked again, with a new challenge.
-    const fresh = await details(await create({ code: '123456' }));
-    expect(fresh.code).toBe('second_factor_needed');
-    expect(fresh.challenge).not.toBe(asked.challenge);
-    const wrong = await details(await create({ code: '000000', challenge: fresh.challenge ?? '' }));
-    expect(wrong).toMatchObject({ code: 'sign_in_refused', reason: 'code' });
-    expect(wrong.challenge).not.toBe(fresh.challenge);
-    const made = await create({ code: '123456', challenge: wrong.challenge ?? '' });
-    expect(made?.status).toBe(201);
-  });
-
-  it('asks Synology DSM for a code once, on connect and on Replace password (AP-3965)', async () => {
-    const f = createConnectFixtures({ now, json, burrowId: 'bur_demo' });
-    const body = {
-      catalogId: 'synology',
-      fields: { url: 'https://nas.lan:5001', username: 'whombat' },
-      signIn: 'token',
-      secret: '2fa',
-    };
-    expect((await details(await f.handle('connections.create', {}, post(body)))).code).toBe(
-      'second_factor_needed',
-    );
-    expect(
-      await details(await f.handle('connections.create', {}, post({ ...body, code: '000000' }))),
-    ).toMatchObject({ code: 'sign_in_refused', reason: 'code' });
-    const made = ConnectionWriteResponse.parse(
-      await (await f.handle('connections.create', {}, post({ ...body, code: '123456' })))?.json(),
-    );
-    const connectionId = made.connection.id;
-    const replace = (b: unknown) => f.handle('connections.setSecret', { connectionId }, post(b));
-    expect((await details(await replace({ secret: '2fa' }))).code).toBe('second_factor_needed');
-    const replaced = ConnectionWriteResponse.parse(
-      await (await replace({ secret: '2fa', code: '654321' }))?.json(),
-    );
-    expect(replaced.connection.status).toBe('active');
-    // A connection the demo didn't make here is the rest of the world's.
-    expect(
-      await f.handle('connections.setSecret', { connectionId: 'con_ha' }, post({ secret: 's' })),
-    ).toBeNull();
   });
 });

@@ -14,12 +14,6 @@ describe('a held row’s menu', () => {
     for (const item of spec.sections.flat()) expect(parseThingRowPick(item.id)).toBe(item.id);
     expect(parseThingRowPick('delete')).toBeNull();
   });
-
-  it('is only for servers and connections Whombat keeps', () => {
-    expect(server?.kind).toBe('server');
-    expect(connection?.kind).toBe('connection');
-    expect(thingRenameTarget({ id: 'device:dev_heat', name: 'Heat pump' })).toBeNull();
-  });
 });
 
 describe('the name a row shows', () => {

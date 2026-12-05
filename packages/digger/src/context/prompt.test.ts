@@ -87,13 +87,11 @@ describe('buildSystemPrompt', () => {
     expect(built.sessionSuffix).toContain('Conversation started: Monday, November 30, 2026');
     expect(built.sessionSuffix).not.toContain('2026-11-30 18:25 UTC');
 
-    // Late block holds changing per-turn state and reply language.
+    // Late block holds changing per-turn state.
     expect(built.lateBlock).toContain('<turn-context>');
     expect(built.lateBlock).toContain('<current-time>2026-11-30 18:25 UTC</current-time>');
     expect(built.lateBlock).toContain('<working-directory>/workspace</working-directory>');
     expect(built.lateBlock).toContain('<turn-budget>Turns taken: 2 / 10 (8 remaining)</turn-budget>');
-    expect(built.lateBlock).toContain('je/jouw');
-    expect(built.lateBlock).toContain('the language they wrote in');
     expect(built.lateBlock).toContain('Asked by Sam in Private chat.');
   });
 

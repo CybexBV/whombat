@@ -542,36 +542,6 @@ describe('reports to the Whombat Team', () => {
     expect(JSON.stringify(out)).not.toContain('email everyone');
   });
 
-  it('drop every copy when the box leaves Link, and the open drafts too on new hardware', async () => {
-    linkOn = true;
-    await req('POST', '/team-reports', { kind: 'bug', text: 'Before leaving', requestId: rid('i') });
-    const { draftId } = await draftWithCard('Not sent yet');
-    expect(
-      (await t.services.db.select().from(teamReportCopies).where(eq(teamReportCopies.burrowId, t.burrowId)))
-        .length,
-    ).toBeGreaterThan(0);
-
-    // Taken out of Link: the copies go, the drafts stay.
-    await forgetAllTeamReports(t.services, { drafts: false });
-    expect(
-      await t.services.db.select().from(teamReportCopies).where(eq(teamReportCopies.burrowId, t.burrowId)),
-    ).toEqual([]);
-    const [still] = await t.services.db
-      .select()
-      .from(teamReportDrafts)
-      .where(eq(teamReportDrafts.id, draftId));
-    expect(still?.state).toBe('waiting');
-
-    // Restored onto new hardware: the open drafts go as well.
-    await req('GET', '/team-reports');
-    await forgetAllTeamReports(t.services, { drafts: true });
-    expect(
-      await t.services.db.select().from(teamReportCopies).where(eq(teamReportCopies.burrowId, t.burrowId)),
-    ).toEqual([]);
-    expect(
-      await t.services.db.select().from(teamReportDrafts).where(eq(teamReportDrafts.id, draftId)),
-    ).toEqual([]);
-  });
   it('show the draft’s words wherever its card can be answered, and take no yes for later', async () => {
     linkOn = true;
     const { draftId, approvalId } = await draftWithCard('The map is blank on my phone');
@@ -732,7 +702,7 @@ describe('reports to the Whombat Team', () => {
     await req('GET', '/team-reports');
     expect(lastAvailability(t.services)).not.toBeNull();
     await req('POST', '/team-reports', { kind: 'bug', text: 'Before moving', requestId: rid('n') });
-    const { approvalId } = await draftWithCard('Not sent before moving');
+    const { draftId, approvalId } = await draftWithCard('Not sent before moving');
     // A failed drop is thrown, so the new device id isn't taken.
     const commit = vi.spyOn(t.services.pipeline, 'commit').mockRejectedValueOnce(new Error('busy'));
     try {
@@ -749,6 +719,9 @@ describe('reports to the Whombat Team', () => {
       await t.services.db.select().from(teamReportCopies).where(eq(teamReportCopies.burrowId, t.burrowId)),
     ).toEqual([]);
     expect(lastAvailability(t.services)).toBeNull();
+    expect(
+      await t.services.db.select().from(teamReportDrafts).where(eq(teamReportDrafts.id, draftId)),
+    ).toEqual([]);
     // The card asks no more: there is nothing left for its yes to send.
     const [card] = await t.services.db.select().from(approvals).where(eq(approvals.id, approvalId));
     expect(card?.state).toBe('declined');
@@ -759,9 +732,10 @@ describe('reports to the Whombat Team', () => {
     expect(why?.payload).toMatchObject({ withdrawn: true });
   });
 
-  it('drop the copies in the next round when the drop on leaving Link failed', async () => {
+  it('drop the copies in the next round when the drop on leaving Link failed, and keep the drafts', async () => {
     linkOn = true;
     await req('POST', '/team-reports', { kind: 'bug', text: 'Left behind', requestId: rid('o') });
+    const { draftId } = await draftWithCard('Not sent yet');
     linkOn = false;
     linkLeft = true;
     try {
@@ -773,6 +747,11 @@ describe('reports to the Whombat Team', () => {
       expect(
         await t.services.db.select().from(teamReportCopies).where(eq(teamReportCopies.burrowId, t.burrowId)),
       ).toEqual([]);
+      const [still] = await t.services.db
+        .select()
+        .from(teamReportDrafts)
+        .where(eq(teamReportDrafts.id, draftId));
+      expect(still?.state).toBe('waiting');
     } finally {
       linkOn = true;
       linkLeft = false;

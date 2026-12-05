@@ -24,13 +24,6 @@ import { PROGRESS_WAKE_MS, STALL_MS, wakeEvents, wakeLine } from './wake';
 
 const SHA = 'ab12cd34ef56ab12cd34ef56ab12cd34ef56ab12';
 
-describe('a reviewer’s verdict', () => {
-  it('reads it with markdown around it', () => {
-    expect(reviewOf('Looks right.\n**`[whombat: review passed]`**').passed).toBe(true);
-    expect(reviewOf('Missing tests.\n`[whombat: review failed]`.').passed).toBe(false);
-  });
-});
-
 describe('a lead’s report', () => {
   it('reads the last mark on a line of its own', () => {
     expect(leadReportOf(`Done.\n[whombat: stage contract done ${SHA}]`)).toEqual({
@@ -62,6 +55,9 @@ describe('a review’s verdict', () => {
       findings: '- No tests.',
     });
     expect(reviewOf('Looks fine to me.').passed).toBe(false);
+    // Markdown around the line still counts.
+    expect(reviewOf('Looks right.\n**`[whombat: review passed]`**').passed).toBe(true);
+    expect(reviewOf('Missing tests.\n`[whombat: review failed]`.').passed).toBe(false);
   });
 });
 

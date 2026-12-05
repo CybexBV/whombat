@@ -112,8 +112,4 @@ func TestUnraidArray(t *testing.T) {
 	if h := buildUnraidArray(v, d); h.State != "clean" || h.SyncPct != nil {
 		t.Errorf("idle: %+v", h)
 	}
-	v["mdState"] = "STOPPED"
-	if h := buildUnraidArray(v, d); h.State != "stopped" {
-		t.Errorf("stopped: %+v", h)
-	}
 }

@@ -14,7 +14,6 @@ import type { FinanceAdministration, VatThresholdsReport } from '@whombat/core';
 import { FINANCE_ICP_MINOR } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import type { AppServices } from '../../app/services';
-import { EN_FINANCE } from '../../i18n/en-finance';
 import { pinMockDate } from '../../test/clock';
 import { jsonAnswer, type RecordedCall, recordingWorld } from '../../test/recordingWorld';
 import { mockedServices, renderApp } from '../../test/renderApp';
@@ -60,9 +59,12 @@ function open(
 }
 
 describe('Reports → Opgaaf ICP', () => {
-  it('hides the ICP segment below FINANCE_ICP_MINOR and renders goods, services, box 3b match & crossing quarter at FINANCE_ICP_MINOR', async () => {
-    open(`/finance/reports?admin=${TRADE}&report=icp`, { protocolMinor: FINANCE_ICP_MINOR - 1 });
-    await waitFor(() => expect(document.querySelector('[data-finance-report="profit_loss"]')).toBeTruthy());
+  it('shows neither the ICP report nor the VAT limits to a box older than FINANCE_ICP_MINOR', async () => {
+    open(`/finance/reports?admin=${HOLD}&report=vat&period=2026-Q1`, {
+      protocolMinor: FINANCE_ICP_MINOR - 1,
+    });
+    await waitFor(() => expect(document.querySelector('[data-vat-hero]')).toBeTruthy());
+    expect(document.querySelector('[data-vat-thresholds]')).toBeNull();
     expect(document.querySelector('[data-report="icp"]')).toBeNull();
   });
 
@@ -199,14 +201,6 @@ describe('Reports → Opgaaf ICP', () => {
 });
 
 describe('Reports → VAT return thresholds & owner-confirmed End KOR', () => {
-  it('hides VAT thresholds below FINANCE_ICP_MINOR', async () => {
-    open(`/finance/reports?admin=${HOLD}&report=vat&period=2026-Q1`, {
-      protocolMinor: FINANCE_ICP_MINOR - 1,
-    });
-    await waitFor(() => expect(document.querySelector('[data-vat-hero]')).toBeTruthy());
-    expect(document.querySelector('[data-vat-thresholds]')).toBeNull();
-  });
-
   it('shows KOR, EU-KOR quarterly table (incl. €0 country), distance sales, and requires owner confirmation to End KOR', async () => {
     const user = userEvent.setup();
     const { calls } = open(`/finance/reports?admin=${TRADE}&report=vat&period=2026-Q1`, {
@@ -417,12 +411,6 @@ describe('Overview threshold notes & Settings BusinessForm ICP/EU-KOR fields', (
     expect(text('distance_sales')).toContain('last year');
   });
 
-  it('hides ICP/EU-KOR fields in Settings below FINANCE_ICP_MINOR and saves them at FINANCE_ICP_MINOR', async () => {
-    open(`/settings?tab=finance&admin=${HOLD}`, { protocolMinor: FINANCE_ICP_MINOR - 1 });
-    await waitFor(() => expect(document.querySelector('[data-business-vat-schemes]')).toBeTruthy());
-    expect(document.querySelector('[data-business-icp-kor]')).toBeNull();
-  });
-
   it('edits ICP cadence, yearly permit, EU-KOR countries and distance-sales opt-in in Settings', async () => {
     const user = userEvent.setup();
     const { calls } = open(`/settings?tab=finance&admin=${HOLD}`, {
@@ -504,15 +492,6 @@ describe('Settings → Accounts: what a revenue account holds', () => {
     const { user, dialog } = await editAccount('8000');
     const holds = within(dialog).getByLabelText('What it holds') as HTMLSelectElement;
     expect(holds.value).toBe('');
-    expect([...holds.options].map((o) => o.value)).toEqual([
-      '',
-      'goods',
-      'services',
-      'digital_services',
-      'rent',
-      'financial',
-      'not_sale',
-    ]);
     await user.selectOptions(holds, 'goods');
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() => {
@@ -541,11 +520,8 @@ describe('Settings → Accounts: what a revenue account holds', () => {
 });
 
 describe('the words of a sales draft held at the KOR limit', () => {
-  const t = (key: string, values?: Record<string, string | number>) => {
-    let text = String((EN_FINANCE as Record<string, unknown>)[key] ?? key);
-    for (const [k, v] of Object.entries(values ?? {})) text = text.replaceAll(`{${k}}`, String(v));
-    return text;
-  };
+  // Gives back the key and its values, so the test checks which words are chosen and what goes in them.
+  const t = (key: string, values?: Record<string, string | number>) => JSON.stringify({ key, values });
   const fmt = {
     money: (cents: number) => `€${(cents / 100).toLocaleString('en-GB', { minimumFractionDigits: 2 })}`,
     day: (date: string) => `day ${date}`,
@@ -557,29 +533,37 @@ describe('the words of a sales draft held at the KOR limit', () => {
     limit: 2_000_000,
     effectiveFrom: '2026-09-16',
   };
+  const words = (reason: Parameters<typeof lookReasonText>[0]) =>
+    JSON.parse(lookReasonText(reason, t, fmt)) as { key: string; values?: Record<string, unknown> };
 
-  it('says what to do for the crossing sale, a later sale and an earlier one, with amounts and days as the page shows them', () => {
-    const taxed = lookReasonText({ ...base, taxed: true, crossing: 'this' }, t, fmt);
-    const untaxed = lookReasonText({ ...base, taxed: false, crossing: 'this' }, t, fmt);
-    const after = lookReasonText(
-      { ...base, taxed: false, crossing: 'after', crossingEntryNumber: 7 },
-      t,
-      fmt,
+  it('picks the words for the crossing sale, a later and an earlier one, and a sale after KOR ended', () => {
+    expect(words({ ...base, taxed: true, crossing: 'this' })).toEqual({
+      key: 'fin.look.kor_threshold_crossed.taxed',
+      values: {
+        year: '2026',
+        limit: '€20,000',
+        before: '€19,750',
+        sale: '€500',
+        date: 'day 2026-09-16',
+        entry: '',
+      },
+    });
+    expect(words({ ...base, taxed: false, crossing: 'this' }).key).toBe(
+      'fin.look.kor_threshold_crossed.untaxed',
     );
-    const later = lookReasonText({ ...base, taxed: true, crossing: 'later', crossingEntryNumber: 7 }, t, fmt);
-    expect(taxed).toContain('€20,000');
-    expect(taxed).toContain('day 2026-09-16');
-    expect(taxed).toContain('End KOR');
-    expect(untaxed).toContain('VAT');
-    expect(untaxed).not.toContain('End KOR');
-    expect(after).toContain('day 2026-09-16');
-    expect(later).toContain('7');
-    expect(new Set([taxed, untaxed, after, later]).size).toBe(4);
-  });
-
-  it('says a sale after KOR ended needs VAT', () => {
-    const text = lookReasonText({ code: 'kor_ended_no_vat', endedOn: '2026-03-02' }, t, fmt);
-    expect(text).toContain('day 2026-03-02');
-    expect(text).toContain('VAT');
+    expect(words({ ...base, taxed: false, crossing: 'after', crossingEntryNumber: 7 }).key).toBe(
+      'fin.look.kor_threshold_crossed.after_untaxed',
+    );
+    expect(words({ ...base, taxed: true, crossing: 'later', crossingEntryNumber: 7 })).toMatchObject({
+      key: 'fin.look.kor_threshold_crossed.later',
+      values: { entry: 7 },
+    });
+    expect(words({ ...base, taxed: true, crossing: 'later' }).key).toBe(
+      'fin.look.kor_threshold_crossed.laterDraft',
+    );
+    expect(words({ code: 'kor_ended_no_vat', endedOn: '2026-03-02' })).toEqual({
+      key: 'fin.look.kor_ended_no_vat',
+      values: { date: 'day 2026-03-02' },
+    });
   });
 });

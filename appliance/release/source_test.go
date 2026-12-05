@@ -110,6 +110,9 @@ func TestSourceOfTheAppliancesOwnRepository(t *testing.T) {
 	if got := mustSource(t, w.old, "", "source_record "+w.oldRev+" false"); got != want {
 		t.Fatalf("record %s, want %s", got, want)
 	}
+	if got, want := mustSource(t, w.old, "", "source_tree_flake"), "path:"+w.old; got != want {
+		t.Fatalf("working tree flake %q, want %q", got, want)
+	}
 }
 
 func TestSourceOfWhombatWithTheApplianceInItsFolder(t *testing.T) {
@@ -128,6 +131,9 @@ func TestSourceOfWhombatWithTheApplianceInItsFolder(t *testing.T) {
 	if got := mustSource(t, root, "", "source_record "+w.folderRev+" true"); got != want {
 		t.Fatalf("record %s, want %s", got, want)
 	}
+	if got, want := mustSource(t, root, "", "source_tree_flake"), "git+file://"+w.whombat+"?dir=appliance"; got != want {
+		t.Fatalf("working tree flake %q, want %q", got, want)
+	}
 }
 
 func TestSourceInTheArchivesInOrder(t *testing.T) {
@@ -144,6 +150,13 @@ func TestSourceInTheArchivesInOrder(t *testing.T) {
 	if got := mustSource(t, root, w.whombat, "source_find "+w.folderRev); got != w.whombat {
 		t.Fatalf("found in %q, want the checkout", got)
 	}
+	// The list leaves out empty entries; an empty list names none.
+	if got := mustSource(t, root, "/a:/b::", "source_archives"); got != "/a\n/b" {
+		t.Fatalf("archives %q", got)
+	}
+	if got := mustSource(t, root, "", "source_archives"); got != "" {
+		t.Fatalf("an empty list gave %q", got)
+	}
 }
 
 func TestSourceRefusesWhatNobodyHasAndWhatHoldsNoAppliance(t *testing.T) {
@@ -155,26 +168,5 @@ func TestSourceRefusesWhatNobodyHasAndWhatHoldsNoAppliance(t *testing.T) {
 	out, err = source(t, w.whombat, "", "source_flake "+w.before)
 	if err == nil || !strings.Contains(out, "holds no appliance") {
 		t.Fatalf("a commit without the appliance: %v: %s", err, out)
-	}
-}
-
-func TestSourceOfTheWorkingTree(t *testing.T) {
-	w := world(t)
-	if got, want := mustSource(t, w.old, "", "source_tree_flake"), "path:"+w.old; got != want {
-		t.Fatalf("flake %q, want %q", got, want)
-	}
-	root := filepath.Join(w.whombat, "appliance")
-	if got, want := mustSource(t, root, "", "source_tree_flake"), "git+file://"+w.whombat+"?dir=appliance"; got != want {
-		t.Fatalf("flake %q, want %q", got, want)
-	}
-}
-
-func TestSourceArchivesFromTheEnvironment(t *testing.T) {
-	w := world(t)
-	if got := mustSource(t, w.old, "/a:/b::", "source_archives"); got != "/a\n/b" {
-		t.Fatalf("archives %q", got)
-	}
-	if got := mustSource(t, w.old, "", "source_archives"); got != "" {
-		t.Fatalf("an empty list gave %q", got)
 	}
 }

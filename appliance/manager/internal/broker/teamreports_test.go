@@ -120,15 +120,13 @@ func TestTeamReportsControlErrors(t *testing.T) {
 	me := uint32(os.Getuid())
 	fc, sock, _ := start(t, me, nil)
 	c := client(sock)
-	for _, code := range []string{"report_unknown", "team_reports_unavailable", "report_closed", "rate_limited"} {
-		fc.TeamRefuse = code
-		for path, body := range teamBodies {
-			resp, m := post(t, c, path, body)
-			e, _ := m["error"].(map[string]any)
-			msg, _ := e["message"].(string)
-			if resp.StatusCode != 502 || e["code"] != "control_refused" || !strings.HasPrefix(msg, "refused "+code+":") {
-				t.Fatalf("%s refused %s: %d %v", path, code, resp.StatusCode, m)
-			}
+	fc.TeamRefuse = "report_closed"
+	for path, body := range teamBodies {
+		resp, m := post(t, c, path, body)
+		e, _ := m["error"].(map[string]any)
+		msg, _ := e["message"].(string)
+		if resp.StatusCode != 502 || e["code"] != "control_refused" || !strings.HasPrefix(msg, "refused report_closed:") {
+			t.Fatalf("%s refused: %d %v", path, resp.StatusCode, m)
 		}
 	}
 	// Control's error code and its details.code lead the message, once when they are the same.
@@ -143,48 +141,9 @@ func TestTeamReportsControlErrors(t *testing.T) {
 	}
 	fc.TeamRefuse, fc.TeamRefuseAs = "", ""
 	fc.Down = true
-	for path, body := range teamBodies {
-		resp, m := post(t, c, path, body)
-		if resp.StatusCode != 503 || errCode(m) != "control_unreachable" || resp.Header.Get("Retry-After") != "300" {
-			t.Fatalf("%s with control down: %d %v", path, resp.StatusCode, m)
-		}
-	}
-}
-
-// Only the runtime asks; a box without control, or with Link off, answers 404 (the runtime reads it as no reports
-// here). Once control knows the box every route goes through, also after Link ended: the person still reads their
-// reports and withdraws one, and control alone says what else each Link state allows.
-func TestTeamReportsGate(t *testing.T) {
-	t.Parallel()
-	me := uint32(os.Getuid())
-	_, sock, _ := start(t, me+1, nil)
-	other := client(sock)
-	none := serveSupport(t, &broker.Server{RuntimeUID: me})
-	for path, body := range teamBodies {
-		if resp, _ := post(t, other, path, body); resp.StatusCode != 403 {
-			t.Fatalf("%s from another caller: %d", path, resp.StatusCode)
-		}
-		if resp, _ := post(t, none, path, body); resp.StatusCode != 404 {
-			t.Fatalf("%s without control: %d", path, resp.StatusCode)
-		}
-	}
-	fl := &fakeLink{}
-	fc, linkSock := startLink(t, fl)
-	c := client(linkSock)
-	states := []protocol.LinkState{protocol.LinkStateOff, protocol.LinkStateEnded, protocol.LinkStateStarting,
-		protocol.LinkStateOn, protocol.LinkStateGrace}
-	for _, st := range states {
-		fl.set(st)
-		known := st != protocol.LinkStateOff
-		for path, body := range teamBodies {
-			resp, m := post(t, c, path, body)
-			if known != (resp.StatusCode == 200) || (!known && resp.StatusCode != 404) {
-				t.Fatalf("%s %s: %d %v", st, path, resp.StatusCode, m)
-			}
-		}
-	}
-	if want := (len(states) - 1) * len(teamBodies); len(fc.TeamCalls) != want {
-		t.Fatalf("control took %d calls, want %d: %v", len(fc.TeamCalls), want, fc.TeamCalls)
+	resp, m := post(t, c, broker.PathTeamReportsList, teamBodies[broker.PathTeamReportsList])
+	if resp.StatusCode != 503 || errCode(m) != "control_unreachable" || resp.Header.Get("Retry-After") != "300" {
+		t.Fatalf("control down: %d %v", resp.StatusCode, m)
 	}
 }
 

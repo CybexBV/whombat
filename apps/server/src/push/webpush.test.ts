@@ -68,18 +68,6 @@ describe('sendWebPush', () => {
     };
   }
 
-  it('skips when VAPID keys are not configured', async () => {
-    const config = loadConfig({});
-    const outcome = await sendWebPush(config, silentLogger, device(), payload);
-    expect(outcome).toBe('skipped');
-  });
-
-  it('prunes a device with no subscription keys', async () => {
-    const config = loadConfig({ ...MOCK, VAPID_PUBLIC_KEY: publicKey, VAPID_PRIVATE_KEY: privateKey });
-    const outcome = await sendWebPush(config, silentLogger, { ...device(), webPush: null }, payload);
-    expect(outcome).toBe('prune');
-  });
-
   it('sends an encrypted, VAPID-authenticated request to the endpoint over plain HTTP (test mock)', async () => {
     status = 201;
     const config = loadConfig({ ...MOCK, VAPID_PUBLIC_KEY: publicKey, VAPID_PRIVATE_KEY: privateKey });
@@ -93,18 +81,12 @@ describe('sendWebPush', () => {
     expect(received?.body.length).toBeGreaterThan(0);
   });
 
-  it('prunes the device when the push service reports the subscription is gone (410)', async () => {
+  it('prunes the device when the push service reports the subscription is gone (410), and only then', async () => {
+    const config = loadConfig({ ...MOCK, VAPID_PUBLIC_KEY: publicKey, VAPID_PRIVATE_KEY: privateKey });
     status = 410;
-    const config = loadConfig({ ...MOCK, VAPID_PUBLIC_KEY: publicKey, VAPID_PRIVATE_KEY: privateKey });
-    const outcome = await sendWebPush(config, silentLogger, device(), payload);
-    expect(outcome).toBe('prune');
-  });
-
-  it('reports failed on other error statuses without pruning', async () => {
+    expect(await sendWebPush(config, silentLogger, device(), payload)).toBe('prune');
     status = 500;
-    const config = loadConfig({ ...MOCK, VAPID_PUBLIC_KEY: publicKey, VAPID_PRIVATE_KEY: privateKey });
-    const outcome = await sendWebPush(config, silentLogger, device(), payload);
-    expect(outcome).toBe('failed');
+    expect(await sendWebPush(config, silentLogger, device(), payload)).toBe('failed');
   });
 
   it('never dials an endpoint that is not a push service (SSRF), and prunes the device', async () => {

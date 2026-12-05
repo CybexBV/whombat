@@ -12,7 +12,6 @@ import {
   reportHeading,
   reportPlace,
   reportTags,
-  STATUS_CHOICES,
   trackerDecisionOutcome,
   trackerReplySent,
   updateBody,
@@ -82,18 +81,6 @@ describe('a run’s tracker report', () => {
 });
 
 describe('sending to the reporter (AP-1025)', () => {
-  it('offers the statuses a person sets, in the tracker vocabulary’s words', () => {
-    expect(STATUS_CHOICES.map((c) => c.label)).toEqual([
-      'Investigating',
-      'Needs information',
-      'Planned',
-      'In progress',
-      'Fixed, waiting for a release',
-      'Closed',
-      'Not planned',
-    ]);
-  });
-
   it('needs a reply to reply, a status to set one, and a reply when it isn’t planned', () => {
     expect(updateProblem({ mode: 'reply', message: '  ', status: '' }, 'new')).toBe('Write a reply.');
     expect(updateProblem({ mode: 'reply', message: 'Thanks!', status: 'planned' }, 'new')).toBeNull();

@@ -4,7 +4,7 @@ import { backupSection, KIT_BACKUP_TEXT, kitBackupText } from '../managed/recove
 import { hermesWords, thisWhombatText, whombatOverview } from '../managed/this-whombat';
 
 describe('This Whombat in Dutch', () => {
-  it('names the parts and the agent’s part', () => {
+  it('names the parts and the agent’s part, and counts in Dutch keeping the values', () => {
     const T = thisWhombatText('nl');
     expect(T.parts.backups).toBe('Back-ups');
     expect(T.parts.devices).toBe('Apparaten');
@@ -12,10 +12,6 @@ describe('This Whombat in Dutch', () => {
     expect(T.accessFor('dusty')).toContain('Toegang');
     expect(T.actions.saveKit).toBe('Pakket maken');
     expect(T.actions.setUpPasskey).toBe(passkeySetupText('nl').finish);
-  });
-
-  it('counts in Dutch and keeps the values', () => {
-    const T = thisWhombatText('nl');
     expect(T.devices(1)).toBe('1 apparaat');
     expect(T.devices(3)).toBe('3 apparaten');
     expect(T.lanClosedFor('dusty', 0)).toContain('dicht voor dusty');
@@ -28,7 +24,7 @@ describe('This Whombat in Dutch', () => {
     expect(hermesWords('nl').unknown).toBe('Nog niet bekend');
   });
 
-  it('builds the Overview in Dutch', () => {
+  it('builds the Overview and the passkey details in Dutch', () => {
     const view = whombatOverview({
       status: null,
       devices: 2,
@@ -48,16 +44,12 @@ describe('This Whombat in Dutch', () => {
     expect(view.glance.map((g) => g.title)).toContain('2 apparaten');
     expect(view.glance.find((g) => g.key === 'access')?.title).toContain('Dusty');
     expect(view.glance.find((g) => g.key === 'version')?.title).toBe('Over');
-  });
-
-  it('says the passkey details in Dutch', () => {
     const P = passkeySetupText('nl');
     expect(P.detailsMeta(0)).toContain('Welke passkeys');
     expect(P.detailsMeta(3)).toContain('3 passkeys');
   });
 
   it('keeps the recovery kit itself in English for a Dutch screen', () => {
-    expect(KIT_BACKUP_TEXT).toEqual(kitBackupText('en'));
     expect(kitBackupText('nl').incomplete).not.toBe(KIT_BACKUP_TEXT.incomplete);
     expect(backupSection({ gap: 'incomplete' }).join('\n')).toContain(KIT_BACKUP_TEXT.incomplete);
   });

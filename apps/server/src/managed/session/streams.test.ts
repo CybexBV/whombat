@@ -15,7 +15,7 @@ function harness(options: ConstructorParameters<typeof SessionStream>[2] = {}) {
   return { stream, sent, dataBytes };
 }
 
-const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
+const tick = () => new Promise((resolve) => setImmediate(resolve));
 
 describe('session streams', () => {
   it('sends only what the peer credited, in DATA frames of at most 64 KiB', async () => {

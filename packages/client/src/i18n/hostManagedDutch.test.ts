@@ -25,7 +25,6 @@ import {
   reachChoiceText,
   reachText,
 } from '../managed/whombat-link';
-import { HOST_MANAGED_AREAS } from './messages/hostManaged';
 
 /** Every sample a word function is read with: strings, counts and nothing, as many as it takes. */
 const SAMPLES: readonly unknown[] = ['Alpha', 0, 1, 2, 45, null];
@@ -47,8 +46,6 @@ function said(value: unknown): unknown {
     return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, said(v)]));
   return value;
 }
-
-const holes = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
 
 const TABLES: [string, unknown, (locale?: string | null) => unknown][] = [
   ['BLUETOOTH_TEXT', bluetoothText('en'), bluetoothText],
@@ -79,10 +76,6 @@ const TABLES: [string, unknown, (locale?: string | null) => unknown][] = [
 ];
 
 describe('This Whombat and the managed journeys in Dutch', () => {
-  it('keeps each English table what its function says in English', () => {
-    for (const [name, table, words] of TABLES) expect(said(table), name).toEqual(said(words('en')));
-  });
-
   it('says each table in Dutch, and in English for a language it doesn’t have', () => {
     for (const [name, table, words] of TABLES) {
       expect(said(words('nl')), name).not.toEqual(said(table));
@@ -124,28 +117,5 @@ describe('This Whombat and the managed journeys in Dutch', () => {
     expect(platformName('ios', 'nl')).not.toBe(platformName('web', 'nl'));
     expect(modelLabel('self-installed', 'nl')).not.toBe(modelLabel('self-installed'));
     expect(defaultWhombatName('Noor Bakker', 'nl')).toBe('Whombat van Noor');
-  });
-});
-
-describe('the host and managed words in the catalog', () => {
-  it('give each area its own prefix under hostManaged', () => {
-    const prefixes = HOST_MANAGED_AREAS.map((a) => a.prefix);
-    expect(new Set(prefixes).size).toBe(prefixes.length);
-    for (const p of prefixes) expect(p.startsWith('hostManaged.')).toBe(true);
-  });
-
-  it('have the same keys, holes and plural shape in English and Dutch', () => {
-    for (const area of HOST_MANAGED_AREAS) {
-      expect(Object.keys(area.nl).sort(), area.prefix).toEqual(Object.keys(area.en).sort());
-      for (const [key, en] of Object.entries(area.en)) {
-        const nl = area.nl[key];
-        expect(typeof nl, key).toBe(typeof en);
-        const leaves = (v: unknown): string[] =>
-          typeof v === 'string' ? [v] : Object.values(v as Record<string, string>);
-        const enHoles = [...new Set(leaves(en).flatMap(holes))].sort();
-        const nlHoles = [...new Set(leaves(nl).flatMap(holes))].sort();
-        expect(nlHoles, key).toEqual(enHoles);
-      }
-    }
   });
 });

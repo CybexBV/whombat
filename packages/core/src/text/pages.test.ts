@@ -105,14 +105,12 @@ describe('the stored ZIP', () => {
 
   it('reads back every file by its range', () => {
     const end = zipEnd(zip.subarray(zip.length - 1024 < 0 ? 0 : zip.length - 1024), zip.length);
-    expect(end).not.toBeNull();
-    if (!end) return;
+    if (!end) throw new Error('no end');
     const entries = zipEntries(
       zip.subarray(end.directoryOffset, end.directoryOffset + end.directorySize),
       end,
     );
-    expect(Array.isArray(entries)).toBe(true);
-    if (!Array.isArray(entries)) return;
+    if (!Array.isArray(entries)) throw new Error(entries.error);
     expect(entries.map((e) => e.path)).toEqual(files.map((f) => f.path));
     for (const [i, entry] of entries.entries()) {
       const range = zipEntryRange(entry);

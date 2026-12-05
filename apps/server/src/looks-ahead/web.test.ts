@@ -10,7 +10,6 @@ import { forgetSeen, sawLink, sawLinks, sawSource, sawSourceOf, seenOf, takePage
 import { senderName } from './turn';
 import {
   braveSearch,
-  extractJsonLdSummary,
   httpUrl,
   pageLinks,
   readPage,
@@ -145,7 +144,7 @@ describe('the search and the page', () => {
     );
   });
 
-  it('extracts JSON-LD event details even before scripts are stripped', async () => {
+  it('reads JSON-LD event details though scripts are stripped', async () => {
     const jsonLd = JSON.stringify({
       '@type': 'MusicEvent',
       name: 'The Script',
@@ -156,7 +155,6 @@ describe('the search and the page', () => {
       offers: { availability: 'https://schema.org/SoldOut' },
     });
     const body = `<html><head><script type="application/ld+json">${jsonLd}</script></head><body><div id="root"></div></body></html>`;
-    expect(extractJsonLdSummary(body)).toContain('2026-12-14T20:45:00+01:00');
     const { services } = fakeServices(() => html(body));
     const page = await readPage(services, 'https://example.com/event', () => true);
     expect(page.text).toContain('The Script');

@@ -25,11 +25,10 @@ function open() {
 const panel = () => screen.findByRole('complementary', { name: 'Add a widget' }, { timeout: 8000 });
 
 describe('Add a widget (DK-163)', () => {
-  it('lists Whombat’s own as tiles and each server, connection and account once', async () => {
+  it('lists Whombat’s own and each server, connection and account once; a search lists single views', async () => {
     open();
     const add = await panel();
-    const clock = await within(add).findByRole('button', { name: /^Add Clock/ }, { timeout: 8000 });
-    expect(clock.className).toMatch(/ownTile/);
+    expect(await within(add).findByRole('button', { name: /^Add Clock/ }, { timeout: 8000 })).toBeTruthy();
     // A server once, by its name; its parts are its widget's What it shows.
     expect(within(add).getByRole('button', { name: 'Add pve-01' })).toBeTruthy();
     expect(within(add).queryByRole('button', { name: /Storage/ })).toBeNull();
@@ -39,12 +38,8 @@ describe('Add a widget (DK-163)', () => {
     expect(within(add).getAllByRole('button', { name: /^Add GitHub/ })).toHaveLength(1);
     // No folds any more.
     expect(within(add).queryByRole('button', { expanded: false })).toBeNull();
-  });
 
-  it('finds single views with a search, named with what they belong to', async () => {
-    open();
-    const add = await panel();
-    await within(add).findByRole('button', { name: 'Add pve-01' }, { timeout: 8000 });
+    // Single views by search, named with what they belong to.
     const user = userEvent.setup();
     const search = within(add).getByRole('searchbox', { name: 'Search widgets' });
     await user.type(search, 'storage');

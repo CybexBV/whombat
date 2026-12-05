@@ -117,11 +117,11 @@ describe('the Vault', () => {
 });
 
 describe('the connection’s page part', () => {
-  it('names the vault, counts what is kept in step and says when it last checked', () => {
+  it('names the vault, counts what is kept in step and says when it last checked, or that it syncs now', () => {
     const page = onePasswordPage(VIEW, NOW, TZ);
     expect(page.vault).toBe('Whombat');
-    expect(page.kept).toBe('12 logins and API tokens kept in step');
-    expect(page.checked).toBe('Last checked 3 min ago');
+    expect(page.kept).toContain('12');
+    expect(page.checked).toContain('3 min');
     expect(page.status).toEqual([]);
     expect(page.removals).toBeNull();
     expect(page.syncing).toBe(false);
@@ -129,9 +129,7 @@ describe('the connection’s page part', () => {
       vault: onePasswordAppText().vaultUnknown,
       checked: ONEPASSWORD_WORDS.notChecked,
     });
-  });
-
-  it('says a pass is on its way while it syncs', () => {
+    // A pass on its way while it syncs.
     expect(onePasswordPage({ ...VIEW, syncing: true }, NOW, TZ)).toMatchObject({
       syncing: true,
       checked: onePasswordAppText().syncing,
@@ -209,9 +207,7 @@ describe('removing it and answering the guard', () => {
     expect(disconnectQuery('onepassword', 'keep')).toEqual({ vaultEntries: 'keep' });
     expect(disconnectQuery('homeassistant', 'remove')).toBeUndefined();
     expect(onePasswordAppText().removeAsk('1Password')).toMatch(/^Remove 1Password\?/);
-  });
-
-  it('says what the answer did', () => {
+    // What the answer did.
     expect(onePasswordAnsweredText('remove')).toBe(onePasswordAppText().removed);
     expect(onePasswordAnsweredText('keep')).toBe(onePasswordAppText().kept);
   });
@@ -233,9 +229,7 @@ describe('1Password as a connection', () => {
         reauthReason: null,
       }).text,
     ).toBe('Needs you to sign in again');
-  });
-
-  it('has nothing to change later: the vault and the entries’ question are asked when linking', () => {
+    // Nothing to change later: the vault and the entries’ question are asked when linking.
     expect(choiceSettings(onepassword(), { vault: 'abc', entries: 'put' }, null)).toEqual([]);
   });
 });

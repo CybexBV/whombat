@@ -80,100 +80,61 @@ function panels(app: ArrSettingsApp, access: 'manage' | 'read' = 'manage') {
 
 describe('Sonarr and Radarr declared settings', () => {
   it('builds valid read-only panels for Sonarr and Radarr with app-specific labels and elsewhere links', () => {
-    reset('sonarr');
-    const sp = panels('sonarr');
-    for (const p of sp) expect(ThingPagePanel.safeParse(p).success).toBe(true);
-    const sIntro = sp.find((p) => p.id === 'settings-intro');
-    expect(sIntro?.kind === 'text' ? sIntro.body : '').toContain('stay in Sonarr');
-    const sRows = sp.flatMap((p) => (p.kind === 'settings' ? p.rows : [])) as ThingSetting[];
-    expect(sRows.find((r) => r.id === 'rename_files')).toMatchObject({
-      value: 'On',
-      elsewhere: { label: 'In Sonarr', url: 'http://192.0.2.20:8989/settings/mediamanagement' },
-    });
-    expect(sRows.find((r) => r.id === 'hardlinks')).toMatchObject({
-      value: 'On',
-      elsewhere: { label: 'In Sonarr', url: 'http://192.0.2.20:8989/settings/mediamanagement' },
-    });
-    expect(sRows.find((r) => r.id === 'import_extra_files')).toMatchObject({
-      value: 'On',
-      elsewhere: { label: 'In Sonarr', url: 'http://192.0.2.20:8989/settings/mediamanagement' },
-    });
-    expect(sRows.find((r) => r.id === 'min_free_space')).toMatchObject({
-      value: '100 MB',
-      elsewhere: { label: 'In Sonarr', url: 'http://192.0.2.20:8989/settings/mediamanagement' },
-    });
-    expect(sRows.find((r) => r.id === 'propers_and_repacks')).toMatchObject({
-      value: 'Prefer and upgrade',
-      elsewhere: { label: 'In Sonarr', url: 'http://192.0.2.20:8989/settings/mediamanagement' },
-    });
-    expect(sRows.find((r) => r.id === 'completed_download_handling')).toMatchObject({
-      value: 'On',
-      elsewhere: { label: 'In Sonarr', url: 'http://192.0.2.20:8989/settings/downloadclients' },
-    });
-    expect(sRows.find((r) => r.id === 'auto_redownload_failed')).toMatchObject({
-      value: 'On',
-      elsewhere: { label: 'In Sonarr', url: 'http://192.0.2.20:8989/settings/downloadclients' },
-    });
-    expect(sRows.find((r) => r.id === 'unmonitor_deleted')).toMatchObject({
-      label: 'Stop watching deleted episodes',
-      value: 'Off',
-      elsewhere: { label: 'In Sonarr', url: 'http://192.0.2.20:8989/settings/mediamanagement' },
-    });
-    expect(sRows.find((r) => r.id === 'rss_sync_interval')).toMatchObject({
-      value: 'Every 15 minutes',
-      elsewhere: { label: 'In Sonarr', url: 'http://192.0.2.20:8989/settings/indexers' },
-    });
-    expect(sRows.find((r) => r.id === 'general_and_updates')?.elsewhere).toEqual({
-      label: 'In Sonarr',
-      url: 'http://192.0.2.20:8989/settings/general',
-    });
-    for (const r of sRows) {
-      expect(r.toggle).toBeUndefined();
-      expect(r.on).toBeUndefined();
-      expect(r.choose).toBeUndefined();
-      expect(r.elsewhere?.label).toBe('In Sonarr');
-    }
-
-    reset('radarr');
-    const rp = panels('radarr');
-    for (const p of rp) expect(ThingPagePanel.safeParse(p).success).toBe(true);
-    const rIntro = rp.find((p) => p.id === 'settings-intro');
-    expect(rIntro?.kind === 'text' ? rIntro.body : '').toContain('stay in Radarr');
-    const rRows = rp.flatMap((p) => (p.kind === 'settings' ? p.rows : [])) as ThingSetting[];
-    expect(rRows.find((r) => r.id === 'rename_files')).toMatchObject({
-      value: 'On',
-      elsewhere: { label: 'In Radarr', url: 'http://192.0.2.21:7878/settings/mediamanagement' },
-    });
-    expect(rRows.find((r) => r.id === 'unmonitor_deleted')).toMatchObject({
-      label: 'Stop watching deleted movies',
-      value: 'On',
-      elsewhere: { label: 'In Radarr', url: 'http://192.0.2.21:7878/settings/mediamanagement' },
-    });
-    expect(rRows.find((r) => r.id === 'min_free_space')).toMatchObject({
-      value: '500 MB',
-      elsewhere: { label: 'In Radarr', url: 'http://192.0.2.21:7878/settings/mediamanagement' },
-    });
-    expect(rRows.find((r) => r.id === 'completed_download_handling')).toMatchObject({
-      value: 'On',
-      elsewhere: { label: 'In Radarr', url: 'http://192.0.2.21:7878/settings/downloadclients' },
-    });
-    expect(rRows.find((r) => r.id === 'propers_and_repacks')).toMatchObject({
-      value: 'Don’t upgrade automatically',
-      elsewhere: { label: 'In Radarr', url: 'http://192.0.2.21:7878/settings/mediamanagement' },
-    });
-    expect(rRows.find((r) => r.id === 'rss_sync_interval')).toMatchObject({
-      value: 'Every 30 minutes',
-      elsewhere: { label: 'In Radarr', url: 'http://192.0.2.21:7878/settings/indexers' },
-    });
-    expect(rRows.find((r) => r.id === 'general_and_updates')?.elsewhere).toEqual({
-      label: 'In Radarr',
-      url: 'http://192.0.2.21:7878/settings/general',
-    });
-    for (const r of rRows) {
-      expect(r.toggle).toBeUndefined();
-      expect(r.on).toBeUndefined();
-      expect(r.choose).toBeUndefined();
-      expect(r.elsewhere?.label).toBe('In Radarr');
+    // [row id, value shown, the settings page it links to]; each app from its own recorded config.
+    const expected = {
+      sonarr: {
+        name: 'Sonarr',
+        base: 'http://192.0.2.20:8989',
+        unmonitorLabel: 'Stop watching deleted episodes',
+        rows: [
+          ['rename_files', 'On', 'mediamanagement'],
+          ['hardlinks', 'On', 'mediamanagement'],
+          ['import_extra_files', 'On', 'mediamanagement'],
+          ['min_free_space', '100 MB', 'mediamanagement'],
+          ['propers_and_repacks', 'Prefer and upgrade', 'mediamanagement'],
+          ['completed_download_handling', 'On', 'downloadclients'],
+          ['auto_redownload_failed', 'On', 'downloadclients'],
+          ['unmonitor_deleted', 'Off', 'mediamanagement'],
+          ['rss_sync_interval', 'Every 15 minutes', 'indexers'],
+          ['general_and_updates', null, 'general'],
+        ],
+      },
+      radarr: {
+        name: 'Radarr',
+        base: 'http://192.0.2.21:7878',
+        unmonitorLabel: 'Stop watching deleted movies',
+        rows: [
+          ['rename_files', 'On', 'mediamanagement'],
+          ['unmonitor_deleted', 'On', 'mediamanagement'],
+          ['min_free_space', '500 MB', 'mediamanagement'],
+          ['completed_download_handling', 'On', 'downloadclients'],
+          ['propers_and_repacks', 'Don’t upgrade automatically', 'mediamanagement'],
+          ['rss_sync_interval', 'Every 30 minutes', 'indexers'],
+          ['general_and_updates', null, 'general'],
+        ],
+      },
+    } as const;
+    for (const app of ['sonarr', 'radarr'] as const) {
+      const { name, base, unmonitorLabel, rows: want } = expected[app];
+      reset(app);
+      const out = panels(app);
+      for (const p of out) expect(ThingPagePanel.safeParse(p).success).toBe(true);
+      const intro = out.find((p) => p.id === 'settings-intro');
+      expect(intro?.kind === 'text' ? intro.body : '').toContain(`stay in ${name}`);
+      const rows = out.flatMap((p) => (p.kind === 'settings' ? p.rows : [])) as ThingSetting[];
+      for (const [id, value, page] of want) {
+        const r = rows.find((x) => x.id === id);
+        expect(r?.elsewhere, id).toEqual({ label: `In ${name}`, url: `${base}/settings/${page}` });
+        if (value !== null) expect(r?.value, id).toBe(value);
+      }
+      expect(rows.find((r) => r.id === 'unmonitor_deleted')?.label).toBe(unmonitorLabel);
+      // Every row stays in the app: nothing to switch or change here.
+      for (const r of rows) {
+        expect(r.toggle).toBeUndefined();
+        expect(r.on).toBeUndefined();
+        expect(r.choose).toBeUndefined();
+        expect(r.elsewhere?.label).toBe(`In ${name}`);
+      }
     }
   });
 

@@ -3,7 +3,7 @@ import type {
   DiscoveredService,
   IdentifyConnectionResponse,
 } from '@whombat/core/contracts';
-import { CATALOG, type CatalogSignIn, catalogEntry } from '@whombat/core/domain';
+import { type CatalogSignIn, catalogEntry } from '@whombat/core/domain';
 import { describe, expect, it } from 'vitest';
 import { signInChoices } from './form';
 import {
@@ -88,23 +88,17 @@ describe('the connect form’s steps (CS-50, AP-843)', () => {
     expect(setupSteps(entry('uptime'))).toEqual(['signIn']);
   });
 
-  it('asks nothing about agents for an entry only automations use (a report tracker, TA-02)', () => {
+  it('asks nothing about agents for an entry only automations use, nor either for the Vault’s sync', () => {
     expect(setupSteps(entry('tracker'))).toEqual(['where', 'signIn']);
     expect(identifies(entry('tracker'))).toBe(true);
-    expect(nameHelp(entry('tracker'))).toBe(
-      'How it’s listed here and in automations. You can change it later.',
-    );
-    expect(nameHelp(entry('proxmox'))).toBe(
-      'How it’s listed here and how your agent sees it. You can change it later.',
-    );
-  });
-
-  it('asks nothing about agents or automations for the Vault’s sync (1Password)', () => {
+    expect(nameHelp(entry('tracker'))).toContain('automations');
+    expect(nameHelp(entry('tracker'))).not.toContain('agent');
+    expect(nameHelp(entry('proxmox'))).toContain('agent');
     expect(setupSteps(entry('onepassword'))).toEqual(['signIn']);
     expect(nameHelp(entry('onepassword'))).not.toMatch(/agent|automations/);
   });
 
-  it('offers sign in once with the other sign-ins', () => {
+  it('offers sign in once with the other sign-ins, and the service’s own page first', () => {
     const nextcloud = entry('nextcloud');
     // Nextcloud's own login first since contracts 0.111 (SG-15f): no password, works for every account.
     expect(signInChoices(nextcloud).map((c) => [c.index, c.kind, c.tokenIndex])).toEqual([
@@ -118,9 +112,7 @@ describe('the connect form’s steps (CS-50, AP-843)', () => {
         .filter((c) => c.kind === 'token')
         .map((c) => [c.kind, c.tokenIndex]),
     ).toEqual([['token', 0]]);
-  });
-
-  it('offers signing in on the service’s own page first (CT-744, AP-3900)', () => {
+    // Signing in on the service's own page comes first.
     const plex = entry('plex');
     expect(signInChoices(plex).map((c) => [c.index, c.kind, c.tokenIndex])).toEqual([
       [0, 'service_login', null],
@@ -138,9 +130,7 @@ describe('the connect form’s steps (CS-50, AP-843)', () => {
     expect(asksAccess({ kind: 'service_login' })).toBe(true);
     expect(elsewhereLevelNote(entry('plex'), { kind: 'service_login' }, 'read')).toBeNull();
     const ha = entry('homeassistant');
-    expect(elsewhereLevelNote(ha, { kind: 'ha_oauth' }, 'read')).toBe(
-      'Signing in at Home Assistant connects it to manage: set it to Look only on its page afterwards.',
-    );
+    expect(elsewhereLevelNote(ha, { kind: 'ha_oauth' }, 'read')).toContain('Look only');
     expect(elsewhereLevelNote(ha, { kind: 'ha_oauth' }, 'manage')).toBeNull();
     expect(elsewhereLevelNote(ha, { kind: 'password' }, 'read')).toBeNull();
     expect(elsewhereLevelNote(entry('nextcloud'), { kind: 'nextcloud_login' }, 'read')).toContain(
@@ -160,9 +150,7 @@ describe('the connect form’s steps (CS-50, AP-843)', () => {
   it('says what each sign-in does on its card', () => {
     const pve = entry('proxmox');
     expect(signInNote(pve, pve.signIn[0] as CatalogSignIn)).toContain('An API token named whombat');
-    expect(signInNote(pve, guided('proxmox'))).toBe(
-      'Make it in Proxmox VE with the steps below, then paste it here.',
-    );
+    expect(signInNote(pve, guided('proxmox'))).toContain('Proxmox VE');
     const nc = entry('nextcloud');
     const login = nc.signIn.find((m) => m.kind === 'nextcloud_login') as CatalogSignIn;
     expect(signInNote(nc, login)).toContain('new tab');
@@ -178,21 +166,20 @@ describe('the connect form’s steps (CS-50, AP-843)', () => {
 describe('where is it (CS-13)', () => {
   it('names a recognised service with its version, and says calmly when it isn’t', () => {
     const pve = entry('proxmox');
-    expect(identifyNote(pve, identified())).toEqual({
+    expect(identifyNote(pve, identified())).toMatchObject({
       tone: 'ok',
       title: 'Proxmox VE 9.0.10',
-      text: 'Found at https://pve.local:8006.',
+      text: expect.stringContaining('https://pve.local:8006'),
     });
     expect(identifyNote(pve, identified({ catalogId: null, version: null })).tone).toBe('warn');
     expect(identifyNote(pve, identified({ catalogId: 'homeassistant' })).title).toBe(
       'This looks like Home Assistant',
     );
     const down = identifyNote(pve, identified({ reachable: false, message: 'No answer within 3 seconds.' }));
-    expect(down).toEqual({
-      tone: 'bad',
-      title: 'Nothing answered',
-      text: 'Whombat couldn’t reach https://pve.local:8006. No answer within 3 seconds.',
-    });
+    expect(down.tone).toBe('bad');
+    expect(down.text).toContain('https://pve.local:8006');
+    // The server's reason is passed on.
+    expect(down.text).toContain('No answer within 3 seconds.');
     // An entry without probes can't be recognised: answering is enough.
     expect(
       identifyNote(entry('gitlab'), identified({ url: 'https://gitlab.example', catalogId: null })).tone,
@@ -201,9 +188,7 @@ describe('where is it (CS-13)', () => {
 
   it('says where to compare the certificate’s fingerprint', () => {
     expect(fingerprintWhere(entry('proxmox'))).toBe('Proxmox → node → System → Certificates');
-    expect(trustText(entry('proxmox'))).toBe(
-      'Compare it with what Proxmox VE shows (Proxmox → node → System → Certificates), then trust it.',
-    );
+    expect(trustText(entry('proxmox'))).toContain('Proxmox → node → System → Certificates');
     expect(fingerprintWhere(entry('tracker'))).toBeNull();
   });
 
@@ -282,9 +267,7 @@ describe('what agents may do (CS-10, CS-11)', () => {
 
   it('notes when the service can’t limit the key, and when raising one it made can’t widen it', () => {
     const ha = entry('homeassistant');
-    expect(limitNote(ha, ha.signIn[0] as CatalogSignIn)).toBe(
-      'Home Assistant can’t limit Whombat’s key itself, so Whombat keeps your agent to the level you choose.',
-    );
+    expect(limitNote(ha, ha.signIn[0] as CatalogSignIn)).toContain('Home Assistant');
     expect(limitNote(entry('proxmox'), entry('proxmox').signIn[0] as CatalogSignIn)).toBeNull();
     expect(limitNote(ha, ha.signIn[1] as CatalogSignIn)).toBeNull();
     expect(raiseNote(entry('proxmox'))).toContain('Sign in again');
@@ -360,6 +343,7 @@ describe('found on your network (CS-14, CS-51…CS-53)', () => {
     ]);
     // What it is in a few words, the catalog's (DF-08, AP-3802).
     expect(list.rows[0]?.tagline).toBe(entry('proxmox').tagline);
+    expect(taglineOf({ tagline: undefined })).toBeNull();
     expect(list.hidden.map((r) => [r.name, r.url, r.hidden])).toEqual([
       ['Portainer', 'https://192.168.1.40:9443', true],
     ]);
@@ -382,41 +366,27 @@ describe('found on your network (CS-14, CS-51…CS-53)', () => {
     expect(guideLabel(guided('proxmox'))).toContain(guided('proxmox').secretLabel.toLowerCase());
   });
 
-  it('says what every service a scan can find is, in a few words (DF-08, AP-3802)', () => {
-    const findable = CATALOG.filter((e) => e.discovery);
-    expect(findable.length).toBeGreaterThan(10);
-    for (const e of findable) expect(taglineOf(e), e.id).toMatch(/^.{1,40}$/);
-    expect(taglineOf({ tagline: undefined })).toBeNull();
-  });
-
   it('says why nothing is listed: nothing found, all connected, or connected or hidden', () => {
     const connected = service({ connectionIds: ['con_pve'] });
     const hidden = service({ catalogId: 'portainer', url: 'https://192.168.1.40:9443', hidden: true });
     expect(foundEmptyText(foundList(scan({ found: [service({})] })))).toBeNull();
-    expect(foundEmptyText(foundList(scan()))).toBe(
-      'Nothing Whombat knows how to connect turned up on your network.',
-    );
+    const nothing = foundEmptyText(foundList(scan()));
+    expect(nothing).toContain('Nothing');
     // An entry of a newer runtime isn't something the app knows how to connect.
     expect(foundEmptyText(foundList(scan({ found: [service({ catalogId: 'futureservice' })] })))).toBe(
-      'Nothing Whombat knows how to connect turned up on your network.',
+      nothing,
     );
-    expect(foundEmptyText(foundList(scan({ found: [connected] })))).toBe(
-      'Everything Whombat found on your network is connected already.',
-    );
-    expect(foundEmptyText(foundList(scan({ found: [connected, hidden] })))).toBe(
-      'Everything Whombat found on your network is connected or hidden.',
-    );
-    expect(foundEmptyText(foundList(scan({ found: [hidden] })))).toBe(
-      'Everything Whombat found on your network is connected or hidden.',
-    );
+    expect(foundEmptyText(foundList(scan({ found: [connected] })))).toContain('connected already');
+    expect(foundEmptyText(foundList(scan({ found: [connected, hidden] })))).toContain('connected or hidden');
+    expect(foundEmptyText(foundList(scan({ found: [hidden] })))).toContain('connected or hidden');
   });
 
   it('names the toggle for the hidden ones and what went wrong hiding one', () => {
     expect(hiddenToggleText(2, false)).toBe('Show 2 hidden');
     expect(hiddenToggleText(2, true)).toBe('Hide 2 hidden');
     expect(hiddenToggleText(1, false)).toBe('Show 1 hidden');
-    expect(hideTroubleText(true)).toBe('Couldn’t hide that just now. Try again in a moment.');
-    expect(hideTroubleText(false)).toBe('Couldn’t show that again just now. Try again in a moment.');
+    expect(hideTroubleText(true)).toContain('hide');
+    expect(hideTroubleText(false)).toContain('show');
   });
 
   it('takes another network only when it is private and small enough', () => {

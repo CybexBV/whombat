@@ -16,13 +16,4 @@ describe('the connect page of Proxmox VE (connect-in-chat.md)', () => {
     const add = screen.getByRole('link', { name: 'Add as a server' });
     expect(add.getAttribute('href')).toContain('/servers?add=1&address=192.168.1.10');
   });
-
-  it('says nothing of the kind for Home Assistant', async () => {
-    renderApp(
-      '/settings?tab=connections&connection=homeassistant&url=http%3A%2F%2F192.168.1.20%3A8123&access=manage',
-      fixtureServices({ connectors: 'connected' }),
-    );
-    expect(await screen.findByRole('heading', { name: 'Home Assistant' })).toBeTruthy();
-    expect(screen.queryByText('Add it as a server instead')).toBeNull();
-  });
 });

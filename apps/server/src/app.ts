@@ -84,6 +84,9 @@ export async function buildApp({ services, logger }: AppDeps) {
   const app = Fastify({
     logger: loggerOptions(logger, config.LOG_LEVEL),
     bodyLimit: 1024 * 1024,
+    // A test suite closes its app while a runner's long-poll may still be open; waiting for keep-alive held each such
+    // file's teardown for over a minute. Production keeps Fastify's default.
+    forceCloseConnections: config.NODE_ENV === 'test' ? true : 'idle',
   });
   if (logger !== false) services.log = app.log;
 

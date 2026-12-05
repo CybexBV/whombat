@@ -187,9 +187,7 @@ describe('pull requests on a repository kept on this Whombat', () => {
     ).toHaveLength(3);
     const second = await merge(b);
     expect(second.statusCode).toBe(409);
-    expect(second.json().error.message).toBe(
-      `Whombat didn’t merge PR #${b}: feat/readme-b conflicts with main in README.md. Bring feat/readme-b up to date with main first.`,
-    );
+    expect(second.json().error.message).toContain('feat/readme-b conflicts with main in README.md');
     expect(git(base, '--git-dir', origin, 'rev-parse', 'main')).toBe(main);
     expect((await prRow(b)).state).toBe('open');
   }, 60_000);

@@ -2,7 +2,6 @@ package ops
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -54,35 +53,6 @@ func (w *cableWorld) cable() (live, committed bool) {
 func (w *cableWorld) live() string {
 	b, _ := os.ReadFile(filepath.Join(w.act.Root, "network", "cable-live"))
 	return string(b)
-}
-
-func TestCableRequests(t *testing.T) {
-	t.Parallel()
-	for _, c := range []struct {
-		req proto.Request
-		ok  bool
-	}{
-		{proto.Request{Op: proto.OpCableSet, ChangeID: "c-abcdefgh", Use: "wifi", DeadlineSec: 120}, true},
-		{proto.Request{Op: proto.OpCableSet, ChangeID: "c-abcdefgh", Use: "cable"}, true},
-		{proto.Request{Op: proto.OpCableSet, ChangeID: "c-abcdefgh", Use: "off"}, false},
-		{proto.Request{Op: proto.OpCableSet, ChangeID: "c-abcdefgh"}, false},
-		{proto.Request{Op: proto.OpCableSet, ChangeID: "nope", Use: "wifi"}, false},
-		{proto.Request{Op: proto.OpCableSet, ChangeID: "c-abcdefgh", Use: "wifi", SSID: "Home"}, false},
-		{proto.Request{Op: proto.OpCableSet, ChangeID: "c-abcdefgh", Use: "wifi", DeadlineSec: proto.MaxWifiDeadlineSec + 1}, false},
-		{proto.Request{Op: proto.OpCableConfirm, ChangeID: "c-abcdefgh"}, true},
-		{proto.Request{Op: proto.OpCableConfirm, ChangeID: "c-abcdefgh", Use: "wifi"}, false},
-		{proto.Request{Op: proto.OpCableRevert, ChangeID: "c-abcdefgh", DeadlineSec: 3}, false},
-		{proto.Request{Op: proto.OpWifiConfirm, ChangeID: "c-abcdefgh", Use: "wifi"}, false},
-		{proto.Request{Op: proto.OpCableStatus}, true},
-		{proto.Request{Op: proto.OpCableStatus, ChangeID: "c-abcdefgh"}, false},
-	} {
-		c.req.V = proto.Version
-		b, _ := json.Marshal(c.req)
-		_, err := proto.DecodeRequest(b)
-		if (err == nil) != c.ok {
-			t.Errorf("%s: err %v, want ok %v", b, err, c.ok)
-		}
-	}
 }
 
 func TestCableGuardedOffConfirmed(t *testing.T) {

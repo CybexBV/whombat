@@ -85,10 +85,9 @@ func waitTask(t *testing.T, call func(string, proto.ManageRequest) proto.ManageR
 			t.Fatalf("task.status: %+v", s)
 		}
 		if s.TaskStatus.Status != "running" {
-			full := call("", proto.ManageRequest{Op: proto.OpTaskStatus, Task: r.Task.ID})
-			return *full.TaskStatus
+			return *s.TaskStatus
 		}
-		time.Sleep(20 * time.Millisecond)
+		time.Sleep(5 * time.Millisecond)
 	}
 	t.Fatalf("task %s did not end", r.Task.ID)
 	return proto.TaskStatus{}
@@ -433,7 +432,19 @@ func TestLibvirtBackups(t *testing.T) {
 	// Stop aborts libvirt's backup job.
 	f.BackupTime = time.Hour
 	r = call("web", proto.ManageRequest{Op: proto.OpBackupCreate})
-	time.Sleep(50 * time.Millisecond)
+	// Wait until the job is under way, so the stop really aborts it.
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		s := call("", proto.ManageRequest{Op: proto.OpTaskStatus, Task: r.Task.ID})
+		if !s.OK || s.TaskStatus.Status != "running" {
+			t.Fatalf("backup before the stop: %+v", s)
+		}
+		if msg := s.TaskStatus.Message; strings.Contains(msg, "backup job") || strings.HasPrefix(msg, "Backing up:") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the backup job did not start: %+v", s.TaskStatus)
+		}
+	}
 	if s := call("", proto.ManageRequest{Op: proto.OpTaskStop, Task: r.Task.ID}); !s.OK {
 		t.Fatalf("task.stop: %+v", s)
 	}

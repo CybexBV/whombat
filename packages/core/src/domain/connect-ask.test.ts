@@ -4,7 +4,6 @@ import {
   CONNECT_HERE_FIELDS,
   CONNECT_HERE_FORM,
   catalogEntry,
-  connectAccessLine,
   connectAccessOf,
   connectAskHref,
   connectEntryOf,
@@ -13,7 +12,6 @@ import {
   connectHereLocked,
   connectSignInCard,
   connectsByTalking,
-  FOUND_SERVER_ID,
   foundServerName,
   foundServerUrl,
   GuideCard,
@@ -49,11 +47,6 @@ describe('connect from the chat (connect-in-chat.md)', () => {
     expect(suggestedAccess(entry('cloudflare'))).toBe('read');
   });
 
-  it('says the level of the assistant', () => {
-    expect(connectAccessLine(entry('proxmox'), 'read', 'Dusty')).toMatch(/^Dusty can see/);
-    expect(connectAccessLine(entry('homeassistant'), 'manage', 'Neo')).toMatch(/^Neo /);
-  });
-
   it('opens the connect form filled in', () => {
     const href = connectAskHref({
       catalogId: 'homeassistant',
@@ -66,13 +59,6 @@ describe('connect from the chat (connect-in-chat.md)', () => {
     expect(connectAskHref({ catalogId: 'cloudflare', url: null, access: 'read' })).not.toContain('url=');
     expect(connectAccessOf('read')).toBe('read');
     expect(connectAccessOf('admin')).toBeNull();
-  });
-
-  it('points Proxmox VE, its Backup Server and Unraid to Add a server', () => {
-    expect(entry('proxmox').asServer).toBe(true);
-    expect(entry('proxmox_backup').asServer).toBe(true);
-    expect(entry('unraid').asServer).toBe(true);
-    expect(entry('homeassistant').asServer).toBe(false);
   });
 });
 
@@ -160,7 +146,6 @@ describe('an MCP server or API set up by talking (connect-by-talking.md)', () =>
     );
     expect(fieldIds(card)).toEqual([]);
     expect(actionIds(card)).toEqual([CONNECT_HERE_FORM, CONNECT_HERE_DECLINE]);
-    expect(card.body).toContain('MCP');
   });
 
   it('sends an MCP server with its own sign-in to the connect form, and carries OAuth data when given a return path', () => {
@@ -213,7 +198,6 @@ describe('an MCP server or API set up by talking (connect-by-talking.md)', () =>
 
 describe('servers found on the network (connect-in-chat.md)', () => {
   it('have an ssh address and a name from their system', () => {
-    expect(FOUND_SERVER_ID).toBe('server');
     expect(foundServerUrl('10.0.0.5', 22)).toBe('ssh://10.0.0.5');
     expect(foundServerUrl('10.0.0.5', 2222)).toBe('ssh://10.0.0.5:2222');
     expect(foundServerName('Debian')).toBe('Debian server');
@@ -238,12 +222,9 @@ describe('the Vault card (connect-in-chat.md)', () => {
     },
   });
 
-  it('keeps where it goes, never a value', () => {
+  it('keeps where it goes, never a value, and reads as the entry it went to', () => {
     expect(card.vaultAsk).toMatchObject({ kind: 'login', name: 'UniFi', username: null, entryId: null });
-  });
-
-  it('reads as the entry it went to', () => {
-    expect(guideCardText(card)).toContain('Vault entry vlt_abc123');
+    expect(guideCardText(card)).toContain('vlt_abc123');
     const answer = card.answer ?? { actionId: 'save', optionIds: null, label: 'x', at: '' };
     expect(guideCardText({ ...card, answer: { ...answer, vaultEntryId: undefined } })).not.toContain(
       'Vault entry',

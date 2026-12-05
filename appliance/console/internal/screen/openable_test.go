@@ -51,8 +51,7 @@ func TestInApp(t *testing.T) {
 
 // Plain HTTP on a box answers only “This Whombat opens at https://…”, so the screen never sends anyone there (LNK-55).
 func TestRenderNoOpenableAddress(t *testing.T) {
-	noAddress := "The code appears once this Whombat has a secure address: Whombat Link or Tailscale."
-	app := "Use it in the Whombat app on this network."
+	noAddress, app := "secure address", "Whombat app on this network"
 	lan := `"url":"http://192.0.2.10:4480/c/s3cr3t"`
 	for name, c := range map[string]struct {
 		file       string
@@ -76,7 +75,7 @@ func TestRenderNoOpenableAddress(t *testing.T) {
 		// Claimed in the app on this network instead: the address it types, never one to open in a browser.
 		"http LAN claimable": {
 			file: `{"v":1,"state":"claimable","code":"KXQM",` + lan + `}`,
-			has: []string{"Claim this Whombat", "In the Whombat app on this network, type 192.0.2.10 and enter",
+			has: []string{"Claim this Whombat", "type 192.0.2.10 and enter",
 				"KXQM", "The code changes"},
 			hasnt: []string{noAddress, "http", "4480", "/c/", "open 192"},
 		},
@@ -97,7 +96,7 @@ func TestRenderNoOpenableAddress(t *testing.T) {
 		},
 		"Link ended, claimed": {
 			file: `{"v":1,"state":"claimed",` + lan + `,"reach":{"link":{"state":"ended"}}}`,
-			has: []string{"Whombat Link has ended. Subscribe again at app.whombat.com", "This Whombat is set up.",
+			has: []string{"Whombat Link has ended", "app.whombat.com", "This Whombat is set up.",
 				app},
 			hasnt: []string{"192.0.2.10"},
 		},

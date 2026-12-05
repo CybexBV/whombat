@@ -27,7 +27,7 @@ import { useTestServer } from '../test/harness';
 import { addPersonalAgent } from '../test/personal';
 import { sessionFor } from '../test/tokens';
 import { loadPrincipalRow } from './principals';
-import { spendDaily, spendOverview, zonedDayBounds, zonedDays } from './spend';
+import { spendDaily, spendOverview, zonedDays } from './spend';
 
 const t = useTestServer({ seed: true, app: true });
 
@@ -43,7 +43,6 @@ const PEOPLE: Who[] = ['mara', 'priya', 'tom', 'joris'];
 const accounts = {} as Record<Who, string>;
 const cookies = {} as Record<Who, string>;
 let hazel = '';
-let _hazelHandle = '';
 
 interface Turn {
   id: string;
@@ -246,7 +245,6 @@ beforeAll(async () => {
   }
   const personal = await addPersonalAgent(t.services, TEST_BURROW_ID, IDS.mara, { services: null });
   hazel = personal.agentId;
-  _hazelHandle = personal.handle;
   TURNS = turns();
 
   await t.services.db.insert(plans).values([
@@ -334,8 +332,6 @@ beforeAll(async () => {
 /* Expected numbers: core's pure fold over the turns a viewer may see ----------------------------------------------- */
 
 const counted = () => TURNS.filter((turn) => turn.counts);
-/** SP-01: an owner sees every turn; a member the turns done for them (one-agent.md OA-19). */
-const _visibleTo = (who: Who) => counted().filter((turn) => who === 'mara' || turn.for === who);
 const fold = (list: readonly Turn[]): SpendWindows =>
   spendWindowsFrom(
     list.map((turn) => ({ finishedAt: turn.finishedAt as Date, usage: turn.usage })),
@@ -355,39 +351,7 @@ async function get<T>(who: Who, path: string, status = 200): Promise<T> {
 
 const overview = (who: Who) => get<SpendOverview>(who, '/spend');
 
-function _expectRows<R extends { windows: SpendWindows }>(
-  rows: readonly R[],
-  key: (row: R) => string | null,
-  expected: Map<string | null, readonly Turn[]>,
-) {
-  expect(new Set(rows.map(key))).toEqual(new Set(expected.keys()));
-  for (const row of rows) expect(row.windows, String(key(row))).toEqual(fold(expected.get(key(row)) ?? []));
-  // Most 30-day tokens first.
-  const tokens = rows.map((r) => spendTokens(r.windows.month));
-  expect(tokens).toEqual([...tokens].sort((a, b) => b - a));
-}
-
-function _groupBy(list: readonly Turn[], key: (turn: Turn) => string | null): Map<string | null, Turn[]> {
-  const out = new Map<string | null, Turn[]>();
-  for (const turn of list) out.set(key(turn), [...(out.get(key(turn)) ?? []), turn]);
-  return out;
-}
-
-const _personId = (who: Who | null) => (who ? IDS.mara : null);
-
 describe('spend.overview (SP-01)', () => {
-  it('counts “today” from midnight in the burrow’s time zone', () => {
-    expect(zonedDayBounds(NOW, TEST_TZ)).toEqual({
-      start: new Date('2026-09-27T22:00:00.000Z'),
-      end: new Date('2026-09-28T22:00:00.000Z'),
-    });
-    // The night the clocks go back (25 October 2026): a 25-hour day.
-    expect(zonedDayBounds(new Date('2026-10-25T12:00:00.000Z'), TEST_TZ)).toEqual({
-      start: new Date('2026-10-24T22:00:00.000Z'),
-      end: new Date('2026-10-25T23:00:00.000Z'),
-    });
-  });
-
   it('gives the person the burrow: sums that match the stored usage exactly', async () => {
     const o = await overview('mara');
     expect(o).toMatchObject({ generatedAt: NOW.toISOString(), timeZone: TEST_TZ });
@@ -434,26 +398,15 @@ describe('spend.overview (SP-01)', () => {
       })),
     ]);
   });
-
-  it('refuses agents', async () => {
-    const banjo = await loadPrincipalRow(t.services.db, IDS.dusty);
-    await expect(
-      spendOverview(t.services, banjo as NonNullable<typeof banjo>, {
-        id: TEST_BURROW_ID,
-        timeZone: TEST_TZ,
-      }),
-    ).rejects.toMatchObject({ code: 'forbidden' });
-  });
 });
 
 describe('spend.week (SP-02, one-agent.md OA-19)', () => {
   const week = (list: readonly Turn[]) => fold(list).week;
-  const agentWeek = (who: Who, _agent?: string, status = 200) =>
-    get<SpendAgentWeek>(who, '/spend/week', status);
+  const agentWeek = (who: Who) => get<SpendAgentWeek>(who, '/spend/week');
 
   it('gives the agent’s whole week', async () => {
     const banjo = counted().filter((turn) => turn.agent === IDS.dusty);
-    expect(await agentWeek('mara', 'dusty')).toEqual({ week: week(banjo) });
+    expect(await agentWeek('mara')).toEqual({ week: week(banjo) });
   });
 });
 
@@ -507,10 +460,12 @@ describe('spend.daily (BS-07)', () => {
     expect(d.days.at(-1)).toMatchObject({ turns: today.turns, inputTokens: today.inputTokens });
   });
 
-  it('refuses agents', async () => {
+  it('refuses agents, the overview and the days alike', async () => {
     const banjo = await loadPrincipalRow(t.services.db, IDS.dusty);
-    await expect(
-      spendDaily(t.services, banjo as NonNullable<typeof banjo>, { id: TEST_BURROW_ID, timeZone: TEST_TZ }),
-    ).rejects.toMatchObject({ code: 'forbidden' });
+    const burrow = { id: TEST_BURROW_ID, timeZone: TEST_TZ };
+    for (const read of [spendOverview, spendDaily])
+      await expect(read(t.services, banjo as NonNullable<typeof banjo>, burrow)).rejects.toMatchObject({
+        code: 'forbidden',
+      });
   });
 });

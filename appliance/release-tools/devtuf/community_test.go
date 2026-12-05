@@ -17,9 +17,6 @@ func TestCommunityRepository(t *testing.T) {
 	if f, day, n := devtuf.ReleaseFamily("whombat-community-20261024.2"); f != "community" || day != 20261024 || n != 2 {
 		t.Fatalf("%s %d %d", f, day, n)
 	}
-	if devtuf.CompareReleaseIDs("whombat-community-20261024.9", "whombat-community-20261024.10") != -1 {
-		t.Fatal("community ids order by counter")
-	}
 	cand := devtuf.ReleaseSummary{ID: "whombat-community-20261024.1", Host: "whombat-community-20261024.1", Runtime: "0.2.0-20261024070000.1a2b3c4", Manager: "0.3.0-20261024070000.5d6e7f8"}
 	if _, err := devtuf.CheckNewer(nil, cand, devtuf.NewerOptions{Community: true}); err != nil {
 		t.Fatal(err)

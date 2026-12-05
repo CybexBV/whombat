@@ -23,7 +23,7 @@ const entry = (o: Partial<AgentNowEntry> = {}): AgentNowEntry => ({
 });
 
 describe('thinkingLabels (AP-734)', () => {
-  it('says what the agent does, with the clock from 10 s, and leaves the clock out for TalkBack', () => {
+  it('says what the agent does, with the clock from 10 s, and leaves the clock out for TalkBack; else “is thinking”', () => {
     const now = [entry()];
     expect(thinkingLabels('Dusty', now, dusty.id, 'msg_root', T0 + 72_000)).toEqual({
       label: 'Dusty · Editing Layout.astro · 1m 12s',
@@ -33,9 +33,7 @@ describe('thinkingLabels (AP-734)', () => {
     expect(thinkingLabels('Dusty', now, dusty.id, 'msg_root', T0 + 5_000).label).toBe(
       'Dusty · Editing Layout.astro',
     );
-  });
-
-  it('is “is thinking” without a recent action here', () => {
+    // Without a recent action here, it is “is thinking”.
     expect(thinkingLabels('Dusty', [entry()], dusty.id, null, T0).label).toBe('Dusty is thinking');
     expect(thinkingLabels('Dusty', [entry()], dusty.id, 'msg_root', T0 + 10 * 60_000)).toMatchObject({
       label: 'Dusty is thinking',
@@ -61,7 +59,7 @@ describe('threadWorkView (AP-735)', () => {
     threadRootId: 'msg_root',
   };
 
-  it('names the agent with its face and how far its run is', () => {
+  it('names the agent with its face and how far its run is, that it needs you, or who thinks there', () => {
     expect(threadWorkView('msg_root', [live], [], people)).toEqual({
       agent: dusty,
       name: 'Dusty',
@@ -69,9 +67,7 @@ describe('threadWorkView (AP-735)', () => {
       progress: 38.4,
       tone: 'live',
     });
-  });
-
-  it('says the agent needs you first, then who thinks there, else nothing', () => {
+    // The agent needing you comes first, then who thinks there, else nothing.
     const stuck = { ...live, attention: 'Dusty stopped without finishing this run.' };
     expect(threadWorkView('msg_root', [live, stuck], [], people)).toMatchObject({
       text: 'needs you',

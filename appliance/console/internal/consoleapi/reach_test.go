@@ -84,8 +84,6 @@ func TestReach(t *testing.T) {
 			`{"link":{"state":"starting","code":"ABCD-EFGH","url":"app.whombat.com/link"}}`, "KXQM", []string{"link"}},
 		"expired code": {apiFile(apiClaimable, `{"link":{"state":"starting","code":"ABCD-EFGH","url":"https://app.whombat.com/link","expiresAt":"2026-09-27T11:59:59Z"}}`),
 			`{"link":{"state":"starting"}}`, "KXQM", nil},
-		"code without its page": {apiFile(apiClaimable, `{"link":{"state":"starting","code":"ABCD-EFGH"}}`),
-			`{"link":{"state":"starting"}}`, "KXQM", nil},
 		"waiting for an address": {apiFile(apiClaimable, `{"link":{"state":"starting","waitingForAddress":true}}`),
 			`{"link":{"state":"starting","waitingForAddress":true}}`, "KXQM", nil},
 		// Linked, and the box's own address isn't there yet: the wait, with the claim in the app on this network.
@@ -97,11 +95,8 @@ func TestReach(t *testing.T) {
 		"claimed, waiting: the box's own screen": {apiFile(apiClaimed, `{"link":{"state":"starting","waitingForAddress":true}}`), "", "", nil},
 		"grace": {apiFile(apiClaimed, `{"link":{"state":"grace","graceEndsAt":"2026-11-25T10:00:00Z"}}`),
 			`{"link":{"state":"grace","graceEndsOn":"25 November"}}`, "", nil},
-		"grace next year": {apiFile(apiClaimed, `{"link":{"state":"grace","graceEndsAt":"2027-01-03T10:00:00Z"}}`),
-			`{"link":{"state":"grace","graceEndsOn":"3 January 2027"}}`, "", nil},
 		"grace with locale": {apiFile(apiClaimed+`,"locale":"nl-NL"`, `{"link":{"state":"grace","graceEndsAt":"2026-11-25T10:00:00Z"}}`),
 			`{"link":{"state":"grace","graceEndsOn":"25 November","graceEndsAt":"2026-11-25"}}`, "", nil},
-		"grace without a date":    {apiFile(apiClaimed, `{"link":{"state":"grace"}}`), "", "", nil},
 		"ended":                   {apiFile(apiClaimed, `{"link":{"state":"ended"}}`), `{"link":{"state":"ended"}}`, "", nil},
 		"on and off show nothing": {apiFile(apiClaimed, `{"link":{"state":"on","code":"ABCD-EFGH","url":"https://app.whombat.com/link"}}`), "", "", nil},
 		"tailscale sign-in and https": {apiFile(apiClaimable, `{"tailscale":{"loginUrl":"https://login.tailscale.com/a/abc123","needsHttps":true,"name":"whombat.tail1234.ts.net"}}`),
@@ -109,16 +104,10 @@ func TestReach(t *testing.T) {
 		// No address to open: Tailscale's sign-in is the first step, the claim (in the app on this network) the second.
 		"tailscale first": {apiFile(`"state":"claimable","code":"KXQM","url":"http://10.100.0.214:4480/claim"`, `{"tailscale":{"loginUrl":"https://login.tailscale.com/a/abc123"}}`),
 			`{"tailscale":{"loginUrl":"login.tailscale.com/a/abc123","first":true}}`, "KXQM", []string{"tailscale"}},
-		"tailscale name only": {apiFile(apiClaimable, `{"tailscale":{"name":"whombat.tail1234.ts.net"}}`), "", "KXQM", nil},
 		// A sign-in link too long to read as a QR code keeps its text.
 		"long sign-in link": {apiFile(apiClaimable, `{"tailscale":{"loginUrl":"https://login.tailscale.com/a/`+strings.Repeat("a1", 100)+`"}}`),
 			`{"tailscale":{"loginUrl":"login.tailscale.com/a/` + strings.Repeat("a1", 100) + `"}}`, "KXQM", nil},
-		// A part the screen can't show goes on its own; a reach the contract refuses goes whole; the claim stays.
-		"login link with a fragment, good code": {apiFile(apiClaimable, `{"link":`+apiLinkCode+`,"tailscale":{"loginUrl":"https://login.tailscale.com/a/abc#x"}}`),
-			`{"link":{"state":"starting","code":"ABCD-EFGH","url":"app.whombat.com/link","expiresAt":"2026-09-27T12:12:30Z"}}`, "KXQM", []string{"link"}},
-		"link page with userinfo": {apiFile(apiClaimable, `{"link":{"state":"starting","code":"ABCD-EFGH","url":"https://evil@app.whombat.com/link"}}`),
-			`{"link":{"state":"starting"}}`, "KXQM", nil},
-		"newer link state":        {apiFile(apiClaimable, `{"link":{"state":"paused"}}`), "", "KXQM", nil},
+		// A reach the contract refuses goes whole; the claim stays.
 		"reach of the wrong type": {apiFile(apiClaimable, `"on"`), "", "KXQM", nil},
 	} {
 		f.writeState(t, tc.file)

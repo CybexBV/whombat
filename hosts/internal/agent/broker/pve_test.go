@@ -27,10 +27,14 @@ func TestPVEHostArgv(t *testing.T) {
 	}
 }
 
-// A failed command's error is its first error line; the rest is kept for
-// pvesh's parameter errors.
-func TestRunCommandError(t *testing.T) {
-	_, err := runCommand(t.Context(), "sh", "-c", "echo '400 Parameter verification failed.' >&2; echo 'schedule: bad' >&2; exit 255")
+// Commands run in the C locale. A failed command's error is its first error
+// line; the rest is kept for pvesh's parameter errors.
+func TestRunCommand(t *testing.T) {
+	out, err := runCommand(t.Context(), "sh", "-c", "echo out; echo LC_ALL=$LC_ALL")
+	if err != nil || string(out) != "out\nLC_ALL=C\n" {
+		t.Fatalf("run: %q %v", out, err)
+	}
+	_, err = runCommand(t.Context(), "sh", "-c", "echo progress; echo '400 Parameter verification failed.' >&2; echo 'schedule: bad' >&2; exit 255")
 	var ce *cmdError
 	if !errors.As(err, &ce) || err.Error() != "sh: 400 Parameter verification failed." || !strings.Contains(ce.stderr, "schedule: bad") {
 		t.Fatalf("err = %v (%#v)", err, err)

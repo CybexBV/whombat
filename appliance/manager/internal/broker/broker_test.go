@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -92,19 +93,79 @@ func TestTicketsForRuntimeOnly(t *testing.T) {
 	if resp.StatusCode != 503 || m["error"].(map[string]any)["code"] != "unavailable" {
 		t.Fatalf("control down: %d %v", resp.StatusCode, m)
 	}
-	// Lock endpoints are not for the runtime.
-	resp, _ = post(t, c, "/v1/maintenance/lock", `{"holder":"x","reason":"y","ttlS":60}`)
-	if resp.StatusCode != 403 {
-		t.Fatalf("runtime took the maintenance lock: %d", resp.StatusCode)
-	}
 }
 
-func TestWrongPeerRefused(t *testing.T) {
+// Who may call what: every route refuses every caller it isn't for, before it reads anything. The runtime has its
+// own routes; the backup's lock holder only the lock and the status; the admin users the check; the support service
+// its ticket and what Look reads.
+func TestEveryRouteRefusesOtherCallers(t *testing.T) {
 	t.Parallel()
-	_, sock, _ := start(t, uint32(os.Getuid())+1, nil)
-	resp, _ := post(t, client(sock), "/v1/runtime/ticket", `{}`)
-	if resp.StatusCode != 403 {
-		t.Fatalf("%d", resp.StatusCode)
+	const (
+		rt      = "runtime"
+		lock    = "lock"
+		admin   = "admin"
+		support = "support"
+		nobody  = "nobody"
+	)
+	type route struct{ method, path string }
+	allowed := map[route][]string{
+		{"GET", "/v1/update/status"}:              {rt, lock, support},
+		{"POST", broker.PathCheck}:                {rt, admin},
+		{"POST", "/v1/maintenance/lock"}:          {lock},
+		{"POST", "/v1/maintenance/unlock"}:        {lock},
+		{"POST", local.ManagerPathNetworkState}:   {rt, support},
+		{"POST", local.ManagerPathHostMetrics}:    {rt, support},
+		{"POST", local.ManagerPathHostHardware}:   {rt, support},
+		{"POST", local.ManagerPathTailscaleState}: {rt, support},
+		{"POST", local.ManagerPathTailscalePeers}: {rt, support},
+		{"POST", local.ManagerPathSupportTicket}:  {support},
+		{"GET", "/v1/network/status"}:             {rt},
+		{"GET", local.ManagerPathClients}:         {rt},
+	}
+	for _, p := range append([]string{
+		local.ManagerPathTicket, local.ManagerPathClaimed, local.ManagerPathRevocations, local.ManagerPathPush,
+		local.ManagerPathUpdateAsk, local.ManagerPathUpdateApprove, local.ManagerPathUpdateWindow,
+		local.ManagerPathUpdateChannel, local.ManagerPathUpdateChannelSet, "/v1/network/candidates",
+		local.ManagerPathWifiScan, local.ManagerPathWifiJoin, local.ManagerPathWifiForget, local.ManagerPathNetworkCable,
+		local.ManagerPathClientsInstall, local.ManagerPathClientsRemove, local.ManagerPathTailscaleOn,
+		local.ManagerPathTailscaleOff, local.ManagerPathTailscaleSignIn, local.ManagerPathTailscaleCert,
+		broker.PathBackupRestore, broker.PathBackupRestored, broker.PathBackupKitEnvelopes,
+		local.ManagerPathLinkState, local.ManagerPathLinkOn, local.ManagerPathLinkOff, local.ManagerPathLinkClaim,
+		local.ManagerPathLinkWhombats, local.ManagerPathLinkMail, local.ManagerPathMailSend,
+		local.ManagerPathPushRegister, local.ManagerPathPushUnregister, local.ManagerPathOwnAddressState,
+		local.ManagerPathOwnAddressRegister, local.ManagerPathOwnAddressCert, local.ManagerPathOwnAddressCt,
+		local.ManagerPathOwnAddressCheck, local.ManagerPathOwnAddressRename,
+	}, broker.RuntimeTablePaths()...) {
+		allowed[route{"POST", p}] = []string{rt}
+	}
+	me := uint32(os.Getuid())
+	w := testworld.New(t)
+	for _, role := range []string{rt, lock, admin, support, nobody} {
+		// The caller is this test's uid in role; every other role is another uid.
+		s := &broker.Server{RuntimeUID: me + 1, LockUIDs: []uint32{me + 2}, AdminUIDs: []uint32{me + 3},
+			SupportUIDs: []uint32{me + 4}, Engine: w.Engine}
+		switch role {
+		case rt:
+			s.RuntimeUID = me
+		case lock:
+			s.LockUIDs = []uint32{me}
+		case admin:
+			s.AdminUIDs = []uint32{me}
+		case support:
+			s.SupportUIDs = []uint32{me}
+		}
+		c := serveSupport(t, s)
+		for r, roles := range allowed {
+			req, _ := http.NewRequest(r.method, "http://manager"+r.path, strings.NewReader(`{}`))
+			resp, err := c.Do(req)
+			if err != nil {
+				t.Fatalf("%s %s: %v", role, r.path, err)
+			}
+			resp.Body.Close()
+			if want := slices.Contains(roles, role); want == (resp.StatusCode == http.StatusForbidden) {
+				t.Errorf("%s %s %s: %d", role, r.method, r.path, resp.StatusCode)
+			}
+		}
 	}
 }
 

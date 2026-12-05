@@ -37,8 +37,9 @@ async function section(name: 'NETWORK' | 'HARDWARE') {
 afterEach(() => vi.useRealTimers());
 
 describe('NETWORK (AP-3223…AP-3227)', () => {
-  it('shows the cable and the Wi-Fi, first on Network and access', async () => {
-    const { services } = world('z13');
+  it('shows the cable and the Wi-Fi, first on Network and access, and forgets a saved network once asked', async () => {
+    const user = userEvent.setup();
+    const { services, fake } = world('z13');
     renderApp('/settings?tab=network', services);
     const s = await section('NETWORK');
     expect(await within(s).findByText('Cable · Connected')).toBeTruthy();
@@ -48,9 +49,17 @@ describe('NETWORK (AP-3223…AP-3227)', () => {
       (h) => h.textContent,
     );
     expect(labels[0]).toBe('NETWORK');
+
+    await user.click(await within(s).findByRole('button', { name: 'Forget Office' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Forget “Office”?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Forget' }));
+    await waitFor(() => expect(fake.snapshot().saved.map((n) => n.ssid)).toEqual(['Home']), {
+      timeout: 5000,
+    });
+    await waitFor(() => expect(within(s).queryByRole('button', { name: 'Forget Office' })).toBeNull());
   });
 
-  it('joins: a wrong password says so and keeps nothing, the right one joins', async () => {
+  it('joins: a wrong password says so and keeps nothing, the right one joins; then one that hides its name', async () => {
     const user = userEvent.setup();
     const { services, fake } = world('z13');
     renderApp('/settings?tab=network', services);
@@ -86,39 +95,22 @@ describe('NETWORK (AP-3223…AP-3227)', () => {
     expect(fake.snapshot().connected).toBe('Neighbours');
     await user.click(within(dialog).getByRole('button', { name: 'Done' }));
     expect(await within(s).findByText('Wi-Fi · Neighbours · Good signal')).toBeTruthy();
-  });
 
-  it('joins a network that hides its name', async () => {
-    const user = userEvent.setup();
-    const { services, fake } = world('z13');
-    renderApp('/settings?tab=network', services);
-    const s = await section('NETWORK');
+    // A network that hides its name.
     await user.click(await within(s).findByRole('button', { name: 'Join a Wi-Fi network' }));
-    const dialog = await screen.findByRole('dialog');
-    await user.click(await within(dialog).findByRole('button', { name: 'Other network…' }));
-    await user.click(within(dialog).getByRole('button', { name: 'Join' }));
-    expect(within(dialog).getByRole('alert').textContent).toContain('name');
-    await user.type(within(dialog).getByLabelText('Network name'), 'Attic');
+    const hidden = await screen.findByRole('dialog');
+    await user.click(await within(hidden).findByRole('button', { name: 'Other network…' }));
+    await user.click(within(hidden).getByRole('button', { name: 'Join' }));
+    // Nothing to join without a name: refused on the spot, nothing joined.
+    expect(within(hidden).getByRole('alert')).toBeTruthy();
+    expect(fake.snapshot().connected).not.toBe('Attic');
+    await user.type(within(hidden).getByLabelText('Network name'), 'Attic');
     await user.type(
-      within(dialog).getByLabelText('Password', { selector: 'input:not([type=radio])' }),
+      within(hidden).getByLabelText('Password', { selector: 'input:not([type=radio])' }),
       FAKE_WIFI_PASSWORDS.Attic as string,
     );
-    await user.click(within(dialog).getByRole('button', { name: 'Join' }));
+    await user.click(within(hidden).getByRole('button', { name: 'Join' }));
     await waitFor(() => expect(fake.snapshot().connected).toBe('Attic'), { timeout: 5000 });
-  });
-
-  it('forgets a saved network once asked', async () => {
-    const user = userEvent.setup();
-    const { services, fake } = world('z13');
-    renderApp('/settings?tab=network', services);
-    const s = await section('NETWORK');
-    await user.click(await within(s).findByRole('button', { name: 'Forget Office' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Forget “Office”?' });
-    await user.click(within(dialog).getByRole('button', { name: 'Forget' }));
-    await waitFor(() => expect(fake.snapshot().saved.map((n) => n.ssid)).toEqual(['Home']), {
-      timeout: 5000,
-    });
-    await waitFor(() => expect(within(s).queryByRole('button', { name: 'Forget Office' })).toBeNull());
   });
 
   it('says why there is no Wi-Fi, and See hardware opens Voice and devices at HARDWARE', async () => {

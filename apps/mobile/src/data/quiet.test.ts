@@ -1,13 +1,12 @@
 /**
- * Quiet notices on the phone (quiet-notices-mobile.md AP-4860…AP-4869): Worth a look's lines by their kind, their ⋯
- * menu and quiet lines with Undo, the count that leaves quiet lines out, What Whombat watches folded, what the toast
- * says, and the Needs you list's buttons by kind.
+ * Quiet notices on the phone (quiet-notices-mobile.md AP-4860…AP-4867): Worth a look's lines with their ⋯ menu and
+ * quiet lines with Undo, the count that leaves quiet lines out, What Whombat watches folded and what the toast says.
+ * Which line may ask and the Needs you list's buttons by kind are the shared rules, tested in @whombat/client.
  */
-import { needsYouListRow, QUIET_TOASTS, thingWatchView } from '@whombat/client';
-import type { NeedsYouItem, ThingPageNotice, ThingPagePanel, ThingWatch } from '@whombat/core';
+import { QUIET_TOASTS, thingWatchView } from '@whombat/client';
+import type { ThingPageNotice, ThingPagePanel, ThingWatch } from '@whombat/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { phoneSheet } from './needsYou';
-import { checkToastName, exceptionText, foldWatchRows, quietNote, watchRowSpoken } from './quiet';
+import { exceptionText, foldWatchRows, quietNote, watchRowSpoken } from './quiet';
 import { noticeRows, noticesBadge, type PhoneThingTab } from './thingPage';
 import { showToast, toasts } from './toast';
 
@@ -32,18 +31,6 @@ const hallway: ThingPageNotice = {
   check: 'unifi.device_offline',
   subject: { id: 'device:abc', name: 'Hallway AP' },
   ignore: { lifts: 'fixed', words: 'Until it’s back online.' },
-};
-
-const signIn: ThingPageNotice = {
-  id: 'signin',
-  tone: 'warn',
-  icon: 'key',
-  title: 'Claude needs to sign in again',
-  link: { kind: 'ask', label: 'Look into it', question: 'Why does Claude need to sign in again?' },
-  nature: 'you',
-  check: 'fusebox.signin',
-  subject: { id: 'tool:claude', name: 'Claude' },
-  ignore: { lifts: 'fixed', words: 'Until it’s signed in again.' },
 };
 
 const firmware: ThingPageNotice = {
@@ -78,15 +65,6 @@ const panel = (items: ThingPageNotice[]): Extract<ThingPagePanel, { kind: 'notic
 });
 
 describe('Worth a look’s lines (QN-01, QN-02, QN-10; AP-4860, AP-4861)', () => {
-  it('lets only a problem ask; an only-you line and a heads-up keep their other ways out', () => {
-    const rows = noticeRows(panel([hallway, signIn, firmware]), TABS, { quiet: true });
-    expect(rows.map((r) => [r.title, r.nature, r.action?.label ?? null])).toEqual([
-      ['Hallway AP is offline', 'problem', 'Look into it'],
-      ['Claude needs to sign in again', 'you', null],
-      ['Firmware 7.1 for 3 switches', 'fyi', 'Show them'],
-    ]);
-  });
-
   it('gives a line its ⋯ menu for who may quiet it, on a Whombat that can', () => {
     const [row] = noticeRows(panel([hallway]), TABS, { quiet: true });
     expect(row?.menu).toMatchObject({
@@ -206,12 +184,6 @@ describe('What Whombat watches (QN-15; AP-4865…AP-4867)', () => {
     expect(exceptionText(e)).toBe('Garage AP until it’s back');
     expect(e.undo).toEqual({ kind: 'quiet', ref: { check: 'unifi.device_offline', subject: 'device:abc' } });
   });
-
-  it('names a whole check in quotes in its toast', () => {
-    expect(QUIET_TOASTS.stopped(checkToastName('Firmware updates'))).toBe(
-      'Whombat stopped watching “Firmware updates”.',
-    );
-  });
 });
 
 describe('the quiet actions’ note (AP-4864)', () => {
@@ -226,49 +198,5 @@ describe('the quiet actions’ note (AP-4864)', () => {
     expect(toasts.get()).toMatchObject({ text: 'Only owners can do that.', action: null });
     note(QUIET_TOASTS.ignored, { undo });
     expect(toasts.get()?.action?.label).toBe('Undo');
-  });
-});
-
-describe('Needs you and Watch ask only about problems (QN-02, QN-21; AP-4868, AP-4869)', () => {
-  const item: NeedsYouItem = {
-    id: 'ny-1',
-    kind: 'connection',
-    ref: { kind: 'connection', id: 'con_fusebox' },
-    severity: 'warn',
-    title: 'Fusebox needs you to sign in again',
-    body: 'Its sign-in ran out.',
-    at: AT,
-    actions: [
-      { id: 'look', label: 'Look into it', style: 'primary', kind: 'investigate' },
-      {
-        id: 'open',
-        label: 'Sign in again',
-        style: 'secondary',
-        kind: 'open',
-        href: '/things/connection%3Acon_fusebox',
-      },
-    ],
-    nature: 'you',
-  } as NeedsYouItem;
-
-  const sheet = (i: NeedsYouItem) =>
-    phoneSheet(needsYouListRow(i, { now: NOW, timeZone: TZ, assistant: 'Dusty' }), {
-      Name: 'Dusty',
-    }).buttons.map((b) => b.label);
-
-  it('an only-you line keeps where it is done, never asks; Settle, then talking it over and Remind me tomorrow', () => {
-    const labels = sheet(item);
-    expect(labels.slice(0, 2)).toEqual(['Sign in again', 'Settle']);
-    expect(labels.at(-1)).toBe('Remind me tomorrow');
-    expect(labels.some((l) => /handle|fix it/.test(l))).toBe(false);
-  });
-
-  it('a problem nobody looks at asks the assistant first, in the shared words', () => {
-    const labels = sheet({ ...item, nature: 'problem' });
-    expect(labels.slice(0, 3)).toEqual(['Ask Dusty to handle it', 'Sign in again', 'Settle']);
-    expect(labels.at(-1)).toBe('Remind me tomorrow');
-    expect(
-      sheet({ ...item, nature: 'problem' }).some((l) => /Look into it|Snooze|Watch again|Not now/.test(l)),
-    ).toBe(false);
   });
 });

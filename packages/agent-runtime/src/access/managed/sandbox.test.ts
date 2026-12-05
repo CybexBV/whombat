@@ -19,7 +19,7 @@ import { createServer, type Server } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { killProcessTree } from '../../support/process-group';
 import { DelegatedCgroups, SystemdUserCgroups } from './cgroup';
 import {
@@ -33,6 +33,11 @@ import {
 } from './sandbox';
 
 const testing = fileURLToPath(new URL('./testing/', import.meta.url));
+
+/** How long a process may take to show up or go away on a busy machine, checked every few milliseconds. */
+const WAIT = { timeout: 5_000, interval: 25 };
+/** Whether a process whose command line contains `marker` runs on this host. */
+const running = (marker: string) => spawnSync('pgrep', ['-f', marker]).status === 0;
 
 /** Runner-level credentials an operator might have in the runner's environment: none may reach a task. */
 const PLANTED_SECRETS: Record<string, string> = Object.fromEntries(
@@ -590,12 +595,10 @@ describe.runIf(availability.ok)('ManagedSandbox on this host', () => {
       );
       const io = collect(child);
       child.stdin.end();
-      while (!io.out().includes('started')) await new Promise((r) => setTimeout(r, 50));
-      await new Promise((r) => setTimeout(r, 200));
-      expect(execFileSync('pgrep', ['-f', marker], { encoding: 'utf8' }).trim()).not.toBe('');
+      await vi.waitFor(() => expect(io.out()).toContain('started'), WAIT);
+      await vi.waitFor(() => expect(running(marker)).toBe(true), WAIT);
       await killProcessTree(child, { graceMs: 200 });
-      await new Promise((r) => setTimeout(r, 300));
-      expect(() => execFileSync('pgrep', ['-f', marker])).toThrow();
+      await vi.waitFor(() => expect(running(marker)).toBe(false), WAIT);
       const cg = session.cgroupPath();
       if (existsSync(cg)) expect(readFileSync(join(cg, 'cgroup.procs'), 'utf8').trim()).toBe('');
     } finally {
@@ -650,25 +653,12 @@ c.stdout.on('data', (d) => process.stdout.write(d));
       cwd: fileURLToPath(new URL('.', import.meta.url)),
     });
     const io = collect(runner);
-    const deadline = Date.now() + 20_000;
-    while (!io.out().includes('up') && Date.now() < deadline) await new Promise((r) => setTimeout(r, 100));
-    expect(io.out(), io.err()).toContain('up');
-    await new Promise((r) => setTimeout(r, 300));
-    expect(execFileSync('pgrep', ['-f', marker], { encoding: 'utf8' }).trim()).not.toBe('');
+    await vi.waitFor(() => expect(io.out(), io.err()).toContain('up'), { ...WAIT, timeout: 20_000 });
+    await vi.waitFor(() => expect(running(marker)).toBe(true), WAIT);
     runner.kill('SIGKILL');
     await exited(runner);
     // bubblewrap dies with its parent, and with it the task's pid namespace: nothing outlives the runner.
-    const gone = Date.now() + 5_000;
-    let alive = true;
-    while (alive && Date.now() < gone) {
-      try {
-        execFileSync('pgrep', ['-f', marker]);
-        await new Promise((r) => setTimeout(r, 100));
-      } catch {
-        alive = false;
-      }
-    }
-    expect(alive).toBe(false);
+    await vi.waitFor(() => expect(running(marker)).toBe(false), WAIT);
 
     // g7's generation scope outlived its runner (its anchor), and a task that did survive in it (planted: a
     // process put in a g7 task cgroup outside any sandbox): the next generation's start kills both.
@@ -683,7 +673,7 @@ c.stdout.on('data', (d) => process.stdout.write(d));
     const survivor = spawn(wrapped.command, wrapped.args, { detached: true, stdio: 'ignore' });
     survivor.unref();
     await planted.attached(survivor.pid as number);
-    expect(execFileSync('pgrep', ['-f', `${marker}9`], { encoding: 'utf8' }).trim()).not.toBe('');
+    expect(running(`${marker}9`)).toBe(true);
     const restarted = new ManagedSandbox({
       bwrap,
       cgroups: new SystemdUserCgroups({ slice: crashSlice, generation: 'g8' }),
@@ -692,17 +682,7 @@ c.stdout.on('data', (d) => process.stdout.write(d));
     });
     const killed = await restarted.killOrphans();
     expect(killed).toContain('g7');
-    const until = Date.now() + 3_000;
-    let survived = true;
-    while (survived && Date.now() < until) {
-      try {
-        execFileSync('pgrep', ['-f', `${marker}9`]);
-        await new Promise((r) => setTimeout(r, 50));
-      } catch {
-        survived = false;
-      }
-    }
-    expect(survived).toBe(false);
+    await vi.waitFor(() => expect(running(`${marker}9`)).toBe(false), WAIT);
     await restarted.shutdown();
   }, 60_000);
 
@@ -797,7 +777,7 @@ describe.runIf(availability.ok && existsSync(codexNative))(
         child.stdin.write(
           `${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { clientInfo: { name: 'test', version: '0' }, capabilities: {} } })}\n`,
         );
-        while (!out.includes('"id":1')) await new Promise((r) => setTimeout(r, 50));
+        await vi.waitFor(() => expect(out).toContain('"id":1'), { ...WAIT, timeout: 20_000 });
         const procs = execFileSync(
           'find',
           [session.cgroupPath(), '-name', 'cgroup.procs', '-exec', 'cat', '{}', '+'],

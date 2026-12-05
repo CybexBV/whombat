@@ -59,11 +59,8 @@ describe('the no-passkey dialog', () => {
 });
 
 describe('the command line in the sheet', () => {
-  it('shows a short record whole', () => {
+  it('shows a short record whole, and the start of a long one, cut at a line', () => {
     expect(transcriptShown('root@whombat:~# exit\n\n')).toEqual({ text: 'root@whombat:~# exit', cut: false });
-  });
-
-  it('shows the start of a long one, cut at a line', () => {
     const text = `${'a'.repeat(60)}\n${'b'.repeat(60)}\n${'c'.repeat(60)}`;
     const shown = transcriptShown(text, 130);
     expect(shown.cut).toBe(true);

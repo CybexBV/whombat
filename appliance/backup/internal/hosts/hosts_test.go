@@ -38,28 +38,6 @@ func serve(t *testing.T, answer string, wait time.Duration) string {
 	return sock
 }
 
-func TestExport(t *testing.T) {
-	ctx := context.Background()
-	if err := Export(ctx, serve(t, "ok\n", 0)); err != nil {
-		t.Fatalf("ok: %v", err)
-	}
-	err := Export(ctx, serve(t, "failed: database disk image is malformed\n", 0))
-	if err == nil || !strings.Contains(err.Error(), "database disk image is malformed") || strings.Contains(err.Error(), "failed:") {
-		t.Fatalf("failed: %v", err)
-	}
-	if err := Export(ctx, serve(t, "", 0)); err == nil || !strings.Contains(err.Error(), "without an answer") {
-		t.Fatalf("silent: %v", err)
-	}
-	if err := Export(ctx, filepath.Join(t.TempDir(), "absent.sock")); err == nil || !strings.Contains(err.Error(), "can't be reached") {
-		t.Fatalf("unreachable: %v", err)
-	}
-	short, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
-	defer cancel()
-	if err := Export(short, serve(t, "ok\n", 5*time.Second)); err == nil || !strings.Contains(err.Error(), "too long") {
-		t.Fatalf("slow: %v", err)
-	}
-}
-
 func layout(t *testing.T) coverage.Layout {
 	t.Helper()
 	l := coverage.Layout{Persist: filepath.Join(t.TempDir(), "persist"), Hosts: true}
@@ -201,11 +179,19 @@ func TestStageRefuses(t *testing.T) {
 
 // What a backup without the servers tells people: why, in their words, never the technical text (the path, the
 // service's own name, the error). A box whose hosts service never started (no hub.db yet) says so.
+//
+// Each Plain case starts from Export's own error, so this also covers how Export reads the service's answers.
 func TestPlainSaysWhyWithoutTheTechnicalText(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	if err := Export(context.Background(), serve(t, "ok\n", 0)); err != nil {
+		t.Fatalf("ok: %v", err)
+	}
+	failed := Export(context.Background(), serve(t, "failed: whombat-hosts: stat /persist/hosts/hub.db: no such file or directory\n", 0))
+	if failed == nil || !strings.Contains(failed.Error(), "hub.db: no such file") || strings.Contains(failed.Error(), "failed:") {
+		t.Fatalf("failed: the service's own reason, without its prefix: %v", failed)
+	}
+	short, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
-	failed := Export(ctx, serve(t, "failed: whombat-hosts: stat /persist/hosts/hub.db: no such file or directory\n", 0))
-	slow := Export(ctx, serve(t, "ok\n", time.Second))
+	slow := Export(short, serve(t, "ok\n", 5*time.Second))
 	cases := map[string]struct {
 		technical string
 		says      string

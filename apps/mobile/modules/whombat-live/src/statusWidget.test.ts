@@ -45,11 +45,12 @@ function parseSwiftPalette(filePath: string): Record<string, { light: string; da
   );
 }
 
-it('provides Dutch date templates with placeholders for local redraws', () => {
-  expect(statusWidgetLabels('nl-NL')).toEqual({
-    asOfTemplate: 'van {when}',
-    asOfYesterdayTemplate: 'van gisteren {clock}',
-  });
+it('gives the native redraws date templates with their placeholders, in Dutch too', () => {
+  for (const locale of ['en-GB', 'nl-NL']) {
+    const labels = statusWidgetLabels(locale);
+    expect(labels.asOfTemplate).toContain('{when}');
+    expect(labels.asOfYesterdayTemplate).toContain('{clock}');
+  }
 });
 
 describe('home-screen status widget tokens and copy', () => {
@@ -136,27 +137,7 @@ describe('home-screen status widget tokens and copy', () => {
     }
   });
 
-  it('filters conditional widget clears by applianceId and source on both Android and iOS', () => {
-    const storeKt = readFileSync(
-      join(ROOT, 'android/src/main/java/com/whombat/live/StatusWidgetStore.kt'),
-      'utf8',
-    );
-    const moduleKt = readFileSync(
-      join(ROOT, 'android/src/main/java/com/whombat/live/WhombatLiveModule.kt'),
-      'utf8',
-    );
-    const moduleSwift = readFileSync(join(ROOT, 'ios/WhombatLiveModule.swift'), 'utf8');
-
-    expect(storeKt).toContain('val source: String');
-    expect(storeKt).toContain('source: String? = null');
-    expect(storeKt).toContain('requestedSource == "cloud"');
-    expect(moduleKt).toContain('applianceId: String?, source: String?');
-    expect(moduleSwift).toContain('(applianceId: String?, source: String?)');
-    expect(moduleSwift).toContain('obj["source"]');
-    expect(moduleSwift).toContain('filterSource == "cloud"');
-  });
-
-  it('stores updatedAt (not pre-formatted labels) and formats at draw time with midnight rollover on Android and iOS', () => {
+  it('words “as of” at draw time and redraws at midnight on Android and iOS', () => {
     const storeKt = readFileSync(
       join(ROOT, 'android/src/main/java/com/whombat/live/StatusWidgetStore.kt'),
       'utf8',
@@ -172,24 +153,12 @@ describe('home-screen status widget tokens and copy', () => {
     );
     const widgetSwift = readFileSync(join(ROOT, 'ios/widget/WhombatStatusWidget.swift'), 'utf8');
 
-    // Neither Android nor iOS stores pre-formatted “as of” labels in the snapshot.
-    for (const src of [storeKt, widgetSwift]) {
-      expect(src).not.toContain('asOfEarlier');
-      expect(src).not.toContain('asOfDay');
-    }
-    expect(storeKt).toContain('R.string.whombat_widget_as_of_yesterday');
-    expect(widgetSwift).toContain('as of yesterday ');
-    expect(widgetSwift).toContain('van gisteren ');
+    // Both keep when the status was read and word it at draw time, so “yesterday” follows the clock.
     expect(storeKt).toContain('val updatedAt: Long');
-    expect(storeKt).toContain('updatedAt <= 0L');
-    expect(storeKt).toContain('fun nextRolloverAtMs');
 
-    // Android redraws at midnight via non-waking AlarmManager.RTC, on clock/date/zone changes, and cleans up on disable.
+    // Android redraws at midnight via a non-waking alarm, and on clock, date and zone changes.
     expect(providerKt).toContain('AlarmManager.RTC');
     expect(providerKt).not.toContain('RTC_WAKEUP');
-    expect(providerKt).not.toContain('setAndAllowWhileIdle');
-    expect(providerKt).toContain('scheduleNextRollover');
-    expect(providerKt).toContain('onDisabled');
     expect(providerKt).toContain('Intent.ACTION_TIME_CHANGED');
     expect(providerKt).toContain('Intent.ACTION_TIMEZONE_CHANGED');
     expect(providerKt).toContain('Intent.ACTION_DATE_CHANGED');
@@ -199,13 +168,7 @@ describe('home-screen status widget tokens and copy', () => {
     const periodMatch = /android:updatePeriodMillis="(\d+)"/.exec(infoXml);
     expect(Number(periodMatch?.[1])).toBeLessThanOrEqual(1_800_000);
 
-    // iOS formats from updatedAt and schedules multi-step midnight timeline entries (today → yesterday → date).
-    const swiftSnapshotMatch = /private struct StatusWidgetSnapshot: Decodable \{[\s\S]*?\n\}/.exec(
-      widgetSwift,
-    );
-    expect(swiftSnapshotMatch?.[0]).toBeTruthy();
-    expect(swiftSnapshotMatch?.[0]).not.toContain('let asOf:');
-    expect(widgetSwift).toContain('snapshot.updatedAt > 0');
+    // iOS schedules timeline entries at the midnights the words change on.
     expect(widgetSwift).toContain('rolloverDates(after: now)');
   });
 });

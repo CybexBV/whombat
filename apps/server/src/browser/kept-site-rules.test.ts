@@ -36,7 +36,7 @@ describe('kept site rules', () => {
     expect(kept.map((k) => k.name)).toEqual(['a', 'b', 'd']);
   });
 
-  it('keeps a site 4 hours by default, from its last use', () => {
+  it('keeps a site 4 hours by default, from its last use, and says how long', () => {
     expect(keptHours(undefined)).toBe(4);
     expect(keptHours(24)).toBe(24);
     const from = new Date('2026-11-13T10:00:00Z');
@@ -44,9 +44,6 @@ describe('kept site rules', () => {
     expect(until.toISOString()).toBe('2026-11-13T14:00:00.000Z');
     expect(keptSiteExpired(until, new Date('2026-11-13T13:59:59Z'))).toBe(false);
     expect(keptSiteExpired(until, until)).toBe(true);
-  });
-
-  it('says how long in plain words', () => {
     expect(keptWords('github.com', 1)).toContain('1 hour');
     expect(keptWords('github.com', 4)).toContain('4 hours');
   });

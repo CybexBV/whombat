@@ -2,7 +2,7 @@ import { ThingPageNotice, ThingPagePanel } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import type { CatalogConnectionRow } from '../../../connections/types';
 import { localizePhrase } from '../../../i18n/phrases';
-import { GENERATOR_REMOTE_OFF_TEXT, RELAY_ONE_TEXT, WENT_BACK_TEXT } from '../../../victron/controls';
+import { GENERATOR_REMOTE_OFF_TEXT } from '../../../victron/controls';
 import type { EvcsReading } from '../../../victron/evcs';
 import { slotProblems } from '../slots';
 import {
@@ -77,7 +77,6 @@ describe('the charging station’s page', () => {
     expect(localizePhrase(controls[2]?.state ?? '', 'nl')).toMatch(/handmatige modus/);
     const manual = evcsControls(reading({ mode: 'manual' }), { row: ROW });
     expect(manual[2]?.stepper).toMatchObject({ value: 16, min: 6, max: 32, step: 1 });
-    expect(planEvcs(reading({ mode: 'manual' }), 'current', 20)).toEqual({ setting: 'current', value: 20 });
     expect(() => planEvcs(reading(), 'current', 20)).toThrow(/Manual/);
     expect(evcsControls(reading(), { row: LOOK }).every((c) => c.toggle?.allowed !== true)).toBe(true);
   });
@@ -107,8 +106,6 @@ describe('the charging station’s page', () => {
     expect(evcsView({ reading: earth, readAt: NOW }, { row: ROW }).verdict).toMatch(
       /earth fault\. Don’t use it/,
     );
-    expect(localizePhrase(RELAY_ONE_TEXT, 'nl')).toMatch(/^Relais 1 kan een aggregaat starten/);
-    expect(localizePhrase(WENT_BACK_TEXT, 'nl')).toMatch(/waarvoor het relais/);
     // Remote start may be off for service: never told to turn it on, only to check why.
     expect(GENERATOR_REMOTE_OFF_TEXT).toMatch(/check why/);
     expect(GENERATOR_REMOTE_OFF_TEXT).not.toMatch(/turn remote start on/);

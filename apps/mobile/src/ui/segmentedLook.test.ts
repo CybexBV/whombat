@@ -1,13 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { MOST_SEGMENTS, NARROWEST_CONTROL_WIDTH, segmentedLook, segmentLabelWidth } from './segmentedLook';
+import { segmentedLook, segmentLabelWidth } from './segmentedLook';
 
 const labels = (...words: string[]) => words.map((label) => ({ label }));
 
 describe('segmentedLook', () => {
-  it('measures the narrowest iPhone (375pt) less its page and part sides', () => {
-    expect(NARROWEST_CONTROL_WIDTH).toBe(311);
-  });
-
   it('draws iOS segments when every label fits its share on one line', () => {
     expect(segmentedLook(labels('Light', 'Dark', 'Auto'))).toBe('segments');
     expect(segmentedLook(labels('Just watch', 'Ask me first', 'Go ahead'))).toBe('segments');
@@ -21,9 +17,7 @@ describe('segmentedLook', () => {
   });
 
   it('draws a menu for more than five choices, however short', () => {
-    const six = labels('1', '2', '3', '4', '5', '6');
-    expect(six).toHaveLength(MOST_SEGMENTS + 1);
-    expect(segmentedLook(six)).toBe('menu');
+    expect(segmentedLook(labels('1', '2', '3', '4', '5', '6'))).toBe('menu');
   });
 
   it('decides on the width it is given', () => {

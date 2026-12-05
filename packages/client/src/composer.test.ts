@@ -52,6 +52,11 @@ describe('the composer auto-corrects a mention in another letter case (AP-607, M
     expect(autocorrectComposerMention({ previous: 'a @banjo', next: 'a @banjo!' }, targets)?.text).toBe(
       'a @Banjo!',
     );
+    // A whole word a keyboard commits at once (Gboard).
+    expect(autocorrectComposerMention({ previous: 'hey @', next: 'hey @banjo ' }, targets)).toEqual({
+      text: 'hey @Banjo ',
+      caret: 11,
+    });
   });
 
   it('waits a character after `.` and `-`', () => {
@@ -133,15 +138,5 @@ describe('the composer’s targets', () => {
     expect(composerText('@github and @dusty', composerMentionTargets(principals, 'prn_mara'))).toBe(
       '@github and @Dusty',
     );
-  });
-
-  it('names the person and the agent (one-person.md OP-01)', () => {
-    const principals = [
-      principal({ id: 'prn_mara', kind: 'person', name: 'Mara Okafor', shortName: 'Mara' }),
-      principal({ id: 'prn_dusty', kind: 'agent', name: 'Dusty' }),
-    ];
-    const targets = composerMentionTargets(principals, 'prn_mara');
-    expect(targets.map((t) => t.id)).toEqual(['prn_mara', 'prn_dusty']);
-    expect(composerText('@kim and @dusty', targets)).toBe('@kim and @Dusty');
   });
 });

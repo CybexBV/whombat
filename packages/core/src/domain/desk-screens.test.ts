@@ -3,9 +3,7 @@ import { deskAttentionFor } from './desk.js';
 import type { DeskCalmInput } from './desk-calm.js';
 import { DEFAULT_DESK_SHOW } from './desk-glance.js';
 import {
-  DeskGrid,
   DeskLayout,
-  DeskWidgetView,
   deskDefaultLayout,
   deskLayoutProblem,
   deskLayoutWidgets,
@@ -65,26 +63,6 @@ describe('layouts', () => {
     expect(deskWidgetSpecProblem({ type: 'widget', ref: 'widget:wid_1', opts: {} })).toBeNull();
   });
 
-  it('carries views and a grid', () => {
-    const view = DeskWidgetView.parse({
-      kind: 'list',
-      id: 'w_sab',
-      title: 'Queue',
-      name: 'SABnzbd',
-      head: '3 left · about 20 min',
-      rows: [{ title: 'Shōgun S01 1080p', meta: '4.2 GB', progress: 78 }],
-    });
-    expect(
-      DeskGrid.parse({
-        screen: 'box',
-        layout: deskDefaultLayout(),
-        views: [view],
-        attention: { items: [], more: 0 },
-        popups: 'all',
-      }).views,
-    ).toHaveLength(1);
-  });
-
   it('keeps a page to set times, each day once', () => {
     const base = deskDefaultLayout();
     const page = base.pages[0];
@@ -99,24 +77,6 @@ describe('layouts', () => {
     expect(at({ from: '07:00', to: '09:00', days: [] }).success).toBe(false);
     const twice = at({ from: '07:00', to: '09:00', days: ['mon', 'mon'] });
     expect(twice.success && deskLayoutProblem(twice.data)).toMatch(/twice/);
-  });
-
-  it('carries a widget taking over for a moment', () => {
-    const grid = {
-      screen: 'box',
-      layout: deskDefaultLayout(),
-      views: [],
-      attention: { items: [], more: 0 },
-      popups: 'all',
-    };
-    const spotlight = {
-      id: 'ring_1',
-      widget: { id: 'w_doorbell', type: 'panel', ref: 'connection:con_protect', opts: { panel: 'cameras' } },
-      until: '2026-11-26T09:01:00Z',
-      reason: 'doorbell',
-    };
-    expect(DeskGrid.parse({ ...grid, spotlight }).spotlight?.widget.ref).toBe('connection:con_protect');
-    expect(DeskGrid.safeParse({ ...grid, spotlight: { ...spotlight, reason: 'party' } }).success).toBe(false);
   });
 });
 

@@ -260,21 +260,18 @@ func TestAXRole(t *testing.T) {
 
 // One scale for both axes: the framebuffer's width over the main display's
 // width in points, also when the heights don't divide the same way.
-func TestPointMapOneScale(t *testing.T) {
+func TestPointMap(t *testing.T) {
 	pm := newPointMap([]helperDisplay{{X: -100, Y: 0, W: 1000, H: 600, Scale: 2, Main: true},
 		{X: 900, Y: 0, W: 800, H: 600}}, 2000)
 	e := pm.element(helperElement{X: 0, Y: 100, W: 10, H: 10})
 	if e.X != 200 || e.Y != 200 || e.W != 20 || e.H != 20 {
 		t.Fatalf("%+v", e)
 	}
-}
-
-func TestPointMapWithoutFramebuffer(t *testing.T) {
 	// No sign-in yet: the main display's scale stands in.
-	pm := newPointMap([]helperDisplay{{X: 0, Y: 0, W: 1512, H: 982, Scale: 2, Main: true}}, 0)
-	e := pm.element(helperElement{X: 100.4, Y: 50, W: 20, H: 10})
+	pm = newPointMap([]helperDisplay{{X: 0, Y: 0, W: 1512, H: 982, Scale: 2, Main: true}}, 0)
+	e = pm.element(helperElement{X: 100.4, Y: 50, W: 20, H: 10})
 	if e.X != 201 || e.Y != 100 || e.W != 40 || e.H != 20 {
-		t.Fatalf("%+v", e)
+		t.Fatalf("without a framebuffer: %+v", e)
 	}
 }
 

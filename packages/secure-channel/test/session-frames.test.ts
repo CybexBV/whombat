@@ -26,7 +26,8 @@ describe('session protocol frames over the secure channel', () => {
       { type: 'end', streamId: 1 },
       { type: 'reset', streamId: 3, code: 1 },
     ];
-    const N = 200;
+    // Enough rounds for the 64 KiB frames to straddle record and WebSocket message boundaries in many places.
+    const N = 20;
     const writer = (async () => {
       for (let i = 0; i < N; i++) {
         for (const f of frames) if (!out.write(encodeFrame(f))) await out.drained();

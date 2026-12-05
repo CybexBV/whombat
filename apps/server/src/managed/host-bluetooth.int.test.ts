@@ -28,14 +28,12 @@ beforeAll(async () => {
   owner = await m.enroll(IDS.mara);
 });
 
-/** The runtime's Bluetooth: the fake on a clock the test steps, or none. */
-function useBluetooth(present = true): HostBluetoothService | null {
-  const bluetooth = present
-    ? new HostBluetoothService(m.t.services, new FakeBluetooth(() => now, { stepMs: 10 }), {
-        after: () => () => {},
-      })
-    : null;
-  m.runtime.dispatcher.bluetooth = bluetooth ?? undefined;
+/** The runtime's Bluetooth: the fake on a clock the test steps. */
+function useBluetooth(): HostBluetoothService {
+  const bluetooth = new HostBluetoothService(m.t.services, new FakeBluetooth(() => now, { stepMs: 10 }), {
+    after: () => () => {},
+  });
+  m.runtime.dispatcher.bluetooth = bluetooth;
   return bluetooth;
 }
 
@@ -107,23 +105,8 @@ describe('Bluetooth over a session (BT-S03)', () => {
     c.close();
   });
 
-  it('says not_managed without a Bluetooth service', async () => {
-    useBluetooth(false);
-    const o = await m.client(owner);
-    expect(await o.request('host.bluetooth', {})).toMatchObject({
-      t: 'result',
-      output: { bluetooth: null, reason: 'not_managed' },
-    });
-    expect(await o.request('host.bluetooth.connect', { address: SONY })).toMatchObject({
-      t: 'error',
-      code: 'not_allowed',
-      details: { code: 'no_bluetooth' },
-    });
-    o.close();
-  });
-
   it('records a pairing from the screen with no actor', async () => {
-    const bluetooth = useBluetooth() as HostBluetoothService;
+    const bluetooth = useBluetooth();
     const before = (await bluetoothEvents()).length;
     await bluetooth.scan();
     now += 5_000;

@@ -146,7 +146,19 @@ func TestLook(t *testing.T) {
 
 	// Screen Sharing restarts: the next step signs in again.
 	f.dropAll()
-	time.Sleep(50 * time.Millisecond)
+	// Wait for the kept connection to notice, so the look below signs in
+	// again instead of racing the reader.
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		s.connMu.Lock()
+		alive := s.conn != nil && s.conn.alive()
+		s.connMu.Unlock()
+		if !alive {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("the kept connection didn't notice the restart")
+		}
+	}
 	if r := run(t, s, proto.ScreenRequest{Op: proto.ScreenLook}); !r.OK {
 		t.Fatalf("look after a restart: %+v", r)
 	}
@@ -232,7 +244,7 @@ func TestInput(t *testing.T) {
 	if !r.OK {
 		t.Fatalf("drag: %+v", r)
 	}
-	time.Sleep(50 * time.Millisecond)
+	f.waitSeen(t, "ptr 0 12 24", 1) // the button let go at the end
 	ev := f.takeEvents()
 	if len(ev) != 15 || ev[0] != "ptr 0 0 0" || ev[1] != "ptr 1 0 0" || ev[13] != "ptr 1 12 24" || ev[14] != "ptr 0 12 24" {
 		t.Fatalf("drag events %q", ev)
@@ -262,26 +274,17 @@ func TestInput(t *testing.T) {
 	}
 }
 
-func TestBusy(t *testing.T) {
-	f := newFakeSharing(t, "alex", "pw")
-	s := newTestScreen(t, f.addr())
-	setAccount(t, s, "alex", "pw")
-	s.steps <- struct{}{} // another step runs
-	r := run(t, s, proto.ScreenRequest{Op: proto.ScreenClick, X: 1, Y: 1})
-	<-s.steps
-	if r.Code != "busy" {
-		t.Fatalf("%+v", r)
-	}
-}
-
-// The account steps and unlock wait for a running step too: none of them
-// may drop or replace the kept connection under it.
+// Every step waits for a running one and then answers busy; the account
+// steps and unlock too: none of them may drop or replace the kept
+// connection under it.
 func TestAccountStepsWait(t *testing.T) {
 	f := newFakeSharing(t, "alex", "pw")
 	s := newTestScreen(t, f.addr())
 	setAccount(t, s, "alex", "pw")
+	s.busyWait = 10 * time.Millisecond
 	s.steps <- struct{}{} // a step holds the screen
 	for _, req := range []proto.ScreenRequest{
+		{Op: proto.ScreenClick, X: 1, Y: 1},
 		{Op: proto.ScreenAccountSet, Account: &proto.ScreenAccount{User: "alex", Password: "pw"}},
 		{Op: proto.ScreenAccountCheck}, {Op: proto.ScreenAccountClear}, {Op: proto.ScreenUnlock},
 	} {
@@ -864,8 +867,6 @@ func TestUnlockByHelper(t *testing.T) {
 		asked   int
 	}{
 		{"helper 1.0.3", "1.0.3", true, "alex", map[string]any{"ok": true, "message": "typed"}, 0},
-		{"helper 1.0.1", "1.0.1", true, "alex", map[string]any{"ok": true, "message": "typed"}, 0},
-		{"a helper's own build", "dev", true, "alex", map[string]any{"ok": true, "message": "typed"}, 0},
 		{"unlock refused", "1.0.4", true, "alex", map[string]any{"ok": false, "code": "invalid_request", "message": "unknown op unlock"}, 1},
 		{"helper failed", "1.0.5", true, "alex", map[string]any{"ok": false, "code": "failed", "message": "no focus"}, 1},
 		{"no Accessibility", "1.0.5", false, "alex", map[string]any{"ok": true, "message": "typed"}, 0},

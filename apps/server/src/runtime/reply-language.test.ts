@@ -61,20 +61,10 @@ describe('the language a turn answers in', () => {
     expect(expand('Done.')).toBe('en');
   });
 
-  it('keeps the setting on turns the agent starts itself, and on words Whombat put under their name', () => {
+  it('keeps the setting on turns the agent starts itself, on words Whombat put under their name, and for nobody', () => {
     const earlier = [said('Can you check the backups on the NAS?')];
-    for (const trigger of [
-      'schedule',
-      'ahead',
-      'look',
-      't3_thread',
-      'automation',
-      'undo_requested',
-      'council',
-      'delegation',
-      'task_finished',
-      'notify',
-    ] as const)
+    // Representatives: every trigger but the person's own words, a tap on a card and “More detail” takes one path.
+    for (const trigger of ['schedule', 'undo_requested', 'notify'] as const)
       expect(
         turnReplyLanguage({
           trigger,
@@ -84,9 +74,6 @@ describe('the language a turn answers in', () => {
           setting: 'nl',
         }),
       ).toBe('nl');
-  });
-
-  it('keeps the setting when the turn is for nobody', () => {
     expect(
       turnReplyLanguage({
         trigger: 'dm',

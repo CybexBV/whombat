@@ -207,19 +207,15 @@ describe('a file saved from a Finance answer', () => {
     });
   });
 
-  it('keeps the owner-only rule when its thread is deleted', async () => {
+  it('is marked as it is saved, and keeps the owner-only rule when its thread is deleted', async () => {
     const { root, file } = await savedAnswerFile('hardware-invoice.png', true);
+    const [saved] = await db().select().from(attachments).where(eq(attachments.id, file));
+    expect(saved?.finance).toBe(true);
     expect((await t.commit(IDS.mara, deleteMessage, { messageId: root })).status).toBe('ok');
     const [row] = await db().select().from(attachments).where(eq(attachments.id, file));
     expect(row).toMatchObject({ messageId: null, finance: true });
     expect(await readableAttachment(db(), t.burrowId, IDS.dusty, file)).toBeNull();
     expect(await freshTurnReaches(file)).toEqual({ listed: false, read: false });
-  });
-
-  it('is marked as it is saved, before anything is deleted', async () => {
-    const { file } = await savedAnswerFile('hardware-quote.png', true);
-    const [row] = await db().select().from(attachments).where(eq(attachments.id, file));
-    expect(row?.finance).toBe(true);
   });
 });
 

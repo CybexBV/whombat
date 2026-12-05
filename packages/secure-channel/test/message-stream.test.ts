@@ -31,6 +31,8 @@ function manualStream(): { stream: ByteStream; feed: (c: Uint8Array | null) => v
 }
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
+const closeOf = (raw: ByteStreamMessageStream) =>
+  new Promise<void>((r) => raw.addEventListener('close', () => r(), { once: true }));
 
 describe('ByteStreamMessageStream end of stream (review L-3)', () => {
   it('delivers bytes handed back by the handshake reader before an end of stream that arrives later', async () => {
@@ -48,11 +50,12 @@ describe('ByteStreamMessageStream end of stream (review L-3)', () => {
     raw.addEventListener('close', () => events.push('close'));
     await tick();
     events.length = 0;
+    const closed = closeOf(raw);
     raw.releaseEof();
     // What lpStream.unwrap() does with bytes it read past the handshake: dispatched from a timer.
     raw.unshift(new Uint8Array(5));
     feed(null);
-    await new Promise((r) => setTimeout(r, 20));
+    await closed;
     expect(events).toEqual(['data:5', 'close']);
   });
 
@@ -83,8 +86,9 @@ describe('ByteStreamMessageStream end of stream (review L-3)', () => {
     await new Promise((r) => setTimeout(r, 10));
     expect(raw.status).toBe('open');
     raw.addEventListener('message', () => {});
+    const closed = closeOf(raw);
     raw.releaseEof();
-    await new Promise((r) => setTimeout(r, 10));
+    await closed;
     expect(raw.status).toBe('closed');
   });
 });

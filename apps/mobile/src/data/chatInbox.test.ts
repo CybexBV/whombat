@@ -3,19 +3,17 @@
  * menu by its state, the filters' empty words, the “New” line in a thread and how
  * tall the message box grows.
  */
-import { INBOX_WORDS, type InboxRow, inboxCounts, inboxFiltered, inboxRows } from '@whombat/client';
+import { INBOX_WORDS, type InboxRow, inboxRows } from '@whombat/client';
 import type { ChatThread, Message } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import {
   COMPOSER_MIN_CAP,
   composerMaxHeight,
   inboxActions,
-  inboxEmpty,
   inboxRowLabel,
   inboxSwipe,
   parseInboxAction,
   plusLabel,
-  repoTone,
   threadPlaceholderFromList,
   threadReadUpTo,
 } from './chatInbox';
@@ -112,22 +110,12 @@ describe('a row as a screen reader hears it', () => {
     expect(plusLabel(['prompts'])).toBe('Prompts');
     expect(plusLabel(['files', 'prompts'])).toContain('prompt');
   });
-
-  it('gives a repository’s letter tile the same tone every time', () => {
-    expect(repoTone('shop')).toBe(repoTone('Shop'));
-  });
 });
 
 describe('the swipes and the menu by the row’s state', () => {
-  it('settles a row that may settle, and marks a read one unread', () => {
+  it('settles a row that may settle, marks a read one unread and a new one read, and needs someone else’s message to mark', () => {
     expect(inboxSwipe(row())).toEqual({ settle: true, mark: 'unread' });
-  });
-
-  it('marks a row with something new read, and doesn’t settle what waits or works', () => {
     expect(inboxSwipe(row({ unread: 3, settleable: false }))).toEqual({ settle: false, mark: 'read' });
-  });
-
-  it('offers no Mark as unread where nothing came from someone else', () => {
     expect(inboxSwipe(row({ markable: false, settleable: false }))).toEqual({ settle: false, mark: null });
   });
 
@@ -148,32 +136,6 @@ describe('the swipes and the menu by the row’s state', () => {
   });
 });
 
-describe('the filters', () => {
-  const rows = rowsOf(
-    [
-      thread({ rootId: 'msg_a', waiting: true }),
-      thread({ rootId: 'msg_b' }),
-      thread({ rootId: 'msg_c', working: true, authorId: ME, last: undefined, replyCount: 0 }),
-    ],
-    [['msg_b', 1]],
-  );
-
-  it('counts the unread, waiting and working rows and shows each filter’s', () => {
-    expect(inboxCounts(rows)).toEqual({ unread: 1, waiting: 1, working: 1, done: 0 });
-    expect(inboxFiltered(rows, 'working').map((r) => r.rootId)).toEqual(['msg_c']);
-    expect(inboxFiltered(rows, 'unread').map((r) => r.rootId)).toEqual(['msg_b']);
-    expect(inboxFiltered(rows, 'waiting').map((r) => r.rootId)).toEqual(['msg_a']);
-  });
-
-  it('has words for each filter with nothing in it', () => {
-    expect(inboxEmpty('all')).toEqual({ title: INBOX_WORDS.allSettled, hint: INBOX_WORDS.allSettledHint });
-    expect(inboxEmpty('unread').title).toBe(INBOX_WORDS.nothingNew);
-    expect(inboxEmpty('waiting')).toEqual({ title: INBOX_WORDS.nothingWaits, hint: null });
-    expect(inboxEmpty('working').title).toBe(INBOX_WORDS.nothingWorking);
-    expect(inboxEmpty('done').title).toBe(INBOX_WORDS.nothingDone);
-  });
-});
-
 describe('the “New” line in a thread', () => {
   const m = (id: string, authorId: string, deletedAt: string | null = null) =>
     ({ id, authorId, deletedAt }) as Pick<Message, 'id' | 'authorId' | 'deletedAt'>;
@@ -183,9 +145,7 @@ describe('the “New” line in a thread', () => {
     expect(threadReadUpTo(messages, 1, ME)).toBe('c');
     expect(threadReadUpTo(messages, 2, ME)).toBe('b');
     expect(threadReadUpTo(messages, 3, ME)).toBe('r');
-  });
-
-  it('has none when nothing is new, or the first new one is the thread’s first or not loaded', () => {
+    // None when nothing is new, or the first new one is the thread's first or not loaded.
     expect(threadReadUpTo(messages, 0, ME)).toBeNull();
     expect(threadReadUpTo([m('r', NEO), m('a', NEO)], 2, ME)).toBeNull();
     expect(threadReadUpTo(messages, 9, ME)).toBeNull();
@@ -201,7 +161,7 @@ describe('the message box', () => {
 });
 
 describe('a thread’s root while it loads', () => {
-  it('comes from the inbox’s list when its whole first line is there', () => {
+  it('comes from the inbox’s list only when its whole first line is there', () => {
     const view = threadPlaceholderFromList([{ pages: [{ threads: [thread()] }] }], 'msg_a');
     expect(view?.root).toMatchObject({
       id: 'msg_a',
@@ -209,9 +169,7 @@ describe('a thread’s root while it loads', () => {
       replyCount: 1,
     });
     expect(view?.replies).toEqual([]);
-  });
-
-  it('isn’t made from a text the list cut short', () => {
+    // Never from a text the list cut short.
     const long = thread({ text: 'x'.repeat(200) });
     expect(threadPlaceholderFromList([{ pages: [{ threads: [long] }] }], 'msg_a')).toBeUndefined();
   });

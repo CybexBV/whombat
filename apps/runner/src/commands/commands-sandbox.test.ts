@@ -298,15 +298,20 @@ describe.runIf(availability.ok)('the agent’s commands in a pod', () => {
     const pid = started.stdout.trim();
     expect(pid).toMatch(/^\d+$/);
     let r = { stdout: '', code: 1, stderr: '' };
-    for (let i = 0; i < 40 && !r.stdout.includes('neighbour'); i++) {
-      await new Promise((res) => setTimeout(res, 150));
+    for (let i = 0; i < 120 && !r.stdout.includes('neighbour'); i++) {
+      await new Promise((res) => setTimeout(res, 50));
       r = await run('curl -s --max-time 2 http://127.0.0.1:4567/ || true');
     }
     expect(r.stdout).toBe('neighbour');
     expect((await run(`kill -0 ${pid} && echo alive`)).stdout.trim()).toBe('alive');
-    expect((await run(`kill ${pid}; sleep 0.2; kill -0 ${pid} 2>/dev/null || echo gone`)).stdout.trim()).toBe(
-      'gone',
-    );
+    // Waits for the server to go rather than for a fixed time.
+    expect(
+      (
+        await run(
+          `kill ${pid}; for i in $(seq 250); do kill -0 ${pid} 2>/dev/null || break; sleep 0.02; done; kill -0 ${pid} 2>/dev/null || echo gone`,
+        )
+      ).stdout.trim(),
+    ).toBe('gone');
   }, 60_000);
 
   it('runs each command in a cgroup of its own under the pod’s, its OOM score raised', async () => {
@@ -373,8 +378,8 @@ describe.runIf(availability.ok)('the agent’s commands in a pod', () => {
       // Open the command's page in a new tab and read its title through DevTools.
       await get('/json/new?http://127.0.0.1:8766/', 'PUT');
       let title = '';
-      for (let i = 0; i < 50 && title !== 'served'; i++) {
-        await new Promise((r) => setTimeout(r, 200));
+      for (let i = 0; i < 200 && title !== 'served'; i++) {
+        await new Promise((r) => setTimeout(r, 50));
         const tabs = JSON.parse(await get('/json/list')) as { title?: string; url?: string }[];
         title = tabs.find((t) => t.url?.startsWith('http://127.0.0.1:8766'))?.title ?? '';
       }

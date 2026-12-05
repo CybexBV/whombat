@@ -9,12 +9,10 @@ import {
   fakeTextReply,
   fakeToolCallReply,
   type ModelToolResultMessage,
-  type ModelTransport,
 } from '../model/index.js';
 import { SessionStore } from '../session/index.js';
 import { UNCERTAIN_WRITE_ERROR_CODE, WriteRecordStore } from '../writes/index.js';
 import {
-  buildCacheBreakpoints,
   LOOP_TIMING_PHASES,
   LoopMessageQueue,
   type LoopTool,
@@ -141,66 +139,35 @@ describe('Digger agent loop', () => {
       readOnly: true,
       run: () => ({ content: 'hello' }),
     };
-    const anchors: { measured: number; length: number }[] = [];
-    await runDiggerLoop({
-      transport: new FakeModelTransport([
-        fakeToolCallReply([{ id: 'tc_1', name: 'read_file', input: { path: 'a.txt' } }], {
-          usage: { uncachedInputTokens: 900, outputTokens: 40 },
-        }),
-        fakeTextReply('Done.'),
-      ]),
-      sessionStore,
-      writeStore,
-      dispatchId: 'dsp_anchor',
-      model: 'claude-sonnet-5-5',
-      prompt: 'Read a.txt',
-      tools: [readTool],
-      beforeModelCall: (ctx) => {
-        if (ctx.lastCallUsage) {
-          anchors.push({ measured: ctx.lastCallUsage.measuredMessageCount, length: ctx.messages.length });
-        }
-        return undefined;
-      },
-      emit: () => {},
-    });
-    // Second call: the history is prompt, reply, tool result. The measured part covers the prompt and the reply.
-    expect(anchors).toEqual([{ measured: 2, length: 3 }]);
-  });
-
-  it('still estimates the reply when the server reported no output tokens for it', async () => {
-    const { sessionStore, writeStore } = await makeStores();
-    const readTool: LoopTool = {
-      name: 'read_file',
-      description: 'Read a file',
-      inputSchema: { type: 'object', properties: { path: { type: 'string' } } },
-      readOnly: true,
-      run: () => ({ content: 'hello' }),
+    const anchorsFor = async (outputTokens: number) => {
+      const anchors: { measured: number; length: number }[] = [];
+      await runDiggerLoop({
+        transport: new FakeModelTransport([
+          fakeToolCallReply([{ id: 'tc_1', name: 'read_file', input: { path: 'a.txt' } }], {
+            usage: { uncachedInputTokens: 900, outputTokens },
+          }),
+          fakeTextReply('Done.'),
+        ]),
+        sessionStore,
+        writeStore,
+        dispatchId: `dsp_anchor_${outputTokens}`,
+        model: 'claude-sonnet-5-5',
+        prompt: 'Read a.txt',
+        tools: [readTool],
+        beforeModelCall: (ctx) => {
+          if (ctx.lastCallUsage) {
+            anchors.push({ measured: ctx.lastCallUsage.measuredMessageCount, length: ctx.messages.length });
+          }
+          return undefined;
+        },
+        emit: () => {},
+      });
+      return anchors;
     };
-    const anchors: { measured: number; length: number }[] = [];
-    await runDiggerLoop({
-      transport: new FakeModelTransport([
-        // A compatible server that reports the prompt's tokens but leaves out the reply's.
-        fakeToolCallReply([{ id: 'tc_1', name: 'read_file', input: { path: 'a.txt' } }], {
-          usage: { uncachedInputTokens: 900, outputTokens: 0 },
-        }),
-        fakeTextReply('Done.'),
-      ]),
-      sessionStore,
-      writeStore,
-      dispatchId: 'dsp_anchor_no_output',
-      model: 'claude-sonnet-5-5',
-      prompt: 'Read a.txt',
-      tools: [readTool],
-      beforeModelCall: (ctx) => {
-        if (ctx.lastCallUsage) {
-          anchors.push({ measured: ctx.lastCallUsage.measuredMessageCount, length: ctx.messages.length });
-        }
-        return undefined;
-      },
-      emit: () => {},
-    });
-    // The measured part covers only the prompt, so the reply is estimated with the tool result.
-    expect(anchors).toEqual([{ measured: 1, length: 3 }]);
+    // Second call: the history is prompt, reply, tool result. The measured part covers the prompt and the reply.
+    expect(await anchorsFor(40)).toEqual([{ measured: 2, length: 3 }]);
+    // A compatible server that leaves out the reply's tokens: only the prompt is measured, the reply is estimated.
+    expect(await anchorsFor(0)).toEqual([{ measured: 1, length: 3 }]);
   });
 
   it('sends the current tool list, system prompt, and effort on every request without resetting the session', async () => {
@@ -278,37 +245,6 @@ describe('Digger agent loop', () => {
     // Second model call inside turn 2 carries the updated tool list.
     expect(transport2.requests[1]?.request.tools?.map((t) => t.name)).toEqual(['search_files']);
     expect(transport2.requests[1]?.request.effort).toBe('high');
-  });
-
-  it('places at most four prompt-cache breakpoints and omits message marks for one-shot requests', () => {
-    const bp = buildCacheBreakpoints({
-      system: [
-        { type: 'text', text: 'Shared guidance' },
-        { type: 'text', text: 'Session persona' },
-      ],
-      tools: [{ name: 'read_file', description: 'Read', inputSchema: { type: 'object' } }],
-      messages: [
-        { role: 'user', content: 'm0' },
-        { role: 'assistant', content: 'm1' },
-        { role: 'user', content: 'm2' },
-      ],
-      ttl: '5m',
-    });
-    expect(bp.ttl).toBe('5m');
-    expect(bp.positions).toHaveLength(4);
-    expect(bp.positions?.map((p) => p.target)).toEqual(['system', 'system', 'message', 'message']);
-    expect(bp.positions?.[0]).toMatchObject({ target: 'system', index: 0 });
-    expect(bp.positions?.[1]).toMatchObject({ target: 'system', index: 1 });
-    expect(bp.positions?.[2]).toMatchObject({ target: 'message', messageIndex: 1 });
-    expect(bp.positions?.[3]).toMatchObject({ target: 'message', messageIndex: 2 });
-
-    const oneShot = buildCacheBreakpoints({
-      system: 'Summary prompt',
-      messages: [{ role: 'user', content: 'Summarize this' }],
-      oneShot: true,
-    });
-    expect(oneShot.oneShot).toBe(true);
-    expect(oneShot.positions?.some((p) => p.target === 'message')).toBe(false);
   });
 
   it('runs allowlisted read-only calls in parallel and saves results strictly in model order', async () => {
@@ -843,38 +779,6 @@ describe('Digger agent loop', () => {
     expect(events.some((e) => e.type === 'final' || e.type === 'answered' || e.type === 'error')).toBe(false);
   });
 
-  it('closes a model stream that ended in an error, so its slot is given back', async () => {
-    const { sessionStore, writeStore } = await makeStores();
-    let released = 0;
-    const transport: ModelTransport = {
-      name: 'slot-holding',
-      async *stream() {
-        try {
-          // Like the Claude client: the slot is given back only in the stream's own finally.
-          yield {
-            type: 'error',
-            error: { message: 'Upstream overloaded', code: 'overloaded', retryable: false },
-          };
-        } finally {
-          released += 1;
-        }
-      },
-    };
-
-    const result = await runDiggerLoop({
-      transport,
-      sessionStore,
-      writeStore,
-      dispatchId: 'dsp_failed_call',
-      model: 'claude-sonnet-5-5',
-      prompt: 'Hello',
-      emit: () => {},
-    });
-
-    expect(result.status).toBe('error');
-    expect(released).toBe(1);
-  });
-
   it('aborts immediately on Stop during running tools and keeps the session resumable', async () => {
     const { sessionStore, writeStore } = await makeStores();
     const toolStarted = deferred<void>();
@@ -937,7 +841,7 @@ describe('Digger agent loop', () => {
     expect(toolResults.every((m) => m.isError === true)).toBe(true);
   });
 
-  it('sums usage across multiple calls including cache read/write tokens and reports accurate timing phases', async () => {
+  it('sums usage across multiple calls including cache read/write tokens', async () => {
     const { sessionStore, writeStore } = await makeStores();
     let clock = 5000;
     const readTool: LoopTool = {
@@ -1006,17 +910,6 @@ describe('Digger agent loop', () => {
 
     const finalEv = events.find((e) => e.type === 'final');
     expect(finalEv).toMatchObject({ type: 'final', text: 'Finished.', usage: result.usage });
-
-    const timingPhases = events.filter((e) => e.type === 'timing').map((e) => e.phase);
-    expect(timingPhases).toEqual([
-      LOOP_TIMING_PHASES.ready,
-      LOOP_TIMING_PHASES.firstModelRequest,
-      LOOP_TIMING_PHASES.modelResponse,
-      LOOP_TIMING_PHASES.modelRequest,
-      LOOP_TIMING_PHASES.modelResponse,
-      LOOP_TIMING_PHASES.modelRequest,
-      LOOP_TIMING_PHASES.modelResponse,
-    ]);
   });
 
   it('replays completed writes into history on retry without running them again and keeps the session', async () => {

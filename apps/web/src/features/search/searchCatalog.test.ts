@@ -48,11 +48,8 @@ describe('the Search catalogue', () => {
   });
 
   it('finds Settings’ pages and their detail pages, by their older names too', () => {
-    expect(keys('notifications')).toContain('setting:notifications');
     expect(keys('model')).toContain('setting:ai');
-    expect(keys('digger')).toContain('setting:ai:machine');
     expect(keys('tailscale')).toContain('setting:network');
-    expect(keys('advanced')).toContain('setting:skills');
     expect(keys('council')).toContain('setting:assistant:council');
     expect(catalog().find((e) => e.key === 'setting:assistant:council')?.href).toBe(
       '/settings?tab=assistant&part=council',
@@ -68,7 +65,7 @@ describe('the Search catalogue', () => {
 
   it('finds News and weather by its parts, only where the Whombat answers them', () => {
     const withNews = searchCatalog({ things, agent: 'Neo', here: { managed: true }, news: true });
-    for (const words of ['news', 'weather', 'place', 'youtube', 'opml'])
+    for (const words of ['weather', 'opml'])
       expect(matchCatalog(withNews, words).map((e) => e.key)).toContain('setting:news');
     expect(withNews.find((e) => e.key === 'setting:news')).toMatchObject({
       title: 'News and weather',

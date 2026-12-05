@@ -57,9 +57,7 @@ describe('a turn’s runtime (CR-S03)', () => {
     });
     // No choice: the agent's own, untouched.
     expect(turnRuntimeOf(AGENT, null)).toBe(AGENT);
-  });
-
-  it('names the provider the turn runs on', () => {
+    // The provider the turn runs on.
     expect(turnProviderOf({ provider: 'claude' }, { provider: 'codex' })).toBe('codex');
     expect(turnProviderOf({ provider: 'claude' }, null)).toBe('claude');
     expect(turnProviderOf(null, null)).toBe('claude');
@@ -79,9 +77,7 @@ describe('background model selection', () => {
     const resolved = backgroundTurnRuntime(WITH_BG);
     expect(resolved).toEqual({ provider: 'claude', model: 'haiku' });
     expect(turnRuntimeOf(WITH_BG, resolved)).toEqual({ provider: 'claude', model: 'haiku' });
-  });
-
-  it('falls back to the main model when no background model is set', () => {
+    // Without a background model: the main model.
     expect(backgroundTurnRuntime(AGENT)).toBeNull();
     expect(turnRuntimeOf(AGENT, backgroundTurnRuntime(AGENT))).toBe(AGENT);
   });
@@ -91,8 +87,8 @@ describe('background model selection', () => {
       provider: 'claude',
       model: 'haiku',
     });
-    for (const kind of ['manual', 'github', 'message_posted', 'tracker', 'webhook'])
-      expect(automationDispatchRuntime(WITH_BG, kind)).toBeNull();
+    expect(automationDispatchRuntime(WITH_BG, 'manual')).toBeNull();
+    expect(automationDispatchRuntime(WITH_BG, 'webhook')).toBeNull();
     expect(automationDispatchRuntime(AGENT, 'schedule')).toBeNull();
   });
 
@@ -126,10 +122,9 @@ describe('resolving a thread’s choice (CR-02, CR-S04)', () => {
   });
 
   it('applies to what a person does in the thread, never to automations, schedules or assessments', () => {
-    for (const t of ['dm', 'mention', 'retry', 'expand', 'approval_granted', 'run_control'] as const)
-      expect(followsThreadChoice(t)).toBe(true);
-    for (const t of ['automation', 'schedule', 'feedback', 'search'] as const)
-      expect(followsThreadChoice(t)).toBe(false);
+    expect(followsThreadChoice('mention')).toBe(true);
+    expect(followsThreadChoice('automation')).toBe(false);
+    expect(followsThreadChoice('schedule')).toBe(false);
   });
 });
 
@@ -140,11 +135,8 @@ describe('checking a choice (CR-04…CR-06, CR-S05)', () => {
     return check.ok ? null : check.problem;
   };
 
-  it('needs the provider ready for the person', () => {
+  it('needs the provider ready, a model of the list and an effort the model takes', () => {
     expect(problem({ provider: 'codex' }, { ...ready, ready: false })).toContain('ChatGPT');
-  });
-
-  it('takes a model of the list and an effort the model takes', () => {
     expect(problem({ provider: 'claude', model: 'fable' })).toContain('“fable”');
     expect(problem({ provider: 'claude', model: 'sonnet', effort: 'max' })).toContain('Sonnet');
     expect(problem({ provider: 'claude', model: 'sonnet', effort: 'high' })).toBeNull();

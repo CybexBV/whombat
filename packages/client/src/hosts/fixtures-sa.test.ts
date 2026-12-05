@@ -21,14 +21,10 @@ function world() {
 }
 
 describe('stream SA’s fixtures (Asks you first)', () => {
-  it('acts on its own until the person changes it', () => {
-    const { asks } = world();
-    expect(asks('pve-02')).toEqual({ fleet: 'never', detail: 'never', settings: 'never' });
-    expect(asks('thetitan')).toEqual({ fleet: 'never', detail: 'never', settings: 'never' });
-  });
-
-  it('stores Before risky actions from a body with only `asksFirst`, and back again', () => {
+  it('acts on its own until changed, stores Before risky actions from a body with only `asksFirst`, and back again', () => {
     const { call, asks } = world();
+    expect(asks('pve-02')).toEqual({ fleet: 'never', detail: 'never', settings: 'never' });
+    expect(call('PATCH', '/servers/pve-02', { asksFirst: 'sometimes' })?.status).toBe(400);
     const out = call('PATCH', '/servers/pve-02', { asksFirst: 'risky' });
     expect(out?.status).toBe(200);
     expect(HostServerSettings.parse(out?.body).asksFirst).toBe('risky');
@@ -36,19 +32,5 @@ describe('stream SA’s fixtures (Asks you first)', () => {
     expect(asks('pve-01').settings).toBe('never');
     call('PATCH', '/servers/pve-02', { asksFirst: 'never' });
     expect(asks('pve-02').detail).toBe('never');
-  });
-
-  it('keeps the other changes of the same body', () => {
-    const { call, asks } = world();
-    const out = call('PATCH', '/servers/pve-01', { asksFirst: 'never', remoteControl: { console: false } });
-    const s = HostServerSettings.parse(out?.body);
-    expect(s.asksFirst).toBe('never');
-    expect(s.remoteControl.console).toBe(false);
-    expect(asks('pve-01').settings).toBe('never');
-  });
-
-  it('refuses another value', () => {
-    const { call } = world();
-    expect(call('PATCH', '/servers/pve-02', { asksFirst: 'sometimes' })?.status).toBe(400);
   });
 });

@@ -30,6 +30,8 @@ export interface FakeBackupOptionsOptions {
   available?: boolean;
   /** Seconds a restore's stages take (default: a few seconds each). */
   restoreStageMs?: number;
+  /** How long looking on the network and adopting backups take (default: a moment, as on a real box). */
+  momentMs?: number;
   /** The status this box has: none (unprotected), or backed up. */
   protectedAtStart?: boolean;
   /** Where bringing it back stands at the start (`ready`: a passkey holds the key; the fake world starts without). */
@@ -70,6 +72,8 @@ export interface FakeBackupPatch {
   earlierPlaces?: { placeId: string; name: string }[];
   /** The copy somewhere else: none (offered), copying fine, or failing three times over (null: none). */
   offsite?: 'ok' | 'failing' | null;
+  /** How long Back up now takes to make the backup (tests make it short). */
+  runNowMs?: number;
 }
 
 /** A repository as the backup service shows it: the host (`rest:https://backup.example.com/x/` → backup.example.com). */
@@ -207,6 +211,7 @@ export function createFakeBackupOptions(options: FakeBackupOptionsOptions = {}):
   };
   const checking = new Map<string, number>();
   let running = false;
+  let runNowMs = 1500;
   let incomplete: string | null = null;
   let lastAt: number | null = null;
   let serviceDown = false;
@@ -435,6 +440,7 @@ export function createFakeBackupOptions(options: FakeBackupOptionsOptions = {}):
       (status().summary as { bringBack: ReturnType<FakeBackupOptions['bringBack']> }).bringBack,
     set(patch) {
       if (patch.running !== undefined) running = patch.running;
+      if (patch.runNowMs !== undefined) runNowMs = patch.runNowMs;
       if (patch.incomplete !== undefined) incomplete = patch.incomplete;
       if (patch.bringBack) bringBack = { ...bringBack, state: patch.bringBack };
       if (patch.restoreStops !== undefined) options.restoreStops = patch.restoreStops;
@@ -550,7 +556,7 @@ export function createFakeBackupOptions(options: FakeBackupOptionsOptions = {}):
                 schemaVersion: made.schemaVersion,
               }),
             );
-          }, 1500),
+          }, runNowMs),
         );
       }
       // The passkey's key and the paper copy (backup-passkey.md): where bringing it back stands follows them.
@@ -650,7 +656,9 @@ export function createFakeBackupOptions(options: FakeBackupOptionsOptions = {}):
       // Looking next to backups on this network takes a moment.
       if (op === 'backup.findKits') {
         const kits = options.nearKits ?? [];
-        return new Promise((r) => setTimeout(() => r(ok({ kits, places: kits.length ? 1 : 0 })), 1200));
+        return new Promise((r) =>
+          setTimeout(() => r(ok({ kits, places: kits.length ? 1 : 0 })), options.momentMs ?? 1200),
+        );
       }
       if (op === 'backup.letAssistantSetUp') return Promise.resolve(ok({ ok: true }));
       // The backup service not answering: the overview keeps what the runtime knows and says so; the rest is refused.
@@ -735,7 +743,7 @@ export function createFakeBackupOptions(options: FakeBackupOptionsOptions = {}):
           oldApplianceId: material.applianceId,
           checkpoints: backupListFixture(now() - 7 * 3600_000, material.applianceId, false),
         };
-        return new Promise((r) => setTimeout(() => r(ok(adopted)), 1200));
+        return new Promise((r) => setTimeout(() => r(ok(adopted)), options.momentMs ?? 1200));
       }
       if (op === 'backup.restore') {
         const checkpoint = adopted?.checkpoints.find((c) => c.id === input.checkpointId);

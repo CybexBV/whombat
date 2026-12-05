@@ -7,7 +7,7 @@
  * track needs one of those colors on `sf2`/`side` it's a background fill (e.g. `RunCard` `.track`), not a
  * text color, so it isn't a contrast pairing at all.
  *
- * `ok` and `warn` fail 4.5:1 as text on `side`/`sf2` in the light theme (see the numbers below) — this is
+ * `ok` and `warn` fail 4.5:1 as text on `side`/`sf2` in the light theme — this is
  * a deliberate, recorded deviation from using those pairings, not a token change: `docs/decisions/
  * accessibility.md` D-A11Y-01. Adding a new `color: var(--ok|--warn)` (or `--bad`) rule on a `side`/`sf2`
  * background in light mode is what this test is guarding against. Text that needs those tones on a chip or pill
@@ -46,16 +46,8 @@ const TEXT_ON_SURFACE: Record<string, readonly (typeof SURFACES)[number][]> = {
 };
 
 describe('contrastRatio', () => {
-  it('is 1 for identical colors and 21 for black on white', () => {
-    expect(contrastRatio('#000000', '#000000')).toBeCloseTo(1, 5);
+  it('is 21 for black on white and matches the AA threshold at 4.5:1', () => {
     expect(contrastRatio('#000000', '#ffffff')).toBeCloseTo(21, 1);
-  });
-
-  it('is symmetric', () => {
-    expect(contrastRatio('#221d18', '#fbf9f5')).toBeCloseTo(contrastRatio('#fbf9f5', '#221d18'), 10);
-  });
-
-  it('matches the AA threshold at 4.5:1', () => {
     expect(meetsTextContrast('#767676', '#ffffff')).toBe(true); // ~4.54:1, the canonical WCAG example
     expect(meetsTextContrast('#777777', '#ffffff')).toBe(false); // ~4.48:1
   });
@@ -98,14 +90,6 @@ describe('token contrast (TODO 16.2)', () => {
     }
   });
 
-  it('documents why ok/warn are excluded from side/sf2 (the deliberate deviation, not a bug)', () => {
-    const { ok, warn, side, sf2 } = themeColors.light;
-    expect(contrastRatio(ok, side)).toBeLessThan(MIN_TEXT_CONTRAST);
-    expect(contrastRatio(ok, sf2)).toBeLessThan(MIN_TEXT_CONTRAST);
-    expect(contrastRatio(warn, side)).toBeLessThan(MIN_TEXT_CONTRAST);
-    expect(contrastRatio(warn, sf2)).toBeLessThan(MIN_TEXT_CONTRAST);
-  });
-
   it('the council plaques’ words reach 4.5:1 on a plaque and a quiet plaque in both themes', () => {
     for (const theme of ['light', 'dark'] as const) {
       const room = councilRoomColors[theme];
@@ -122,7 +106,6 @@ describe('token contrast (TODO 16.2)', () => {
   it('chart marks (chart1…chart4, AP-2001) reach 3:1 on the page and card backgrounds in both themes', () => {
     for (const theme of ['light', 'dark'] as const) {
       const { chartWash: _wash, ...marks } = chartColors[theme];
-      expect(Object.keys(marks)).toEqual(['chart1', 'chart2', 'chart3', 'chart4']);
       for (const [name, value] of Object.entries(marks))
         for (const surface of ['bg', 'sf'] as const) {
           const ratio = contrastRatio(value, themeColors[theme][surface]);

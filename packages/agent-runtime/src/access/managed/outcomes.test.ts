@@ -60,13 +60,6 @@ describe('classifyProviderFailure', () => {
   it.each(cases)('%s → %s', (message, outcome) => {
     expect(classifyProviderFailure(message)).toBe(outcome);
   });
-
-  it('keeps the four owner / provider states distinct from each other', () => {
-    const states = new Set(cases.map(([, o]) => o).filter(Boolean));
-    expect(states).toEqual(
-      new Set(['auth_expired', 'quota_exhausted', 'provider_outage', 'provider_missing']),
-    );
-  });
 });
 
 describe('copy', () => {

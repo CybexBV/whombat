@@ -7,7 +7,6 @@ import {
   CATALOG_CONNECTABLE,
   CATALOG_USES,
   CatalogCheck,
-  CatalogEntry,
   catalogEntry,
   defaultConnectionLabel,
   fieldProblem,
@@ -34,7 +33,9 @@ describe('the 1Password entry', () => {
     const e = onepassword();
     expect(CATALOG_CONNECTABLE.some((x) => x.id === 'onepassword')).toBe(true);
     expect(e.name).toBe('1Password');
-    expect(e.description).toBe('Keep a 1Password vault and your Vault in step, both ways.');
+    // The guide names the vault it works in and that the assistant stays out of it.
+    expect(e.guide).toMatch(/vault in 1Password for Whombat/);
+    expect(e.guide).toMatch(/assistant doesn’t use this connection/);
     expect(CATALOG_USES).toContain('vault');
     expect(e.use).toBe('vault');
     expect(isVaultSyncConnection(e)).toBe(true);
@@ -82,22 +83,8 @@ describe('the 1Password entry', () => {
     expect(fieldProblem(vault, '')).toBeNull();
   });
 
-  it('says what happens in its guide and help: a vault for Whombat, both ways, settings stay', () => {
-    const e = onepassword();
-    expect(e.guide).toMatch(/vault in 1Password for Whombat/);
-    expect(e.guide).toMatch(/read and write only that vault/);
-    expect(e.guide).toMatch(/both ways/);
-    expect(e.guide).toMatch(/own settings stay/);
-    expect(e.guide).toMatch(/passwords you give Whombat go into that vault/);
-    expect(e.guide).toMatch(/assistant doesn’t use this connection/);
-  });
-
   it('is one per Whombat: its label is its name', () => {
     expect(defaultConnectionLabel(onepassword(), { vault: 'abc' })).toBe('1Password');
     expect(handleFor('onepassword', [])).toBe('onepassword');
-  });
-
-  it('is a valid catalog entry', () => {
-    expect(CatalogEntry.safeParse(onepassword()).success).toBe(true);
   });
 });

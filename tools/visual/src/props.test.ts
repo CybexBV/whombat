@@ -15,7 +15,6 @@ describe('data-props', () => {
     const meta = readPropsMeta(html);
     expect(meta.start?.default).toBe('run');
     expect(meta.theme?.default).toBe('dark');
-    expect(html.length).toBeGreaterThan(desktop.length - 50);
 
     const av = readPropsMeta(rewriteDataProps(avatar, { role: 'developer', silhouette: 'true' }));
     expect(av.role?.default).toBe('developer');

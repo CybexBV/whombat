@@ -194,65 +194,37 @@ describe('settingAction read-back verification', () => {
     timeZone: 'UTC',
   });
 
-  it('records an uncertain outcome with no Changed and no Undo when read-back fails', async () => {
-    let calls = 0;
-    const act = settingAction(
-      makeDeclared({
-        read: async () => {
-          calls += 1;
-          if (calls === 1) return { flag: true, level: 'high' };
-          throw new Error('timeout');
-        },
-      }),
-    );
-    const out = await act(actionCtx(), { target: 'level', value: 'low' });
-    expect(out.uncertain).toBe(true);
-    expect(out.undo).toBeUndefined();
-    expect(out.changeKind).toBeUndefined();
-    expect(out.title).not.toMatch(/Changed/);
-    expect(out.title).toContain('Demo');
-    expect(out.message).toMatch(/couldn’t check/i);
-    expect(out.message).not.toMatch(/Changed|is now/);
-  });
-
-  it('records an uncertain outcome with no Changed and no Undo when read-back drops the setting', async () => {
-    let calls = 0;
-    const act = settingAction(
-      makeDeclared({
-        read: async () => {
-          calls += 1;
-          if (calls === 1) return { flag: true, level: 'high' };
-          return { flag: true, level: undefined as unknown as string };
-        },
-      }),
-    );
-    const out = await act(actionCtx(), { target: 'level', value: 'low' });
-    expect(out.uncertain).toBe(true);
-    expect(out.undo).toBeUndefined();
-    expect(out.changeKind).toBeUndefined();
-    expect(out.title).not.toMatch(/Changed/);
-    expect(out.message).toMatch(/couldn’t check/i);
-  });
-
-  it('records an uncertain outcome with no Changed and no Undo when read-back returns a different third value', async () => {
-    let calls = 0;
-    const act = settingAction(
-      makeDeclared({
-        read: async () => {
-          calls += 1;
-          if (calls === 1) return { flag: true, level: 'high' };
-          return { flag: true, level: 'medium' };
-        },
-      }),
-    );
-    const out = await act(actionCtx(), { target: 'level', value: 'low' });
-    expect(out.uncertain).toBe(true);
-    expect(out.undo).toBeUndefined();
-    expect(out.changeKind).toBeUndefined();
-    expect(out.title).not.toMatch(/Changed/);
-    expect(out.message).toContain('Custom (medium)');
-    expect(out.message).not.toMatch(/Changed|Checked with/);
-  });
+  // Each read-back that can't confirm the new value: it failed, the setting went missing, or a third value came back.
+  it.each([
+    ['fails', () => Promise.reject(new Error('timeout')), /couldn’t check/i],
+    [
+      'drops the setting',
+      async () => ({ flag: true, level: undefined as unknown as string }),
+      /couldn’t check/i,
+    ],
+    ['returns a third value', async () => ({ flag: true, level: 'medium' }), /Custom \(medium\)/],
+  ] as const)(
+    'records an uncertain outcome with no Changed and no Undo when read-back %s',
+    async (_, readBack, said) => {
+      let calls = 0;
+      const act = settingAction(
+        makeDeclared({
+          read: async () => {
+            calls += 1;
+            return calls === 1 ? { flag: true, level: 'high' } : readBack();
+          },
+        }),
+      );
+      const out = await act(actionCtx(), { target: 'level', value: 'low' });
+      expect(out.uncertain).toBe(true);
+      expect(out.undo).toBeUndefined();
+      expect(out.changeKind).toBeUndefined();
+      expect(out.title).not.toMatch(/Changed/);
+      expect(out.title).toContain('Demo');
+      expect(out.message).toMatch(said);
+      expect(out.message).not.toMatch(/Changed|is now|Checked with/);
+    },
+  );
 
   it('still throws when read-back shows the old value unchanged, and records Changed + Undo only on match', async () => {
     const deaf = settingAction(

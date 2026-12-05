@@ -12,8 +12,6 @@ import {
   namesById,
   noteActivities,
   PLEX_ACTIONS,
-  PLEX_CHECKS,
-  PLEX_KIND,
   type PlexInput,
   type PlexPlay,
   type PlexRest,
@@ -422,16 +420,5 @@ describe('quiet notices (quiet-notices.md QN-01…QN-04, QN-11)', () => {
       libraries: r.libraries.map((l) => ({ ...l, unmatched: null })),
     });
     expect(plexSkipped(unread, { sessions: [], activities: [] })).toEqual(['plex.unmatched', 'plex.updates']);
-  });
-
-  it('lists every check it can raise', () => {
-    expect(PLEX_KIND.checks).toBe(PLEX_CHECKS);
-    expect(PLEX_CHECKS.map((c) => [c.check, c.nature])).toEqual([
-      ['plex.remote', 'problem'],
-      ['plex.converting', 'fyi'],
-      ['plex.scan', 'fyi'],
-      ['plex.unmatched', 'fyi'],
-      ['plex.updates', 'fyi'],
-    ]);
   });
 });

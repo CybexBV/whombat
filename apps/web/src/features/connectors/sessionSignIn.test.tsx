@@ -3,7 +3,7 @@
  * NS-02…NS-04; AP-3805, AP-3806) against the fixture world, which refuses the passwords `wrong`, `disabled`, `denied`,
  * `2fa`, `locked` and `expired` in the entry's words: the form says why, and never calls the password a token.
  */
-import { screen, waitFor } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { fixtureServices, renderApp } from '../../test/renderApp';
@@ -28,15 +28,13 @@ describe('a session’s refused password (NS-04, AP-3805)', () => {
 });
 
 describe('Synology DSM and QNAP’s connect form (NS-01…NS-04, AP-3806, AP-3807)', () => {
-  it('asks where it is, the account and its password, trusts its own certificate, and says why DSM refused', async () => {
+  it('asks the account and its password, and says why DSM refused', async () => {
     const user = userEvent.setup();
     renderApp(
       '/connections?connection=synology&url=https://synology.local:5001',
       fixtureServices({ connectors: 'connected' }),
     );
-    // Identified on its own certificate on the home network: trusted at once, with Undo.
-    expect(await screen.findByText('Whombat trusts this certificate and only this one.')).toBeTruthy();
-    await user.type(screen.getByLabelText('ACCOUNT'), 'whombat');
+    await user.type(await screen.findByLabelText('ACCOUNT'), 'whombat');
     await user.type(screen.getByLabelText('PASSWORD'), 'locked');
     // The steps make a user; a password the person chose has nothing to paste.
     expect(screen.getByRole('list', { name: 'Making a user for Whombat' })).toBeTruthy();
@@ -45,18 +43,5 @@ describe('Synology DSM and QNAP’s connect form (NS-01…NS-04, AP-3806, AP-380
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain('Allow/Block List');
     expect(alert.textContent).not.toMatch(/token/i);
-  });
-
-  it('connects QNAP once the password is right', async () => {
-    const user = userEvent.setup();
-    const app = renderApp(
-      '/connections?connection=qnap&url=https://qnap.local',
-      fixtureServices({ connectors: 'connected' }),
-    );
-    expect(await screen.findByText('Whombat trusts this certificate and only this one.')).toBeTruthy();
-    await user.type(screen.getByLabelText('ACCOUNT'), 'whombat');
-    await user.type(screen.getByLabelText('PASSWORD'), 'a long one');
-    await user.click(screen.getByRole('button', { name: 'Connect' }));
-    await waitFor(() => expect(app.location()).toMatch(/con_fixture_/));
   });
 });

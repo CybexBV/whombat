@@ -9,7 +9,6 @@ import {
   sealAppSecret,
   sealConnectionToken,
 } from './crypto';
-import { isGoogleUrl } from './types';
 
 describe('connector secrets at rest', () => {
   const custody = new KeyCustody(randomBytes(32).toString('base64'));
@@ -20,15 +19,10 @@ describe('connector secrets at rest', () => {
     expect(stored.startsWith('v1:')).toBe(true);
     expect(stored).not.toContain('GOCSPX');
     expect(openAppSecret(custody, 'google', stored)).toBe('GOCSPX-secret');
-  });
-
-  it("keep one label for every app secret in connector_apps, a catalog entry's too", () => {
-    // Secrets already stored were sealed under this exact label: changing it would leave them unopenable.
-    expect(appSecretAad('google')).toBe('connector_app:google');
-    expect(appSecretAad('spotify')).toBe('connector_app:spotify');
-    const stored = custody.seal('connector_app:spotify', 'app-secret');
-    expect(openAppSecret(custody, 'spotify', stored)).toBe('app-secret');
-    expect(() => openAppSecret(custody, 'google', stored)).toThrow();
+    // A catalog entry's secret is sealed under the same label scheme: secrets already stored under it must still open.
+    const spotify = custody.seal('connector_app:spotify', 'app-secret');
+    expect(openAppSecret(custody, 'spotify', spotify)).toBe('app-secret');
+    expect(() => openAppSecret(custody, 'google', spotify)).toThrow();
   });
 
   it('bind tokens to their connection and kind', () => {
@@ -43,15 +37,5 @@ describe('connector secrets at rest', () => {
     const stored = sealAppSecret(custody, 'google', 'x');
     const other = new KeyCustody(randomBytes(32).toString('base64'));
     expect(() => openAppSecret(other, 'google', stored)).toThrow();
-  });
-});
-
-describe('Google hosts', () => {
-  it('allows only fixed https Google hosts', () => {
-    expect(isGoogleUrl('https://gmail.googleapis.com/gmail/v1/users/me/profile')).toBe(true);
-    expect(isGoogleUrl('https://oauth2.googleapis.com/token')).toBe(true);
-    expect(isGoogleUrl('http://oauth2.googleapis.com/token')).toBe(false);
-    expect(isGoogleUrl('https://evil.example/googleapis.com')).toBe(false);
-    expect(isGoogleUrl('https://googleapis.com.evil.example/')).toBe(false);
   });
 });

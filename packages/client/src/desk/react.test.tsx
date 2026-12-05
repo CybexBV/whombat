@@ -34,12 +34,6 @@ describe('desk hooks', () => {
     expect(qc.getQueryCache().findAll({ queryKey: queryKeys.scope('desk.get') })).toHaveLength(1);
   });
 
-  it('waits without a desk', () => {
-    const { wrapper } = setup();
-    const { result } = renderHook(() => useDesk(null), { wrapper });
-    expect(result.current.fetchStatus).toBe('idle');
-  });
-
   it('shows a change at once and puts it back when refused', async () => {
     const { qc, wrapper, api } = setup();
     const { result } = renderHook(() => ({ desk: useDesk(api), actions: useDeskActions(api) }), { wrapper });

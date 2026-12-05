@@ -510,7 +510,6 @@ describe('the checked combined candidate across T3 watcher runs', () => {
   it('checks source ancestry and the exact candidate, merges that commit itself, then completes', async () => {
     const f = await candidate();
     const checkedTree = await f.github.commitTree(f.repo, f.revision);
-    expect(checkedTree).toBeTruthy();
     await pass();
     // Whombat merged the checked candidate on GitHub, with a merge commit, only at the checked head: no thread merges.
     expect(f.github.merges.at(-1)).toMatchObject({ repo: f.repo, number: f.number, method: 'merge' });
@@ -1072,179 +1071,103 @@ describe('the checked combined candidate across T3 watcher runs', () => {
 });
 
 describe('one thread leading the list', () => {
-  it('checks the one pull request itself, without a copy of it, then merges it', async () => {
-    const id = newId('delegation');
-    const offered = await t.commit(IDS.dusty, offerDelegation, {
-      id,
-      conversationId: IDS.dmDusty,
-      threadRootId: root,
-      personId: IDS.mara,
-      connectionId,
-      project: { id: `single-${id}`, title: 'Single project', root: '/workspace/single' },
-      title: 'One pull request',
-      intro: 'Handing it over.',
-      atOnce: 2,
-      pullRequests: true,
-      merge: true,
-      tasks: [
-        {
-          title: 'Readable settings',
-          brief: 'Make the settings names clear.',
-          why: null,
-          picked: true,
-          after: null,
-          provider: null,
-          model: null,
-          modelLabel: null,
-        },
-      ],
-      start: true,
-    });
-    expect(offered.status).toBe('ok');
-    expect(await startReady(t.services, id, t.burrowId)).toBe(1);
-    const source = await sourceOf(id);
-    const github = fakeOf(t);
-    const repo = `single/${id}`;
-    const state = await github.addRepo({ fullName: repo });
-    const base = state.branches.get('main');
-    if (!base) throw new Error('Missing default branch');
-    state.requiredChecks.set('main', ['ci/check']);
-    const number = await github.simulateOpenPullRequest({
-      repo,
-      head: source.branch,
-      title: source.title,
-      login: 'john',
-    });
-    const head = (await github.getPullRequest(repo, number)).headSha;
-    await github.simulateFiles({
-      repo,
-      sha: head,
-      parent: base,
-      files: { 'settings.txt': 'Readable names' },
-    });
-    const url = `https://github.com/${repo}/pull/${number}`;
-    t3.linkPullRequest(source.threadId, url);
-    t3.finish(source.threadId, 'Updated the names.\nNote: The settings are clearer.\nChecks: passing');
-    await pass();
+  // With required checks, it waits for GitHub's CI on the pull request's own head; without, the thread's own
+  // fast-test run is the proof and nothing waits for CI.
+  it.each([
+    { gate: 'ci/check', prefix: 'single' },
+    { gate: 'local: fast-test', prefix: 'local' },
+  ])(
+    'checks the one pull request itself, without a copy of it, then merges it on $gate',
+    async ({ gate, prefix }) => {
+      const ci = gate === 'ci/check';
+      const id = newId('delegation');
+      const offered = await t.commit(IDS.dusty, offerDelegation, {
+        id,
+        conversationId: IDS.dmDusty,
+        threadRootId: root,
+        personId: IDS.mara,
+        connectionId,
+        project: { id: `${prefix}-${id}`, title: 'Single project', root: '/workspace/single' },
+        title: 'One pull request',
+        intro: 'Handing it over.',
+        atOnce: 2,
+        pullRequests: true,
+        merge: true,
+        tasks: [
+          {
+            title: 'Readable settings',
+            brief: 'Make the settings names clear.',
+            why: null,
+            picked: true,
+            after: null,
+            provider: null,
+            model: null,
+            modelLabel: null,
+          },
+        ],
+        start: true,
+      });
+      expect(offered.status).toBe('ok');
+      expect(await startReady(t.services, id, t.burrowId)).toBe(1);
+      const source = await sourceOf(id);
+      const github = fakeOf(t);
+      const repo = `${prefix}/${id}`;
+      const state = await github.addRepo({ fullName: repo });
+      const base = state.branches.get('main');
+      if (!base) throw new Error('Missing default branch');
+      if (ci) state.requiredChecks.set('main', ['ci/check']);
+      const number = await github.simulateOpenPullRequest({
+        repo,
+        head: source.branch,
+        title: source.title,
+        login: 'john',
+      });
+      const head = (await github.getPullRequest(repo, number)).headSha;
+      await github.simulateFiles({
+        repo,
+        sha: head,
+        parent: base,
+        files: { 'settings.txt': 'Readable names' },
+      });
+      const url = `https://github.com/${repo}/pull/${number}`;
+      t3.linkPullRequest(source.threadId, url);
+      t3.finish(source.threadId, 'Updated the names.\nNote: The settings are clearer.\nChecks: passing');
+      await pass();
 
-    // The final check is given that pull request, not a branch to copy it onto.
-    const final = await finalOf(id);
-    expect(final).toMatchObject({ state: 'working', pr: url });
-    const brief = String(launches().at(-1)?.args.message);
-    expect(brief).toContain(url);
-    expect(brief).toContain(`origin/${source.branch}`);
-    expect(brief).toMatch(/don’t open another/);
-    if (!final.threadId) throw new Error('The final check did not start');
+      // The final check is given that pull request, not a branch to copy it onto.
+      const final = await finalOf(id);
+      expect(final).toMatchObject({ state: 'working', pr: url });
+      const brief = String(launches().at(-1)?.args.message);
+      expect(brief).toContain(url);
+      expect(brief).toContain(`origin/${source.branch}`);
+      expect(brief).toMatch(/don’t open another/);
+      if (!ci) expect(brief).toContain('local: fast-test');
+      if (!final.threadId) throw new Error('The final check did not start');
 
-    // It checks the pull request's own head and watches it.
-    await github.simulateCheckRun({ repo, sha: head, name: 'ci/check', conclusion: 'success' });
-    const proof: DelegationVerification = {
-      revision: head,
-      base,
-      inputs: final.checkedInputs as string,
-      generation: final.checkGeneration,
-      expected: ['ci/check'],
-      results: [{ name: 'ci/check', revision: head, state: 'passing' }],
-    };
-    t3.watchPullRequest(final.threadId, url);
-    t3.finish(
-      final.threadId,
-      `Checked it.\nNote: Its checks passed.\nChecks: passing\nVerification: ${JSON.stringify(proof)}`,
-    );
-    await pass();
-    // Whombat merges the one checked pull request itself: both rows merged, no third thread or second pull request.
-    expect(github.merges.at(-1)).toMatchObject({ repo, number, method: 'merge' });
-    await putOnDev({ id, threadId: final.threadId });
-    expect(await finalOf(id)).toMatchObject({ state: 'done', mergeState: 'merged', checkedRevision: head });
-    expect((await sourceOf(id)).mergeState).toBe('merged');
-    expect(launches()).toHaveLength(2);
-  });
-
-  it('merges on the thread’s own fast-test run, without waiting for CI, when GitHub requires no checks', async () => {
-    const id = newId('delegation');
-    const offered = await t.commit(IDS.dusty, offerDelegation, {
-      id,
-      conversationId: IDS.dmDusty,
-      threadRootId: root,
-      personId: IDS.mara,
-      connectionId,
-      project: { id: `local-${id}`, title: 'Single project', root: '/workspace/single' },
-      title: 'One pull request',
-      intro: 'Handing it over.',
-      atOnce: 2,
-      pullRequests: true,
-      merge: true,
-      tasks: [
-        {
-          title: 'Readable settings',
-          brief: 'Make the settings names clear.',
-          why: null,
-          picked: true,
-          after: null,
-          provider: null,
-          model: null,
-          modelLabel: null,
-        },
-      ],
-      start: true,
-    });
-    expect(offered.status).toBe('ok');
-    expect(await startReady(t.services, id, t.burrowId)).toBe(1);
-    const source = await sourceOf(id);
-    const github = fakeOf(t);
-    const repo = `local/${id}`;
-    const state = await github.addRepo({ fullName: repo });
-    const base = state.branches.get('main');
-    if (!base) throw new Error('Missing default branch');
-    const number = await github.simulateOpenPullRequest({
-      repo,
-      head: source.branch,
-      title: source.title,
-      login: 'john',
-    });
-    const head = (await github.getPullRequest(repo, number)).headSha;
-    await github.simulateFiles({
-      repo,
-      sha: head,
-      parent: base,
-      files: { 'settings.txt': 'Readable names' },
-    });
-    const url = `https://github.com/${repo}/pull/${number}`;
-    t3.linkPullRequest(source.threadId, url);
-    t3.finish(source.threadId, 'Updated the names.\nNote: The settings are clearer.\nChecks: passing');
-    await pass();
-
-    // The final check is given that pull request, not a branch to copy it onto.
-    const final = await finalOf(id);
-    expect(final).toMatchObject({ state: 'working', pr: url });
-    const brief = String(launches().at(-1)?.args.message);
-    expect(brief).toContain(url);
-    expect(brief).toContain(`origin/${source.branch}`);
-    expect(brief).toMatch(/don’t open another/);
-    expect(brief).toContain('local: fast-test');
-    if (!final.threadId) throw new Error('The final check did not start');
-
-    // It runs fast-test itself; CI on GitHub hasn't reported anything.
-    const proof: DelegationVerification = {
-      revision: head,
-      base,
-      inputs: final.checkedInputs as string,
-      generation: final.checkGeneration,
-      expected: ['local: fast-test'],
-      results: [{ name: 'local: fast-test', revision: head, state: 'passing' }],
-    };
-    t3.finish(
-      final.threadId,
-      `Checked it.\nNote: Its checks passed.\nChecks: passing\nVerification: ${JSON.stringify(proof)}`,
-    );
-    await pass();
-    // Whombat merges the one checked pull request itself: both rows merged, no third thread or second pull request.
-    expect(github.merges.at(-1)).toMatchObject({ repo, number, method: 'merge' });
-    await putOnDev({ id, threadId: final.threadId });
-    expect(await finalOf(id)).toMatchObject({ state: 'done', mergeState: 'merged', checkedRevision: head });
-    expect((await sourceOf(id)).mergeState).toBe('merged');
-    expect(launches()).toHaveLength(2);
-  });
+      // With CI it checks the pull request's own head and watches it; without, CI on GitHub reports nothing.
+      if (ci) await github.simulateCheckRun({ repo, sha: head, name: 'ci/check', conclusion: 'success' });
+      const proof: DelegationVerification = {
+        revision: head,
+        base,
+        inputs: final.checkedInputs as string,
+        generation: final.checkGeneration,
+        expected: [gate],
+        results: [{ name: gate, revision: head, state: 'passing' }],
+      };
+      if (ci) t3.watchPullRequest(final.threadId, url);
+      t3.finish(
+        final.threadId,
+        `Checked it.\nNote: Its checks passed.\nChecks: passing\nVerification: ${JSON.stringify(proof)}`,
+      );
+      await pass();
+      // Whombat merges the one checked pull request itself: both rows merged, no third thread or second pull request.
+      expect(github.merges.at(-1)).toMatchObject({ repo, number, method: 'merge' });
+      await putOnDev({ id, threadId: final.threadId });
+      expect(await finalOf(id)).toMatchObject({ state: 'done', mergeState: 'merged', checkedRevision: head });
+      expect((await sourceOf(id)).mergeState).toBe('merged');
+      expect(launches()).toHaveLength(2);
+    },
+  );
 
   const spec = (title: string, brief: string, extra: Record<string, unknown> = {}) => ({
     title,

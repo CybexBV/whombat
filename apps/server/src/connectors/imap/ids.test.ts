@@ -17,11 +17,9 @@ describe('IMAP message ids (CM-24)', () => {
     expect(id).toMatch(/^[A-Za-z0-9_-]+$/);
     expect(parseMessageId(id)).toEqual(ref);
     expect(Buffer.from(id, 'base64url').toString()).toBe('INBOX\u00001700000000\u000042');
-  });
-
-  it('keeps folder names with any characters', () => {
-    const ref = { mailbox: 'Clients/Ünïcode “quotes”', uidValidity: '7', uid: 4294967295 };
-    expect(parseMessageId(messageIdOf(ref))).toEqual(ref);
+    // Folder names with any characters, and the largest UID.
+    const odd = { mailbox: 'Clients/Ünïcode “quotes”', uidValidity: '7', uid: 4294967295 };
+    expect(parseMessageId(messageIdOf(odd))).toEqual(odd);
   });
 
   it('hashes a folder name too long for an id, and finds it again among the folders', () => {

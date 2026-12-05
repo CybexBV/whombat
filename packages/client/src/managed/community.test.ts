@@ -331,14 +331,6 @@ describe('the claim on the box’s page', () => {
     expect(namesThePerson(b.calls)).toBe(false);
   });
 
-  it('a wrong guess is the box’s, and asks for the letters again', async () => {
-    const b = newBox();
-    const e = await claim(box(b), 'PRTV').catch((x: unknown) => x);
-    expect(localClaimWantsLetters(e)).toBe(true);
-    expect(localClaimErrorText(e)).toBe(COMMUNITY_TEXT.claim.errors.wrong);
-    expect(b.claimed).toBe(false);
-  });
-
   it('sends nothing for letters that aren’t four', async () => {
     const b = newBox();
     const e = await claim(box(b), 'ABCDE').catch((x: unknown) => x);
@@ -348,9 +340,13 @@ describe('the claim on the box’s page', () => {
   });
 
   it('a man in the middle can’t answer with the box’s tag', async () => {
-    const e = await claim(box(newBox(), { seenClient: MITM }), 'KXQM').catch((x: unknown) => x);
-    // The box saw another key: its tags differ, so the guess counts as wrong there and nothing is trusted here.
-    expect(e instanceof ClaimMismatchError || localClaimWantsLetters(e)).toBe(true);
+    const b = newBox();
+    const e = await claim(box(b, { seenClient: MITM }), 'KXQM').catch((x: unknown) => x);
+    // The box saw another key: its tags differ, so the right letters count as wrong there and nobody is named.
+    expect(e).toMatchObject({ code: 'claim_invalid' });
+    expect(localClaimWantsLetters(e)).toBe(true);
+    expect(b.claimed).toBe(false);
+    expect(namesThePerson(b.calls)).toBe(false);
   });
 
   it('too many wrong guesses say how long to wait; a box that never answered says it wasn’t reached', () => {

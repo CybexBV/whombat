@@ -305,15 +305,6 @@ describe('SABnzbd', () => {
     expect(as(await panelOn(paused, 'queue'), 'list').rows[0]?.detail).toBe('Paused');
   });
 
-  it('keeps Failed while nothing failed: empty, not gone', async () => {
-    const page = withoutPanel(sabPage(), 'failed');
-    expect(ids((await groupOn(page)).items)).toContain('failed');
-    const view = as(await panelOn(page, 'failed'), 'list');
-    expect(view).toMatchObject({ title: 'Failed downloads', rows: [] });
-    expect(view.problem).toBeUndefined();
-    expect(view.empty).toBeTruthy();
-  });
-
   it('says how long the queue takes at this speed, and that it is paused', async () => {
     const page = sabPage();
     const withTime = withMeta(page, 'queue', '42 MB/s · 3 downloads · 6 MB left · about 20 min');
@@ -330,7 +321,7 @@ describe('SABnzbd', () => {
 });
 
 describe('Seerr', () => {
-  it('shows the requests waiting for a yes as posters with who asked, private', async () => {
+  it('shows the requests waiting for a yes and what is on its way, with who asked, private', async () => {
     const page = seerrPage();
     expect((await groupOn(page)).items[1]).toMatchObject({ name: 'Requests', opts: { panel: 'pending' } });
     const got = await panelOn(page, 'pending');
@@ -342,6 +333,18 @@ describe('Seerr', () => {
       who: 'Ben',
     });
     expect(got.private).toBe(true);
+    // On its way: what Seerr is fetching and for whom, private.
+    expect((await groupOn(page)).items[2]).toMatchObject({
+      name: 'On its way',
+      view: 'posters',
+      private: true,
+      opts: { panel: 'progress' },
+    });
+    expect(as(await panelOn(page, 'progress'), 'posters').items[0]).toMatchObject({
+      title: 'A movie',
+      who: 'Ben',
+      progress: 0,
+    });
   });
 
   it('shows what just became available without who asked, and keeps the issues private', async () => {
@@ -444,29 +447,6 @@ describe('Tonight on TV', () => {
   });
 });
 
-describe('On its way', () => {
-  it('shows what Seerr is fetching and for whom, private, offered even when nothing is', async () => {
-    const page = seerrPage();
-    expect((await groupOn(page)).items[2]).toMatchObject({
-      name: 'On its way',
-      view: 'posters',
-      private: true,
-      opts: { panel: 'progress' },
-    });
-    const got = await panelOn(page, 'progress');
-    expect(as(got, 'posters').items[0]).toMatchObject({ title: 'A movie', who: 'Ben', progress: 0 });
-    expect(got.private).toBe(true);
-    const none = {
-      ...page,
-      tabs: page.tabs.map((t) => ({ ...t, panels: t.panels.filter((p) => p.id !== 'progress') })),
-    };
-    expect(ids((await groupOn(none)).items)).toContain('progress');
-    const empty = as(await panelOn(none, 'progress'), 'posters');
-    expect(empty.items).toEqual([]);
-    expect(empty.problem).toBeUndefined();
-  });
-});
-
 describe('Sonarr and Radarr', () => {
   it('show the coming episodes with what and when', async () => {
     const view = as(await panelOn(arrPage('sonarr'), 'upcoming'), 'posters');
@@ -495,12 +475,6 @@ describe('Sonarr and Radarr', () => {
     const view = as(await panelOn(arrPage('radarr'), 'missing'), 'list');
     expect(view.rows[0]).toMatchObject({ title: 'Spider-Man: Brand New Day (2026)', time: '6 Oct' });
     expect(view.rows[0]?.meta).toBeUndefined();
-  });
-
-  it('have Coming films empty when nothing is out this week', async () => {
-    const view = as(await panelOn(arrPage('radarr'), 'upcoming'), 'posters');
-    expect(view.items).toEqual([]);
-    expect(view.empty).toBeTruthy();
   });
 });
 

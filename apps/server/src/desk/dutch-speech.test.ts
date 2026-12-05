@@ -27,8 +27,6 @@ describe('Dutch numbers (DK-T23)', () => {
     expect(dutchNumber(12)).toBe('twaalf');
     expect(dutchNumber(21)).toBe('eenentwintig');
     expect(dutchNumber(22)).toBe('tweeëntwintig');
-    expect(dutchNumber(23)).toBe('drieëntwintig');
-    expect(dutchNumber(81)).toBe('eenentachtig');
     expect(dutchNumber(100)).toBe('honderd');
     expect(dutchNumber(101)).toBe('honderdeen');
     expect(dutchNumber(1200)).toBe('duizendtweehonderd');

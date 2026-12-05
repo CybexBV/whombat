@@ -115,30 +115,27 @@ func TestHealthConditions(t *testing.T) {
 func TestMemo(t *testing.T) {
 	var m Memo
 	t0 := time.Date(2026, 10, 13, 12, 0, 0, 0, time.UTC)
-	rep := func(oom uint64, restarts int) *proto.Report {
-		return &proto.Report{System: &proto.SystemInfo{OOMKills: oom},
-			Docker: &proto.Platform{Guests: []proto.Guest{{ID: "abc", Name: "web", RestartCount: intp(restarts)}}}}
+	// The machine's own out-of-memory counting is TestMemoOOMSplit's.
+	rep := func(restarts int) *proto.Report {
+		return &proto.Report{Docker: &proto.Platform{Guests: []proto.Guest{{ID: "abc", Name: "web", RestartCount: intp(restarts)}}}}
 	}
-	m.Observe(rep(697, 10), t0) // baseline: old kills and restarts do not count
+	m.Observe(rep(10), t0) // baseline: old restarts do not count
 	if cs := m.Conditions(t0); len(cs) != 0 {
 		t.Fatalf("baseline conditions %v", cs)
 	}
-	m.Observe(rep(699, 11), t0.Add(time.Minute))
-	m.Observe(rep(699, 12), t0.Add(2*time.Minute))
+	m.Observe(rep(11), t0.Add(time.Minute))
+	m.Observe(rep(12), t0.Add(2*time.Minute))
 	cs := byRule(m.Conditions(t0.Add(2 * time.Minute)))
-	if c, ok := cs["host.oom:host"]; !ok || c.Render(0).Detail != "It had to stop 2 programs in the last hour" {
-		t.Fatalf("oom %v", cs)
-	}
 	if _, ok := cs["guest.restart_loop:docker/abc"]; ok {
 		t.Fatal("2 restarts are no loop")
 	}
-	m.Observe(rep(699, 13), t0.Add(3*time.Minute))
+	m.Observe(rep(13), t0.Add(3*time.Minute))
 	cs = byRule(m.Conditions(t0.Add(3 * time.Minute)))
 	if c, ok := cs["guest.restart_loop:docker/abc"]; !ok || c.Render(0).Title != "web keeps restarting" {
 		t.Fatalf("restart loop %v", cs)
 	}
-	// An hour later both are over.
-	m.Observe(rep(699, 13), t0.Add(2*time.Hour))
+	// An hour later it is over.
+	m.Observe(rep(13), t0.Add(2*time.Hour))
 	if cs := m.Conditions(t0.Add(2 * time.Hour)); len(cs) != 0 {
 		t.Fatalf("stale conditions %v", cs)
 	}

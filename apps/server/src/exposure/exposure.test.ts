@@ -454,12 +454,10 @@ describe('an opening in words', () => {
     expect(port.address).toBe('Port 32400');
     expect(port.leadsTo?.name).toBe('media-01');
     expect(port.manage).toBeUndefined();
-  });
-
-  it('says it in Dutch', () => {
-    const o = buildOpening(raw(), ctx({ links, locale: 'nl-NL' }));
-    expect(o.title).toContain('Immich op nas-01');
-    expect(o.via).toContain('Via');
+    // And in Dutch.
+    const nl = buildOpening(raw(), ctx({ links, locale: 'nl-NL' }));
+    expect(nl.title).toContain('Immich op nas-01');
+    expect(nl.via).toContain('Via');
   });
 
   it('highlights only what is certain, one at a time', () => {

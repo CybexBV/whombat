@@ -108,16 +108,6 @@ function toolCtx(): ToolContext {
 }
 
 describe('where this Whombat is', () => {
-  it('is guessed from the time zone until the person chooses', async () => {
-    expect((await burrowNow()).place).toEqual({
-      name: 'Amsterdam',
-      lat: 52.37,
-      lon: 4.9,
-      country: 'NL',
-      guessed: true,
-    });
-  });
-
   it('is looked up on OpenStreetMap as Whombat, once for the same words', async () => {
     const before = asked.length;
     const found = await call('GET', `${buildPath(api.place.find.path, B)}?query=Breda`);
@@ -157,8 +147,15 @@ describe('where this Whombat is', () => {
       .limit(1);
     expect(event?.text).toContain('Breda, Noord-Brabant');
     expect(JSON.stringify(event)).not.toContain('51.5');
-    const back = await call('PUT', buildPath(api.place.set.path, B), { place: null });
-    expect(back.body.burrow.place).toMatchObject({ name: 'Amsterdam', guessed: true });
+    expect((await call('PUT', buildPath(api.place.set.path, B), { place: null })).status).toBe(200);
+    // Without a choice the place is guessed from the time zone.
+    expect((await burrowNow()).place).toEqual({
+      name: 'Amsterdam',
+      lat: 52.37,
+      lon: 4.9,
+      country: 'NL',
+      guessed: true,
+    });
     await call('PUT', buildPath(api.place.set.path, B), { place });
   });
 });

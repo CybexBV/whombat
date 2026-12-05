@@ -1,5 +1,5 @@
 /** The list of Whombats with retired ones (AP-694, AP-695). */
-import { render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ApplianceSummary, ControlSession } from '@whombat/client/managed';
 import { describe, expect, it, vi } from 'vitest';
@@ -71,31 +71,22 @@ describe('the list with a retired Whombat (AP-695)', () => {
   });
 
   it('every Whombat retired: the notice, the retired row, “No Whombats in use” and the claim', () => {
-    list({ appliances: [old, never], notice: 'Burrow HQ was retired. It can’t be opened any more.' });
-    expect(screen.getByRole('status').textContent).toBe(
-      'Burrow HQ was retired. It can’t be opened any more.',
-    );
+    list({ appliances: [old, never], notice: 'Burrow HQ was retired.' });
+    expect(screen.getByRole('status').textContent).toBe('Burrow HQ was retired.');
     expect(screen.getByText('Retired', { selector: 'span' })).toBeTruthy();
-    expect(
-      screen.getByText('No Whombats in use. Plug in another one, then claim it with the code on its screen.'),
-    ).toBeTruthy();
+    expect(screen.getByText(/^No Whombats in use\./)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Claim a Whombat' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Open/ })).toBeNull();
-  });
-
-  it('a retired Whombat this browser never knew: no row, the same empty line', () => {
+    cleanup();
+    // Only one this browser never knew: no row, the same empty line.
     list({ appliances: [never] });
     expect(screen.queryByRole('list', { name: 'Whombats' })).toBeNull();
-    expect(
-      screen.getByText('No Whombats in use. Plug in another one, then claim it with the code on its screen.'),
-    ).toBeTruthy();
+    expect(screen.getByText(/^No Whombats in use\./)).toBeTruthy();
   });
 
   it('no Whombats at all: “No Whombats yet”, as before; no notice without one', () => {
     list({ appliances: [] });
-    expect(
-      screen.getByText('No Whombats yet. Plug yours in, then claim it with the code on its screen.'),
-    ).toBeTruthy();
+    expect(screen.getByText(/^No Whombats yet\./)).toBeTruthy();
     expect(screen.queryByRole('status')).toBeNull();
   });
 

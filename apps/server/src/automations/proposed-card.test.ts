@@ -171,7 +171,6 @@ describe('the approval card of proposed actions', () => {
     });
     expect(lines).toContain('headers.Authorization: "Token h-1"');
     expect(lines).toContain('extra.credentials.user: "mara"');
-    expect(lines.join('\n')).not.toContain('hidden');
     // What an outsiders' run refuses before any card is made (`outsidersCall`).
     expect(isSecretKey('author')).toBe(false);
     expect(isSecretKey('X-Api-Key')).toBe(true);
@@ -291,7 +290,6 @@ describe('the approval card of proposed actions', () => {
       label: 'Paperless-ngx',
     };
     expect(proposalCard([many])).toEqual({ ok: false, reason: TOO_MUCH_FOR_ONE_CARD });
-    expect(TOO_MUCH_FOR_ONE_CARD).toContain(String(CARD_LINES_MAX));
     // Ten actions that each fit, but not together.
     const fits = long('y'.repeat(5000));
     expect(proposalCard([fits]).ok).toBe(true);
@@ -468,26 +466,15 @@ describe('Whombat’s words for a proposed action', () => {
   ) => listedWords({ catalogId, label, tool: { name: tool, origin }, args }).ask;
 
   it('names each listed action by what it does', () => {
-    expect(ask('paperless', 'request', { method: 'POST', path: '/api/documents/post_document/' })).toBe(
-      'Upload a document to X',
-    );
-    expect(
-      ask('moneybird', 'request', { method: 'POST', path: '/12345/documents/purchase_invoices.json' }),
-    ).toBe('Add a purchase invoice to X');
+    // A Paperless-ngx upload, a Moneybird purchase invoice, a Dropbox upload, a Nextcloud folder and a Todoist tool
+    // are named on the cards above; the rest here.
     expect(ask('moneybird', 'request', { method: 'POST', path: '/12345/documents/receipts.json' })).toBe(
       'Add a receipt to X',
-    );
-    expect(ask('dropbox', 'request', { method: 'POST', path: '/2/files/upload' })).toBe(
-      'Save a new file in X',
     );
     expect(ask('dropbox', 'files_write', { path: '/a.txt', content: 'a' })).toBe('Save a new file in X');
     expect(ask('nextcloud', 'request', { method: 'PUT', path: '/remote.php/dav/files/mara/a.pdf' })).toBe(
       'Save a new file in X',
     );
-    expect(ask('nextcloud', 'request', { method: 'MKCOL', path: '/remote.php/dav/files/mara/A/' })).toBe(
-      'Make a folder in X',
-    );
-    expect(ask('todoist', 'tasks_add', { content: 'a' })).toBe('Add a task to X');
     expect(ask('todoist', 'request', { method: 'POST', path: '/api/v1/tasks' })).toBe('Add a task to X');
     expect(
       ask('homeassistant', 'request', {

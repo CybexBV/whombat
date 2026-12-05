@@ -13,7 +13,6 @@ import {
   removeMatterLabel,
   withLooksAheadChange,
 } from './looksAhead';
-import { settingsGroupText } from './settingsGroups';
 
 const view: LooksAheadView = {
   on: true,
@@ -57,7 +56,6 @@ describe('Looks ahead in Settings', () => {
     expect(hasLooksAheadV2({ major: 5, minor: 11 })).toBe(false);
     expect(hasLooksAheadMatters({ major: 5, minor: 14 })).toBe(true);
     expect(hasLooksAheadMatters({ major: 5, minor: 13 })).toBe(false);
-    expect(settingsGroupText().agent('dusty').ahead).toBe('Looks ahead');
   });
 
   it('makes one change to the view while it saves', () => {
@@ -134,9 +132,7 @@ describe('Looks ahead in Settings', () => {
       '2027',
     );
     expect(removeMatterLabel('Answer from the notary')).toContain('Answer from the notary');
-  });
-
-  it('names a calendar’s account', () => {
+    // A calendar is named by its account.
     expect(looksAheadCalendarMeta({ account: 'mara@example.com', primary: false })).toBe('mara@example.com');
     expect(looksAheadCalendarMeta({ account: 'mara@example.com', primary: true })).toContain('·');
   });

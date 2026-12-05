@@ -4,10 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { NETWORK_PROVISIONERS } from './network';
 
 describe('NETWORK_PROVISIONERS', () => {
-  it('has one for each network service whose catalog entry signs in once', () => {
-    expect(Object.keys(NETWORK_PROVISIONERS).sort()).toEqual(
-      ['forgejo', 'grafana', 'opnsense', 'portainer', 'unifi_network', 'unifi_protect', 'unraid'].sort(),
-    );
+  it('belongs to entries that sign in once, and answers what each entry’s token sign-in stores', () => {
     for (const id of Object.keys(NETWORK_PROVISIONERS)) {
       const entry = catalogEntry(id);
       expect(
@@ -15,10 +12,6 @@ describe('NETWORK_PROVISIONERS', () => {
         id,
       ).toBe(true);
     }
-    expect(NETWORK_PROVISIONERS.unifi_network).toBe(NETWORK_PROVISIONERS.unifi_protect);
-  });
-
-  it('answers what each entry’s token sign-in stores', () => {
     const tokenAuth = (id: string) => {
       const entry = catalogEntry(id);
       const password = entry?.signIn.find((s) => s.kind === 'password');

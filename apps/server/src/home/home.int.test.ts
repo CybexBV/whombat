@@ -518,6 +518,44 @@ describe('The Inbox lists what only the person can move forward (inbox.md)', () 
   const desk = async () => needsYou(t.services, await viewer(IDS.mara));
   const inThread = async (root: string) =>
     (await desk()).filter((i) => i.kind === 'question' && i.replies?.threadRootId === root);
+  // The repair the fake Home Assistant has waiting: a line about one item of the thing, not its sign-in.
+  const repair = { id: 'repair:knx/yaml_deprecated', name: 'KNX YAML' };
+  const repairLine: GlanceLine = {
+    check: 'homeassistant.repair',
+    subject: repair,
+    nature: 'problem',
+    tone: 'warn',
+    title: 'The KNX YAML configuration is being removed',
+    seen: 3,
+    ignore: { lifts: 'fixed', words: 'Until it’s repaired.' },
+  };
+  const answersLine: GlanceLine = {
+    check: 'conn.answers',
+    nature: 'problem',
+    tone: 'bad',
+    title: 'Home Assistant isn’t answering',
+    seen: 3,
+  };
+  /** The connection's glance with these lines, the first one saying it. */
+  const setGlance = (status: 'warn' | 'bad', lines: GlanceLine[]) => {
+    const first = lines[0]?.title ?? '';
+    return t.services.db
+      .update(catalogConnections)
+      .set({ glance: { status, line: first, facts: [], reason: first, lines } })
+      .where(eq(catalogConnections.id, ha));
+  };
+  /** The connection with the repair and the fault, nobody's settle or snooze on it. */
+  const freshFaults = async () => {
+    await t.services.db.delete(needsYouSnoozes).where(eq(needsYouSnoozes.refId, ha));
+    await t.services.db.delete(noticeQuiets).where(eq(noticeQuiets.thingId, thingId('connection', ha)));
+    await setGlance('bad', [answersLine, repairLine]);
+  };
+  const post = (url: string, payload: unknown) =>
+    t.api.inject({ method: 'POST', url: `/api/v1/burrows/burrow-hq${url}`, headers: { cookie }, payload });
+  const connectionRows = async () =>
+    (await list())
+      .filter((i) => i.ref.kind === 'connection' && i.ref.id === ha)
+      .map((i) => [i.id, i.group, i.state ?? 'open']);
 
   it('the assistant’s question waits in its thread, not in the Inbox, and its chat waits for the person', async () => {
     const root = await asked('Shall I put the fix live on Friday?', { suggestions: ['Yes', 'Tonight'] });
@@ -574,6 +612,15 @@ describe('The Inbox lists what only the person can move forward (inbox.md)', () 
       .update(messages)
       .set({ createdAt: new Date(t.services.clock().getTime() - 8 * 24 * 3600_000) })
       .where(eq(messages.id, old));
+    expect(await inThread(old)).toEqual([]);
+    // An older app's Bring it back on it brings nothing back.
+    const back = await t.api.inject({
+      method: 'POST',
+      url: '/api/v1/burrows/burrow-hq/watch/acknowledge',
+      headers: { cookie },
+      payload: { ref: { kind: 'question', id: old }, acknowledged: false },
+    });
+    expect(back.statusCode, back.body).toBe(200);
     expect(await inThread(old)).toEqual([]);
     // It is still a question: answering it in its thread takes it away.
     await t.commit(IDS.mara, sendMessage, { conversationId: mine.dmId, text: 'Yes', threadRootId: old });
@@ -750,56 +797,6 @@ describe('The Inbox lists what only the person can move forward (inbox.md)', () 
     expect(await failing()).toEqual([]);
   });
 
-  it('settles the exact line of a connection, keeps it under Settled with Undo while it is there, and brings it back', async () => {
-    // The repair the fake Home Assistant has waiting: a line about one item of the thing, not its sign-in.
-    const repair = { id: 'repair:knx/yaml_deprecated', name: 'KNX YAML' };
-    const backupLine: GlanceLine = {
-      check: 'homeassistant.repair',
-      subject: repair,
-      nature: 'problem',
-      tone: 'warn',
-      title: 'The KNX YAML configuration is being removed',
-      seen: 3,
-      ignore: { lifts: 'fixed', words: 'Until it’s repaired.' },
-    };
-    await t.services.db.delete(needsYouSnoozes).where(eq(needsYouSnoozes.refId, ha));
-    await t.services.db
-      .update(catalogConnections)
-      .set({
-        glance: {
-          status: 'warn',
-          line: backupLine.title,
-          facts: [],
-          reason: backupLine.title,
-          lines: [backupLine],
-        },
-      })
-      .where(eq(catalogConnections.id, ha));
-    const post = (url: string, payload: unknown) =>
-      t.api.inject({ method: 'POST', url: `/api/v1/burrows/burrow-hq${url}`, headers: { cookie }, payload });
-    const item = async () => (await list()).find((i) => i.ref.kind === 'connection' && i.ref.id === ha);
-    const open = await item();
-    expect(open).toMatchObject({
-      group: 'you',
-      watch: { thing: thingId('connection', ha), check: 'homeassistant.repair', subject: { id: repair.id } },
-    });
-    const line = { thing: thingId('connection', ha), check: 'homeassistant.repair', subject: repair.id };
-    const settle = await post('/needs-you/ignore', { ref: open?.ref, ignored: true, line });
-    expect(settle.statusCode, settle.body).toBe(200);
-    // Still there: under Settled, with the line Undo takes back.
-    expect(await item()).toMatchObject({
-      group: 'quiet',
-      state: 'acknowledged',
-      watch: { check: 'homeassistant.repair', subject: { id: repair.id } },
-    });
-    const undo = await post('/watch/acknowledge', { ref: open?.ref, acknowledged: false, line });
-    expect(undo.statusCode, undo.body).toBe(200);
-    expect(await item()).toMatchObject({ group: 'you', watch: { check: 'homeassistant.repair' } });
-    // Once the line is gone, so is the row.
-    await t.services.db.update(catalogConnections).set({ glance: null }).where(eq(catalogConnections.id, ha));
-    expect(await item()).toBeUndefined();
-  });
-
   it('a busy thread hides no other thread’s question, and every question counts', async () => {
     const other = await asked('Shall I rename the NAS?', { suggestions: ['Yes'] });
     const busy = await asked('Shall I sort the photos?');
@@ -831,23 +828,6 @@ describe('The Inbox lists what only the person can move forward (inbox.md)', () 
     expect(item?.replies).toEqual({ conversationId: chat, answers: ['Yes, order them', 'Wait a week'] });
     await t.commit(IDS.mara, sendMessage, { conversationId: chat, text: 'Yes, order them' });
     expect((await desk()).some((i) => i.ref.id === sent.result.id)).toBe(false);
-  });
-
-  it('a question waiting in Later by its age takes Bring it back from an older app as nothing at all', async () => {
-    const old = await asked('Shall I move the backups?', { suggestions: ['Yes'] });
-    await t.services.db
-      .update(messages)
-      .set({ createdAt: new Date(t.services.clock().getTime() - 8 * 24 * 3600_000) })
-      .where(eq(messages.id, old));
-    const back = await t.api.inject({
-      method: 'POST',
-      url: '/api/v1/burrows/burrow-hq/watch/acknowledge',
-      headers: { cookie },
-      payload: { ref: { kind: 'question', id: old }, acknowledged: false },
-    });
-    expect(back.statusCode, back.body).toBe(200);
-    expect((await desk()).some((i) => i.ref.id === old)).toBe(false);
-    await t.commit(IDS.mara, sendMessage, { conversationId: mine.dmId, text: 'Yes', threadRootId: old });
   });
 
   it('lists every failed automation, more than the Inbox used to, and Needs you counts them all', async () => {
@@ -908,44 +888,9 @@ describe('The Inbox lists what only the person can move forward (inbox.md)', () 
   });
 
   it('keeps each settled line of a connection under Settled, also beside an active one, and nothing only held quiet', async () => {
-    const repair = { id: 'repair:knx/yaml_deprecated', name: 'KNX YAML' };
-    const repairLine: GlanceLine = {
-      check: 'homeassistant.repair',
-      subject: repair,
-      nature: 'problem',
-      tone: 'warn',
-      title: 'The KNX YAML configuration is being removed',
-      seen: 3,
-      ignore: { lifts: 'fixed', words: 'Until it’s repaired.' },
-    };
-    const answersLine: GlanceLine = {
-      check: 'conn.answers',
-      nature: 'problem',
-      tone: 'bad',
-      title: 'Home Assistant isn’t answering',
-      seen: 3,
-    };
     const thing = thingId('connection', ha);
-    await t.services.db.delete(needsYouSnoozes).where(eq(needsYouSnoozes.refId, ha));
-    await t.services.db.delete(noticeQuiets).where(eq(noticeQuiets.thingId, thing));
-    await t.services.db
-      .update(catalogConnections)
-      .set({
-        glance: {
-          status: 'bad',
-          line: answersLine.title,
-          facts: [],
-          reason: answersLine.title,
-          lines: [answersLine, repairLine],
-        },
-      })
-      .where(eq(catalogConnections.id, ha));
-    const post = (url: string, payload: unknown) =>
-      t.api.inject({ method: 'POST', url: `/api/v1/burrows/burrow-hq${url}`, headers: { cookie }, payload });
-    const rows = async () =>
-      (await list())
-        .filter((i) => i.ref.kind === 'connection' && i.ref.id === ha)
-        .map((i) => [i.id, i.group, i.state ?? 'open']);
+    await freshFaults();
+    const rows = connectionRows;
     const ref = { kind: 'connection', id: ha };
     const line = { thing, check: 'homeassistant.repair', subject: repair.id };
     const settledId = `connection:${ha}:homeassistant.repair:${repair.id}`;
@@ -964,6 +909,13 @@ describe('The Inbox lists what only the person can move forward (inbox.md)', () 
       const undo = await post('/watch/acknowledge', { ref, acknowledged: false, line });
       expect(undo.statusCode, undo.body).toBe(200);
       expect(await rows()).toEqual([[`connection:${ha}`, 'you', 'open']]);
+      // Once the connection says nothing, there is no row.
+      await t.services.db
+        .update(catalogConnections)
+        .set({ glance: null })
+        .where(eq(catalogConnections.id, ha));
+      expect(await rows()).toEqual([]);
+      await setGlance('bad', [answersLine, repairLine]);
       // Down because its server is: quiet with it, but nobody settled anything.
       const now = t.services.clock();
       await t.services.db.insert(thingCauses).values({
@@ -1000,44 +952,9 @@ describe('The Inbox lists what only the person can move forward (inbox.md)', () 
   });
 
   it('Bring it back on one settled line leaves another line of the connection in Later', async () => {
-    const repair = { id: 'repair:knx/yaml_deprecated', name: 'KNX YAML' };
-    const repairLine: GlanceLine = {
-      check: 'homeassistant.repair',
-      subject: repair,
-      nature: 'problem',
-      tone: 'warn',
-      title: 'The KNX YAML configuration is being removed',
-      seen: 3,
-      ignore: { lifts: 'fixed', words: 'Until it’s repaired.' },
-    };
-    const answersLine: GlanceLine = {
-      check: 'conn.answers',
-      nature: 'problem',
-      tone: 'bad',
-      title: 'Home Assistant isn’t answering',
-      seen: 3,
-    };
     const thing = thingId('connection', ha);
-    await t.services.db.delete(needsYouSnoozes).where(eq(needsYouSnoozes.refId, ha));
-    await t.services.db.delete(noticeQuiets).where(eq(noticeQuiets.thingId, thing));
-    await t.services.db
-      .update(catalogConnections)
-      .set({
-        glance: {
-          status: 'bad',
-          line: answersLine.title,
-          facts: [],
-          reason: answersLine.title,
-          lines: [answersLine, repairLine],
-        },
-      })
-      .where(eq(catalogConnections.id, ha));
-    const post = (url: string, payload: unknown) =>
-      t.api.inject({ method: 'POST', url: `/api/v1/burrows/burrow-hq${url}`, headers: { cookie }, payload });
-    const rows = async () =>
-      (await list())
-        .filter((i) => i.ref.kind === 'connection' && i.ref.id === ha)
-        .map((i) => [i.id, i.group, i.state ?? 'open']);
+    await freshFaults();
+    const rows = connectionRows;
     const ref = { kind: 'connection', id: ha };
     const line = { thing, check: 'homeassistant.repair', subject: repair.id };
     const settledId = `connection:${ha}:homeassistant.repair:${repair.id}`;
@@ -1096,7 +1013,7 @@ describe('The Inbox lists what only the person can move forward (inbox.md)', () 
     }
   });
 
-  it('keeps a settled sign-in under Settled while it is still signed out', async () => {
+  it('keeps a settled sign-in under Settled while it is still signed out, and names the agent there', async () => {
     const thing = thingId('connection', ha);
     await t.services.db.delete(needsYouSnoozes).where(eq(needsYouSnoozes.refId, ha));
     await t.services.db.delete(noticeQuiets).where(eq(noticeQuiets.thingId, thing));
@@ -1108,11 +1025,14 @@ describe('The Inbox lists what only the person can move forward (inbox.md)', () 
       .update(catalogConnections)
       .set({ status: 'needs_reauth' })
       .where(eq(catalogConnections.id, ha));
-    const post = (url: string, payload: unknown) =>
-      t.api.inject({ method: 'POST', url: `/api/v1/burrows/burrow-hq${url}`, headers: { cookie }, payload });
     const ref = { kind: 'connection', id: ha };
     const signIn = { thing, check: 'conn.signin' };
     try {
+      // A connection to reconnect names the agent, never “Whombat”, in an older app's list and in Watch.
+      const home = await homeOverview(t.services, await viewer(IDS.mara));
+      expect(home.needsYou.find((i) => i.ref.id === ha)?.body).toContain('Dusty');
+      const watch = await watchList(t.services, await viewer(IDS.mara), { state: 'all' });
+      expect(watch.find((i) => i.ref.id === ha)?.body).toContain('Dusty');
       // The row names its sign-in, with nothing to stop watching.
       const open = (await list()).find((i) => i.id === `connection:${ha}`);
       expect(open).toMatchObject({ group: 'you', line: signIn });
@@ -1128,28 +1048,10 @@ describe('The Inbox lists what only the person can move forward (inbox.md)', () 
       expect(back.statusCode, back.body).toBe(200);
       expect((await list()).find((i) => i.id === `connection:${ha}`)).toMatchObject({ group: 'you' });
       // Signed in again with another fault since: a Settle of the sign-in drawn before leaves that fault alone.
+      await setGlance('warn', [repairLine]);
       await t.services.db
         .update(catalogConnections)
-        .set({
-          status: before?.status ?? 'active',
-          glance: {
-            status: 'warn',
-            line: 'The KNX YAML configuration is being removed',
-            facts: [],
-            reason: 'The KNX YAML configuration is being removed',
-            lines: [
-              {
-                check: 'homeassistant.repair',
-                subject: { id: 'repair:knx/yaml_deprecated', name: 'KNX YAML' },
-                nature: 'problem',
-                tone: 'warn',
-                title: 'The KNX YAML configuration is being removed',
-                seen: 3,
-                ignore: { lifts: 'fixed', words: 'Until it’s repaired.' },
-              } satisfies GlanceLine,
-            ],
-          },
-        })
+        .set({ status: before?.status ?? 'active' })
         .where(eq(catalogConnections.id, ha));
       await post('/needs-you/ignore', { ref, ignored: true, line: signIn });
       expect((await list()).find((i) => i.id === `connection:${ha}`)).toMatchObject({
@@ -1161,26 +1063,6 @@ describe('The Inbox lists what only the person can move forward (inbox.md)', () 
       await t.services.db
         .update(catalogConnections)
         .set({ status: before?.status ?? 'active', glance: null })
-        .where(eq(catalogConnections.id, ha));
-    }
-  });
-});
-
-describe('Needs you names the agent (assistant-name.md AN-01; one-agent.md OA-08)', () => {
-  it('names the agent for a connection to reconnect', async () => {
-    await t.services.db
-      .update(catalogConnections)
-      .set({ status: 'needs_reauth' })
-      .where(eq(catalogConnections.id, ha));
-    try {
-      const home = await homeOverview(t.services, await viewer(IDS.mara));
-      expect(home.needsYou.find((i) => i.ref.id === ha)?.body).toContain('Dusty');
-      const watch = await watchList(t.services, await viewer(IDS.mara), { state: 'all' });
-      expect(watch.find((i) => i.ref.id === ha)?.body).toContain('Dusty');
-    } finally {
-      await t.services.db
-        .update(catalogConnections)
-        .set({ status: 'active' })
         .where(eq(catalogConnections.id, ha));
     }
   });
@@ -1261,7 +1143,7 @@ describe('Your things, health and Watch', () => {
     }
   });
 
-  it('the person’s Google account is a connection by its name, with its unread mail', async () => {
+  it('the person’s Google account is a connection by its name: its unread mail, or which account it is', async () => {
     const google = await addPersonalAgent(t.services, t.burrowId, IDS.mara, { services: ['mail'] });
     expect(await pollMailGlances(t.services)).toBeGreaterThan(0);
     const mara = await homeOverview(t.services, await viewer(IDS.mara));
@@ -1274,17 +1156,15 @@ describe('Your things, health and Watch', () => {
     });
     expect(mail?.line).toMatch(/^\d+\+? unread · /);
     await t.services.db.delete(connections).where(eq(connections.id, google.connectionId as string));
-  });
-
-  it('a Google account without mail is a connection too, saying which account it is', async () => {
-    const google = await addPersonalAgent(t.services, t.burrowId, IDS.mara, { services: ['calendar'] });
+    // Without mail it says which account it is.
+    const calendar = await addPersonalAgent(t.services, t.burrowId, IDS.mara, { services: ['calendar'] });
     try {
-      const mara = await homeOverview(t.services, await viewer(IDS.mara));
-      const thing = mara.things.find((x) => x.id === `connection:${google.connectionId}`);
+      const later = await homeOverview(t.services, await viewer(IDS.mara));
+      const thing = later.things.find((x) => x.id === `connection:${calendar.connectionId}`);
       expect(thing).toMatchObject({ name: 'Google', status: 'ok', facts: [] });
       expect(thing?.line).toContain('@');
     } finally {
-      await t.services.db.delete(connections).where(eq(connections.id, google.connectionId as string));
+      await t.services.db.delete(connections).where(eq(connections.id, calendar.connectionId as string));
     }
   });
 
@@ -1710,7 +1590,6 @@ describe('Chats with the agent (home-redesign.md HR-40…HR-43)', () => {
       headers: { cookie: tom },
     });
     expect(res.statusCode, res.body).toBe(200);
-    expect(HomeOverview.safeParse(res.json()).success).toBe(true);
     const ids = (res.json().chats as { conversationId: string }[]).map((c) => c.conversationId);
     expect(ids).toContain(chat.zonneplan);
     expect(ids).not.toContain(chat.devices);

@@ -150,15 +150,26 @@ describe('session failure isolation', () => {
 });
 
 describe('durable commands', () => {
-  it('sends accepted after commit, then the result', async () => {
+  it('sends accepted after commit, then the result; status answers it, and not_found for an id it never saw', async () => {
     const c = await m.client(mara);
-    const res = await c.request('messages.send', send('durable one'));
+    const id = c.newId();
+    const res = await c.request('messages.send', send('durable one'), { id });
     expect(res.t).toBe('result');
     const acceptedAt = c.received.findIndex((x) => x.t === 'accepted');
     const resultAt = c.received.indexOf(res);
     expect(acceptedAt).toBeGreaterThanOrEqual(0);
     expect(acceptedAt).toBeLessThan(resultAt);
     expect(await countMessages('durable one')).toBe(1);
+    c.send({ t: 'status', id });
+    expect(await c.waitFor((x) => x.t === 'outcome' && x.id === id)).toMatchObject({
+      state: 'completed',
+      result: { kind: 'ok' },
+    });
+    const unknownId = c.newId();
+    c.send({ t: 'status', id: unknownId });
+    expect(await c.waitFor((x) => x.t === 'outcome' && x.id === unknownId)).toMatchObject({
+      state: 'not_found',
+    });
   });
 
   it('commit followed by a lost acknowledgement: the retry with the same id replays, no duplicate', async () => {
@@ -255,7 +266,7 @@ describe('durable commands', () => {
     expect(await countMessages('cancelled late')).toBe(1);
   });
 
-  it('a deadline that passes before commit rolls the command back', async () => {
+  it('a deadline that passes before commit rolls the command back, and one already past starts nothing', async () => {
     const principal = await principalOf(mara);
     const services = m.t.services;
     const realClock = services.clock;
@@ -276,32 +287,14 @@ describe('durable commands', () => {
       services.clock = realClock;
     }
     expect(await countMessages('too late')).toBe(0);
-  });
-
-  it('a request whose deadline already passed is not executed', async () => {
-    const c = await m.client(mara);
-    const principal = await principalOf(mara);
-    const out = await dispatch(
+    // A deadline already past when the request arrives: not even started.
+    const past = await dispatch(
       principal,
-      { id: c.newId(), op: 'messages.send', input: send('past deadline') },
+      { id: 'deadline_past_00000001', op: 'messages.send', input: send('past deadline') },
       new RequestControl(new Date(Date.now() - 1000)),
     );
-    expect(out.answer).toMatchObject({ type: 'error', code: 'deadline_exceeded' });
+    expect(past.answer).toMatchObject({ type: 'error', code: 'deadline_exceeded' });
     expect(await countMessages('past deadline')).toBe(0);
-  });
-
-  it('status answers an ambiguous outcome', async () => {
-    const c = await m.client(mara);
-    const id = c.newId();
-    await c.request('messages.send', send('status check'), { id });
-    c.send({ t: 'status', id });
-    const outcome = await c.waitFor((x) => x.t === 'outcome' && x.id === id);
-    expect(outcome).toMatchObject({ t: 'outcome', state: 'completed', result: { kind: 'ok' } });
-    const unknownId = c.newId();
-    c.send({ t: 'status', id: unknownId });
-    expect(await c.waitFor((x) => x.t === 'outcome' && x.id === unknownId)).toMatchObject({
-      state: 'not_found',
-    });
   });
 
   it('validation errors are final for the id; queries are not receipted', async () => {
@@ -374,7 +367,6 @@ describe('the allowlist', () => {
     expect(await c.request('automations.samples', { params: { ...b, id } })).toMatchObject({
       t: 'error',
       code: 'bad_request',
-      message: 'This automation doesn’t start from GitHub.',
     });
     expect(await c.request('automations.delete', { params: { ...b, id } })).toMatchObject({
       t: 'result',

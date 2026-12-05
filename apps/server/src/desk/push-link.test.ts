@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { opaqueRef, registerPushResolver, resolvePushRef } from '../managed/push';
 import type { Services } from '../services';
-import { DESK_SETTINGS_PATH, UnlockPushes, unlockPushPreview, unlockPushWhat } from './push-link';
+import { UnlockPushes, unlockPushPreview, unlockPushWhat } from './push-link';
 
 const refOf = (what: string) => opaqueRef('ref', what);
 const ORIGIN = 'https://app.whombat.test/';
@@ -13,9 +13,8 @@ describe('a tap on the unlock push (DK-S21)', () => {
     const ref = refOf(unlockPushWhat('dur_0001'));
     expect(sent.resolve(ref, 'acc_mara', 1_000, refOf, ORIGIN)).toEqual({
       burrow: 'burrow-hq',
-      link: { type: 'external', url: `https://app.whombat.test${DESK_SETTINGS_PATH}` },
+      link: { type: 'external', url: 'https://app.whombat.test/settings?tab=appliance' },
     });
-    expect(DESK_SETTINGS_PATH).toBe('/settings?tab=appliance');
     expect(sent.resolve(ref, 'acc_tom', 1_000, refOf, ORIGIN)).toBeNull();
     expect(sent.resolve(refOf(unlockPushWhat('dur_0002')), 'acc_mara', 1_000, refOf, ORIGIN)).toBeNull();
     expect(sent.resolve(ref, 'acc_mara', 3_600_001, refOf, ORIGIN)).toBeNull();

@@ -75,8 +75,15 @@ describe('uploadFile', () => {
   });
 
   it('cancelling while the reservation is on its way is a cancel, not a failure (AP-576)', async () => {
+    let reached!: () => void;
+    const handled = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
     const appliance = createFakeAppliance({
-      handle: async () => ({ status: 201, body: { attachment, uploadUrl: '', method: 'PUT', headers: {} } }),
+      handle: async () => {
+        reached();
+        return { status: 201, body: { attachment, uploadUrl: '', method: 'PUT', headers: {} } };
+      },
     });
     appliance.faults.slowAccept(100);
     const session = createSecureSession({ connector: appliance.connector });
@@ -88,12 +95,9 @@ describe('uploadFile', () => {
         file,
         signal: controller.signal,
       });
-      // The reservation was sent and accepted: the session reports it as an unknown outcome, the upload as cancelled.
-      const accepted = new Promise<void>((resolve) => {
-        const tick = () => (appliance.stats().attempts.length ? resolve() : setTimeout(tick, 2));
-        tick();
-      });
-      await accepted;
+      // The reservation reached the box and its answer is held back: the session reports it as an unknown outcome,
+      // the upload as cancelled.
+      await handled;
       controller.abort();
       const err = await upload.catch((e: unknown) => e);
       expect(err).toBeInstanceOf(UploadError);

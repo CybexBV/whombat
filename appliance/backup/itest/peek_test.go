@@ -69,14 +69,14 @@ func waitPeek(t *testing.T, call func(string, string, any) (int, map[string]any)
 		if time.Now().After(deadline) {
 			t.Fatalf("peek %s stayed %v", id, p)
 		}
-		time.Sleep(100 * time.Millisecond)
+		time.Sleep(25 * time.Millisecond)
 	}
 }
 
 // A backup opened for reading: its database in a temporary database the runtime's role can only read, its runtime
 // sources under their names in a directory the runtime's group can only read; one at a time; closed on request,
-// its database and files gone.
-func TestPeekOpensABackupForReading(t *testing.T) {
+// its database and files gone; closed by itself at its time or by the sweep at boot.
+func TestPeekOpensABackupForReadingAndCloses(t *testing.T) {
 	w, roleDSN := peekWorld(t)
 	ctx := context.Background()
 	blob := w.Blob("the photo from yesterday's chat")
@@ -165,32 +165,12 @@ func TestPeekOpensABackupForReading(t *testing.T) {
 	if code, b := call("POST", "/v1/peeks", map[string]any{"checkpointId": ck.Manifest.ID, "own": false}); code != 404 {
 		t.Fatalf("an own backup asked for as the earlier Whombat's: %d %v", code, b)
 	}
-}
 
-func exists(t *testing.T, w *World, db string) bool {
-	ctx := context.Background()
-	c, err := pgx.Connect(ctx, w.Tools.AdminDSN)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer c.Close(ctx)
-	var ok bool
-	if err := c.QueryRow(ctx, "select exists (select 1 from pg_database where datname = $1)", db).Scan(&ok); err != nil {
-		t.Fatal(err)
-	}
-	return ok
-}
-
-// The room is checked first: a backup that doesn't fit is refused with the bytes it needs, before anything is made.
-// A peek closes itself at its time, and one left from an earlier boot is closed by the sweep.
-func TestPeekRoomExpiryAndBoot(t *testing.T) {
-	w, _ := peekWorld(t)
-	ck := w.Checkpoint()
-	call := apiClient(t, w.Cfg)
-
+	// The room is checked first: a backup that doesn't fit is refused with the bytes it needs, before anything is
+	// made. A peek closes itself at its time, and one left from an earlier boot is closed by the sweep.
 	reserve := w.Cfg.ReserveBytes
 	w.Cfg.ReserveBytes = 1 << 60
-	code, a := call("POST", "/v1/peeks", map[string]any{"checkpointId": ck.Manifest.ID})
+	code, a = call("POST", "/v1/peeks", map[string]any{"checkpointId": ck.Manifest.ID})
 	e, _ := a["error"].(map[string]any)
 	if code != 507 || e["code"] != "no_space" || e["needBytes"].(float64) < float64(int64(1)<<60) || e["freeBytes"] == nil ||
 		!strings.Contains(e["message"].(string), "room") {
@@ -206,12 +186,12 @@ func TestPeekRoomExpiryAndBoot(t *testing.T) {
 	if code != 202 {
 		t.Fatalf("open: %d %v", code, a)
 	}
-	id := a["id"].(string)
-	p := waitPeek(t, call, id, peek.Ready, peek.Failed)
+	id = a["id"].(string)
+	p = waitPeek(t, call, id, peek.Ready, peek.Failed)
 	if p["state"] != peek.Ready {
 		t.Fatalf("%v", p)
 	}
-	db := p["database"].(string)
+	db = p["database"].(string)
 	p = waitPeek(t, call, id, peek.Closed)
 	if exists(t, w, db) {
 		t.Fatal("the database outlived the peek's time")
@@ -225,7 +205,7 @@ func TestPeekRoomExpiryAndBoot(t *testing.T) {
 	}
 	id = a["id"].(string)
 	p = waitPeek(t, call, id, peek.Ready)
-	db, root := p["database"].(string), p["root"].(string)
+	db, root = p["database"].(string), p["root"].(string)
 	rec := filepath.Join(w.Cfg.Peek.Dir, "peek.json")
 	b, err := os.ReadFile(rec)
 	if err != nil {
@@ -260,6 +240,20 @@ func TestPeekRoomExpiryAndBoot(t *testing.T) {
 	if _, p := call("GET", "/v1/peeks/"+id, nil); p["state"] != peek.Failed || !strings.Contains(fmt.Sprint(p["error"]), "restarted") {
 		t.Fatalf("a half-open peek after the sweep: %v", p)
 	}
+}
+
+func exists(t *testing.T, w *World, db string) bool {
+	ctx := context.Background()
+	c, err := pgx.Connect(ctx, w.Tools.AdminDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close(ctx)
+	var ok bool
+	if err := c.QueryRow(ctx, "select exists (select 1 from pg_database where datname = $1)", db).Scan(&ok); err != nil {
+		t.Fatal(err)
+	}
+	return ok
 }
 
 func hasPeekDir(ents []os.DirEntry) bool {

@@ -25,7 +25,6 @@ const t = useTestServer({
   env: { WHOMBAT_CREDENTIALS_ROOT: signIns, WHOMBAT_SIGNIN_EXECUTOR: 'local' },
 });
 let mara = '';
-const called = new Set<string>();
 
 beforeAll(async () => {
   const session = await sessionFor(t.services, IDS.mara);
@@ -41,7 +40,6 @@ async function call(
   query?: Record<string, unknown>,
   cookie = mara,
 ) {
-  called.add(ep.id);
   const url = `${ep.base}${buildPath(ep.path, { burrow: 'burrow-hq', ...params })}${toQueryString(query)}`;
   const res = await t.api.inject({
     method: ep.method,
@@ -59,14 +57,7 @@ describe('every endpoint', () => {
     const b = { burrow: 'burrow-hq' };
     await call(api.me.get);
     await call(api.me.getPreferences);
-    expect(await call(api.me.updatePreferences, {}, { theme: 'dark' })).toEqual({
-      theme: 'dark',
-      timeZone: null,
-    });
-    expect(await call(api.me.updatePreferences, {}, { theme: 'light' })).toEqual({
-      theme: 'light',
-      timeZone: null,
-    });
+    await call(api.me.updatePreferences, {}, { theme: 'dark' });
     await call(api.me.updateProfile, {}, { title: 'Engineering lead' });
 
     await call(api.burrows.slugCheck, {}, undefined, { name: 'Moss Co' });

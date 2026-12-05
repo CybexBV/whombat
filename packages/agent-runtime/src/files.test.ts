@@ -84,10 +84,12 @@ describe('filesTurnLines (FS-10)', () => {
   );
 
   it('a commands turn: what is at ~/files, and what isn’t with why', () => {
-    expect(filesTurnLines(two, 'home', { count: 1, bytes: 2 * MB, unavailable: [] })).toEqual([
-      'This conversation’s Files: 2 files, 302 MB; 1 file (2 MB) is at ~/files.',
-      'Not there in this turn: 1904Technischmodel.skp (300 MB, larger than the 250 MB a turn copies). list_files lists every file; say so when one you need isn’t there, and don’t guess what it contains.',
-    ]);
+    const [there, left, ...rest] = filesTurnLines(two, 'home', { count: 1, bytes: 2 * MB, unavailable: [] });
+    expect(rest).toEqual([]);
+    for (const fact of ['2 files, 302 MB', '1 file (2 MB)', '~/files']) expect(there).toContain(fact);
+    for (const fact of ['1904Technischmodel.skp (300 MB', '250 MB', 'list_files'])
+      expect(left).toContain(fact);
+    expect(left).not.toContain('plan.skp');
   });
 
   it('one that couldn’t be fetched is named', () => {
@@ -106,9 +108,10 @@ describe('filesTurnLines (FS-10)', () => {
   });
 
   it('another turn is told to use list_files and read_attachment; nothing without Files', () => {
-    expect(filesTurnLines(two, null)).toEqual([
-      'This conversation’s Files hold 2 files, 302 MB: list_files lists them and read_attachment reads text ones. Other types can’t be opened in this turn; say so if one matters.',
-    ]);
+    const [line, ...rest] = filesTurnLines(two, null);
+    expect(rest).toEqual([]);
+    for (const fact of ['2 files, 302 MB', 'list_files', 'read_attachment']) expect(line).toContain(fact);
+    expect(line).not.toContain('~/files');
     expect(filesTurnLines(planTurnFiles(files([])), 'home')).toEqual([]);
     expect(filesTurnLines(null, null)).toEqual([]);
   });
@@ -124,9 +127,8 @@ describe('filesTurnLines (FS-10)', () => {
     );
     const [, left] = filesTurnLines(many, 'home', { count: 0, bytes: 0, unavailable: [] });
     expect(left).toContain('att_11.bin (300 MB, larger than the 250 MB a turn copies); and 8 more.');
-    expect(filesTurnLines(many, 'home', null)[0]).toBe(
-      'This conversation’s Files: 20 files, 5.9 GB; none of them is at ~/files.',
-    );
+    const [none] = filesTurnLines(many, 'home', null);
+    for (const fact of ['20 files, 5.9 GB', 'none of them']) expect(none).toContain(fact);
   });
 });
 

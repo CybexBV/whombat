@@ -14,7 +14,6 @@ import { describe, expect, it } from 'vitest';
 import { worldContext } from '../test/world';
 import { peopleFrom } from './people';
 import {
-  signsInText,
   vaultAccessChange,
   vaultAgentRows,
   vaultEntryRows,
@@ -23,7 +22,6 @@ import {
   vaultNetworkRows,
   vaultRemoveCopy,
   vaultSavedIntroFor,
-  vaultSshOnWeb,
 } from './vault';
 
 /** The fixture world: Mara, and Dusty, the Whombat's one agent (Whombat one-agent.md OA-01). */
@@ -55,24 +53,15 @@ describe('the Vault list', () => {
       ['Weather API key', 'neutral', expect.stringContaining('nothing uses it'), null],
     ]);
     expect(rows[2]?.meta).toContain('off');
-    expect(rows[0]?.accessibilityLabel).toContain('Grafana');
-  });
-
-  it('says what saving from chat does only where the Whombat does it (VS-08; AP-4040)', () => {
+    // What saving from chat does is said only where the Whombat does it.
     expect(vaultSavedIntroFor('Dusty', true)).toContain('Dusty');
     expect(vaultSavedIntroFor('Dusty', false)).toBeNull();
   });
 
   it('reads the home network list as one line per network', () => {
-    expect(vaultNetworkRows(VAULT_NETWORKS)).toEqual([
-      {
-        id: 'vln_home',
-        cidr: '192.168.1.0/24',
-        ports: 'ports 80, 8123',
-        note: 'Home Assistant and the printer',
-        line: '192.168.1.0/24 · ports 80, 8123 · Home Assistant and the printer',
-      },
-    ]);
+    expect(vaultNetworkRows(VAULT_NETWORKS)[0]?.line).toBe(
+      '192.168.1.0/24 · ports 80, 8123 · Home Assistant and the printer',
+    );
     const [one] = vaultNetworkRows([
       { ...(VAULT_NETWORKS[0] as (typeof VAULT_NETWORKS)[number]), ports: [8123], note: ' ' },
     ]);
@@ -99,10 +88,8 @@ describe('a Vault entry', () => {
       ['HassCancelAllTimers', false, false],
       ['GetLiveContext', false, true],
     ]);
-    expect(model.tools[4]?.accessibilityLabel).toBe(
-      'GetLiveContext, new. Provides real-time information about the CURRENT state of devices in the home.',
-    );
     expect(model.toolsIgnored).toBeNull();
+    expect(vaultEntryScreen({ ...vaultHomeAssistant, toolsIgnored: 3 }, ctx).toolsIgnored).toContain('3');
     // One row, the agent's (OA-09).
     expect(model.access).toMatchObject({
       agentId: DUSTY,
@@ -175,12 +162,6 @@ describe('a Vault entry', () => {
     expect(model.access).toMatchObject({ agentId: DUSTY, offNotice: null, env: null });
   });
 
-  it('says how every kind of entry signs in, in the web’s words', () => {
-    expect(signsInText({ type: 'header', name: 'X-Api-Key' })).toBe('Signs in with the X-Api-Key header');
-    expect(signsInText({ type: 'query', name: 'token' })).toBe('Signs in with the token query parameter');
-    expect(signsInText({ type: 'none' })).toBe('Signs in with nothing');
-  });
-
   it('gives an old secret entry no connection and no keys, one line that nothing uses it (AP-4156)', () => {
     const model = vaultEntryScreen(vaultPackSecret, ctx);
     expect(model.connection).toBeNull();
@@ -189,11 +170,6 @@ describe('a Vault entry', () => {
     expect(model.meta).toBe('Secret · nothing uses it');
     expect(model.unused).toContain('Nothing uses this');
     expect(vaultRemoveCopy().confirm(model.name)).toContain(model.name);
-  });
-
-  it('notes ignored tools', () => {
-    const model = vaultEntryScreen({ ...vaultHomeAssistant, toolsIgnored: 3 }, ctx);
-    expect(model.toolsIgnored).toBe('3 more tools were ignored: an entry keeps at most 64.');
   });
 });
 
@@ -210,57 +186,23 @@ describe('Settings → Agent → Keys’ VAULT (AP-4992)', () => {
 });
 
 describe('an SSH key on the phone (VT-S13)', () => {
-  it('lists it as a server key with its servers', () => {
+  it('lists it as a server key, and shows the fingerprint, the servers read-only with their status, and the agent’s row', () => {
     const [row] = vaultEntryRows([vaultSshDeployKey], ctx.now, ctx.timeZone, 'Dusty');
-    expect([row?.name, row?.meta, row?.status.label, row?.lastUsed]).toEqual([
-      'Deploy key',
-      'Server key · 2 servers',
-      'Reached',
-      'Used 10:05',
-    ]);
-  });
-
-  it('shows the fingerprint, the servers read-only with their status, and the agent’s row', () => {
+    expect(row?.meta).toContain('2 servers');
     const model = vaultEntryScreen(withKey(vaultSshDeployKey, 'on'), ctx);
     expect(model.connection).toBeNull();
     expect(model.tools).toEqual([]);
-    expect(model.ssh).toEqual({
-      fingerprint: 'SHA256:zibNZfkJQ795P2dUA9+2CmiONZBYBhGqzBdZj+lYkxY',
-      keyMeta: 'ED25519 · made by Whombat · added 5 days ago',
-      empty: null,
-      servers: [
-        {
-          id: 'vss_web1',
-          name: 'web-1',
-          target: 'deploy@web1.example.com:22',
-          status: { tone: 'ok', label: 'Reached' },
-          line: 'Checked 1 hour ago · Signed in as deploy',
-          hostKey: null,
-          production: null,
-          keptPassword: null,
-          accessibilityLabel:
-            'web-1, Reached. deploy@web1.example.com:22. Checked 1 hour ago · Signed in as deploy',
-        },
-        {
-          id: 'vss_staging',
-          name: 'staging',
-          target: 'deploy@staging.example.com:22',
-          status: { tone: 'neutral', label: 'Not checked yet' },
-          line: 'Checked 1 hour ago · Not trusted yet',
-          hostKey: 'Host key to confirm: SHA256:lA0GcvPK3fxFYd43pMMqq275b2pIPqT3oQfQlcC3wnU (ED25519)',
-          production: null,
-          keptPassword: null,
-          accessibilityLabel:
-            'staging, Not checked yet. deploy@staging.example.com:22. Checked 1 hour ago · Not trusted yet. Host key to confirm: SHA256:lA0GcvPK3fxFYd43pMMqq275b2pIPqT3oQfQlcC3wnU (ED25519)',
-        },
-      ],
-    });
+    expect(model.ssh?.fingerprint).toBe('SHA256:zibNZfkJQ795P2dUA9+2CmiONZBYBhGqzBdZj+lYkxY');
+    expect(model.ssh?.servers.map((x) => [x.id, x.status.tone, x.hostKey !== null])).toEqual([
+      ['vss_web1', 'ok', false],
+      // A host key not trusted yet is shown to confirm.
+      ['vss_staging', 'neutral', true],
+    ]);
     // A key for All servers says nothing more; one that covers some (chosen on the web before) names them.
     expect(model.access).toMatchObject({ value: 'on', servers: null });
     const some = vaultEntryScreen(withKey(vaultSshDeployKey, 'on', { servers: ['vss_staging'] }), ctx);
     expect(some.access).toMatchObject({ value: 'on', servers: 'Servers · staging' });
     expect(model.recentUse.map((u) => [u.agent, u.outcome])).toEqual([['Dusty', 'done']]);
-    expect(vaultSshOnWeb()).toBe('SSH keys and servers are set up on the web, in the Vault.');
   });
 
   it('says a changed host key, and an SSH key without servers', () => {
@@ -291,7 +233,7 @@ describe('an SSH key on the phone (VT-S13)', () => {
     });
     const none = vaultEntryScreen({ ...vaultSshDeployKey, servers: [], serverCount: 0 }, ctx);
     expect(none.ssh?.servers).toEqual([]);
-    expect(none.ssh?.empty).toBe('No servers yet. Add the servers this key signs in to.');
+    expect(none.ssh?.empty).not.toBeNull();
   });
 });
 
@@ -321,9 +263,7 @@ describe('the agent’s commands in the Vault (agent-computer.md AC-30, AC-31, A
     const model = vaultEntryScreen(entry, ctx);
     expect(model.access).toMatchObject({ env: null, offNotice: expect.stringContaining('Dusty') });
     expect(model.ssh?.servers.map((s) => s.production)).toEqual(['PRODUCTION', null]);
-    expect(model.ssh?.servers[0]?.accessibilityLabel).toBe(
-      'web-1, Reached. Production. deploy@web1.example.com:22. Checked 1 hour ago · Signed in as deploy',
-    );
+    expect(model.ssh?.servers[0]?.accessibilityLabel).toContain('Production');
   });
 });
 

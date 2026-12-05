@@ -17,10 +17,6 @@ import {
 const B = { burrow: BURROW };
 const CONV = { ...B, conversationId: 'cnv_chat' };
 
-function _json(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-}
-
 describe('connectRealtimeToQueryClient', () => {
   it('a resync invalidates what its topics feed', () => {
     const qc = new QueryClient();

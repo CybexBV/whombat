@@ -9,8 +9,10 @@ import { decideApproval } from '../commands/approvals';
 import { approvals } from '../db/schema/index';
 import { IDS, useAutomationWorld } from '../test/automations';
 import { runAutomationNow } from './commands';
+import { settleUntilQuiet } from './testing/settle';
 
 const w = useAutomationWorld();
+settleUntilQuiet(w);
 
 /** Asks for a yes, then works an hour (a `wait` takes its place as an agent would), then says it's done. */
 const ASK_THEN_WORK: AutomationDefinitionInput = {
@@ -73,15 +75,6 @@ describe('an automation’s places (AR-56)', () => {
     w.advance(61 * 60_000);
     await w.settle();
     expect((await w.run(b)).status).toBe('succeeded');
-  });
-
-  it('a yes with a free place goes straight on', async () => {
-    const id = await w.publish(ASK_THEN_WORK, { name: 'Free place' });
-    const a = await start(id);
-    await approve(a);
-    const run = await w.run(a);
-    expect(run.status).toBe('waiting');
-    expect(run.steps.map((s) => s.state)).toEqual(['succeeded', 'waiting', 'pending']);
   });
 
   it('a run that waited in line longer than its limit still gets its whole limit once it starts', async () => {

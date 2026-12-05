@@ -338,7 +338,7 @@ describe('a screen sees its own screen and nothing else', () => {
     ]);
   });
 
-  it('every op runs past the channel again: skipping the allowlist, even with the person’s account, gets nowhere', async () => {
+  it('every op runs past the channel again, and nobody else may use the screen channel', async () => {
     const { tablet } = await addScreen('Second wall');
     const screen = await m.client(tablet);
     const principal = screen.connection.principal as SessionPrincipal;
@@ -360,6 +360,13 @@ describe('a screen sees its own screen and nothing else', () => {
       type: 'error',
       code: 'unknown_op',
     });
+    // Nor through the front door: the person's or a stranger's session doesn't see the screen ops.
+    const personSession = await m.client(mara);
+    const stranger = await m.client(testIdentity());
+    for (const op of ['screen.state', 'screen.unlock', 'screen.lock', 'screen.image']) {
+      expect(await personSession.request(op, {}), op).toMatchObject({ t: 'error', code: 'unknown_op' });
+      expect(await stranger.request(op, {}), op).toMatchObject({ t: 'error', code: 'unknown_op' });
+    }
   });
 
   it('subscribes to nothing and opens no stream but its own picture', async () => {
@@ -453,15 +460,6 @@ describe('a screen sees its own screen and nothing else', () => {
       expect(api.draws.length - drawn).toBe(allowed);
     } finally {
       services.clock = clock;
-    }
-  });
-
-  it('nobody else may use the screen channel', async () => {
-    const person = await m.client(mara);
-    const stranger = await m.client(testIdentity());
-    for (const op of ['screen.state', 'screen.unlock', 'screen.lock', 'screen.image']) {
-      expect(await person.request(op, {}), op).toMatchObject({ t: 'error', code: 'unknown_op' });
-      expect(await stranger.request(op, {}), op).toMatchObject({ t: 'error', code: 'unknown_op' });
     }
   });
 

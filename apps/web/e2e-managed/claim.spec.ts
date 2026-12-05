@@ -12,6 +12,7 @@ import {
   fake,
   fresh,
   signIn,
+  skipConnectAi,
   startFresh,
 } from './support';
 
@@ -40,26 +41,14 @@ async function openClaim(page: Page, nearby: Box[] = ['fresh']) {
   await page.getByRole('button', { name: 'Claim a Whombat' }).click();
 }
 
-test('found on this network: the four letters claim it, then Protect and straight into the burrow (no kit)', async ({
+test('found on this network: its model and id, the four letters in any case claim it, then Protect and straight into the burrow (no kit)', async ({
   page,
 }) => {
-  const c = await claimFresh(page);
-  await expect(page.getByRole('complementary', { name: 'Sidebar' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Save your recovery kit' })).toHaveCount(0);
-  // Claimed: the console has no code any more.
-  expect((await consoles(page)).fresh).toBeNull();
-  await page.goto('/appliances');
-  await expect(page.getByRole('button', { name: 'Open Burrow HQ' })).toBeVisible();
-  expect(c.device).toBe('dev_7KQ2M4XD');
-});
-
-test('the found box shows its model and id; letters are taken in any case and spacing', async ({ page }) => {
   await openClaim(page);
   await expect(page.getByRole('heading', { name: 'We found a Whombat on your network' })).toBeVisible();
   const box = page.getByRole('list', { name: 'Whombat on your network' });
   await expect(box).toContainText('wb-mini-1');
   await expect(box).toContainText('dev_7KQ2M4XD');
-  await expect(page.getByText('The 4 letters on its screen, like KXQM.')).toBeVisible();
   const { code, letters } = await screenOf(page, 'fresh');
   // The console shows only the four letters (CC-13).
   expect(code).toBe(letters);
@@ -70,6 +59,14 @@ test('the found box shows its model and id; letters are taken in any case and sp
   await startFresh(page);
   await expect(page.getByRole('heading', { name: 'Connect your AI' })).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText('CLAIM · STEP 2 OF 2')).toBeVisible();
+  await skipConnectAi(page);
+  await expect(page.locator('[data-screen]').first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('complementary', { name: 'Sidebar' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Save your recovery kit' })).toHaveCount(0);
+  // Claimed: the console has no code any more.
+  expect((await consoles(page)).fresh).toBeNull();
+  await page.goto('/appliances');
+  await expect(page.getByRole('button', { name: 'Open Burrow HQ' })).toBeVisible();
 });
 
 test('no kit is a quiet row in Settings; “Make a kit” makes one for a box without a screen', async ({
@@ -121,11 +118,7 @@ test('nothing on this network: we couldn’t find it; look again once this devic
 }) => {
   await openClaim(page, []);
   await expect(noneHeading(page)).toBeVisible();
-  await expect(
-    page.getByText(
-      'Your phone or computer has to be on the same network as your Whombat, and the Whombat has to be online: its screen shows 4 letters.',
-    ),
-  ).toBeVisible();
+  await expect(page.getByText('on the same network as your Whombat', { exact: false })).toBeVisible();
   // No code field any more: a code claim works only from the Whombat's network.
   await expect(page.getByRole('textbox')).toHaveCount(0);
   await lookAgain(page).click();
@@ -210,15 +203,4 @@ test('competing claim', async ({ page }) => {
   await lettersField(page).fill((await screenOf(page, 'contested')).letters);
   await claimIt(page).click();
   await expect(page.getByText('Someone else is claiming this Whombat right now.')).toBeVisible();
-});
-
-test('no card any more (Whombat Link): the claim offers only the letters on its screen', async ({ page }) => {
-  await openClaim(page, []);
-  await expect(noneHeading(page)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Claim with a card instead' })).toHaveCount(0);
-});
-
-test('/claim is the claim page (what the Whombat’s screen says to open)', async ({ page }) => {
-  await page.goto('/claim');
-  await expect(page.getByRole('heading', { name: 'We found a Whombat on your network' })).toBeVisible();
 });

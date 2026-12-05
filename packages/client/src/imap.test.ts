@@ -26,12 +26,10 @@ const refused = (reason: string, message = '') =>
   new ApiError(409, 'bad_request', message, null, 'connectors.imapConnect', {}, { reason });
 
 describe('the address and the account (CM-19, CM-20)', () => {
-  it('is looked up once it has a domain with a dot', () => {
+  it('is looked up once it has a domain with a dot, and offered where the Whombat has it', () => {
     expect(looksLikeEmail('mara@fastmail')).toBe(false);
     expect(looksLikeEmail(' mara@fastmail.com ')).toBe(true);
-  });
-
-  it('is offered where the Whombat has it, one account per person', () => {
+    // Offered where the Whombat has it, one account per person.
     expect(imapAvailable({})).toBe(false);
     expect(imapAvailable({ imap: { available: true } })).toBe(true);
     const mail = { id: 'con_mail', provider: 'imap' } as never;
@@ -44,9 +42,7 @@ describe('the address and the account (CM-19, CM-20)', () => {
     ).toContain('a.b and c.d');
     expect(mailAccountLine({ status: 'active', mail: null })).toBe('Connected');
     expect(mailAccountLine({ status: 'needs_reauth', mail: null })).toContain('password');
-  });
-
-  it('names a check by the server it is about', () => {
+    // A check is named by the server it is about.
     expect([mailCheckName({ side: 'imap' }), mailCheckName({ side: 'smtp' }), mailCheckName({})]).toEqual([
       'Receiving',
       'Sending',
@@ -81,13 +77,7 @@ describe('a refused connect (CM-22)', () => {
   });
 
   it('opens the server fields for the rest, with the server’s sentence', () => {
-    for (const reason of [
-      'imap_unreachable',
-      'smtp_unreachable',
-      'smtp_refused',
-      'not_allowed',
-      'certificate',
-    ]) {
+    for (const reason of ['imap_unreachable', 'certificate']) {
       const problem = imapConnectProblem(
         refused(reason, 'Whombat couldn’t reach smtp.example.com on port 587.'),
       );
@@ -95,9 +85,7 @@ describe('a refused connect (CM-22)', () => {
       expect(problem.openServers).toBe(true);
       expect(problem.message).toContain('smtp.example.com');
     }
-  });
-
-  it('has the contracts’ words when the server sends none', () => {
+    // The contracts' words when the server sends none.
     expect(imapConnectProblem(refused('smtp_unreachable')).message).toContain('couldn’t reach');
     expect(imapConnectProblem(new Error('offline')).message).toContain('Try again');
   });

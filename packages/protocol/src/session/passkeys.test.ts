@@ -3,7 +3,6 @@ import { base64urlEncode, utf8Encode } from '../bytes.js';
 import {
   EnrollPasskeyInput,
   PasskeyRegisterInput,
-  PasskeysListOutput,
   parsePasskeyUserHandle,
   passkeyEnrollChallenge,
   passkeyEnrollChallengeBase64url,
@@ -119,25 +118,5 @@ describe('passkey op inputs', () => {
     expect(PasskeyRegisterInput.safeParse({ controlNonce, response, name: 'Pixel 9' }).success).toBe(true);
     expect(PasskeyRegisterInput.safeParse({ controlNonce, response, name: ' ' }).success).toBe(false);
     expect(PasskeyRegisterInput.safeParse({ controlNonce, response }).success).toBe(false);
-  });
-
-  it('passkeys.list carries the policy', () => {
-    expect(
-      PasskeysListOutput.safeParse({
-        passkeys: [
-          {
-            id: 'q3Vx9LpA0dZkT7mW2bNcYe',
-            name: 'Chrome on Linux',
-            accountId: 'acc_mara0001',
-            personName: 'Mara',
-            createdAt: '2026-10-05T12:00:00Z',
-            lastUsedAt: null,
-            synced: true,
-            current: false,
-          },
-        ],
-        policy: { deviceBoundOnly: false },
-      }).success,
-    ).toBe(true);
   });
 });

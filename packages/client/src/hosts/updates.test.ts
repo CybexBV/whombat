@@ -52,16 +52,16 @@ describe('the Updates line and its buttons', () => {
     expect([v.may, v.install, v.check, v.note, v.count]).toEqual([true, true, true, null, 23]);
   });
 
-  it('offers only Check now when the server is up to date', () => {
+  it('offers only Check now when the server is up to date or the last read failed', () => {
     const v = serverUpdatesView(input({ system: sys({ updates: 0, securityUpdates: 0 }) }));
     expect(v.line.text).toBe(updatesWords('en').upToDate);
     expect([v.install, v.check]).toEqual([false, true]);
-  });
-
-  it('keeps Check now when the last read failed, so it can be tried again', () => {
-    const v = serverUpdatesView(input({ system: sys({ updates: null, updatesError: 'apt is locked' }) }));
-    expect(v.line.text).toContain('apt is locked');
-    expect([v.install, v.check]).toEqual([false, true]);
+    // A failed read keeps Check now, so it can be tried again.
+    const failed = serverUpdatesView(
+      input({ system: sys({ updates: null, updatesError: 'apt is locked' }) }),
+    );
+    expect(failed.line.text).toContain('apt is locked');
+    expect([failed.install, failed.check]).toEqual([false, true]);
   });
 
   it('says SWU-07’s sentence instead when Full control is off', () => {
@@ -118,15 +118,12 @@ describe('a running package task (also one started elsewhere)', () => {
     expect(v.line.text).toBe(updatesWords('en').running.install);
     expect(v.running).toEqual({ taskId: 'pkg:00000000000000a1', op: 'install', text: v.line.text });
     expect([v.install, v.check, v.result]).toEqual([false, false, null]);
-  });
-
-  it('says Checking for a check', () => {
-    const v = serverUpdatesView(
+    const check = serverUpdatesView(
       input({
         system: sys({ packageTask: { id: 'pkg:1', op: 'check', startedAt: new Date(NOW).toISOString() } }),
       }),
     );
-    expect(v.line.text).toBe(updatesWords('en').running.check);
+    expect(check.line.text).toBe(updatesWords('en').running.check);
   });
 });
 
@@ -180,7 +177,7 @@ describe('the last result', () => {
     expect(last({ finishedAt: new Date(NOW - 8 * DAY).toISOString() })).toBeNull();
   });
 
-  it('words an ended task’s packages in its dialog', () => {
+  it('words an ended task’s packages in its dialog and knows a package op by its name', () => {
     expect(packageTaskOutcomeText('install', { installed: 4, keptBack: [], warning: null }, 'pve-02')).toBe(
       'Installed 4 updates.',
     );
@@ -197,9 +194,6 @@ describe('the last result', () => {
     expect(
       packageResultText({ op: 'install', status: 'ok', installed: null, message: 'OK', code: null }, 'x'),
     ).toBe('Installed the updates.');
-  });
-
-  it('knows a package op by its name', () => {
     expect([packageOpOf('packages.install'), packageOpOf('check'), packageOpOf('backup.create')]).toEqual([
       'install',
       'check',

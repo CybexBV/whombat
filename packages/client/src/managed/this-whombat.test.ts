@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { LicenceView } from '../session/managed-ops';
 import { passkeySetupText, passkeySetupView } from './passkey-setup';
 import { MANAGED_TEXT } from './status-copy';
-import { thisWhombatText, type WhombatOverviewInput, whombatOverview } from './this-whombat';
+import { type WhombatOverviewInput, whombatOverview } from './this-whombat';
 
 const licence: LicenceView = {
   state: 'licensed',
@@ -45,12 +45,6 @@ const input = (over: Partial<WhombatOverviewInput> = {}): WhombatOverviewInput =
   ...over,
 });
 
-describe('the parts (AP-1221, AP-1222)', () => {
-  it('names the parts', () => {
-    expect(thisWhombatText('en').parts.devices).toBe('Devices');
-  });
-});
-
 describe('the Overview (AP-1223…AP-1226)', () => {
   it('the mockup: backups and a passkey need you; the rest is at a glance', () => {
     const o = whombatOverview(input());
@@ -89,7 +83,7 @@ describe('the Overview (AP-1223…AP-1226)', () => {
       title: MANAGED_TEXT.kitMissing,
     });
     expect(o.glance.find((i) => i.key === 'kit')?.action).toBeUndefined();
-    expect(o.needsYou[0]?.meta).toBe('No backup has finished yet · The backup destination didn’t answer.');
+    expect(o.needsYou[0]?.meta).toContain('The backup destination didn’t answer.');
   });
 
   it('protected backups are a glance row; nothing needs you, no badges', () => {

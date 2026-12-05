@@ -82,7 +82,7 @@ describe('each row’s line (AP-2623)', () => {
 });
 
 describe('the Settings tab’s dot (AP-2624)', () => {
-  it('shows what needs the viewer before a newer app', () => {
+  it('shows what needs the viewer (the AI sign-in’s trouble among it) before a newer app', () => {
     expect(settingsTabDot({ agent: null, appliance: null, update: false })).toBeNull();
     expect(settingsTabDot({ agent: null, appliance: null, update: true })).toBe('ok');
     expect(settingsTabDot({ agent: { value: 'x', tone: 'warn' }, appliance: null, update: true })).toBe(
@@ -95,9 +95,7 @@ describe('the Settings tab’s dot (AP-2624)', () => {
         update: false,
       }),
     ).toBe('bad');
-  });
-
-  it('takes the AI sign-in’s trouble from the assistant’s line', () => {
+    // The AI sign-in’s trouble comes from the assistant’s line.
     const agent = assistantLine({
       agent: dusty,
       ai: [{ ...claude, tone: 'bad', trouble: true, status: 'Signed out' }],

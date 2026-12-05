@@ -16,8 +16,6 @@ import {
   parseWarnings,
   queueMeta,
   SAB_ACTIONS,
-  SAB_CHECKS,
-  SABNZBD_KIND,
   type SabInput,
   type SabSnapshot,
   type SabStats,
@@ -165,9 +163,7 @@ describe('the page (SD-22)', () => {
     expect(
       buttonsOf(sabView(input(snapshot({ lineBps: null }))), 'queue').map((b) => b.action),
     ).not.toContain('speed');
-  });
-
-  it('walks the speed Full → Half → Quarter → Full', () => {
+    // The Speed button walks Full → Half → Quarter → Full.
     expect([nextSpeed(100), nextSpeed(50), nextSpeed(25), nextSpeed(0), nextSpeed(null)]).toEqual([
       50, 25, 100, 50, 50,
     ]);
@@ -204,14 +200,6 @@ describe('the page (SD-22)', () => {
     expect(n[2]?.action?.action).toBe('clear_warnings');
   });
 
-  it('warns under 10 % free and is serious under 5 %', () => {
-    const disk = (free: number) =>
-      sabNotices(input(snapshot({ diskFreeBytes: free * 1e12, diskTotalBytes: 1e12 }))).find(
-        (n) => n.id === 'disk',
-      )?.tone;
-    expect([disk(0.2), disk(0.08), disk(0.04)]).toEqual([undefined, 'warn', 'bad']);
-  });
-
   it('notices a queue paused for over an hour, with Resume', () => {
     const since = new Date(now.getTime() - 2 * 3600_000);
     const n = sabNotices(input(snapshot({ paused: true, pauseLeftMs: null }), { pausedSince: since }));
@@ -233,18 +221,6 @@ describe('the page (SD-22)', () => {
     expect(glance.status).toBe('warn');
     const calm = seenFromView(sabCardView(input(snapshot({}, { failed: [], failedTotal: 0, warnings: [] }))));
     expect(calm.status).toBe('ok');
-  });
-
-  it('draws the speed over the range from its points (SD-S06)', () => {
-    const view = sabView(
-      input(snapshot(), {
-        speed: { timestamps: ['2026-10-21T19:40:00.000Z', '2026-10-21T19:45:00.000Z'], values: [12, 40] },
-      }),
-    );
-    // Below the slots, in the main column, over the page's range.
-    expect(view.panels.find((p) => p.id === 'speed')).toMatchObject({ kind: 'chart', place: 'main' });
-    expect(view.charts).toEqual([]);
-    expect(view.machine).toBe('after');
   });
 });
 
@@ -494,6 +470,10 @@ describe('quiet notices (quiet-notices.md QN-01…QN-04, QN-11)', () => {
       band: 98,
       tone: 'bad',
     });
+    // A heads-up under 10 % free, serious under 5 %.
+    const tone = (free: number) =>
+      lineOf(snapshot({ diskFreeBytes: free * 1e12, diskTotalBytes: 1e12 }), 'media.disk')[0]?.tone;
+    expect([tone(0.2), tone(0.08), tone(0.04)]).toEqual([undefined, 'warn', 'bad']);
   });
 
   it('says which checks it couldn’t read', () => {
@@ -506,16 +486,5 @@ describe('quiet notices (quiet-notices.md QN-01…QN-04, QN-11)', () => {
     expect(sabSkipped(snapshot({ diskTotalBytes: null }, { unread: ['warnings'], failedTotal: 40 }))).toEqual(
       ['media.disk', 'sabnzbd.server', 'sabnzbd.warnings', 'sabnzbd.failed'],
     );
-  });
-
-  it('lists every check it can raise', () => {
-    expect(SABNZBD_KIND.checks).toBe(SAB_CHECKS);
-    expect(SAB_CHECKS.map((c) => c.check)).toEqual([
-      'media.disk',
-      'sabnzbd.server',
-      'sabnzbd.paused',
-      'sabnzbd.failed',
-      'sabnzbd.warnings',
-    ]);
   });
 });

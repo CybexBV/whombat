@@ -4,13 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { MCP_TOOLS } from '../contracts/mcp.js';
-import { EVENT_TYPES } from '../domain/audit.js';
-import {
-  AutomationDefinition,
-  AutomationTrigger,
-  type RunActionStep,
-  TRIGGER_KIND_LABELS,
-} from '../domain/automation.js';
+import { AutomationDefinition, AutomationTrigger, type RunActionStep } from '../domain/automation.js';
 import { AUTOMATION_AUTHORING_GUIDE } from './authoring.js';
 import {
   cooldownOf,
@@ -23,13 +17,10 @@ import {
   directActionText,
   directDoneLine,
   directTargetKind,
-  HOME_STATE_CHANGED,
-  HomeStateChanged,
   hasDirectParts,
   homeChangeSummary,
   homeStateTriggerMatches,
   homeWhenText,
-  PROTECT_DETECTED,
   powerCutDefinition,
   protectEventsOf,
   protectSightingSummary,
@@ -96,7 +87,6 @@ describe('the run_action step', () => {
       step({ thing: `connection:${HA}`, target, action });
     for (const target of ['scene.movie_night', 'script.good_night']) {
       expect(directActionProblem(home(target)), target).not.toBeNull();
-      expect(directActionProblem(home(target), 'nl-NL'), target).not.toBe(directActionProblem(home(target)));
       expect(validateDefinition(definition([home(target)])).ok, target).toBe(false);
       expect(directActionAsksEachTime(home(target)), target).toBe(true);
     }
@@ -117,9 +107,6 @@ describe('the run_action step', () => {
     // Its page says it asks.
     expect(directActionDetail(null, home('script.good_night'))).not.toBe(
       directActionDetail(null, home('light.porch')),
-    );
-    expect(directActionDetail('nl-NL', home('script.good_night'))).not.toBe(
-      directActionDetail(null, home('script.good_night')),
     );
     expect(directActionDetail(null, home('light.porch'))).toBe(directActionDetail());
   });
@@ -172,7 +159,6 @@ describe('the run_action step', () => {
     const noop = directDoneLine(step({}), { kind: 'noop', already: 'off' }, '21:14');
     expect(noop).toContain('nas-01');
     expect(noop).not.toBe(done);
-    expect(directActionText(step({}), 'nl')).not.toBe(directActionText(step({})));
   });
 
   it('says why it can’t be a step, and how it went, in Dutch for a Dutch reader', () => {
@@ -265,7 +251,6 @@ describe('the home_state trigger', () => {
     expect(AutomationTrigger.safeParse({ ...leak, entity: 'water leak' }).success).toBe(false);
     expect(AutomationTrigger.safeParse({ ...leak, forMinutes: 0 }).success).toBe(false);
     expect(AutomationTrigger.safeParse({ ...leak, extra: 1 }).success).toBe(false);
-    expect(TRIGGER_KIND_LABELS.home_state).toBeTruthy();
   });
 
   it('fires on a change to its state, from its state when it names one', () => {
@@ -296,14 +281,6 @@ describe('the home_state trigger', () => {
       'Water leak is now on',
     );
     expect(triggerSummary([leak])).toBe('When Water leak turns on');
-  });
-
-  it('is signed as its own event', () => {
-    expect(EVENT_TYPES[HOME_STATE_CHANGED]).toBe('System');
-    expect(
-      HomeStateChanged.safeParse({ connectionId: HA, entity: leak.entity, name: null, from: null, to: 'on' })
-        .success,
-    ).toBe(true);
   });
 });
 
@@ -339,7 +316,6 @@ describe('the protect trigger', () => {
     expect(protectWhenText(smoke)).toBe('When a camera hears a smoke alarm');
     expect(protectSightingSummary({ event: 'ring', cameraName: null })).toBe('Someone rang the doorbell');
     expect(protectSightingSummary({ event: 'person', cameraName: 'Garden' })).toBe('Garden sees a person');
-    expect(EVENT_TYPES[PROTECT_DETECTED]).toBe('System');
   });
 });
 

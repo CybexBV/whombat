@@ -23,8 +23,7 @@ describe('the stamp', () => {
     expect(() => plan.parseStamp('HEAD')).toThrow(/runtime stamp/);
     expect(plan.runtimeVersion('0.2.0', commit)).toBe('0.2.0-20261119160000.aaaaaaa');
     expect(plan.agentVersion(commit)).toBe('0.0.0-20261119160000.aaaaaaa');
-  });
-  it('refuses a short commit and a time that is none', () => {
+    // A short commit and a time that is none are refused.
     expect(() => plan.stampOf('abc1234', 1)).toThrow(/full commit/);
     expect(() => plan.stampOf(REV, 0)).toThrow(/commit time/);
   });
@@ -39,20 +38,19 @@ describe('the runtime of a release', () => {
       from: published.release,
     });
   });
-  it('is new when the files changed', () => {
-    const c = plan.chooseRuntime({ ...same, evaluated: '/nix/store/bbb-whombat-runtime' });
-    expect(c).toMatchObject({ kept: false, stamp: commit, from: null });
-  });
-  it('is new, never the old version built again, when the published object is gone or has another hash', () => {
-    expect(plan.chooseRuntime({ ...same, inStore: null })).toMatchObject({ kept: false, stamp: commit });
-    expect(plan.chooseRuntime({ ...same, inStore: 'sha256:2' })).toMatchObject({
-      kept: false,
-      stamp: commit,
-    });
-  });
-  it('is new when nothing is published or the comparison failed', () => {
-    expect(plan.chooseRuntime({ ...same, published: null }).kept).toBe(false);
-    expect(plan.chooseRuntime({ ...same, evaluated: null }).kept).toBe(false);
+  it('is new, never the old version built again, when the files changed, the published object is gone or has another hash, nothing is published or the comparison failed', () => {
+    for (const changed of [
+      { evaluated: '/nix/store/bbb-whombat-runtime' },
+      { inStore: null },
+      { inStore: 'sha256:2' },
+      { published: null },
+      { evaluated: null },
+    ])
+      expect(plan.chooseRuntime({ ...same, ...changed }), JSON.stringify(changed)).toMatchObject({
+        kept: false,
+        stamp: commit,
+        from: null,
+      });
   });
 });
 
@@ -71,19 +69,15 @@ describe('a store object’s hash', () => {
 
 describe('the agents', () => {
   const committed = '0.0.0-20261118064128.35fbc57';
-  it('stay as they are when the manifest matches', () => {
+  it('stay as they are when the manifest matches, are signed as this commit when only their bytes changed, and never after any other failure', () => {
     expect(plan.chooseAgents({ check: 0, committed, commit })).toMatchObject({
       action: 'unchanged',
       version: committed,
     });
-  });
-  it('are signed as this commit when only their bytes changed', () => {
     expect(plan.chooseAgents({ check: 3, committed, commit })).toMatchObject({
       action: 'sign',
       version: '0.0.0-20261119160000.aaaaaaa',
     });
-  });
-  it('are never signed after any other failure', () => {
     expect(() => plan.chooseAgents({ check: 1, committed, commit, detail: 'key "x"' })).toThrow(
       /nothing is signed/,
     );
@@ -92,13 +86,12 @@ describe('the agents', () => {
 
 describe('the image', () => {
   const equal = { hostRelease: 'whombat-20261120.5', equal: true };
-  it('is reused when it is the one the boxes run', () => {
+  it('is reused when it is the one the boxes run, and goes out otherwise', () => {
     expect(plan.chooseHost({ force: false, agents: 'unchanged', compared: equal })).toMatchObject({
       changed: false,
       reuse: 'whombat-20261120.5',
     });
-  });
-  it('goes out when it differs, when asked, with new agents, or when nothing compares', () => {
+    // It goes out when it differs, when asked, with new agents, or when nothing compares.
     for (const o of [
       { force: false, agents: 'unchanged' as const, compared: { ...equal, equal: false } },
       { force: true, agents: 'unchanged' as const, compared: equal },
@@ -143,8 +136,7 @@ describe('candidate numbers', () => {
     expect(plan.nextVersion([], 'patch', null, FIRST)).toBe(FIRST);
     expect(plan.nextVersion(['0.282.16', '0.283.0', FIRST], 'patch', null, FIRST)).toBe('0.284.1');
     expect(plan.nextVersion([FIRST], 'minor', null, FIRST)).toBe('0.285.0');
-  });
-  it('never go below the first one or onto a release that exists', () => {
+    // Never below the first one or onto a release that exists.
     expect(() => plan.nextVersion([], 'patch', '0.283.17', FIRST)).toThrow(/start at 0\.284\.0/);
     expect(() => plan.nextVersion([FIRST], 'patch', FIRST, FIRST)).toThrow(/already/);
     expect(plan.nextVersion([], 'patch', FIRST, FIRST)).toBe(FIRST);
@@ -202,7 +194,7 @@ describe('the steps of a run', () => {
     }
     expect(seen).toEqual(['plan', 'prep', 'build', 'hosted', 'beta', 'record']);
   });
-  it('a hosted-only run builds nothing and has no Beta step', () => {
+  it('a hosted-only run builds nothing and has no Beta step, and nothing to ship ends with the plan', () => {
     const p = aPlan({
       kind: 'hosted',
       releaseId: null,
@@ -211,8 +203,7 @@ describe('the steps of a run', () => {
     expect(plan.nextStep(p)).toBe('hosted');
     p.done.push('hosted');
     expect(plan.nextStep(p)).toBe('record');
-  });
-  it('nothing to ship ends with the plan', () => {
+    // Nothing to ship ends with the plan.
     expect(plan.nextStep(aPlan({ kind: 'nothing', releaseId: null }))).toBeNull();
   });
   it('the release is built from the prep commit when there is one', () => {
@@ -223,10 +214,8 @@ describe('the steps of a run', () => {
 
 describe('carrying on', () => {
   const ask = { cloud: null, version: null, onMain: true };
-  it('a stopped run carries on with its plan', () => {
+  it('a stopped run carries on with its plan, but not when it is finished, was planned for another request, or its commit left main', () => {
     expect(plan.resumes(aPlan(), ask)).toMatchObject({ resume: true });
-  });
-  it('not when it is finished, was planned for another request, or its commit left main', () => {
     expect(plan.resumes(aPlan({ done: ['plan', 'build', 'beta', 'record'] }), ask).resume).toBe(false);
     expect(plan.resumes(aPlan(), { ...ask, cloud: OLD }).resume).toBe(false);
     expect(plan.resumes(aPlan({ cloud: { rev: OLD, parts: ['control'] } }), ask).resume).toBe(false);
@@ -309,15 +298,11 @@ describe('the runbook’s section', () => {
 describe('the copies of the source tree a run leaves in the Nix store', () => {
   const copy = '/nix/store/c84f7g4alsvyf06pijgjrp96frq3n28a-source';
   const since = 1_795_200_000;
-  it('are removed when the run made them and nothing refers to them', () => {
+  it('are removed when the run made them and nothing refers to them, and stay otherwise', () => {
     expect(plan.dropsCopy({ path: copy, registeredAt: since + 5, since, referrers: [] }).drop).toBe(true);
     expect(plan.dropsCopy({ path: copy, registeredAt: since, since, referrers: [] }).drop).toBe(true);
-  });
-  it('stay when they were there before, when something refers to them, or when they are something else', () => {
-    expect(plan.dropsCopy({ path: copy, registeredAt: since - 1, since, referrers: [] })).toMatchObject({
-      drop: false,
-      why: 'it was there before this run',
-    });
+    // They stay when they were there before, when something refers to them, or when they are something else.
+    expect(plan.dropsCopy({ path: copy, registeredAt: since - 1, since, referrers: [] }).drop).toBe(false);
     const used = plan.dropsCopy({
       path: copy,
       registeredAt: since + 5,
@@ -336,7 +321,7 @@ describe('the copies of the source tree a run leaves in the Nix store', () => {
 });
 
 describe('the first release from the one repository', () => {
-  it('carries the agents servers have and adds no database change', () => {
+  it('carries the agents servers have and adds no database change, and holds no later release to it', () => {
     const first = true;
     expect(plan.firstReleaseRefusal({ first, agents: 'unchanged' })).toBeNull();
     expect(plan.firstReleaseRefusal({ first, agents: 'sign' })).toMatch(/agents servers already have/);
@@ -352,9 +337,7 @@ describe('the first release from the one repository', () => {
     expect(
       plan.firstReleaseRefusal({ first, schema: { writes: 85, lastWrites: null, last: null } }),
     ).toBeNull();
-  });
-
-  it('holds no later release to it', () => {
+    // No later release is held to it.
     expect(plan.firstReleaseRefusal({ first: false, agents: 'sign' })).toBeNull();
     expect(
       plan.firstReleaseRefusal({ first: false, schema: { writes: 86, lastWrites: 85, last: 'x' } }),

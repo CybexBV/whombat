@@ -83,16 +83,9 @@ describe('the checklist', () => {
     expect(cardSummary(cardAt('offer'), ctx)).toBeNull();
   });
 
-  it('has a checkbox per task, Hand over with the number ticked, and After on the task that waits', () => {
-    const view = itemAt('offer')?.delegation?.view;
-    expect(view?.offer).toBe(true);
-    expect(view?.tasks).toHaveLength(7);
-    expect(view?.tasks.every((t) => t.checkbox)).toBe(true);
-    expect(view?.folded).toBeNull();
-    expect(view?.picked).toBe(5);
-    expect(view?.handOver).toBe(DELEGATION_WORDS.handOver(5));
-    expect(view?.stage).toContain(DELEGATION_WORDS.ticked(5, 7));
-    expect(view?.project).toBe('whombat-site');
+  it('says After on the task that waits, and doesn’t tick while the checklist waits', () => {
+    // The rows and buttons themselves are the shared view's, tested in @whombat/client.
+    expect(itemAt('offer')?.delegation?.view.handOver).toBe(DELEGATION_WORDS.handOver(5));
     expect(delegationAfter(cardAt('offer'))).toEqual({
       [DELEGATION_TASKS.search]: DELEGATION_WORDS.after(2),
     });
@@ -125,17 +118,6 @@ describe('the AI on the checklist', () => {
     effort: 'high',
     fast: true,
   } as const;
-
-  it('shows each task’s chip and lets every task’s AI be chosen while the checklist waits', () => {
-    const view = itemAt('offer')?.delegation?.view;
-    expect(view?.aiChoosable).toBe(true);
-    const ai = (id: string) => view?.tasks.find((t) => t.id === id)?.ai;
-    expect(ai(DELEGATION_TASKS.group)).toContain('Claude Opus 5.5');
-    expect(ai(DELEGATION_TASKS.rows)).toBeNull();
-    expect(view?.aiSummary).toBeNull();
-    // Handed over: nothing to choose.
-    expect(itemAt('working')?.delegation?.view.aiChoosable).toBe(false);
-  });
 
   it('shows a choice before the server sends it back, for one task or every task', () => {
     const card = cardAt('offer');
@@ -183,37 +165,14 @@ describe('the AI on the checklist', () => {
 });
 
 describe('the tasks at work', () => {
-  it('keeps what works, waits or needs a look in view and folds the merged ones, with a Stop while work goes on', () => {
+  it('names the agent as the one a question went to, ticks while work goes on, and puts the latest words under it', () => {
     const item = itemAt('working')?.delegation;
-    const view = item?.view;
-    expect(view?.offer).toBe(false);
-    expect(view?.stoppable).toBe(true);
-    expect(view?.stage).toBe('2 of 6 merged · 2 working · 1 needs a look');
-    // Not handed over: off the card. Merged: folded into one line that opens to them.
-    expect(view?.tasks.map((t) => t.id)).toEqual([
-      DELEGATION_TASKS.search,
-      DELEGATION_TASKS.danger,
-      DELEGATION_TASKS.save,
-      DELEGATION_TASKS.contrast,
-    ]);
-    expect(view?.folded?.label).toBe(DELEGATION_WORDS.folded(2, true));
-    expect(view?.folded?.tasks.map((t) => t.id)).toEqual([DELEGATION_TASKS.rows, DELEGATION_TASKS.group]);
-    expect(view?.folded?.tasks.every((t) => t.done && t.pr)).toBe(true);
-    const [search, danger, save, contrast] = view?.tasks ?? [];
-    // Waiting for its checks holds no place: no working ring.
-    expect(search).toMatchObject({ working: false, status: DELEGATION_WORDS.checks.running });
-    expect(search?.elapsed).toBe('7 min');
-    expect(danger).toMatchObject({ working: true, status: DELEGATION_WORDS.merge.merging });
-    expect(save).toMatchObject({ attention: true, status: DELEGATION_WORDS.checks.failing });
-    expect(save?.note).toBeTruthy();
-    // A question the assistant answers itself is quiet, and says whom it asked.
-    expect(contrast).toMatchObject({ attention: false, stoppable: true });
+    const contrast = item?.view.tasks.find((t) => t.id === DELEGATION_TASKS.contrast);
     const lead = ctx.people.agent?.name ?? null;
     expect(lead).toBeTruthy();
-    expect(contrast?.status).toBe(DELEGATION_WORDS.pending.question(lead));
     expect(item?.lead).toBe(lead);
+    expect(contrast?.status).toBe(DELEGATION_WORDS.pending.question(lead));
     expect(item?.ticking).toBe(true);
-    // The agent's latest words go under the card.
     expect(item?.card.note).toBeTruthy();
   });
 
@@ -252,30 +211,12 @@ describe('the tasks at work', () => {
     expect(delegationNextTick(fresh, made)).toBe(600);
     expect(delegationNextTick(card, made)).toBe(60_000);
     expect(delegationNextTick(cardAt('done'), made)).toBeNull();
-  });
-});
-
-describe('the ended card', () => {
-  it('says how it ended, with no buttons', () => {
-    const view = itemAt('done')?.delegation?.view;
-    expect(view?.ended).toBe(DELEGATION_WORDS.doneSome(1));
-    expect(view?.stage).toBe(view?.ended);
-    expect(view?.offer).toBe(false);
-    expect(view?.stoppable).toBe(false);
-    expect(view?.tasks.some((t) => t.stoppable)).toBe(false);
-    expect(view?.tasks.map((t) => t.id)).toEqual([DELEGATION_TASKS.search]);
-    expect(view?.tasks[0]).toMatchObject({
-      // A task that didn't finish needs a look: not faded.
-      attention: true,
-      muted: false,
-    });
-    expect(view?.folded?.tasks).toHaveLength(4);
     expect(delegationItem(cardAt('done'), [], made).ticking).toBe(false);
   });
 });
 
 describe('when a press didn’t go through', () => {
-  it('says a Whombat from before delegations needs an update', () => {
+  it('says a Whombat from before delegations needs an update, else the server’s or the card’s words', () => {
     const older = new ApiError(
       404,
       'unknown',
@@ -284,9 +225,7 @@ describe('when a press didn’t go through', () => {
       'delegations.pick',
     );
     expect(delegationActionProblem(older, DELEGATION_WORDS.failed.pick)).toBe(PROBLEM_WORDS.whombatUpdate);
-  });
-
-  it('keeps the server’s own words, else the card’s sentence for that press', () => {
+    // Otherwise the server's own words, else the card's sentence for that press.
     const ended = new ApiError(409, 'conflict', 'These were handed over already.', null, 'delegations.pick');
     expect(delegationActionProblem(ended, DELEGATION_WORDS.failed.pick)).toBe(
       'These were handed over already.',

@@ -241,7 +241,7 @@ describe('Your accounts in Add a widget', () => {
       email: 'anna@example.com',
       services: ['mail', 'calendar', 'files'],
     });
-    expect(DeskCatalogGroup.parse(google)).toBeTruthy();
+    DeskCatalogGroup.parse(google);
     expect(google?.key).toBe('account:con_g');
     expect(google?.thing).toBe('account:con_g');
     expect(google?.label).toBe('Google · anna@example.com');

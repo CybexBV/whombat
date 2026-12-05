@@ -43,19 +43,17 @@ import {
   dispatches,
   financeAccounts,
   financeAdministrations,
-  financeBankAccounts,
   financeBankLines,
   financeBankStatements,
   financeCounterparties,
   financeDocuments,
   financeDossiers,
-  financeEntries,
-  financeLines,
   financeProposals,
   financeReferenceVat,
   principals,
   runtimeReleases,
 } from '../db/schema/index';
+import { tServer } from '../i18n/catalog';
 import { runApiHandler } from '../managed/dispatcher';
 import { callTool } from '../mcp/server';
 import { ROUTES } from '../routes/index';
@@ -81,6 +79,9 @@ const db = () => t.services.db;
 const now = () => new Date();
 const key = () => `k_${randomBytes(8).toString('hex')}`;
 const BURROW = 'burrow-hq';
+/** A card line saying one draft answer no longer fits, in either of the box's languages. */
+const freedOne = (l: string) =>
+  ['en', 'nl'].some((locale) => l === tServer(locale, 'finance.card.freedAnswers', { count: 1 }));
 let ownerAccount: typeof authAccounts.$inferSelect;
 
 type FinanceEndpointId = (typeof api.finance)[keyof typeof api.finance]['id'];
@@ -490,7 +491,7 @@ describe('1. Legal form, VAT filing, free-text legalForm, and assistant settings
     const updCardId = (updAsk.structuredContent as { approvalId: string }).approvalId;
     const [updCard] = await db().select().from(approvals).where(eq(approvals.id, updCardId));
     if (!updCard) throw new Error('missing updCard');
-    expect(updCard.whatHappens?.some((l) => /1/.test(l))).toBe(true);
+    expect(updCard.whatHappens?.some(freedOne)).toBe(true);
 
     // Another answer draft appears before the owner says yes -> card is stale.
     const bl2 = await seedBankLine({
@@ -597,7 +598,7 @@ describe('2. vatFiling rules: unconfirmed strip, KOR/exempt/unity/cash-scheme, D
       body: adminBody('KorBiz', { startDate: '2026-01-01', formKind: 'eenmanszaak', vatFiling: 'kor' }),
     });
     const adminId = biz.administration.id as string;
-    const bank = await addBank(adminId, 'NL11ABNA0123456702', 'Main', '1100');
+    await addBank(adminId, 'NL11ABNA0123456702', 'Main', '1100');
 
     const makeDraft = async (desc: string, lines: ProposalLine[], date = '2026-02-15') => {
       const res = await t.commit(IDS.mara, financeCreateProposal, {
@@ -805,7 +806,6 @@ describe('2. vatFiling rules: unconfirmed strip, KOR/exempt/unity/cash-scheme, D
       (i: { proposal?: { id: string } }) => i.proposal?.id === waitIds[0],
     );
     expect(febAfterAlways?.group).toBe('ready');
-    expect(bank.id).toBeTruthy();
   });
 
   it('handles unity (Overview share without due at 39+, vat: null below 39, VAT answer look) and vatCashScheme', async () => {
@@ -1549,7 +1549,7 @@ describe('3. Roles, templates, VAT-return guard, amended closed-month rule, answ
     const [accCard] = await db().select().from(approvals).where(eq(approvals.id, accCardId));
     if (!accCard) throw new Error('missing accCard');
     expect(accCard.whatHappens?.some((l) => l.includes('1191') && /44/.test(l))).toBe(true);
-    expect(accCard.whatHappens?.some((l) => /1/.test(l))).toBe(true);
+    expect(accCard.whatHappens?.some(freedOne)).toBe(true);
 
     // Another own_transfer draft appears before owner approves -> card goes stale and 1191 keeps transit!
     const lStale2 = await seedBankLine({
@@ -2226,8 +2226,5 @@ describe('5. Previous runtime (minor 38) on a seeded copy with release B roles',
     );
     expect(vat38.rubrics).toEqual(vat39.rubrics);
     expect(vat38.toReview).toEqual([]);
-    expect(financeBankAccounts).toBeTruthy();
-    expect(financeEntries).toBeTruthy();
-    expect(financeLines).toBeTruthy();
   });
 });

@@ -6,7 +6,7 @@
 import { hostNetworkValid } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { OperationError } from '../session/managed-ops';
-import { type CableChange, HostNetwork, type ServerMove } from './contract';
+import type { CableChange, HostNetwork, ServerMove } from './contract';
 import { createFakeNetwork, fakeNetworkApi } from './fake';
 import {
   addressTip,
@@ -94,7 +94,6 @@ const row = (n: HostNetwork, kind: string) => view(n).rows.find((r) => r.kind ==
 describe('Use Wi-Fi only on the Wi-Fi row', () => {
   it('is offered with a cable and Wi-Fi both connected', () => {
     expect(row(network(), 'wifi')?.action).toBe('wifiOnly');
-    expect(T.useWifiOnly).toBe('Use Wi-Fi only');
   });
 
   it('isn’t offered without a cable, without Wi-Fi, on Wi-Fi only, or while a change runs', () => {
@@ -154,7 +153,6 @@ describe('the cable on Wi-Fi only', () => {
     expect(r?.meta).toContain(NAME);
     expect(r?.dot).toBe('mut');
     expect(r?.action).toBe('cable');
-    expect(T.useCableAgain).toBe('Use the cable again');
   });
 
   it('says the cable can be unplugged only once Wi-Fi only is kept, not while it is checked', () => {
@@ -208,28 +206,12 @@ describe('the Use Wi-Fi only dialog', () => {
 });
 
 describe('a cable change in words', () => {
-  it('has a line for every phase of both directions, running until it ended', () => {
-    for (const use of ['wifi', 'cable'] as const)
-      for (const phase of [
-        'applying',
-        'confirming',
-        'committed',
-        'reverting',
-        'reverted',
-        'failed',
-      ] as const) {
-        const v = cableChangeView(
-          cableChange({
-            use,
-            phase,
-            ...(['reverting', 'reverted', 'failed'].includes(phase) ? { failure: 'no_internet' } : {}),
-          }),
-          NAME,
-        );
-        expect(v.title.length).toBeGreaterThan(0);
-        expect(v.running).toBe(['applying', 'confirming', 'reverting'].includes(phase));
-      }
+  it('says which way it moves, running until it ended, and how it ended', () => {
     expect(cableChangeView(cableChange(), NAME).title).toBe('Moving to Wi-Fi…');
+    expect(cableChangeView(cableChange({ phase: 'reverting', failure: 'no_internet' }), NAME).running).toBe(
+      true,
+    );
+    expect(cableChangeView(cableChange({ phase: 'committed' }), NAME).running).toBe(false);
     expect(cableChangeView(cableChange({ use: 'cable' }), NAME).title).toBe('Moving to the cable…');
     expect(cableChangeView(cableChange({ phase: 'committed' }), NAME)).toMatchObject({ dot: 'ok' });
     expect(cableChangeView(cableChange({ phase: 'reverted', failure: 'no_internet' }), NAME).dot).toBe(
@@ -273,7 +255,6 @@ describe('the servers’ move', () => {
     expect(v?.missing).toContain('2 servers');
     expect(v?.repoint).toBe(true);
     expect(v?.dot).toBe('warn');
-    expect(T.move.pointHere).toBe('Point them here');
     expect(
       serverMoveView(move({ found: 5, since: new Date(NOW - 6 * 60_000).toISOString() }), opts)?.missing,
     ).toContain('1 server ');
@@ -427,7 +408,6 @@ describe('the fake’s host.cable.set', () => {
     for (const step of [0, 1_000, 1_000]) {
       t += step;
       const n = read().network;
-      expect(HostNetwork.parse(n)).toBeTruthy();
       expect(hostNetworkValid(n)).toBe(true);
     }
     const { network: n, move: m } = read();
@@ -459,11 +439,5 @@ describe('the fake’s host.cable.set', () => {
     const n = (fake.call('host.network', {}).body as { network: HostNetwork }).network;
     expect(n.cableChange).toMatchObject({ phase: 'reverted', failure: 'no_internet' });
     expect(n.wifiOnly).toBe(false);
-  });
-
-  it('refuses Wi-Fi only without Wi-Fi', () => {
-    expect(createFakeNetwork({ machine: 'vm' }).call('host.cable.set', { use: 'wifi' }).body).toMatchObject({
-      error: { details: { code: 'no_wifi' } },
-    });
   });
 });

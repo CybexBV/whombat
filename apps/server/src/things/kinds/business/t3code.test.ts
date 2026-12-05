@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import type { ThingPageButton, ThingPageKpi, ThingPageNotice, ThingPagePanel } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { slotProblems } from '../slots';
-import { type ButtonSpec, seenOfView } from './common';
+import type { ButtonSpec } from './common';
 import {
   activityOf,
   answerFor,
@@ -20,11 +20,9 @@ import {
   projectsToRead,
   readArgs,
   requestOf,
-  STATE,
   scheduleWords,
   T3_CHECK_LIST,
   T3_CHECKS,
-  T3_STATUSES,
   type T3Answers,
   T3CODE_KIND,
   type T3Input,
@@ -173,6 +171,10 @@ describe('reading T3 Code’s answers', () => {
     });
     expect(s.open.get(SHOP)).toBe(5);
     expect(s.projectCount).toBe(2);
+    // A state T3 Code added later isn't guessed at.
+    expect(
+      threadsOf({ threads: [{ threadId: 'x', status: 'new_kind', createdAt: now.toISOString() }] }),
+    ).toEqual([]);
   });
 
   it('reads what a thread at work waits for from its latest items', () => {
@@ -220,22 +222,12 @@ describe('reading T3 Code’s answers', () => {
     expect(programProblem({ problems: ['Timed out while checking.'] })?.words).toBe('Doesn’t start');
     expect(programProblem({ problems: [] })).toBeNull();
   });
-
-  it('has words and a dot for every state', () => {
-    for (const status of T3_STATUSES) expect(STATE[status].text.length).toBeGreaterThan(0);
-    expect(STATE.waiting.text).toBe('Finishing up');
-    expect(STATE.rolled_back.text).toBe('Undone');
-    expect(
-      threadsOf({ threads: [{ threadId: 'x', status: 'new_kind', createdAt: now.toISOString() }] }),
-    ).toEqual([]);
-  });
 });
 
 describe('the page', () => {
   it('keeps the figures on the card: working, waiting for you, today, AI programs', () => {
     expect(view().kpis).toEqual([]);
     const v = card();
-    expect(seenOfView(v, ['working', 'waiting']).glance.facts?.map((f) => f.value)).toEqual(['2', '2']);
     expect(v.kpis?.map((k) => [k.key, k.value])).toEqual([
       ['working', '2'],
       ['waiting', '2'],
@@ -300,11 +292,6 @@ describe('the page', () => {
     expect(photos?.actions).toBeUndefined();
   });
 
-  it('draws no buttons without a button maker, as the health pass builds it', () => {
-    const v = view({ button: undefined });
-    expect(live(v.panels).items.some((i) => i.actions)).toBe(false);
-  });
-
   it('counts what finished today, the open threads, the AI programs and the scheduled tasks', () => {
     const counts = listOf(view().panels, 'counts');
     expect(counts.title).toBe('In T3 Code');
@@ -319,10 +306,9 @@ describe('the page', () => {
   it('draws the threads finished per day, and its version and computer in the machine card', () => {
     const v = view();
     const week = panel(v.panels, 'week');
-    if (week?.kind === 'chart') {
-      expect(week.labels?.at(-1)).toBe('Today');
-      expect(week.series[0]?.values.at(-1)).toBe(2);
-    } else expect(week).toBeUndefined();
+    if (week?.kind !== 'chart') throw new Error('no week');
+    expect(week.labels?.at(-1)).toBe('Today');
+    expect(week.series[0]?.values.at(-1)).toBe(2);
     expect(v.slots?.machine.map((l) => [l.label, l.value])).toEqual([
       ['T3 Code', '0.1.3'],
       ['Computer', 'Linux · workbench'],
@@ -456,7 +442,6 @@ describe('Worth a look', () => {
       ['t3code.thread_waiting', false],
       ['t3code.thread_failed', false],
     ]);
-    expect(T3CODE_KIND.checks).toBe(T3_CHECK_LIST);
     expect(Object.keys(T3CODE_KIND.actions ?? {})).toEqual(['stop', 'answer']);
     expect(T3CODE_KIND.asksFirst).toContain('deleting');
   });

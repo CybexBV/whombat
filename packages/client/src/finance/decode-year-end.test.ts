@@ -1,13 +1,10 @@
 /**
- * Tolerant decoding for Finance's year-end checklist (session minor 44):
- * - To do's answer with `yearEnd` parses under its endpoint schema and decodes cleanly through the previous minor's
- *   schema (`yearEnd` left out), the path `packages/client/src/http/client.ts` uses.
- * - A checklist from a newer box with a question, a follow-up field or a note this app doesn't know still decodes:
- *   the unknown list items are dropped and the answers the app knows stay, also when a stale save's refusal carries it.
+ * A year-end checklist from a newer box, with a question, a follow-up field or a note this app doesn't know, still
+ * reads: the unknown list items are dropped and the answers the app knows stay, also when a stale save's refusal
+ * carries it.
  */
-import { FinanceTodoList, newId } from '@whombat/core';
+import { newId } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { decodeTolerant } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../http/errors';
 import { decodeForUi } from '../tolerant';
@@ -15,9 +12,6 @@ import { financeRefusal, yearEndOfRefusal } from './index';
 
 const F = api.finance;
 const ADMIN_ID = newId('financeAdministration');
-
-// The previous minor's To do answer: before the year-end rows.
-const FinanceTodoList47 = FinanceTodoList.omit({ yearEnd: true });
 
 const checklist = {
   administrationId: ADMIN_ID,
@@ -49,26 +43,7 @@ const checklist = {
   notes: [{ code: 'current_account_interest', threshold: 1_750_000 }],
 };
 
-describe('Finance year end (minor 43 → 44) tolerant decoding', () => {
-  it('decodes a minor-44 To do answer with year-end rows through the minor-43 schema', () => {
-    const todo = {
-      items: [],
-      nextCursor: null,
-      counts: { ready: 0, choice: 0, look: 0, reading: 0 },
-      strips: [],
-      yearEnd: [{ administrationId: ADMIN_ID, fiscalYear: 2026, to: '2026-12-31', answered: 2, total: 6 }],
-    };
-    expect(F.todo.response.safeParse(todo).success).toBe(true);
-    const decoded = decodeTolerant(FinanceTodoList47, todo);
-    expect(decoded.ok).toBe(true);
-    if (decoded.ok) expect(decoded.skipped).toEqual([]);
-  });
-
-  it('parses the checklists and a save’s answer', () => {
-    expect(F.yearEnd.response.safeParse({ checklists: [checklist] }).success).toBe(true);
-    expect(F.yearEndSave.response.safeParse({ checklist }).success).toBe(true);
-  });
-
+describe('a newer box’s year-end checklist', () => {
   it('keeps a newer box’s checklist readable: unknown questions and notes dropped, known answers kept', () => {
     const newer = {
       checklists: [

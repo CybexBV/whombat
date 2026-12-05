@@ -78,28 +78,6 @@ describe('exports and large answers over the session (parity G-03)', () => {
     }
   });
 
-  it('hashes streams with the hash it was given, and offers it to callers', async () => {
-    let made = 0;
-    const counted = () => {
-      made++;
-      return sha256.create();
-    };
-    const appliance = createFakeAppliance({
-      handle: async () => ({ status: 200, body: 'at,actor,kind\n' }),
-    });
-    const session = createSecureSession({ connector: appliance.connector, sha256: counted });
-    try {
-      const client = createClient({ session, validateResponses: false });
-      expect(await client.audit.export({ params: { burrow: 'b' }, query: {} })).toContain('at,actor');
-      expect(made).toBe(1);
-      expect(session.sha256).toBeDefined();
-      session.sha256?.();
-      expect(made).toBe(2);
-    } finally {
-      session.close();
-    }
-  });
-
   it('a file result needs stream_done and the size it announced; the stream checked the hash', async () => {
     const bytes = randomBytes(5000);
     const ok = await readExportFile(streamOf(bytes, { size: 5000, sha256: sha(bytes) }), 10_000);

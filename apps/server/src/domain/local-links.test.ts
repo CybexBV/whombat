@@ -10,13 +10,10 @@ describe('unlinkLocalPaths (MS-L01)', () => {
     ).toBe('Review is required by the requesting-code-review skill: “the person who asked reviews it”.');
   });
 
-  it('unlinks file:// links, titled and angle-bracketed paths', () => {
+  it('unlinks file:// links, titled and angle-bracketed paths, and shows a path without a label as code', () => {
     expect(unlinkLocalPaths('See [notes](file:///home/agent/work/notes.md).')).toBe('See notes.');
     expect(unlinkLocalPaths('[log](</tmp/run.log> "the log")')).toBe('log');
     expect(unlinkLocalPaths('[the build](/workspace/dist)')).toBe('the build');
-  });
-
-  it('shows the path as code when the label is empty', () => {
     expect(unlinkLocalPaths('[](/tmp/a.txt)')).toBe('`/tmp/a.txt`');
   });
 

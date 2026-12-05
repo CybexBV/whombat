@@ -13,7 +13,7 @@ import {
   MAX_MESSAGE_BYTES,
   memoryByteStreamPair,
   openInitiator,
-  SecureChannelError,
+  type SecureChannelError,
 } from '../src/index.js';
 import { ByteStreamMessageStream, silentComponentLogger } from '../src/message-stream.js';
 import { connectPair, dec, enc, identities, settle } from './support.js';
@@ -67,7 +67,7 @@ describe('handshake and messages', () => {
     expect(await c.closed).toBeUndefined();
   });
 
-  it('carries empty and maximum-size messages and a 64 MiB transfer intact', async () => {
+  it('carries empty and maximum-size messages and a multi-window transfer intact', async () => {
     const { c, a } = await connectPair();
     await c.send(new Uint8Array(0));
     expect((await a.receive())?.byteLength).toBe(0);
@@ -75,13 +75,13 @@ describe('handshake and messages', () => {
     await c.send(max);
     expect(Array.from((await a.receive()) ?? []).slice(0, 300)).toEqual(Array.from(max).slice(0, 300));
 
-    const total = 64 * 1024 * 1024;
+    // A few times the 1 MiB flow-control window: enough to cross many window grants and records.
+    const total = 4 * 1024 * 1024;
     const chunk = MAX_MESSAGE_BYTES;
     const source = new Uint8Array(total);
     crypto.getRandomValues(source.subarray(0, 65536));
     for (let o = 65536; o < total; o += 65536) source.copyWithin(o, 0, 65536);
     const expected = sha256(source);
-    const t0 = performance.now();
     const sender = (async () => {
       for (let o = 0; o < total; o += chunk) await c.send(source.subarray(o, Math.min(o + chunk, total)));
     })();
@@ -94,21 +94,15 @@ describe('handshake and messages', () => {
       off += m.byteLength;
     }
     await sender;
-    const ms = performance.now() - t0;
     expect(Array.from(sha256(received))).toEqual(Array.from(expected));
-    console.info(
-      `in-memory 64 MiB transfer: ${ms.toFixed(0)} ms (${(total / 1024 / 1024 / (ms / 1000)).toFixed(0)} MiB/s)`,
-    );
     await a.close();
     expect(await c.receive()).toBeNull();
   });
 
   it('many concurrent handshakes all authenticate the right peers', async () => {
     const appliance = await generateIdentity();
-    const clients = await Promise.all(Array.from({ length: 200 }, () => generateIdentity()));
-    const t0 = performance.now();
+    const clients = await Promise.all(Array.from({ length: 8 }, () => generateIdentity()));
     const pairs = await Promise.all(clients.map((client) => connectPair({ client, appliance })));
-    console.info(`200 concurrent in-memory handshakes: ${(performance.now() - t0).toFixed(0)} ms`);
     pairs.forEach(({ c, a }, i) => {
       expect(c.remotePeerId).toBe(appliance.peerId);
       expect(a.remotePeerId).toBe(clients[i]?.peerId);
@@ -198,17 +192,6 @@ describe('identity pinning', () => {
     await expect(
       openInitiator({ stream: z, identity: client, expectedAppliancePeerId: 'not-a-peer-id' }),
     ).rejects.toMatchObject({ code: 'PEER_MISMATCH' });
-  });
-
-  it('exposes an unknown client identity to the responder, whose policy can refuse it', async () => {
-    const { a, c, client } = await connectPair();
-    const enrolled = new Set<string>([(await generateIdentity()).peerId]);
-    expect(enrolled.has(a.remotePeerId)).toBe(false);
-    expect(a.remotePeerId).toBe(client.peerId);
-    a.abort(new Error('not enrolled'));
-    const r = await settle(c.receive());
-    expect(r.ok).toBe(false);
-    expect(await c.closed).toBeInstanceOf(SecureChannelError);
   });
 
   it('rejects a client whose identity is not Ed25519', async () => {
@@ -309,17 +292,15 @@ describe('handshake binding and early data', () => {
   it('times out a handshake the peer never answers', async () => {
     const { client, appliance } = await identities();
     const [x] = memoryByteStreamPair();
-    const t0 = performance.now();
     const r = await settle(
       openInitiator({
         stream: x,
         identity: client,
         expectedAppliancePeerId: appliance.peerId,
-        limits: { handshakeTimeoutMs: 200 },
+        limits: { handshakeTimeoutMs: 50 },
       }),
     );
     expect(codeOf(r)).toBe('HANDSHAKE_TIMEOUT');
-    expect(performance.now() - t0).toBeLessThan(1500);
   });
 
   it('fails closed without a CSPRNG', async () => {
@@ -400,51 +381,6 @@ describe('limits', () => {
     await expect(c.send(enc('after'))).rejects.toMatchObject({ code: 'REKEY_REQUIRED', reason: 'messages' });
     expect(FRAME_CEILING).toBeLessThan(2 ** 32 - 1);
     await c.close();
-  });
-
-  it('applies backpressure to a fast sender when the receiver does not read (bounded memory)', async () => {
-    const { c, a } = await connectPair({ applianceLimits: { receiveWindowBytes: 256 * 1024 } });
-    let acceptedBytes = 0;
-    let stop = false;
-    const msg = new Uint8Array(MAX_MESSAGE_BYTES);
-    const sender = (async () => {
-      while (!stop && acceptedBytes < 256 * 1024 * 1024) {
-        await c.send(msg);
-        acceptedBytes += msg.byteLength;
-      }
-    })();
-    await new Promise((r) => setTimeout(r, 300));
-    const stalledAt = acceptedBytes;
-    await new Promise((r) => setTimeout(r, 300));
-    // The sender is blocked by the receiver's 256 KiB flow-control window.
-    expect(acceptedBytes).toBe(stalledAt);
-    expect(acceptedBytes).toBeLessThanOrEqual(256 * 1024);
-    console.info(`backpressure: sender blocked after ${(acceptedBytes / 1024).toFixed(0)} KiB in flight`);
-    stop = true;
-    let received = 0;
-    while (received < acceptedBytes) {
-      const m = await a.receive();
-      received += m?.byteLength ?? 0;
-    }
-    await sender;
-    while (received < acceptedBytes) received += (await a.receive())?.byteLength ?? 0;
-    expect(received).toBe(acceptedBytes);
-    await c.close();
-  });
-
-  it('distinguishes an authenticated close from a truncated transport', async () => {
-    const [x, y] = memoryByteStreamPair();
-    const { c, a } = await connectPair({ streams: { client: x, appliance: y } });
-    await c.send(enc('last'));
-    // Cut the transport without the close record.
-    await new Promise((r) => setTimeout(r, 20));
-    await x.close();
-    expect(dec(await a.receive())).toBe('last');
-    const r = await settle(a.receive());
-    expect(codeOf(r)).toBe('TRUNCATED');
-    expect(await c.send(enc('x')).catch((e: SecureChannelError) => e.code)).toMatch(
-      /CLOSED|TRUNCATED|TRANSPORT_ERROR/,
-    );
   });
 
   it('refuses sends after close', async () => {

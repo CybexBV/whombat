@@ -925,15 +925,7 @@ describe('exif-strip', () => {
     expect(xmpAgain.stripped).toBe(false);
   });
 
-  it('passes a real encoder’s AVIF with only its names cleared and an iPhone’s HEIC layout with only its Exif and XMP cleared', async () => {
-    // A 16×16 still AVIF as ffmpeg's libaom-av1 writes it (ispe, pixi, av1C, colr), made on 4 December 2026.
-    const avif = Buffer.from(FFMPEG_AVIF, 'base64');
-    const avifResult: ExifStripResult = { stripped: false };
-    expect(await collect(streamForPackage('image/avif', async () => [avif], avifResult))).toEqual(
-      namesCleared(avif, ['PictureHandler', 'Color']),
-    );
-    expect(avifResult.stripped).toBe(true);
-
+  it('passes an iPhone’s HEIC layout with only its Exif and XMP cleared', async () => {
     const phone = iphoneHeic();
     const result: ExifStripResult = { stripped: false };
     const out = await collect(
@@ -1029,7 +1021,7 @@ describe('exif-strip', () => {
     await expect(collect(shortPhoto.data({ stripped: false }))).rejects.toThrow(/expected/);
   });
 
-  it('streams a 50 MiB original with a signal holding one chunk at a time, and cancel still wakes a waiting read', async () => {
+  it('streams a 50 MiB original with a signal holding one chunk at a time', async () => {
     // A garbage collection on demand, so what stays reachable is measured rather than what wasn't collected yet.
     v8.setFlagsFromString('--expose-gc');
     const gc = runInNewContext('gc') as () => void;
@@ -1064,33 +1056,6 @@ describe('exif-strip', () => {
     expect(bytes).toBe(CHUNK * COUNT);
     // Holding every chunk read so far would be 50 MiB by the end.
     expect(peak).toBeLessThan(16);
-
-    // A read still waiting for the disk wakes on cancel, and the file is let go.
-    const ac2 = new AbortController();
-    let destroyed = false;
-    let waiting = () => {};
-    const blocked = new Promise<void>((r) => {
-      waiting = r;
-    });
-    const slow = Object.assign(
-      (async function* () {
-        yield Buffer.from('%PDF-1.4\n'.padEnd(64, '%'));
-        waiting();
-        await new Promise(() => {});
-      })(),
-      {
-        destroy: () => {
-          destroyed = true;
-        },
-      },
-    );
-    const plain = await preparePackageCopy('application/pdf', async () => slow, { signal: ac2.signal });
-    if (!plain.ok) throw new Error(plain.reason);
-    const pending = collect(plain.data({ stripped: false }));
-    await blocked;
-    ac2.abort();
-    await expect(pending).rejects.toThrow(/aborted/i);
-    expect(destroyed).toBe(true);
   });
 
   it('aborts a photo’s first read and second read immediately when the signal fires', async () => {

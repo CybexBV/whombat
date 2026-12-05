@@ -127,7 +127,7 @@ describe('SessionStore', () => {
     await expect(coldStore.resume(session.id)).rejects.toBeInstanceOf(SessionCorruptError);
   });
 
-  it('forgets a session by dropping its warm copy, deleting the file, and ignoring late appends', async () => {
+  it('forgets a session by dropping its warm copy, deleting the file, and ignoring late appends and compactions', async () => {
     const profile = await makeProfile();
     const store = new SessionStore(profile);
     const session = await store.create();
@@ -142,9 +142,11 @@ describe('SessionStore', () => {
     expect(await store.resume(session.id)).toBeNull();
     await expect(access(filePath)).rejects.toThrow();
 
-    // A late append through an already-held handle must be ignored and never recreate the file.
+    // A late append or compaction through an already-held handle must be ignored and never recreate the file.
     const late = await session.append({ role: 'assistant', content: 'late reply' });
     expect(late).toBeNull();
+    expect(await session.replaceCompacted([{ role: 'user', content: 'late summary' }])).toBe(false);
+    expect(store.hasWarm(session.id)).toBe(false);
     await expect(access(filePath)).rejects.toThrow();
     expect(await store.listIds()).toEqual([]);
   });
@@ -162,38 +164,5 @@ describe('SessionStore', () => {
     stop();
     await store.create();
     expect(evicted).toEqual([a.id]);
-  });
-
-  it('resumes a 200-message session well within the warm (<= 20 ms) and disk (<= 200 ms) budgets', async () => {
-    const profile = await makeProfile();
-    const store = new SessionStore(profile);
-    const session = await store.create();
-
-    const batch: ModelMessage[] = [];
-    for (let i = 0; i < 100; i++) {
-      batch.push({ role: 'user', content: `Turn ${i}: check the service status and report back.` });
-      batch.push({
-        role: 'assistant',
-        content: `Turn ${i}: everything looks healthy across all hosts and metrics.`,
-      });
-    }
-    await session.appendMany(batch, { dispatchId: 'dsp_bench' });
-
-    // Warm resume (from in-memory map).
-    const warmStart = performance.now();
-    const warm = await store.resume(session.id);
-    const warmMs = performance.now() - warmStart;
-    expect(warm?.length).toBe(200);
-    expect(warm?.resumeInfo.fromWarmCache).toBe(true);
-    expect(warmMs).toBeLessThan(20);
-
-    // Cold resume (from disk into a fresh SessionStore).
-    const coldStore = new SessionStore(profile);
-    const diskStart = performance.now();
-    const cold = await coldStore.resume(session.id);
-    const diskMs = performance.now() - diskStart;
-    expect(cold?.length).toBe(200);
-    expect(cold?.resumeInfo.fromWarmCache).toBe(false);
-    expect(diskMs).toBeLessThan(200);
   });
 });

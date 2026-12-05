@@ -69,18 +69,16 @@ describe('homeChangesOf', () => {
   const NOW = Date.parse('2026-11-28T21:00:00Z');
   const secondsAgo = (ms: number) => (NOW - ms) / 1000;
 
-  it('signs a change that happened just before the socket came back, with Home Assistant’s time', () => {
-    const known = new Map<string, KnownEntity>([
+  it('signs a change heard only when the socket came back when it is fresh by Home Assistant’s time', () => {
+    const fresh = new Map<string, KnownEntity>([
       ['binary_sensor.water_leak', { state: 'off', name: 'Water leak' }],
     ]);
     const lc = secondsAgo(30_000);
     const again = { a: { 'binary_sensor.water_leak': { s: 'on', lc } } };
-    expect(homeChangesOf(known, watched, again, NOW)).toMatchObject([
+    expect(homeChangesOf(fresh, watched, again, NOW)).toMatchObject([
       { from: 'off', to: 'on', name: 'Water leak', changedAt: lc },
     ]);
-  });
-
-  it('signs nothing for a change older than two minutes heard only when the socket came back', () => {
+    // Older than two minutes: nothing.
     const known = new Map<string, KnownEntity>([
       ['binary_sensor.water_leak', { state: 'off', name: 'Water leak' }],
     ]);

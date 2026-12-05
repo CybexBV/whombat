@@ -124,7 +124,6 @@ describe('changing the Wi-Fi (HD-06, HD-S05, HD-S06)', () => {
     expect(s.manager.host.joins).toEqual([
       { ssid: 'Home', hidden: false, passphrase: true, confirmTimeoutSec: WIFI_CONFIRM_TIMEOUT_S },
     ]);
-    expect(WIFI_CONFIRM_TIMEOUT_S).toBe(120);
     expect(s.records).toEqual([
       {
         kind: 'join',
@@ -162,13 +161,15 @@ describe('changing the Wi-Fi (HD-06, HD-S05, HD-S06)', () => {
     expect(s.records).toHaveLength(1);
   });
 
-  it('refuses a passphrase that can’t be one before asking the manager', async () => {
+  it('refuses a passphrase or SSID that can’t be one before asking the manager', async () => {
     const s = setup();
     expect(
       await refused(s.network.join({ ssid: 'Home', passphrase: 'short' }, { via: 'screen' })),
     ).toMatchObject({
       code: 'invalid_passphrase',
     });
+    // An SSID the contract refuses stays a plain refusal, not the network's.
+    expect(await refused(s.network.join({ ssid: '\u0007bell' }, { via: 'screen' }))).toBeInstanceOf(ApiError);
     expect(s.manager.host.joins).toEqual([]);
     expect(s.logged()).not.toContain('short');
   });
@@ -279,14 +280,6 @@ describe('the session ops (§2.3)', () => {
     const answer = slow.read();
     await vi.advanceTimersByTimeAsync(HOST_HARDWARE_TIMEOUT_MS);
     expect(await answer).toEqual({ hardware: null, reason: 'unavailable' });
-  });
-
-  it('a refusal that isn’t the network’s stays what it is', async () => {
-    const s = setup();
-    // An SSID the contract refuses never reaches the manager (the op's schema refuses it first; here the service).
-    const err = await refused(s.network.join({ ssid: '\u0007bell' }, { via: 'screen' }));
-    expect(err).toBeInstanceOf(ApiError);
-    expect(s.manager.host.joins).toEqual([]);
   });
 });
 

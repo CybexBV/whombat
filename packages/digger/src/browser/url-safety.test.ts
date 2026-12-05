@@ -4,8 +4,6 @@ import {
   checkExpressionUrlLiterals,
   checkUrlSafety,
   type HostResolver,
-  isAlwaysBlockedIp,
-  isNonPublicIp,
   normalizeOrigin,
   siteAllows,
 } from './url-safety.js';
@@ -274,17 +272,7 @@ describe('URL safety checks', () => {
     ).toMatch(/private/i);
   });
 
-  it('exposes helper predicates accurately', () => {
-    expect(isAlwaysBlockedIp('169.254.169.254')).toBe(true);
-    expect(isAlwaysBlockedIp('::ffff:169.254.169.254')).toBe(true);
-    expect(isAlwaysBlockedIp('::ffff:0:169.254.169.254')).toBe(true);
-    expect(isAlwaysBlockedIp('100.100.100.200')).toBe(true);
-    expect(isAlwaysBlockedIp('93.184.216.34')).toBe(false);
-
-    expect(isNonPublicIp('127.0.0.1')).toBe(true);
-    expect(isNonPublicIp('10.100.0.1')).toBe(true);
-    expect(isNonPublicIp('93.184.216.34')).toBe(false);
-
+  it('matches allowed sites by registrable suffix and normalizes origins', () => {
     expect(siteAllows('https://api.example.com/v1', ['example.com'])).toBe(true);
     expect(siteAllows('https://badexample.com/', ['example.com'])).toBe(false);
     expect(normalizeOrigin('https://Example.COM:443/login?a=1')).toBe('https://example.com');

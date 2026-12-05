@@ -54,8 +54,7 @@ describe('request_approval copy', () => {
       }),
     ).rejects.toMatchObject({
       code: 'bad_request',
-      message:
-        'PR #482 is on feat/invoice-pdf, not main: its checks and review don’t cover what this deploy would run.',
+      message: expect.stringMatching(/PR #482 is on feat\/invoice-pdf, not main/),
     });
   });
 
@@ -80,14 +79,13 @@ describe('request_approval copy', () => {
     expect(a.title).toBe('Deploy main to production');
     expect(a.question).toBe('Deploy main to production?');
     expect(a.target).toBe('production · billing-api');
-    expect(a.whatHappens).toEqual([
-      'Build the latest commit on main in whombat/billing, then roll billing-api to production',
-      'Roll billing-api to staging, 2 of 2 pods',
-    ]);
+    // The first line is what runs; the agent's own lines and summary follow it.
+    expect(a.whatHappens).toHaveLength(2);
+    for (const fact of ['main', 'whombat/billing', 'production']) expect(a.whatHappens[0]).toContain(fact);
+    expect(a.whatHappens[1]).toBe(stagingCopy.whatHappens[0]);
     expect(a.explainer).toBe(stagingCopy.explainer);
-    expect(a.summary).toBe(
-      'Build the latest commit on main in whombat/billing, then roll billing-api to production. Dusty rolls billing-api to staging.',
-    );
+    expect(a.summary.startsWith(a.whatHappens[0] ?? '-')).toBe(true);
+    expect(a.summary).toContain(stagingCopy.summary);
     const view = approvalView(a, { names: () => undefined, now: new Date(), timeZone: 'UTC' });
     expect(view.actionNote).toBeNull();
     const [note] = await t.services.db.select().from(notifications).where(eq(notifications.approvalId, a.id));
@@ -117,9 +115,7 @@ describe('request_approval copy', () => {
       stagingCopy.question,
       stagingCopy.target,
     ]);
-    expect(a.whatHappens[0]).toBe(
-      'Build the latest commit on feat/invoice-pdf (PR #482), then roll billing-api to staging',
-    );
+    expect(a.whatHappens[0]).toContain('feat/invoice-pdf (PR #482)');
   });
 
   it('an ask from perform_action is written from the action too', async () => {
@@ -141,12 +137,9 @@ describe('request_approval copy', () => {
     const a = await load(res.approvalId);
     expect(a.title).toBe('Deploy feat/invoice-pdf to staging');
     expect(a.target).toBe('staging · billing-api');
-    expect(a.whatHappens).toEqual([
-      'Build e9f114 from feat/invoice-pdf in whombat/billing, then roll billing-api to staging',
-    ]);
-    expect(a.summary).toBe(
-      'Build e9f114 from feat/invoice-pdf in whombat/billing, then roll billing-api to staging. Dusty approved the fix.',
-    );
+    expect(a.whatHappens).toHaveLength(1);
+    for (const fact of ['e9f114', 'feat/invoice-pdf', 'staging']) expect(a.whatHappens[0]).toContain(fact);
+    expect(a.summary).toContain('Dusty approved the fix.');
   });
 
   it('a custom action asked by an agent names the key it uses', async () => {

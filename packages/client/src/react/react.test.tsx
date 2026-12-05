@@ -6,7 +6,6 @@ import { SESSION_PROTOCOL } from '@whombat/protocol/session';
 import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { createClient } from '../http/client';
-import { cachedMe } from '../query/cache';
 import { queryKeys } from '../query/keys';
 import type { Realtime } from '../realtime/realtime';
 import { createFakeAppliance } from '../session/fake';
@@ -19,7 +18,7 @@ import { useSetThreadRuntime } from './chatRuntime';
 import { useSessionProtocol, WhombatClientProvider } from './context';
 import { useSaveMessageFile } from './files';
 import { useDecideApproval, useGuideAct, useReaction, useSendMessage } from './mutations';
-import { useAgentNow, useRealtimeStatus, useSubscription, useTyping } from './realtime';
+import { useRealtimeStatus, useSubscription, useTyping } from './realtime';
 
 const B = { burrow: BURROW };
 const CONV = { ...B, conversationId: 'cnv_chat' };
@@ -121,20 +120,6 @@ describe('realtime hooks', () => {
       vi.useRealTimers();
     }
   });
-
-  it('every typing and agent-now reader shares one query-cache subscription (WE-08)', () => {
-    const { wrapper, queryClient } = setup();
-    // The endpoint index has its own cache subscription; count the readers independently.
-    cachedMe(queryClient);
-    const subscribe = vi.spyOn(queryClient.getQueryCache(), 'subscribe');
-    const { unmount } = renderHook(
-      () => [useTyping('cnv_a'), useTyping('cnv_a'), useTyping('cnv_b'), useAgentNow('cnv_a')],
-      { wrapper },
-    );
-    expect(subscribe).toHaveBeenCalledTimes(1);
-    unmount();
-    expect(subscribe.mock.results[0]?.value).toBeTypeOf('function');
-  });
 });
 
 describe('optimistic mutations', () => {
@@ -223,9 +208,13 @@ describe('optimistic mutations', () => {
     session.close();
   });
 
-  it('send message: rolls back when blocked', async () => {
+  it('send message: rolls back when blocked, and when it fails', async () => {
     const reply = deferred<Response>();
-    const { wrapper, queryClient } = setup(() => reply.promise);
+    let offline = false;
+    const { wrapper, queryClient } = setup(() => {
+      if (offline) throw new TypeError('offline');
+      return reply.promise;
+    });
     queryClient.setQueryData(messagesKey, { messages: [message('msg_1')], before: null, hasMore: false });
     const { result } = renderHook(() => useSendMessage({ burrow: BURROW, conversationId: 'cnv_chat' }), {
       wrapper,
@@ -245,19 +234,10 @@ describe('optimistic mutations', () => {
     );
     await waitFor(() => expect(result.current.data?.status).toBe('blocked'));
     expect(ids(queryClient)).toEqual(['msg_1']);
-  });
-
-  it('send message: rolls back when it fails', async () => {
-    const { wrapper, queryClient } = setup(() => {
-      throw new TypeError('offline');
-    });
-    queryClient.setQueryData(messagesKey, { messages: [], before: null, hasMore: false });
-    const { result } = renderHook(() => useSendMessage({ burrow: BURROW, conversationId: 'cnv_chat' }), {
-      wrapper,
-    });
+    offline = true;
     act(() => result.current.mutate({ text: 'Hello?' }));
     await waitFor(() => expect(result.current.isError).toBe(true));
-    expect(ids(queryClient)).toEqual([]);
+    expect(ids(queryClient)).toEqual(['msg_1']);
   });
 
   it('send message: went through without its answer (CT-195) — kept on screen, and what is shown is fetched again', async () => {
@@ -302,22 +282,27 @@ describe('optimistic mutations', () => {
   });
 
   it('answers lost together that went through make one refetch, not one each', async () => {
-    const { wrapper, queryClient } = setup();
-    renderHook(() => null, { wrapper });
-    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
-    const lost = (n: number) =>
-      queryClient
-        .getMutationCache()
-        .build(queryClient, {
-          mutationFn: () =>
-            Promise.reject(new OutcomeRedactedError('messages.send', `req_${n}`, 'completed')),
-        })
-        .execute(undefined)
-        .catch(() => {});
-    await Promise.all([lost(1), lost(2), lost(3)]);
-    await waitFor(() => expect(invalidate).toHaveBeenCalledTimes(1));
-    await new Promise((r) => setTimeout(r, 120));
-    expect(invalidate).toHaveBeenCalledTimes(1);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const { wrapper, queryClient } = setup();
+      renderHook(() => null, { wrapper });
+      const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+      const lost = (n: number) =>
+        queryClient
+          .getMutationCache()
+          .build(queryClient, {
+            mutationFn: () =>
+              Promise.reject(new OutcomeRedactedError('messages.send', `req_${n}`, 'completed')),
+          })
+          .execute(undefined)
+          .catch(() => {});
+      await Promise.all([lost(1), lost(2), lost(3)]);
+      expect(invalidate).not.toHaveBeenCalled();
+      await act(() => vi.advanceTimersByTimeAsync(1000));
+      expect(invalidate).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('reaction: optimistic toggle, server reactions win, rollback on error', async () => {

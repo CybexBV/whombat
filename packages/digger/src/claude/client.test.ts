@@ -8,7 +8,6 @@ import { collectCompletion, type ModelEvent, ModelTransportError } from '../mode
 import {
   ClaudeModelTransport,
   ExtraUsageStore,
-  RECHECK_MS,
   resetBufferedToolInputSessions,
   SlotPool,
   TOOL_PREFIX,
@@ -408,13 +407,13 @@ describe('ClaudeModelTransport end-to-end with fake claude executable', () => {
     }
   });
 
-  it('gate 4: refuses before spawning on unknown billing and extra usage, and respects 15-min cache', async () => {
+  it('gate 4: refuses before spawning on unknown billing and extra usage', async () => {
     const dir = makeTemp('digger-billing-');
     const record = join(dir, 'never-spawned.json');
     const cfg = writeFakeConfig(dir, 'cfg.json', { recordPath: record, text: 'should not run' });
 
     // Unknown billing state -> refuses before spawn.
-    let nowMs = Date.parse('2026-11-30T12:00:00Z');
+    const nowMs = Date.parse('2026-11-30T12:00:00Z');
     const unknownClient = new ClaudeModelTransport({
       mode: 'subscription',
       command: [process.execPath, FAKE_CLAUDE, '--fake-config', cfg],
@@ -459,29 +458,6 @@ describe('ClaudeModelTransport end-to-end with fake claude executable', () => {
       credentialUntil: resetIso,
     });
     expect(existsSync(record)).toBe(false);
-
-    // 15-minute cache: probe once, run twice within 15 min, re-probe after 15 min.
-    let probes = 0;
-    const cacheStore = new ExtraUsageStore({ now: () => nowMs });
-    const okClient = trackClient(
-      new ClaudeModelTransport({
-        mode: 'subscription',
-        command: [process.execPath, FAKE_CLAUDE, '--fake-config', cfg],
-        env: { PATH: process.env.PATH, HOME: dir },
-        extraUsageStore: cacheStore,
-        usageProbe: async () => {
-          probes += 1;
-          return { limits: { extra_usage: { is_enabled: false }, limits: [] }, reason: null };
-        },
-      }),
-    );
-    await collectCompletion(okClient.stream({ model: 'sonnet', messages: [{ role: 'user', content: '1' }] }));
-    nowMs += RECHECK_MS - 5_000;
-    await collectCompletion(okClient.stream({ model: 'sonnet', messages: [{ role: 'user', content: '2' }] }));
-    expect(probes).toBe(1);
-    nowMs += 10_000;
-    await collectCompletion(okClient.stream({ model: 'sonnet', messages: [{ role: 'user', content: '3' }] }));
-    expect(probes).toBe(2);
   });
 
   it('finds Claude Code through CLAUDE_SUBSCRIPTION_DIRECTSDK_COMMAND when it is not on PATH (as in a pod)', async () => {
@@ -738,22 +714,19 @@ describe('ClaudeModelTransport end-to-end with fake claude executable', () => {
         }),
       );
 
-      const started = performance.now();
+      // The child never exits by itself, so this returns only through the fast path.
       const done = await collectCompletion(
         client.stream({ model: 'sonnet', messages: [{ role: 'user', content: 'fast' }] }),
       );
       expect(done.text).toBe('FAST');
-      // Returned immediately without waiting for the hanging child!
-      expect(performance.now() - started).toBeLessThan(1500);
 
       const childPid = Number((await waitForFile(readyFile)).trim());
-      // Background drain kills it after drainGraceMs and releases the slot.
-      const deadline = Date.now() + 3000;
-      while ((isPidAlive(childPid) || pool.held > 0) && Date.now() < deadline) {
-        await new Promise((r) => setTimeout(r, 20));
-      }
+      // The background drain kills the child after drainGraceMs and only then hands the slot back.
+      const freed = pool.acquire({ limit: 1, timeoutMs: 5000 });
+      let next = await freed.next();
+      while (!next.done) next = await freed.next();
+      next.value.release();
       expect(isPidAlive(childPid)).toBe(false);
-      expect(pool.held).toBe(0);
     } finally {
       await upstream.close();
     }

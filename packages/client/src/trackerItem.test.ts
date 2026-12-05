@@ -77,14 +77,8 @@ describe('replying to the customer', () => {
     );
     expect(trackerReplyOutcome({ sent: false, reason: ' ' })).toBeNull();
     expect(trackerReplyOutcome({})).toBeNull();
-  });
-
-  it('says the status a feature request’s answer set, in the tracker’s words', () => {
-    const decided = { ...sent, number: 21 };
-    expect(trackerReplyOutcome({ ...decided, status: 'planned' })).toContain('“Planned”');
-    expect(trackerReplyOutcome({ ...decided, status: 'in_progress' })).toContain('“In progress”');
-    expect(trackerReplyOutcome({ ...decided, status: 'not_planned' })).toContain('“Not planned”');
-    expect(trackerReplyOutcome({ ...decided, status: 'not_planned' })).toContain('Acme Desk dev #21');
+    // A feature request's answer sets its own statuses.
+    expect(trackerReplyOutcome({ ...sent, status: 'not_planned' })).toContain('“Not planned”');
   });
 });
 

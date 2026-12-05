@@ -62,7 +62,6 @@ describe('plan card (WS-02, WS-09)', () => {
     expect(screen.getByRole('img', { name: 'Cancelled' })).toBeTruthy();
     expect(screen.getByText('Run #1907 failed. Retry or reassign.')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Run #1907' }).getAttribute('href')).toBe('/runs/1907');
-    expect(screen.getAllByText('Review against the brief').at(-1)?.className).toMatch(/cancelled/);
     // No “Open plan” without a pane to open.
     expect(screen.queryByRole('link', { name: 'Open plan' })).toBeNull();
   });

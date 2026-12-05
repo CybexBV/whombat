@@ -13,30 +13,22 @@ import { HermesTimingReader, hermesTimingPath, parseHermesTimingLine } from './t
 
 const scratch = () => mkdtempSync(join(tmpdir(), 'wb-hermes-timing-'));
 
-describe('hermesTimingPath', () => {
-  it('points inside the session turn directory when running in a pod', () => {
+describe('hermesTimingPath and parseHermesTimingLine', () => {
+  it('points inside the session turn directory in a pod, at the profile root outside one', () => {
     expect(hermesTimingPath('/profile', 'sess_1', true)).toBe(
       join('/profile', HERMES_TURNS_DIR, 'sess_1', SESSION_TIMING_FILE),
     );
     expect(hermesTimingPath('/profile', null, true)).toBeNull();
-  });
-
-  it('points at the profile root when running outside a pod', () => {
     expect(hermesTimingPath('/profile', 'sess_1', false)).toBe(join('/profile', HERMES_TIMING_FILE));
     expect(hermesTimingPath('/profile', null, false)).toBe(join('/profile', HERMES_TIMING_FILE));
   });
-});
 
-describe('parseHermesTimingLine', () => {
-  it('parses valid timing JSON lines and rounds epoch ms', () => {
+  it('parses valid timing lines, rounding epoch ms, and ignores blank, truncated or malformed ones', () => {
     expect(parseHermesTimingLine('{"phase":"first_model_request","atMs":1700000000123.4}')).toEqual({
       type: 'timing',
       phase: 'first_model_request',
       atMs: 1700000000123,
     });
-  });
-
-  it('ignores blank, truncated, or malformed lines', () => {
     expect(parseHermesTimingLine('')).toBeNull();
     expect(parseHermesTimingLine('{"phase":"model_request"')).toBeNull();
     expect(parseHermesTimingLine('{"phase":"","atMs":123}')).toBeNull();

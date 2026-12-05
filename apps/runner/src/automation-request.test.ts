@@ -9,16 +9,12 @@ import { testContext } from './test-context';
 const base = testContext();
 
 describe('an automation’s request', () => {
-  it('says the reply is what the automation continues with; other turns don’t', () => {
-    const line = 'your reply is what the automation continues with';
+  it('says the reply is what the automation continues with, other turns don’t, and whombat.md asks for few words', () => {
+    const line = 'what the automation continues with';
     expect(turnPrompt(testContext({ dispatch: { ...base.dispatch, trigger: 'automation' } }))).toContain(
       line,
     );
     expect(turnPrompt(base)).not.toContain(line);
-  });
-
-  it('asks for a few plain sentences in every session’s whombat.md', () => {
     expect(whombatMd(base)).toContain(AUTOMATION_REPLY_LINE);
-    expect(AUTOMATION_REPLY_LINE).toContain('one to three plain sentences');
   });
 });

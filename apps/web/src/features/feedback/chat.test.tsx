@@ -10,8 +10,6 @@ import { feedbackIntegration } from '@whombat/fixtures';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { FEEDBACK_CHAT_ID } from '../../app/feedbackChatFixtures';
 import { fixtureServices, renderApp } from '../../test/renderApp';
-import { feedbackWords } from './copy';
-import { emptyForm, settingsInput } from './settingsForm';
 
 beforeAll(() => {
   vi.stubGlobal(
@@ -43,7 +41,6 @@ describe('Where reports go (AP-1831, AP-4936)', () => {
     await whereReportsGo();
     const where = await screen.findByRole('group', { name: 'REPORTS GO TO' });
     expect(within(where).getByText('Feedback')).toBeTruthy();
-    expect(within(where).getByText('Each report becomes a thread there.')).toBeTruthy();
     expect(screen.queryByLabelText('CHANNEL')).toBeNull();
     expect(screen.queryByRole('button', { name: /^Add Neo to #/ })).toBeNull();
     // The agent assesses and builds the fix: shown, not picked.
@@ -60,7 +57,6 @@ describe('Where reports go (AP-1831, AP-4936)', () => {
     await user.click(await screen.findByRole('button', { name: 'Create integration' }));
     const open = await screen.findByRole('link', { name: 'Open Feedback' });
     expect(open.getAttribute('href')).toBe('/feedback');
-    expect(screen.getByText(/It becomes a thread in Feedback, and Health counts it\./)).toBeTruthy();
   });
 });
 
@@ -75,7 +71,6 @@ describe('an integration that posts in Feedback (AP-1829, AP-1832, AP-2410)', ()
   it('says in the list where its reports go', async () => {
     renderApp('/connections?connection=feedback', assistantShell());
     expect(await screen.findByText('Burrow Billing · reports go to Feedback')).toBeTruthy();
-    expect(screen.getByText(/each one comes to Feedback, where Neo looks into it\./)).toBeTruthy();
   });
 });
 
@@ -86,18 +81,5 @@ describe('the feedback chat (AP-1833)', () => {
     expect(await within(pane).findByText('Neo is having a look.')).toBeTruthy();
     expect(await within(pane).findByText('Want me to look into a fix?')).toBeTruthy();
     expect(within(pane).getByRole('button', { name: 'Yes, fix it' })).toBeTruthy();
-  });
-});
-
-describe('the form’s words and input (AP-1828, AP-1830, AP-4936)', () => {
-  it('sends no channel', () => {
-    const form = { ...emptyForm(), name: 'Docs', productLabel: 'Docs', origins: 'https://d.example' };
-    expect('channelId' in settingsInput(form)).toBe(false);
-  });
-
-  it('says where reports go: your Feedback', () => {
-    const chat = feedbackWords('Neo').chat;
-    expect(chat.yours).toBe('Feedback');
-    expect(chat.hint).not.toMatch(/only you|owner/);
   });
 });

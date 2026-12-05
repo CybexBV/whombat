@@ -7,28 +7,18 @@ import { questionAttention } from './run-answers';
 
 describe('questionAttention (RA-DS62)', () => {
   it('is the question on one line, without the mentions that open it', () => {
-    expect(
-      questionAttention(
-        '@John To publish it I need the web server’s SSH key: add it in the Vault and give me a key to it;\nthen I’ll publish it — I’ll ask you first.',
-      ),
-    ).toBe(
-      'To publish it I need the web server’s SSH key: add it in the Vault and give me a key to it; then I’ll publish it — I’ll ask you first.',
+    expect(questionAttention('@John I need the SSH key;\nthen I’ll publish it.')).toBe(
+      'I need the SSH key; then I’ll publish it.',
     );
-    expect(questionAttention('@Mara, @Joris: which of the two servers is live?')).toBe(
-      'which of the two servers is live?',
-    );
+    expect(questionAttention('@Mara, @Joris: which server is live?')).toBe('which server is live?');
     // A mention inside the question stays: it says who.
-    expect(questionAttention('Should @Joris or I take the migration?')).toBe(
-      'Should @Joris or I take the migration?',
-    );
+    expect(questionAttention('Should @Joris or I take it?')).toBe('Should @Joris or I take it?');
   });
 
   it('drops chat’s emphasis and link markup, which the line shows as plain text', () => {
-    expect(
-      questionAttention(
-        'I need **Vault → Add → SSH key** for `web-1` ([setup](https://docs.example.com/ssh)) to deploy.',
-      ),
-    ).toBe('I need Vault → Add → SSH key for web-1 (setup) to deploy.');
+    expect(questionAttention('I need **the key** for `web-1` ([setup](https://docs.example.com/ssh)).')).toBe(
+      'I need the key for web-1 (setup).',
+    );
   });
 
   it('fits the run’s 280 characters, cut at a word', () => {

@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { CONNECTIONS_HEADING, connectionLines, usesConnections } from './connections';
 
 describe('connected services in the preface (Whombat connections-catalog.md CX-35)', () => {
-  it('adds nothing without connections', () => {
+  it('adds nothing without connections, and serves the tools only when one is active', () => {
     expect(connectionLines({})).toEqual([]);
     expect(connectionLines({ connections: [] })).toEqual([]);
     expect(usesConnections({})).toBe(false);
+    const c = { handle: 'x', catalogId: 'custom_api', name: 'API', label: 'API' };
+    expect(usesConnections({ connections: [{ ...c, status: 'needs_reauth' }] })).toBe(false);
+    expect(usesConnections({ connections: [{ ...c, status: 'active' }] })).toBe(true);
   });
 
   it('says one line per connection, and where one that needs connecting again is fixed', () => {
@@ -27,16 +30,11 @@ describe('connected services in the preface (Whombat connections-catalog.md CX-3
         },
       ],
     });
-    expect(lines).toEqual([
-      CONNECTIONS_HEADING,
-      '- homeassistant — Home Assistant · home.lan. Use connection_tools to see what it can do.',
-      '- todoist — Todoist needs signing in again in Settings → Connections.',
-    ]);
-  });
-
-  it('serves the tools only when one is active', () => {
-    const c = { handle: 'x', catalogId: 'custom_api', name: 'API', label: 'API' };
-    expect(usesConnections({ connections: [{ ...c, status: 'needs_reauth' }] })).toBe(false);
-    expect(usesConnections({ connections: [{ ...c, status: 'active' }] })).toBe(true);
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).toBe(CONNECTIONS_HEADING);
+    expect(lines[1]).toMatch(/^- homeassistant — Home Assistant · home\.lan\b/);
+    expect(lines[1]).toContain('connection_tools');
+    expect(lines[2]).toMatch(/^- todoist — Todoist\b/);
+    expect(lines[2]).toContain('Settings → Connections');
   });
 });

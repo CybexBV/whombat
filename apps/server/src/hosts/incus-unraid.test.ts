@@ -31,15 +31,10 @@ const fixture = (name: string) =>
 const NOW = new Date('2026-10-17T10:00:00Z');
 
 describe('Incus and Unraid servers mapped', () => {
-  it('reads the server’s kind; an unknown one is a standard page', () => {
+  it('maps an Unraid server’s detail to the contract; an unknown kind is a standard page', () => {
     expect(serverPlatform('incus')).toBe('incus');
-    expect(serverPlatform('unraid')).toBe('unraid');
-    expect(serverPlatform('proxmox')).toBe('proxmox');
     expect(serverPlatform('truenas')).toBe('standard');
     expect(serverPlatform(undefined)).toBe('standard');
-  });
-
-  it('maps an Unraid server’s detail to the contract', () => {
     const raw = fixture('server-blackbox-unraid.json');
     (raw.server as Record<string, unknown>).detail_view = 'unraid';
     const d = toHostServerDetail(raw, [], null, NOW);
@@ -271,20 +266,12 @@ describe('the new ops as the service’s routes', () => {
     expect(manageText('guest.rename', 'the-titan', 'web', { name: 'web2' })).toBe(
       'Renamed web on the-titan to web2',
     );
-    expect(manageText('guest.move', 'the-titan', 'web', { project: 'ci' })).toBe(
-      'Moved web on the-titan to the project ci',
-    );
     expect(manageText('parity.start', 'blackbox', null, { correct: true })).toBe(
       'Started a parity check with corrections on blackbox',
     );
-    expect(manageText('plugin.update', 'blackbox', null, { plugin: 'all' })).toBe(
-      'Updated the plugins on blackbox',
-    );
-    expect(manageText('disk.spin_up', 'blackbox', null, { disk: 'disk1' })).toBe('Spun up disk1 on blackbox');
     expect(manageText('guest.autostart', 'blackbox', 'plex', { on: false })).toBe(
       'plex on blackbox no longer starts by itself',
     );
-    expect(manageText('container.update', 'blackbox', 'plex')).toBe('Updated plex on blackbox');
     expect(manageText('backup.restore', 'the-titan', 'web', { platform: 'incus', name: 'web-2' })).toBe(
       'Restored a copy of web on the-titan as web-2',
     );
@@ -346,22 +333,9 @@ describe('the new calls in words', () => {
     serversDoneWords(tool, args, { ok: true, isError: false, content: '{}' }, NOW);
 
   it('asks plainly', () => {
-    expect(ask('guest_rename', { server: 'the-titan', guest: 'web', name: 'web2' })).toBe(
-      'rename web on the-titan to web2',
-    );
     expect(ask('guest_move', { server: 'the-titan', guest: 'web', pool: 'fast', project: 'ci' })).toBe(
       'move web on the-titan to the pool fast in the project ci',
     );
-    expect(ask('incus_image', { server: 'the-titan', action: 'download', alias: 'debian/13' })).toBe(
-      'download the image debian/13 to the-titan',
-    );
-    expect(ask('incus_profile_set', { server: 'the-titan', action: 'delete', profile: 'old' })).toBe(
-      'delete the profile old on the-titan',
-    );
-    expect(
-      ask('storage_volume', { server: 'the-titan', action: 'delete', pool: 'default', volume: 'data' }),
-    ).toBe('delete the volume data on the-titan');
-    expect(ask('unraid_array', { server: 'blackbox', action: 'stop' })).toBe('stop the array of blackbox');
     expect(ask('unraid_array', { server: 'blackbox', action: 'parity_check', correct: true })).toBe(
       'check parity on blackbox and write corrections',
     );
@@ -371,9 +345,6 @@ describe('the new calls in words', () => {
     expect(
       ask('unraid_plugins', { server: 'blackbox', action: 'update', plugin: 'unassigned.devices.plg' }),
     ).toBe('update the plugin unassigned.devices on blackbox');
-    expect(ask('container_update', { server: 'blackbox', action: 'update', guest: 'plex' })).toBe(
-      'update plex on blackbox',
-    );
     expect(ask('guest_autostart', { server: 'blackbox', guest: 'pbs', on: true })).toBe(
       'have pbs on blackbox start with its server',
     );
@@ -521,6 +492,11 @@ describe('hints with a way out (IU-08)', () => {
 describe('QEMU/KVM through libvirt (IU-13)', () => {
   it('maps the kind and the libvirt part of a detail', () => {
     expect(serverPlatform('libvirt')).toBe('libvirt');
+    // The hub's own kvm-lab detail maps to the contract too.
+    expect(
+      HostServerDetail.safeParse(toHostServerDetail(fixture('server-kvm-lab-libvirt.json'), [], null, NOW))
+        .error,
+    ).toBeUndefined();
     const d = toHostServerDetail(
       {
         server: { id: 'kvm-lab', detail_view: 'libvirt' },

@@ -105,14 +105,9 @@ func TestState(t *testing.T) {
 	if err != nil || st.HostKey == nil || *st.HostKey != key {
 		t.Fatalf("%v %v", st, err)
 	}
-}
-
-// The support service gives the manager its state without the help code (NX-414): still the contract's state.
-func TestStateWithoutTheCode(t *testing.T) {
-	key := hostKey(t)
+	// The support service gives the manager its state without the help code: still the contract's state.
 	redacted := strings.Replace(stateJSON(key, "2026-10-21T14:00:00Z", 1), `"helpCode":"KQ72MX"`, `"helpCode":null`, 1)
-	st, err := supportclient.Client{Socket: fakeService(t, 200, redacted)}.State(context.Background())
-	if err != nil {
+	if st, err = (supportclient.Client{Socket: fakeService(t, 200, redacted)}).State(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if r := supportclient.Report(st, now); r.State != "fix" || !r.HelpCode || r.Connected != 1 {

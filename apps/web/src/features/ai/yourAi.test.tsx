@@ -88,7 +88,7 @@ async function rowOf(region: HTMLElement, name: string): Promise<HTMLElement> {
 }
 
 describe('Settings → the AI sign-in and AI on this Whombat in the assistant shell (less-is-more.md)', () => {
-  it('reads as one page: a row per provider with its sign-in and usage, no jump links, nothing of the crew', async () => {
+  it('reads as one page: a row per provider with its sign-in and usage', async () => {
     renderApp(SIGN_INS, world().services);
     const region = await signIns();
     expect(await within(region).findByText('Neo works on your own sign-in.')).toBeTruthy();
@@ -116,15 +116,9 @@ describe('Settings → the AI sign-in and AI on this Whombat in the assistant sh
     expect(within(chatgpt).queryByRole('button', { name: /Refresh/ })).toBeNull();
     expect(within(region).queryByText('Codex')).toBeNull();
 
-    // No jump links, no group titles, no GitHub pointer (AP-1785).
-    expect(screen.queryByRole('navigation', { name: 'Sections' })).toBeNull();
-    expect(screen.queryByRole('heading', { level: 2, name: 'Accounts' })).toBeNull();
-    expect(screen.queryByRole('link', { name: 'Settings → Connections → GitHub' })).toBeNull();
-    // The old anchors still land here; what is on this Whombat is a detail page, and Spend is Usage.
+    // The old anchors still land here.
     expect(document.getElementById('accounts')).toBeTruthy();
     expect(document.getElementById('usage')).toBeTruthy();
-    expect(document.getElementById('clients')).toBeNull();
-    expect(screen.queryByRole('region', { name: 'SPEND' })).toBeNull();
   });
 
   it('opens Advanced’s Spend as Usage: what it cost and the times worked, nothing of the crew', async () => {
@@ -308,15 +302,6 @@ describe('the folded line (AP-1786)', () => {
     expect(foldSummary({ clients: clients(client('claude', '2.1.278', '2.1.300')), setup: READY }).text).toBe(
       'Claude Code 2.1.278 is installed and updates itself',
     );
-  });
-
-  it('says nothing about a Codex client an older Whombat still lists (AP-5614)', () => {
-    for (const codex of [client('codex', null), client('codex', '0.162.1')])
-      expect(foldSummary({ clients: clients(client('claude', '2.1.302'), codex), setup: READY })).toEqual({
-        text: 'Claude Code 2.1.302 is installed and up to date',
-        tone: 'ok',
-        attention: false,
-      });
   });
 
   it('puts what needs the person first, and opens for it', () => {

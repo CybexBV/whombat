@@ -8,7 +8,7 @@
 import type { FeedbackIntegration } from '@whombat/core';
 import { type DispatchContext, parseMessage, runnerApi } from '@whombat/core';
 import { and, count, eq, inArray } from 'drizzle-orm';
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { verifyAgentToken } from '../auth/agent-tokens';
 import { decideApproval } from '../commands/approvals';
 import { setRepoEnabled } from '../commands/burrows';
@@ -432,14 +432,13 @@ describe('F8: WHOMBAT_FEEDBACK=off closes only the public surface', () => {
       const state = async (id: string) =>
         (await t.services.db.select().from(feedbackReports).where(eq(feedbackReports.id, id)))[0]
           ?.assessmentState;
-      for (
-        let i = 0;
-        i < 100 && ((await state(report.id)) !== 'failed' || (await state(queued.id)) !== 'running');
-        i++
-      )
-        await new Promise((r) => setTimeout(r, 50));
-      expect(await state(report.id)).toBe('failed');
-      expect(await state(queued.id)).toBe('running');
+      await vi.waitFor(
+        async () => {
+          expect(await state(report.id)).toBe('failed');
+          expect(await state(queued.id)).toBe('running');
+        },
+        { timeout: 5000, interval: 25 },
+      );
     } finally {
       await off.feedback.close();
       off.runtime.close();

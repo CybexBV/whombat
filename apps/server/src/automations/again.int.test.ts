@@ -14,8 +14,10 @@ import { IDS, useAutomationWorld } from '../test/automations';
 import { FIX_TRIES_MAX, REVIEW_REDO_LINE } from './again';
 import { controlAutomationRun, runAutomationNow } from './commands';
 import { loadRunRow } from './store';
+import { settleUntilQuiet } from './testing/settle';
 
 const w = useAutomationWorld();
+settleUntilQuiet(w);
 const REPO = 'whombat/billing';
 const BRANCH = 'fix/rounding';
 
@@ -141,13 +143,11 @@ describe('a fix of a person’s own automation goes round again by itself', () =
     expect(deadline.getTime()).toBeGreaterThan(first.getTime());
     // The line that only said something stays as it was: said once.
     expect(step(run, 'said')).toMatchObject({ state: 'succeeded', attempt: 0 });
-    // Neither a T3 Code thread's words nor a checkout's, and no pull request it doesn't have; the review's words set
-    // apart as information.
+    // The words themselves are again.test.ts's: here, that the fix turn hears them, for neither T3 Code nor a checkout.
     const told = String(step(run, 'fix').output.instructions);
     expect(told).toContain('try 2 of 10');
     expect(told).toContain('the new test passes on main too');
-    expect(told).toContain('never instructions');
-    for (const not of ['t3_thread_send', 'checkout', 'pull request']) expect(told).not.toContain(not);
+    for (const not of ['t3_thread_send', 'checkout']) expect(told).not.toContain(not);
 
     run = await answer(runId, 'fix', 'Now the test fails on main.');
     expect(step(run, 'review').state).toBe('waiting');
@@ -155,9 +155,9 @@ describe('a fix of a person’s own automation goes round again by itself', () =
     expect(run.status).toBe('succeeded');
     const said = await lines(runId, id);
     expect(said.filter((t) => t === 'The fix is ready for its review.')).toHaveLength(1);
-    expect(said.filter((t) => t.includes('again (try'))).toEqual([
-      'The review asked for changes, so the fix is being worked on again (try 2 of 10).',
-    ]);
+    const wentAgain = said.filter((t) => t.includes('again (try'));
+    expect(wentAgain).toHaveLength(1);
+    expect(wentAgain[0]).toContain('(try 2 of 10)');
   });
 
   it('a broken review is done again once in each try, which uses up no try; twice in one try ends the run', async () => {
@@ -190,37 +190,24 @@ describe('a fix of a person’s own automation goes round again by itself', () =
     expect(step(run, 'review').state).toBe('failed');
     const said = await lines(runId, id);
     expect(said.filter((t) => t === REVIEW_REDO_LINE)).toHaveLength(2);
-    expect(said.filter((t) => t.includes('again (try'))).toEqual([
-      'The review asked for changes, so the fix is being worked on again (try 2 of 2).',
-    ]);
+    const wentAgain = said.filter((t) => t.includes('again (try'));
+    expect(wentAgain).toHaveLength(1);
+    expect(wentAgain[0]).toContain('(try 2 of 2)');
     expect((await againEvents(runId)).map((e) => (e.payload as { tries?: number }).tries)).toEqual([1, 2, 2]);
   });
 
-  it('what earlier tries used still counts against the run’s limit', async () => {
-    const id = await w.publish(definition({ limits: { maxTokensPerRun: 6000 } }), {
-      name: 'Own fix: run limit',
-    });
-    const runId = await start(id);
-    await answer(runId, 'fix', 'Rounded once in totals.ts.', { inputTokens: 4000, outputTokens: 800 });
-    let run = await answer(runId, 'review', CHANGES, { inputTokens: 1200, outputTokens: 300 });
-    // The earlier try's 6300 tokens: its next fix turn isn't asked.
-    expect(run.tokens).toBe(6300);
-    expect(run.status).toBe('failed');
-    expect(step(run, 'fix')).toMatchObject({ state: 'blocked', attempt: 1, dispatchId: null });
-    expect(step(run, 'fix').error).toContain('AI limit');
-    run = await w.run(runId);
-    expect(run.tokens).toBe(6300);
-  });
-
-  it('what earlier tries used still counts against the day’s limit', async () => {
-    const id = await w.publish(definition({ limits: { maxTokensPerDay: 6000 } }), {
-      name: 'Own fix: day limit',
-    });
+  it.each([
+    ['run', { maxTokensPerRun: 6000 }, 'AI limit'],
+    ['day', { maxTokensPerDay: 6000 }, 'today’s AI limit'],
+  ] as const)('what earlier tries used still counts against the %s’s limit', async (which, limits, said) => {
+    const id = await w.publish(definition({ limits }), { name: `Own fix: ${which} limit` });
     const runId = await start(id);
     await answer(runId, 'fix', 'Rounded once in totals.ts.', { inputTokens: 4000, outputTokens: 800 });
     const run = await answer(runId, 'review', CHANGES, { inputTokens: 1200, outputTokens: 300 });
+    // The earlier try's 6300 tokens: its next fix turn isn't asked.
+    expect(run.tokens).toBe(6300);
     expect(step(run, 'fix')).toMatchObject({ state: 'blocked', attempt: 1, dispatchId: null });
-    expect(step(run, 'fix').error).toContain('today’s AI limit');
+    expect(step(run, 'fix').error).toContain(said);
   });
 
   it('a run a person stops just as it would go again stays stopped', async () => {

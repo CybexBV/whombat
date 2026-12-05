@@ -54,8 +54,11 @@ function withProtocolMinor(services: AppServices, minor: number): AppServices {
 }
 
 describe('the bank link in Settings → Finance', () => {
-  it('shows the link, each account it gives, and how to revoke it on an unencrypted disk', async () => {
-    renderApp('/settings?tab=finance', fixtureServices({ finance: 'seeded' }));
+  it('shows the link, each account it gives and how to revoke it, gives it a new secret for the same link, and removes it after saying what stays', async () => {
+    const services = fixtureServices({ finance: 'seeded' });
+    const saved = watchSaves(services);
+    const user = userEvent.setup();
+    renderApp('/settings?tab=finance', services);
     const link = await screen.findByRole('button', { name: /client ID …7f3a/ });
     expect(link.getAttribute('data-bank-link')).toBe('fbl_fxponto');
     const states = [...document.querySelectorAll('[data-bank-link-account]')].map((el) =>
@@ -69,6 +72,25 @@ describe('the bank link in Settings → Finance', () => {
     expect(disk?.textContent).toContain('Integrations');
     // Ponto's own mark on the link's row.
     expect(link.querySelector('[data-mark]')?.getAttribute('data-mark')).toContain('ponto');
+
+    await user.click(link);
+    let dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'New secret' }));
+    dialog = await screen.findByRole('dialog');
+    expect(dialog.querySelector('[data-bank-link-setup="secret"]')).toBeTruthy();
+    await user.type(within(dialog).getByLabelText('Client ID'), 'client-0001');
+    await user.type(within(dialog).getByLabelText('Client secret'), 'secret-0002');
+    await user.click(within(dialog).getByRole('button', { name: 'Link' }));
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]?.linkId).toBe('fbl_fxponto');
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await user.click(await screen.findByRole('button', { name: /client ID …0001/ }));
+    dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Remove the link' }));
+    expect(dialog.querySelector('[data-bank-link-remove-line]')?.textContent).toContain('Integrations');
+    await user.click(dialog.querySelector('[data-bank-link-remove="confirm"]') as HTMLElement);
+    await waitFor(() => expect(document.querySelector('[data-bank-link]')).toBeNull());
   });
 
   it('leads with Ponto’s steps, then sends the client ID and secret for a read-only link', async () => {
@@ -107,31 +129,6 @@ describe('the bank link in Settings → Finance', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Link' }));
     expect((await within(dialog).findByRole('alert')).getAttribute('data-refusal')).toBe('bank_link_can_pay');
     expect(screen.getByRole('dialog')).toBeTruthy();
-  });
-
-  it('gives a link a new secret for the same link, and removes it after saying what stays', async () => {
-    const services = fixtureServices({ finance: 'seeded' });
-    const saved = watchSaves(services);
-    const user = userEvent.setup();
-    renderApp('/settings?tab=finance', services);
-    await user.click(await screen.findByRole('button', { name: /client ID …7f3a/ }));
-    let dialog = await screen.findByRole('dialog');
-    await user.click(within(dialog).getByRole('button', { name: 'New secret' }));
-    dialog = await screen.findByRole('dialog');
-    expect(dialog.querySelector('[data-bank-link-setup="secret"]')).toBeTruthy();
-    await user.type(within(dialog).getByLabelText('Client ID'), 'client-0001');
-    await user.type(within(dialog).getByLabelText('Client secret'), 'secret-0002');
-    await user.click(within(dialog).getByRole('button', { name: 'Link' }));
-    await waitFor(() => expect(saved).toHaveLength(1));
-    expect(saved[0]?.linkId).toBe('fbl_fxponto');
-
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    await user.click(await screen.findByRole('button', { name: /client ID …0001/ }));
-    dialog = await screen.findByRole('dialog');
-    await user.click(within(dialog).getByRole('button', { name: 'Remove the link' }));
-    expect(dialog.querySelector('[data-bank-link-remove-line]')?.textContent).toContain('Integrations');
-    await user.click(dialog.querySelector('[data-bank-link-remove="confirm"]') as HTMLElement);
-    await waitFor(() => expect(document.querySelector('[data-bank-link]')).toBeNull());
   });
 
   it('isn’t offered by a box older than the bank link', async () => {

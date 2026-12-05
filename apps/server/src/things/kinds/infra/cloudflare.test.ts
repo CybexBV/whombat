@@ -402,17 +402,16 @@ describe('cloudflare page', () => {
     await cloudflarePage(makeCtx(servicesOff, 'con_cf_off', emptyQuiet));
     expect(io.rdapCalls).toEqual([]);
 
-    // On, with RDAP hanging/failing: cloudflarePage returns immediately with panels intact and no error.
+    // On, with RDAP hanging: the registry only answers (with a failure) after the page is back, so the page
+    // resolving at all shows it never waits on RDAP; its panels are intact and there is no error.
     io.rdapCalls = [];
-    let releaseHang!: () => void;
+    let releaseHang: () => void = () => {};
     io.rdapHandler = () =>
       new Promise((_resolve, reject) => {
         releaseHang = () => reject(new Error('registry down'));
       });
     const servicesHang = {} as Services;
-    const t0 = Date.now();
     const view = await cloudflarePage(makeCtx(servicesHang, 'con_cf_hang', onQuiet));
-    expect(Date.now() - t0).toBeLessThan(150);
     expect(view.problem).toBeUndefined();
     expect(view.panels.length).toBeGreaterThan(0);
     releaseHang();

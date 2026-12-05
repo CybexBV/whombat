@@ -13,8 +13,8 @@ import {
   type TurnInput,
   type WhombatMcp,
 } from '@whombat/agent-runtime';
-import { PAGES_MANIFEST, zipEnd, zipEntries, zipEntryData, zipEntryRange } from '@whombat/core';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { PAGES_MANIFEST, zipEnd, zipEntries } from '@whombat/core';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RunnerApi } from './api';
 import { FakeServer } from './commands/fakes';
 import { AgentNet } from './commands/net';
@@ -230,8 +230,7 @@ describe('a managed turn', () => {
     string,
     boolean,
   ][] = [
-    // A refusal before the turn keeps the resolver's app code (SUB-50); what the turn ran into is `managed:<outcome>`.
-    ['not signed in', () => ({ managed: {} }), 'provider.not_signed_in', true],
+    // What the turn ran into is `managed:<outcome>`; a refusal before the turn is the next test's.
     [
       'auth expired',
       () => ({
@@ -417,8 +416,7 @@ describe('a managed turn', () => {
       new AbortController().signal,
     );
     expect(aborted).toBe(true);
-    await new Promise((r) => setTimeout(r, 20));
-    expect(sb.killed()).toBeGreaterThanOrEqual(1);
+    await vi.waitFor(() => expect(sb.killed()).toBeGreaterThanOrEqual(1));
   });
 });
 
@@ -490,33 +488,32 @@ describe('previews from the turn’s own folder (resourceful-agents.md RA-DS70)'
       yield* play(done());
     });
 
-  it('a conversation turn reads a preview or an upload from the work folder, by any of its names (RA-DS70)', async () => {
+  // Its other names are preview.test.ts's; here one, through a whole turn.
+  it('a conversation turn reads a preview or an upload from the work folder (RA-DS70)', async () => {
     const ctx = { ...personCtx(), commands: commandsCtx } as ReturnType<typeof personCtx>;
     signIn(ctx.onBehalfOf?.person.id as string);
-    for (const dir of ['site/dist', '~/work/site/dist']) {
-      const api = new PreviewApi();
-      const out = await runDispatch(
-        ctx,
-        {
-          ...deps(
-            api,
-            askFor(api, dir, (cwd) => {
-              mkdirSync(join(cwd, 'site', 'dist'), { recursive: true });
-              writeFileSync(join(cwd, 'site', 'dist', 'index.html'), '<h1>Built in the work folder</h1>');
-            }),
-            { credentialsRoot: credentials, sandbox: stubSandbox().sandbox, generation: 3 },
-          ),
-          commands: commandsDeps(),
-        },
-        new AbortController().signal,
-      );
-      expect(out.outcome).toBe('done');
-      expect(api.sent).toHaveLength(1);
-      const files = api.sent[0]?.files as { path: string; data: string }[];
-      expect(files.map((f) => [f.path, Buffer.from(f.data, 'base64').toString()])).toEqual([
-        ['index.html', '<h1>Built in the work folder</h1>'],
-      ]);
-    }
+    const api = new PreviewApi();
+    const out = await runDispatch(
+      ctx,
+      {
+        ...deps(
+          api,
+          askFor(api, '~/work/site/dist', (cwd) => {
+            mkdirSync(join(cwd, 'site', 'dist'), { recursive: true });
+            writeFileSync(join(cwd, 'site', 'dist', 'index.html'), '<h1>Built in the work folder</h1>');
+          }),
+          { credentialsRoot: credentials, sandbox: stubSandbox().sandbox, generation: 3 },
+        ),
+        commands: commandsDeps(),
+      },
+      new AbortController().signal,
+    );
+    expect(out.outcome).toBe('done');
+    expect(api.sent).toHaveLength(1);
+    const files = api.sent[0]?.files as { path: string; data: string }[];
+    expect(files.map((f) => [f.path, Buffer.from(f.data, 'base64').toString()])).toEqual([
+      ['index.html', '<h1>Built in the work folder</h1>'],
+    ]);
   });
 
   it('a page set is read from the work folder, packed and sent as its bytes (page-sets.md)', async () => {
@@ -551,16 +548,8 @@ describe('previews from the turn’s own folder (resourceful-agents.md RA-DS70)'
       end,
     );
     if (!Array.isArray(entries)) throw new Error(entries.error);
-    // No browser in this turn: no cover.
+    // No browser in this turn: no cover. The manifest's contents are pages.test.ts's.
     expect(entries.map((e) => e.path)).toEqual(['index.html', 'round-2/index.html', PAGES_MANIFEST]);
-    const last = entries.at(-1);
-    if (!last) throw new Error('no manifest');
-    const range = zipEntryRange(last);
-    const manifest = JSON.parse(
-      Buffer.from(zipEntryData(last, zip.subarray(range.start, range.end)) as Uint8Array).toString(),
-    );
-    expect(manifest).toMatchObject({ title: 'Mockups', open: 'index.html', cover: false });
-    expect(manifest.problems).toEqual([expect.stringContaining('gone.png')]);
   });
 
   it('a turn without a folder of its own says where previews and uploads are read from', async () => {

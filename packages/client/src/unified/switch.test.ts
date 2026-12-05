@@ -105,6 +105,9 @@ describe('the name’s menu', () => {
     expect(menu.elsewhere).toBe(2);
     expect(menu.buttonLabel).toContain('Home');
     expect(menu.buttonLabel).toContain('2');
+    const nl = unifiedSwitchMenu(boxes, 'home', 'nl-NL');
+    expect(nl.all.label).toBe('Alle Whombats');
+    expect(nl.rows[0]?.line).toContain('Deze Whombat');
   });
 
   it('ticks All Whombats while it is open, with nothing elsewhere', () => {
@@ -113,12 +116,6 @@ describe('the name’s menu', () => {
     expect(menu.elsewhere).toBe(0);
     expect(menu.rows.some((r) => r.here)).toBe(false);
     expect(menu.all.line).toContain('3');
-  });
-
-  it('speaks Dutch', () => {
-    const menu = unifiedSwitchMenu(boxes, 'home', 'nl-NL');
-    expect(menu.all.label).toBe('Alle Whombats');
-    expect(menu.rows[0]?.line).toContain('Deze Whombat');
   });
 
   it('names the Whombats that can’t be read now', () => {

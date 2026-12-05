@@ -470,30 +470,6 @@ describe('when a cadence change starts', () => {
     expect(standardVatDueDate(dated, '2026')).toBe('2027-03-31');
     expect(standardVatDueDate(dated, '2026-10')).toBeNull();
   });
-
-  it('keeps the yearly 2026 return after yearly → quarterly saved on 4 December', () => {
-    const admin = changedOn('2026-12-04', 'year', 'quarter');
-    expect(vatRows(admin, '2027-01-20').map((d) => d.period)).not.toContain('2026-Q4');
-    expect(activeDeadlineReminders(vatRows(admin, '2027-01-20'))).toEqual([]);
-    expect(reminded(admin, '2027-03-10')).toEqual([['2026', '2027-03-31']]);
-    const offered = allowedVatPeriods(admin, '2027-01-20');
-    expect(offered).toContain('2026');
-    expect(offered).not.toContain('2026-Q4');
-    expect(offered).toContain('2027-Q1');
-  });
-
-  it('keeps the fourth quarter after quarterly → monthly saved on 15 November', () => {
-    const admin = changedOn('2026-11-15', 'quarter', 'month');
-    expect(standardVatDueDate(admin, '2026-Q4')).toBe('2027-01-31');
-    for (const today of ['2026-12-20', '2027-01-20']) {
-      const periods = vatRows(admin, today).map((d) => d.period);
-      expect(periods).toContain('2026-Q4');
-      expect(periods).not.toContain('2026-10');
-      expect(periods).not.toContain('2026-11');
-      expect(periods).not.toContain('2026-12');
-    }
-    expect(activeDeadlineReminders(vatRows(admin, '2027-01-20')).map((r) => r.period)).toEqual(['2026-Q4']);
-  });
 });
 
 describe('the VAT return periods of a business', () => {

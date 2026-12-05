@@ -25,7 +25,7 @@ const fold = (list: HTMLElement, name: RegExp) =>
     .getAllByRole('button', { name })
     .find((b) => b.hasAttribute('aria-expanded')) as HTMLElement;
 const openSkill = async (list: HTMLElement, key: string, name: string) => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   await user.click(within(row(list, key)).getByRole('button', { name: new RegExp(`^${name}`) }));
   return { user, panel: await screen.findByRole('dialog', { name }) };
 };
@@ -39,20 +39,10 @@ describe('Skills is a page of Settings: Skills and prompts (HSK-12; AP-5530)', (
     expect(screen.getByRole('heading', { level: 1, name: 'Skills and prompts' })).toBeTruthy();
     expect(document.querySelector('[data-settings-row="skills"]')?.getAttribute('aria-current')).toBe('page');
   });
-
-  it('has no Skills detail on the assistant’s page', async () => {
-    renderApp('/settings?tab=assistant', assistant());
-    await waitFor(() => expect(document.querySelector('[data-settings-detail="memory"]')).toBeTruthy(), {
-      timeout: 5000,
-    });
-    expect(document.querySelector('[data-settings-detail="skills"]')).toBeNull();
-    const pane = document.querySelector('[data-settings-pane="assistant"]') as HTMLElement;
-    expect(within(pane).queryByRole('region', { name: /^Skills · \d+$/ })).toBeNull();
-  });
 });
 
 describe('the list (HSK-10…HSK-13; AP-5531…AP-5535)', () => {
-  it('shows one list: Hermes’s categories, then added and learned skills, folding Off and Removed', async () => {
+  it('shows one list: Hermes’s categories, then added and learned skills, folding Off and Removed; switches and searches', async () => {
     const { list } = await openTab();
     expect(within(list).getByText(/uses a skill when a task matches it/)).toBeTruthy();
     expect(within(list).queryAllByRole('heading', { level: 3 })).toHaveLength(0);
@@ -72,24 +62,19 @@ describe('the list (HSK-10…HSK-13; AP-5531…AP-5535)', () => {
     expect(fold(list, /^Off · 3/).getAttribute('aria-expanded')).toBe('false');
     expect(fold(list, /^Removed · 1/)).toBeTruthy();
     expect(row(list, 'gif-search')).toBeNull();
-  });
 
-  it('searches names and descriptions as you type, the folds open', async () => {
-    const user = userEvent.setup();
-    const { list } = await openTab();
+    // A switch turns a skill off.
+    const user = userEvent.setup({ delay: null });
+    await user.click(within(row(list, 'arxiv')).getByRole('switch', { name: /^arxiv for / }));
+    await waitFor(() => expect(fold(list, /^Off · 4/)).toBeTruthy());
+
+    // Search reads names and descriptions as you type, the folds open.
     await user.type(within(list).getByRole('searchbox', { name: 'Search skills' }), 'modbus');
     expect(row(list, 'menerga-heat-pump')).toBeTruthy();
     expect(row(list, 'notion')).toBeNull();
     await user.clear(within(list).getByRole('searchbox', { name: 'Search skills' }));
     await user.type(within(list).getByRole('searchbox', { name: 'Search skills' }), 'delegate');
     expect(row(list, 'claude-code')).toBeTruthy();
-  });
-
-  it('switches a skill off', async () => {
-    const user = userEvent.setup();
-    const { list } = await openTab();
-    await user.click(within(row(list, 'arxiv')).getByRole('switch', { name: /^arxiv for / }));
-    await waitFor(() => expect(fold(list, /^Off · 4/)).toBeTruthy());
   });
 });
 
@@ -147,7 +132,7 @@ describe('the open skill, in a dialog (CT-1410…CT-1415; AP-5536…AP-5541)', (
     expect(within(panel).queryByRole('button', { name: 'Update' })).toBeNull();
   });
 
-  it('removes a hub skill after asking: it is uninstalled', async () => {
+  it('removes a hub skill after asking, and forgets a learned one, which is the agent’s', async () => {
     const { list } = await openTab();
     const { user, panel } = await openSkill(list, 'canvas', 'canvas');
     expect(await within(panel).findByText(/Needs CANVAS_API_TOKEN/)).toBeTruthy();
@@ -157,24 +142,23 @@ describe('the open skill, in a dialog (CT-1410…CT-1415; AP-5536…AP-5541)', (
     await user.click(within(confirm).getByRole('button', { name: 'Remove' }));
     await waitFor(() => expect(row(list, 'canvas')).toBeNull());
     expect(screen.queryByRole('dialog', { name: 'canvas' })).toBeNull();
-  });
 
-  it('says a learned skill is the agent’s, edits it and forgets it on Remove', async () => {
-    const { list } = await openTab();
-    const { user, panel } = await openSkill(list, 'menerga-heat-pump', 'menerga-heat-pump');
-    expect(await within(panel).findByText(/^Learned by /)).toBeTruthy();
-    expect(within(panel).getByRole('button', { name: 'Edit' })).toBeTruthy();
-    expect(within(panel).queryByRole('button', { name: /Share/ })).toBeNull();
-    await user.click(within(panel).getByRole('button', { name: 'Remove' }));
-    const confirm = within(panel).getByRole('group', { name: 'Remove' });
-    await user.click(within(confirm).getByRole('button', { name: 'Remove' }));
+    // A learned skill can be edited, not shared, and Remove forgets it.
+    const { panel: learned } = await openSkill(list, 'menerga-heat-pump', 'menerga-heat-pump');
+    expect(await within(learned).findByText(/^Learned by /)).toBeTruthy();
+    expect(within(learned).getByRole('button', { name: 'Edit' })).toBeTruthy();
+    expect(within(learned).queryByRole('button', { name: /Share/ })).toBeNull();
+    await user.click(within(learned).getByRole('button', { name: 'Remove' }));
+    await user.click(
+      within(within(learned).getByRole('group', { name: 'Remove' })).getByRole('button', { name: 'Remove' }),
+    );
     await waitFor(() => expect(row(list, 'menerga-heat-pump')).toBeNull());
   });
 });
 
 describe('Add skills: Hermes’s hub (HSK-06…HSK-09; AP-5542…AP-5549)', () => {
   const openHub = async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { list } = await openTab();
     await user.click(within(list).getByRole('button', { name: 'Add skills' }));
     const dialog = await screen.findByRole('dialog', { name: 'Add skills' });
@@ -184,8 +168,30 @@ describe('Add skills: Hermes’s hub (HSK-06…HSK-09; AP-5542…AP-5549)', () =
   const result = (dialog: HTMLElement, identifier: string) =>
     dialog.querySelector(`[data-hub="${identifier}"]`) as HTMLElement;
 
-  it('browses all three sources with their trust in words, “Installed” where it is, and narrows by source', async () => {
+  it('browses all three sources with their trust in words, “Installed” where it is, previews a blocked and a taken skill without Add, and narrows by source', async () => {
     const { user, dialog } = await openHub();
+    // A blocked skill shows its findings and Hermes's reason, and a taken name says why: neither can be added.
+    await user.click(
+      within(result(dialog, 'skills-sh/someone/agent-tricks/clipboard-sync')).getByRole('button', {
+        name: /^clipboard-sync/,
+      }),
+    );
+    expect(await within(dialog).findByText('Exposes passwords or keys')).toBeTruthy();
+    expect(within(dialog).getAllByText('scripts/sync.sh, line 7')).toHaveLength(2);
+    expect(within(dialog).getByText(/only added when nothing is/)).toBeTruthy();
+    expect(within(dialog).queryByRole('button', { name: 'Add' })).toBeNull();
+    await user.click(within(dialog).getAllByRole('button', { name: 'Back' })[0] as HTMLElement);
+    expect(await within(dialog).findByRole('list', { name: 'Skills found' })).toBeTruthy();
+
+    // A skill whose name is taken can't be added either, and says why.
+    await user.click(
+      within(result(dialog, 'anthropics/skills/skills/pdf')).getByRole('button', { name: /^pdf/ }),
+    );
+    expect(await within(dialog).findByText(/already a skill called pdf/)).toBeTruthy();
+    expect(within(dialog).queryByRole('button', { name: 'Add' })).toBeNull();
+    await user.click(within(dialog).getAllByRole('button', { name: 'Back' })[0] as HTMLElement);
+    expect(await within(dialog).findByRole('list', { name: 'Skills found' })).toBeTruthy();
+
     expect(within(result(dialog, 'official/productivity/canvas')).getByText('Installed')).toBeTruthy();
     expect(
       within(result(dialog, 'skills-sh/someone/agent-tricks/clipboard-sync')).getByText(
@@ -214,29 +220,5 @@ describe('Add skills: Hermes’s hub (HSK-06…HSK-09; AP-5542…AP-5549)', () =
     expect(await screen.findByText('Added openhue.')).toBeTruthy();
     expect(within(result(dialog, 'official/smart-home/openhue')).getByText('Installed')).toBeTruthy();
     await waitFor(() => expect(row(list, 'openhue')).toBeTruthy());
-  });
-
-  it('shows a blocked skill’s findings and Hermes’s reason, with no way to add it', async () => {
-    const { user, dialog } = await openHub();
-    await user.click(
-      within(result(dialog, 'skills-sh/someone/agent-tricks/clipboard-sync')).getByRole('button', {
-        name: /^clipboard-sync/,
-      }),
-    );
-    expect(await within(dialog).findByText('Exposes passwords or keys')).toBeTruthy();
-    expect(within(dialog).getAllByText('scripts/sync.sh, line 7')).toHaveLength(2);
-    expect(within(dialog).getByText(/only added when nothing is/)).toBeTruthy();
-    expect(within(dialog).queryByRole('button', { name: 'Add' })).toBeNull();
-    await user.click(within(dialog).getAllByRole('button', { name: 'Back' })[0] as HTMLElement);
-    expect(await within(dialog).findByRole('list', { name: 'Skills found' })).toBeTruthy();
-  });
-
-  it('says why a skill whose name is taken can’t be added', async () => {
-    const { user, dialog } = await openHub();
-    await user.click(
-      within(result(dialog, 'anthropics/skills/skills/pdf')).getByRole('button', { name: /^pdf/ }),
-    );
-    expect(await within(dialog).findByText(/already a skill called pdf/)).toBeTruthy();
-    expect(within(dialog).queryByRole('button', { name: 'Add' })).toBeNull();
   });
 });

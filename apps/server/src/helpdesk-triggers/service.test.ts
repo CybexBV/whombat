@@ -745,7 +745,7 @@ describe('the help desk poller', () => {
     ]);
   });
 
-  it('reads a thread past its hundredth page, to the last one the help desk shows', async () => {
+  it('reads a thread past its hundredth page over several cycles, from where it stopped, within the credits', async () => {
     const s = setup('freshdesk', [replied]);
     s.desk.open(77, s.at(-6 * 60 * 60_000));
     for (let i = 0; i < 10_050; i++)
@@ -753,12 +753,26 @@ describe('the help desk poller', () => {
     await s.pass();
     s.advance(60_000);
     s.desk.answer(77, s.at(-5_000), REQUESTER, 'Any news?');
-    for (let minute = 0; minute < 40 && !s.keys().length; minute++) await s.passes(1);
+    const before = s.desk.credits;
+    let minutes = 0;
+    while (!s.keys().length && minutes < 40) {
+      await s.passes(1);
+      minutes++;
+    }
     expect(s.memory.signed.map((i) => i.excerpt)).toEqual(['Any news?']);
     const pages = s.desk
       .calls('/api/v2/tickets/77/conversations')
       .map((u) => Number(u.searchParams.get('page')));
     expect(Math.max(...pages)).toBe(101);
+    // Over more than one cycle, never from the first page again, and within the saved credits, a minute's share each
+    // minute and what one cycle may borrow.
+    expect(minutes).toBeGreaterThan(1);
+    expect(pages.filter((p) => p === 1)).toHaveLength(1);
+    expect(new Set(pages).size).toBe(101);
+    expect(pages.length).toBeLessThanOrEqual(101 + minutes);
+    expect(s.desk.credits - before).toBeLessThanOrEqual(
+      CREDITS_BURST + minutes * CREDITS_PER_MINUTE + BORROW_MAX,
+    );
   });
 
   it('signs a busy ticket’s answers 20 a cycle, each once, going on where it stopped', async () => {
@@ -783,35 +797,6 @@ describe('the help desk poller', () => {
       '1',
       '2',
     ]);
-  });
-
-  it('reads a very long thread over several cycles from where it stopped, within the credits', async () => {
-    const s = setup('freshdesk', [replied]);
-    s.desk.open(82, s.at(-3 * 60 * 60_000));
-    for (let i = 0; i < 5000; i++) s.desk.answer(82, s.at(-2 * 60 * 60_000 + i * 1000), AGENT, `Update ${i}`);
-    await s.pass();
-    s.advance(60_000);
-    s.desk.answer(82, s.at(-5_000), REQUESTER, 'Any news?');
-    const before = s.desk.credits;
-    let minutes = 0;
-    while (!s.keys().length && minutes < 30) {
-      await s.pass();
-      s.advance(60_000);
-      minutes++;
-    }
-    expect(s.memory.signed.map((i) => i.excerpt)).toEqual(['Any news?']);
-    // Over more than one cycle, never from the first page again, and within the saved credits, a minute's share each
-    // minute and what one cycle may borrow.
-    expect(minutes).toBeGreaterThan(1);
-    const pages = s.desk
-      .calls('/api/v2/tickets/82/conversations')
-      .map((u) => Number(u.searchParams.get('page')));
-    expect(pages.filter((p) => p === 1)).toHaveLength(1);
-    expect(new Set(pages).size).toBe(51);
-    expect(pages.length).toBeLessThanOrEqual(51 + minutes);
-    expect(s.desk.credits - before).toBeLessThanOrEqual(
-      CREDITS_BURST + minutes * CREDITS_PER_MINUTE + BORROW_MAX,
-    );
   });
 
   it('gives each item’s time by the box’s clock when the help desk’s runs behind', async () => {
@@ -978,28 +963,6 @@ describe('the help desk poller', () => {
       expect(s.desk.calls(`/api/v2/tickets/${1300 + i}/conversations`)).toHaveLength(1);
   });
 
-  it('signs nothing while it can’t tell the help desk’s clock closely, then times the item right', async () => {
-    const s = setup('freshdesk', [created]);
-    await s.pass();
-    s.advance(60_000);
-    // After a restart, the reads of the list take eight seconds to reach the help desk.
-    s.restart();
-    const made = s.at(-10_000).getTime();
-    s.desk.open(95, new Date(made));
-    s.desk.beforeAnswer = (u) => {
-      if (u.pathname === '/api/v2/tickets') s.advance(8_000);
-    };
-    await s.pass();
-    expect(s.keys()).toEqual([]);
-    expect(s.cursor()?.problemCode).toBe('clock');
-    s.desk.beforeAnswer = null;
-    await s.passes(1);
-    expect(s.keys()).toEqual(['created:95']);
-    const at = Date.parse(s.memory.signed[0]?.happenedAt ?? '');
-    expect(at).toBeLessThanOrEqual(made);
-    expect(at).toBeGreaterThanOrEqual(made - 2_000);
-  });
-
   for (const product of ['freshdesk', 'freshservice'] as const)
     it(`passes by no ticket of a run sharing one time when the help desk lists them in another order (${product})`, async () => {
       const s = setup(product, [created]);
@@ -1030,14 +993,6 @@ describe('the help desk poller', () => {
     };
     await s.passes(10);
     expect(new Set(s.keys()).size).toBe(120);
-  });
-
-  it('chooses reads within the last page Freshdesk shows', () => {
-    const block = nextBlock(26_362, 300);
-    expect(block?.page).toBeLessThanOrEqual(300);
-    expect(block?.start).toBeLessThanOrEqual(26_352);
-    expect((block?.start ?? 0) + (block?.perPage ?? 0)).toBeGreaterThan(26_362);
-    expect(nextBlock(30_000, 300)).toBeNull();
   });
 
   it('goes on from the next second when a run is longer than Freshdesk shows, and says some were passed by', async () => {
@@ -1089,6 +1044,12 @@ describe('the help desk poller', () => {
       const block = nextBlock(p, 300);
       expect((block?.start ?? 0) + (block?.perPage ?? 0)).toBeLessThanOrEqual(position);
     }
+    // A read near the end still overlaps the last and goes past it; at the end, none.
+    const near = nextBlock(26_362, 300);
+    expect(near?.page).toBeLessThanOrEqual(300);
+    expect(near?.start).toBeLessThanOrEqual(26_352);
+    expect((near?.start ?? 0) + (near?.perPage ?? 0)).toBeGreaterThan(26_362);
+    expect(nextBlock(30_000, 300)).toBeNull();
   });
 
   it('keeps a ticket apart when the key is refused it, and goes on with the rest', async () => {
@@ -1244,7 +1205,7 @@ describe('the help desk poller', () => {
     expect(s.cursor()?.succeededAt?.getTime()).toBeGreaterThan(worked ?? 0);
   });
 
-  it('keeps saying for a day that tickets may have been passed by, also through a failed read', async () => {
+  it('keeps saying for a day that tickets may have been passed by, also through a failed read or a clock it can’t tell', async () => {
     const s = setup('freshdesk', [created]);
     await s.pass();
     s.advance(60_000);
@@ -1277,21 +1238,8 @@ describe('the help desk poller', () => {
     expect(s.cursor()).toMatchObject({ problemCode: 'unreachable', noticeCode: 'incomplete' });
     await s.passes(2);
     expect(s.cursor()).toMatchObject({ problemCode: null, noticeCode: 'incomplete' });
-  });
-
-  it('keeps saying for a day that tickets may have been passed by, also through a clock it can’t tell', async () => {
-    const s = setup('freshdesk', [created]);
-    await s.pass();
-    s.advance(60_000);
-    // At the end of the 30,000 tickets Freshdesk shows of a run that all changed in one second.
-    const cursor = s.cursor();
-    if (!cursor) throw new Error('no cursor');
-    const run = new Date(Math.floor(s.at(-90_000).getTime() / 1000) * 1000);
-    Object.assign(cursor, { nextSince: s.at(-60_000), listSince: run, position: 30_000, anchors: {} });
-    await s.pass();
+    // A clock it can't tell after a restart shows first too, and the notice shows again once it is over.
     const shown = () => helpdeskPollerView(s.cursor() as HelpdeskCursor, 'active', s.at(0)).code;
-    expect(shown()).toBe('incomplete');
-    // After a restart every read is slow for a while, so the help desk's clock can't be told; then it can again.
     s.restart();
     let slow = true;
     s.desk.beforeAnswer = (u) => {

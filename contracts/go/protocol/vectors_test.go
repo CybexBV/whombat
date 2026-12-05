@@ -119,24 +119,6 @@ func TestFrameVectors(t *testing.T) {
 	}
 }
 
-func TestFrameDecoderSplits(t *testing.T) {
-	a, _ := EncodeFrame(Frame{Type: FrameTypeData, StreamID: 1, Payload: []byte{1, 2, 3}})
-	b, _ := EncodeFrame(Frame{Type: FrameTypeEnd, StreamID: 1})
-	stream := append(a, b...)
-	var d FrameDecoder
-	var got []Frame
-	for _, x := range stream {
-		fs, err := d.Push([]byte{x})
-		if err != nil {
-			t.Fatal(err)
-		}
-		got = append(got, fs...)
-	}
-	if len(got) != 2 || got[1].Type != FrameTypeEnd || d.Pending() != 0 {
-		t.Fatalf("got %+v", got)
-	}
-}
-
 // A maximal frame fed one byte at a time must not be copied per byte (review L-6 / SC-07 in Go): the decoder's
 // total allocation stays linear in the input.
 func TestFrameDecoderLinear(t *testing.T) {

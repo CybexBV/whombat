@@ -90,7 +90,6 @@ describe('what needs a look (0.118, DK-93, CG-310)', () => {
     expect(LOOK_KINDS).toEqual(constList(deskWordsSource, 'DESK_LOOK_KINDS'));
     expect(LOOK_STATES).toEqual(constList(deskWordsSource, 'DESK_LOOK_STATES'));
     expect(deskWordsSource).toContain(`export const DESK_LOOKS_MAX = ${LOOKS_MAX};`);
-    expect(deskSocketSource).toContain('looks: z.array(DeskLook).min(1).max(DESK_LOOKS_MAX).optional()');
   });
 
   it('reads the looks the console server passes, leaving out one it can’t draw', () => {
@@ -236,21 +235,10 @@ const signIn: DeskLook = {
 };
 
 describe('quieting a look (0.122, QN-20, CG-330…)', () => {
-  it('knows the contracts’ kinds of line, checks, ways to quiet and the request', () => {
+  it('knows the contracts’ kinds of line, checks and ways to quiet', () => {
     expect(NOTICE_NATURES).toEqual(constList(quietSource, 'NOTICE_NATURES'));
     expect(quietSource).toContain(`export const NOTICE_CHECK_RE = /${NOTICE_CHECK_RE.source}/;`);
-    expect(quietSource).toContain('export const NoticeCheck = z.string().max(80).regex(NOTICE_CHECK_RE);');
     expect(LOOK_QUIET_HOWS).toEqual(constList(deskSocketSource, 'DESK_LOOK_QUIET_HOWS'));
-    expect(deskSocketSource).toContain("lookQuiet: '/v1/desk/look/quiet',");
-    for (const field of [
-      'notice: z.object({ check: NoticeCheck, subject: text(160).optional() }).optional(),',
-      'nature: NoticeNature.optional(),',
-      'ignoreWords: text(60).optional(),',
-      'question: text(300).optional(),',
-      'key: text(120),',
-      'notice: z.strictObject({ check: NoticeCheck, subject: text(160).optional() }),',
-    ])
-      expect(deskSocketSource).toContain(field);
     expect(constList(deskSocketSource, 'DESK_SOCKET_ERRORS')).toEqual(
       expect.arrayContaining(['locked', 'not_allowed', 'not_found']),
     );
@@ -345,16 +333,11 @@ describe('what the assistant found out about a look (3.5, Whombat look-research.
   };
   const researched = (research: LookResearch): DeskLook => ({ ...unifi, research });
 
-  it('knows the contracts’ states, bounds, path and request', () => {
+  it('knows the contracts’ states and bounds', () => {
     expect(LOOK_RESEARCH_STATES).toEqual(constList(lookResearchSource, 'LOOK_RESEARCH_STATES'));
     expect(lookResearchSource).toContain(`export const LOOK_TITLE_MAX = ${LOOK_TITLE_MAX};`);
     expect(lookResearchSource).toContain(`export const LOOK_SUMMARY_MAX = ${LOOK_SUMMARY_MAX};`);
     expect(lookResearchSource).toContain(`export const LOOK_FIX_LABEL_MAX = ${LOOK_FIX_LABEL_MAX};`);
-    expect(deskSocketSource).toContain('research: LookResearch.optional(),');
-    expect(deskSocketSource).toContain("lookFix: '/v1/desk/look/fix',");
-    expect(deskSocketSource).toContain(
-      'export const DeskLookFixRequest = z.strictObject({ v: V, key: text(120) });',
-    );
   });
 
   it('reads the research on its own look: words cut, the step only while found', () => {

@@ -1,6 +1,6 @@
 import type { ExposureOpening, ExposureView } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
-import { exposureAskSubject, exposureText, withMeant } from './exposure';
+import { exposureAskSubject, withMeant } from './exposure';
 
 const opening = (id: string, extra: Partial<ExposureOpening> = {}): ExposureOpening => ({
   id,
@@ -59,16 +59,5 @@ describe('exposureAskSubject', () => {
       name: 'Nginx Proxy Manager',
     });
     expect(exposureAskSubject({ sourceThing: 'server:pve-02', sourceName: 'pve-02' })).toBeNull();
-  });
-});
-
-describe('exposureText', () => {
-  it('says the same things in English and Dutch, with the names filled in', () => {
-    const en = exposureText('en');
-    const nl = exposureText('nl');
-    expect(en.meantDone('photos.example.com')).toContain('photos.example.com');
-    expect(nl.meantDone('photos.example.com')).toContain('photos.example.com');
-    expect(nl.title).not.toBe(en.title);
-    expect(en.open('pve-02')).toContain('pve-02');
   });
 });

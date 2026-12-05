@@ -36,22 +36,22 @@ describe('the Subscription section (LC-13)', () => {
       dot: 'warn',
       title: 'Payment problem',
     });
-    expect(licenceSummary(view({ state: 'grace', reason: 'payment' }), UTC)).toEqual({
-      dot: 'warn',
-      title: 'Payment problem',
-      meta: 'Whombat plan · Everything keeps working until 8 November 2026',
-    });
+    const grace = licenceSummary(view({ state: 'grace', reason: 'payment' }), UTC);
+    expect(grace).toMatchObject({ dot: 'warn', title: 'Payment problem' });
+    expect(grace.meta).toContain('8 November 2026');
     expect(licenceSummary(view({ state: 'grace', reason: 'not_renewed' }), UTC).title).toBe(
       'Not confirmed since 25 September 2026',
     );
-    expect(
-      licenceSummary(view({ state: 'grace', reason: 'no_licence', renewedAt: null, plan: null }), UTC),
-    ).toMatchObject({ title: 'Not confirmed yet', meta: 'Everything keeps working until 8 November 2026' });
-    expect(licenceSummary(view({ state: 'lapsed', reason: 'cancelled', graceEndsAt: null }), UTC)).toEqual({
-      dot: 'bad',
-      title: 'Ended',
-      meta: 'Whombat plan · Agents and automations are paused. You can still read and export everything.',
-    });
+    const unconfirmed = licenceSummary(
+      view({ state: 'grace', reason: 'no_licence', renewedAt: null, plan: null }),
+      UTC,
+    );
+    expect(unconfirmed.title).toBe('Not confirmed yet');
+    expect(unconfirmed.meta).toContain('8 November 2026');
+    expect(unconfirmed.meta).not.toContain('plan');
+    const ended = licenceSummary(view({ state: 'lapsed', reason: 'cancelled', graceEndsAt: null }), UTC);
+    expect(ended).toMatchObject({ dot: 'bad', title: 'Ended' });
+    expect(ended.meta).toContain('paused');
   });
 
   it('shows usage only against the limits there are', () => {
@@ -65,9 +65,7 @@ describe('refusals (LC-10, LC-14)', () => {
     const lapsed = new OperationError('messages.send', 403, 'licence.lapsed', 'x', {
       code: 'licence.lapsed',
     });
-    expect(licenceRefusalText(lapsed)).toBe(
-      'Your Whombat’s subscription has ended, so your agent and automations are paused. You can still read and export everything.',
-    );
+    expect(licenceRefusalText(lapsed)).toContain('subscription has ended');
     const limit = new OperationError('connections.create', 403, 'licence.limit', 'x', {
       code: 'licence.limit',
       limit: 'connectors',
@@ -79,7 +77,7 @@ describe('refusals (LC-10, LC-14)', () => {
         code: 'licence.limit',
         details: { code: 'licence.limit', limit: 'connectors', allowed: 1 },
       }),
-    ).toBe('Your plan allows 1 connector. Remove one or change your plan.');
+    ).toContain('1 connector.');
     expect(licenceRefusalText(new OperationError('x', 403, 'forbidden', 'x'))).toBeNull();
   });
 });
@@ -106,13 +104,9 @@ describe('control’s refusals at claim and account deletion (LC-15, LC-16, LC-1
         .catch((e: unknown) => e);
     const terms = await start(answering(400, 'terms_required'));
     expect(terms).toMatchObject({ code: 'terms_required' });
-    expect(claimErrorText(terms, 'code')).toBe(
-      'The Whombat Appliance Terms have changed. Update the app, then try again.',
-    );
+    expect(claimErrorText(terms, 'code')).toContain('Terms have changed');
     const self = await start(answering(403, 'self_install_not_allowed'));
-    expect(claimErrorText(self, 'code')).toBe(
-      'This Whombat was installed by hand, and your plan doesn’t include self-installed Whombats.',
-    );
+    expect(claimErrorText(self, 'code')).toContain('installed by hand');
     const limit = await start(answering(403, 'devices_allowed_reached', 'Your plan covers 2 Whombats.'));
     expect(devicesAllowedOf(limit)).toBe(2);
     expect(claimErrorText(limit, 'card')).toBe('Your plan covers 2 Whombats.');

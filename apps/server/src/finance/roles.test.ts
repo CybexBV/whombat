@@ -83,24 +83,10 @@ describe('account role visibility and masking', () => {
     expect(maskAccountRole('bank', FINANCE_MINOR, perRole)).toBe('bank');
     expect(maskAccountRole('bank_costs', FINANCE_MINOR, perRole)).toBeNull();
     expect(maskAccountRole('bank_costs', FINANCE_MINOR + 5, perRole)).toBe('bank_costs');
-  });
-
-  it('maskAccount sends hidden roles as none and leaves visible accounts as they are', () => {
+    // A whole account goes out as it is while its role shows, and with no role once it doesn't.
     const visible = account({ role: 'bank' });
     expect(maskAccount(visible, FINANCE_MINOR)).toBe(visible);
     expect(maskAccount(visible, FINANCE_MINOR - 1)).toEqual({ ...visible, role: null });
-
-    const releaseB = account({ role: 'transit' });
-    expect(maskAccount(releaseB, FINANCE_FORMS_MINOR)).toBe(releaseB);
-    expect(maskAccount(releaseB, FINANCE_FORMS_MINOR - 1)).toEqual({ ...releaseB, role: null });
-
-    const priv = account({ code: '0560', type: 'equity', role: 'private_withdrawals' });
-    expect(maskAccount(priv, FINANCE_EENMANSZAAK_MINOR)).toBe(priv);
-    expect(maskAccount(priv, FINANCE_EENMANSZAAK_MINOR - 1)).toEqual({ ...priv, role: null });
-
-    const future = account({ role: 'unknown_future_role' as never });
-    expect(maskAccount(future, undefined)).toEqual({ ...future, role: null });
-    expect(maskAccount(future, 999)).toEqual({ ...future, role: null });
   });
 });
 

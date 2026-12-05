@@ -33,7 +33,7 @@ describe('the Find My kind', () => {
     expect(FIND_MY_CHECKS.map((c) => [c.check, c.startsOn])).toEqual([['findmy.read', false]]);
   });
 
-  it('opens on Find My, then the Timeline, tabs that name the Mac and have no panels of their own', () => {
+  it('opens on Find My, then the Timeline, the Summary last; tabs that name the Mac and have no panels of their own', () => {
     const view = findMyView('studio', read());
     expect(view.tabs).toEqual([
       { key: 'findmy', label: 'Find My', server: 'studio', panels: [] },
@@ -42,10 +42,7 @@ describe('the Find My kind', () => {
     expect(view.charts).toEqual([]);
     expect(view.readAt?.toISOString()).toBe('2026-11-23T09:55:00.000Z');
     expect(findMyView(null, null).tabs).toEqual([]);
-  });
-
-  it('opens on its map: the page puts Find My first and the Summary last', () => {
-    const view = findMyView('studio', read());
+    // The page opens on its map: Find My first and the Summary last.
     const summary = { ...SUMMARY_TAB, panels: [] };
     expect(orderTabs(summary, view.tabs, view.lead ?? null).map((t) => t.key)).toEqual([
       'findmy',

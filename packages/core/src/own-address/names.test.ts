@@ -83,8 +83,12 @@ describe('ownAddressNameProblem', () => {
     }
     // Reserved names are whole names, so a word that is one (`news`) is fine inside a label. Two words joined without
     // their hyphen must not spell a rude word either.
-    const spelled = OWN_ADDRESS_WORDS.flatMap((a) =>
-      OWN_ADDRESS_WORDS.filter((b) => OWN_ADDRESS_RUDE_WORDS.has(`${a}${b}`)).map((b) => `${a}-${b}`),
+    // Splitting each rude word at every point finds the same pairs as joining every two words, far faster.
+    const words = new Set(OWN_ADDRESS_WORDS);
+    const spelled = [...OWN_ADDRESS_RUDE_WORDS].flatMap((rude) =>
+      Array.from({ length: rude.length - 1 }, (_, i) => [rude.slice(0, i + 1), rude.slice(i + 1)])
+        .filter(([a, b]) => words.has(a as string) && words.has(b as string))
+        .map(([a, b]) => `${a}-${b}`),
     );
     expect(spelled).toEqual([]);
     let i = 0;

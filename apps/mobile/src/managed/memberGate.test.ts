@@ -10,7 +10,7 @@ function fakeSession() {
     body: { op: endpoint.id },
     requestId: 'r',
   }));
-  const session = { invoke, call, state: 'open', close: () => 'closed' } as unknown as ApplianceSession;
+  const session = { invoke, call } as unknown as ApplianceSession;
   return { session, invoke, call };
 }
 
@@ -72,12 +72,5 @@ describe('withMemberGate', () => {
     gate.set('member', false);
     await expect(gated.invoke('members.invite', {})).resolves.toMatchObject({ status: 404 });
     expect(gate.role()).toBe('member');
-  });
-
-  it('keeps the session’s own fields', () => {
-    const { session } = fakeSession();
-    const { session: gated } = withMemberGate(session);
-    expect((gated as unknown as { state: string }).state).toBe('open');
-    expect((gated as unknown as { close: () => string }).close()).toBe('closed');
   });
 });

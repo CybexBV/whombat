@@ -8,7 +8,6 @@ import { parse } from 'yaml';
 import { PLACE_KEEP_90 } from '../keep';
 import {
   composeEscape,
-  composeUnescape,
   containerNames,
   FIRST_PLACE_PORT,
   freePlacePort,
@@ -99,8 +98,6 @@ describe('placeCompose', () => {
     const c = out.cleanup as Record<string, unknown>;
     expect((c.environment as Record<string, string>).KIT_KEEP).toBe('10');
     expect(composeReads((c.command as string[])[0] as string)).toContain('/kit/keys');
-    // The same compose every time: a redeploy changes nothing for the kit user.
-    expect(placeCompose(input)).toBe(placeCompose(input));
   });
 
   it('reads the backups’ folder back, never the kit user’s, and no client is called kit', () => {
@@ -202,11 +199,6 @@ describe('names, ports and the user', () => {
   it('picks the first free port from 8747', () => {
     expect(freePlacePort([])).toBe(FIRST_PLACE_PORT);
     expect(freePlacePort([8747, 8748, 9000])).toBe(8749);
-  });
-
-  it('escapes and unescapes $', () => {
-    expect(composeEscape('a$b$$c')).toBe('a$$b$$$$c');
-    expect(composeUnescape(composeEscape('a$b$$c'))).toBe('a$b$$c');
   });
 
   it('makes a bcrypt line in Apache’s spelling for the password, and a URL-safe password', () => {

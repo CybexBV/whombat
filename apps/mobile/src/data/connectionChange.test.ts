@@ -1,6 +1,5 @@
 /** Changing a connection on the phone (phone-connect.md PC-09, AP-2911). */
-import { reconnectServiceLoginBody, setSecretBody } from '@whombat/client/connections';
-import { type CatalogEntry, catalogEntry, catalogSignIn } from '@whombat/core';
+import { type CatalogEntry, catalogEntry } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import {
   raisedNote,
@@ -83,24 +82,11 @@ describe('signing in properly on a connection’s screen (connection-signin-andr
     expect(signInView(plex, { signIn: 'token' }, false).again).toBeNull();
     // Only entries with a sign-in page of their own.
     expect(signInView(entry('todoist'), { signIn: 'token' }, true).again).toBeNull();
-    // The same connection, its level as it is.
-    expect(
-      reconnectServiceLoginBody({
-        id: 'con_demo_1',
-        catalogId: 'plex',
-        fields: { url: 'http://plex.lan:32400' },
-        access: 'read',
-      }),
-    ).toMatchObject({ connectionId: 'con_demo_1', access: 'read', fields: { url: 'http://plex.lan:32400' } });
   });
 
-  it('replaces Synology’s password with the code DSM asked for, and nothing more elsewhere', () => {
+  it('says Replace password for Synology, stacks its buttons and names the password in its toast', () => {
     const synology = entry('synology');
     expect(signInView(synology, { signIn: 'token' }).action).toMatchObject({ label: 'Replace password' });
-    const method = catalogSignIn(synology, 'token');
-    expect(setSecretBody(method, 'pw', ' 123456 ')).toEqual({ secret: 'pw', code: '123456' });
-    expect(setSecretBody(method, 'pw')).toEqual({ secret: 'pw' });
-    expect(setSecretBody(catalogSignIn(entry('plex'), 'token'), 'tok', '123456')).toEqual({ secret: 'tok' });
     // “Replace password” doesn't fit beside Remove: the buttons stack. “Replace token” does.
     expect(stacksActions(signInView(synology, { signIn: 'token' }))).toBe(true);
     expect(stacksActions(signInView(entry('plex'), { signIn: 'token' }))).toBe(false);
@@ -132,7 +118,5 @@ describe('signing in properly on a connection’s screen (connection-signin-andr
     expect(replaceProblem(view, '  ')).toBe('Pairing code is needed.');
     expect(replaceProblem(view, 'ABCD2345EFGH')).toBeNull();
     expect(replacedText(t3, { signIn: 'token' }, view)).toBe('Signed in to T3 Code again.');
-    // The code goes as the secret, without a two-step code.
-    expect(setSecretBody(catalogSignIn(t3, 'token'), 'ABCD2345EFGH')).toEqual({ secret: 'ABCD2345EFGH' });
   });
 });

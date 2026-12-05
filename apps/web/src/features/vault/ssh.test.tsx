@@ -2,14 +2,12 @@
  * SSH keys in the Vault (docs/decisions/vault.md VT-S02…VT-S13; AP-598…AP-604) against the fixture world with the
  * shared fixtures' “Deploy key” (`vaultSshDeployKey`: web-1 trusted and signed in, staging waiting for trust; the agent,
  * Neo, on All servers): Add to Vault's server key, KEY with the `authorized_keys` line and a new key under Technical
- * details, SERVERS with Check, Edit, Remove and the trust question, the agent's one row, RECENT USE and your
- * audit line.
+ * details, SERVERS with Check, Edit, Remove and the trust question, the agent's one row and RECENT USE.
  */
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { queryKeys } from '@whombat/client/query';
 import type { VaultGetResponse } from '@whombat/core/contracts';
-import { vaultAuditDetailText, vaultAuditText } from '@whombat/core/vault';
 import {
   burrow,
   FIXTURE_SSH_FINGERPRINT,
@@ -22,16 +20,7 @@ import { createWebFixtureFetch } from '../../app/fixtureFetch';
 import { pinMockDate } from '../../test/clock';
 import { recordingWorld } from '../../test/recordingWorld';
 import { mockedServices, renderApp } from '../../test/renderApp';
-import {
-  createBody,
-  emptyForm,
-  formProblems,
-  replaceKeyProblems,
-  serverChanges,
-  serverFormOf,
-  serverProblems,
-  sshKeyFields,
-} from './model';
+import { createBody, emptyForm, serverChanges, serverFormOf, serverProblems } from './model';
 
 pinMockDate();
 
@@ -67,7 +56,7 @@ function world() {
 
 async function openEntry() {
   const w = world();
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   const app = renderApp(`/vault?entry=vlt_deploykey`, mockedServices(w.fetch));
   const card = (await screen.findByText('Deploy key')).closest('li') as HTMLElement;
   const entry = within(card);
@@ -85,7 +74,7 @@ async function openKeyDetails(user: ReturnType<typeof userEvent.setup>, card: HT
 describe('The Vault, an SSH key', () => {
   it('lists the key as a server key, with its servers on a quieter line and no algorithm', async () => {
     const w = world();
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderApp(`/vault`, mockedServices(w.fetch));
     const row = (await screen.findByText('Deploy key')).closest('li') as HTMLElement;
     await user.click(within(row).getByRole('button', { expanded: false }));
@@ -137,10 +126,9 @@ describe('The Vault, an SSH key', () => {
     expect(entry.getByRole('radiogroup', { name: 'Neo can use this' })).toBeTruthy();
     expect(entry.queryByRole('list', { name: 'AGENTS WITH A KEY' })).toBeNull();
 
-    const uses = entry.getByRole('list', { name: 'RECENT USE' });
-    expect([...uses.querySelectorAll('li')].map((li) => li.textContent)).toEqual([
-      'Neo · in Neo’s commands for this turn · done10:05',
-    ]);
+    const uses = [...entry.getByRole('list', { name: 'RECENT USE' }).querySelectorAll('li')];
+    expect(uses).toHaveLength(1);
+    expect(uses[0]?.textContent).toMatch(/^Neo · .* · done/);
   });
 
   it('trusts a server’s host key with the fingerprint shown, and signs in', async () => {
@@ -217,27 +205,14 @@ describe('The Vault, an SSH key', () => {
     const dialog = within(await screen.findByRole('dialog', { name: 'Add server' }));
     expect(dialog.getByText('The agent uses this name, like web-1.')).toBeTruthy();
     expect((dialog.getByLabelText('Port') as HTMLInputElement).value).toBe('22');
-    expect(
-      dialog.getByText('Servers on the internet: port 22. On your network: 192.168.1.0/24 · ports 80, 8123.'),
-    ).toBeTruthy();
+    expect(dialog.getByText(/192\.168\.1\.0\/24 · ports 80, 8123/)).toBeTruthy();
     await user.type(dialog.getByLabelText('Name'), 'Web 2');
     await user.type(dialog.getByLabelText('Host'), 'not a host');
     await user.click(dialog.getByRole('button', { name: 'Add server' }));
-    expect(
-      dialog.getByText(
-        'Use 1–40 letters, digits, dots, dashes and underscores, starting with a letter or digit.',
-      ),
-    ).toBeTruthy();
-    expect(
-      dialog.getByText(
-        'That isn’t a host name or IP address. Write it like web1.example.com or 192.168.1.10.',
-      ),
-    ).toBeTruthy();
-    expect(
-      dialog.getByText(
-        'Use 1–32 letters, digits, dots, dashes and underscores, starting with a letter or underscore.',
-      ),
-    ).toBeTruthy();
+    // Name, host and the missing username each say what is wrong.
+    expect(dialog.getByText(/^Use 1–40 letters/)).toBeTruthy();
+    expect(dialog.getByText(/isn’t a host name or IP address/)).toBeTruthy();
+    expect(dialog.getByText(/^Use 1–32 letters/)).toBeTruthy();
     expect(calls).toEqual([]);
 
     await user.clear(dialog.getByLabelText('Name'));
@@ -348,11 +323,7 @@ describe('The Vault, an SSH key', () => {
     const dialog = within(
       await screen.findByRole('dialog', { name: 'Generate a new key for “Deploy key”?' }),
     );
-    expect(
-      dialog.getByText(
-        'The old key stops working on every server at once. The servers and their host keys stay.',
-      ),
-    ).toBeTruthy();
+    expect(dialog.getByText(/old key stops working on every server/)).toBeTruthy();
     await user.click(dialog.getByRole('button', { name: 'Generate a new key' }));
     await waitFor(() =>
       expect(calls).toContainEqual({ method: 'POST', path: `${ENTRY}/ssh-key/generate`, body: undefined }),
@@ -393,7 +364,7 @@ describe('The Vault, an SSH key', () => {
 describe('the agent’s row on an SSH key (VS-03; AP-4002)', () => {
   it('has no servers chooser: a key from before on some servers says so, and a change covers All servers', async () => {
     const w = recordingWorld({ vaultSsh: true });
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const app = renderApp(`/vault?entry=vlt_deploykey`, mockedServices(w.fetch, {}));
     const card = (await screen.findByText('Deploy key')).closest('li') as HTMLElement;
     const entry = within(card);
@@ -430,7 +401,7 @@ describe('the agent’s row on an SSH key (VS-03; AP-4002)', () => {
 describe('Add to Vault → a server key', () => {
   it('makes a new key when Advanced chooses a server key, without a check, and opens it on its servers', async () => {
     const w = world();
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const app = renderApp(`/vault`, mockedServices(w.fetch));
     await user.click(await screen.findByRole('button', { name: 'Add to Vault' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'Add to Vault' }));
@@ -459,7 +430,7 @@ describe('Add to Vault → a server key', () => {
 
   it('imports your key, and refuses what isn’t a private key before sending', async () => {
     const w = world();
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderApp(`/vault`, mockedServices(w.fetch));
     await user.click(await screen.findByRole('button', { name: 'Add to Vault' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'Add to Vault' }));
@@ -471,11 +442,7 @@ describe('Add to Vault → a server key', () => {
     await user.click(dialog.getByLabelText('Private key'));
     await user.paste('hello');
     await user.click(dialog.getByRole('button', { name: 'Save' }));
-    expect(
-      dialog.getByText(
-        'That isn’t a private key. Paste the whole file, from -----BEGIN to the -----END line, like ~/.ssh/id_ed25519.',
-      ),
-    ).toBeTruthy();
+    expect(dialog.getByText(/^That isn’t a private key\./)).toBeTruthy();
     expect(w.calls).toEqual([]);
     await user.clear(dialog.getByLabelText('Private key'));
     await user.click(dialog.getByLabelText('Private key'));
@@ -497,45 +464,9 @@ describe('Add to Vault → a server key', () => {
   });
 });
 
-describe('an SSH key in the audit log', () => {
-  it('shows your line for an SSH command in the audit log', async () => {
-    const w = world();
-    const user = userEvent.setup();
-    const app = renderApp(`/vault?entry=vlt_deploykey`, mockedServices(w.fetch));
-    const card = (await screen.findByText('Deploy key')).closest('li') as HTMLElement;
-    await user.click(await within(card).findByRole('button', { name: 'Remove staging' }));
-    const row = within(card)
-      .getByText('Remove this server? The agent can’t reach it with this key any more.')
-      .closest('li');
-    await user.click(within(row as HTMLElement).getByRole('button', { name: 'Remove' }));
-    await screen.findByText('Removed staging.');
-    app.history.push(`/log?kind=vault`);
-    await screen.findByRole('heading', { name: 'Audit log' });
-    expect(await screen.findByText('Changed “Deploy key”')).toBeTruthy();
-    // An agent's command reads as recorded (VT-S11): the server, the command, how it ended.
-    expect(
-      vaultAuditDetailText({
-        text: vaultAuditText('used'),
-        vault: {
-          entryId: 'vlt_deploykey',
-          entryName: 'Deploy key',
-          what: 'ssh web-1 · systemctl status nginx',
-          outcome: 'done',
-        },
-      }),
-    ).toBe('Used “Deploy key” · ssh web-1 · systemctl status nginx · done');
-  });
-});
-
 describe('SSH key model', () => {
-  it('builds the create body for each way to get the key', () => {
+  it('sends an imported key’s passphrase with it', () => {
     const form = { ...emptyForm('ssh'), name: ' Deploy key ' };
-    expect(createBody('ssh', form)).toEqual({
-      name: 'Deploy key',
-      description: '',
-      kind: 'ssh',
-      sshKey: { mode: 'generate' },
-    });
     expect(
       createBody('ssh', { ...form, sshMode: 'import', privateKey: TEST_PRIVATE_KEY, passphrase: 'pw' }),
     ).toEqual({
@@ -544,10 +475,6 @@ describe('SSH key model', () => {
       kind: 'ssh',
       sshKey: { mode: 'import', privateKey: TEST_PRIVATE_KEY, passphrase: 'pw' },
     });
-    expect(sshKeyFields(formProblems('ssh', { ...form, sshMode: 'import' }))).toEqual({
-      privateKey: 'Paste the private key.',
-    });
-    expect(replaceKeyProblems(TEST_PRIVATE_KEY, '')).toEqual({});
   });
 
   it('reads a server form and its changes', () => {

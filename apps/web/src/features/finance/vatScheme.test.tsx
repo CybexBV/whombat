@@ -31,7 +31,6 @@ import { EN_FINANCE } from '../../i18n/en-finance';
 import { pinMockDate } from '../../test/clock';
 import { jsonAnswer, type RecordedCall, recordingWorld } from '../../test/recordingWorld';
 import { mockedServices, renderApp } from '../../test/renderApp';
-import { lookReasonText, readyNoteText } from './lookWords';
 import { chooseVatLines, draftRows, rowsWithAmount, rowsWithVat } from './model';
 
 pinMockDate();
@@ -79,7 +78,7 @@ describe('Settings BusinessForm dated VAT scheme periods', () => {
   });
 
   it('edits end date, refuses overlaps, adds KOR period, syncs vatFiling, and saves vatSchemes', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { calls } = open(`/settings?tab=finance&admin=${HOLD}`, {
       answer: async (call, res) => {
         if (call.method === 'GET' && call.path.endsWith(`/administrations/${HOLD}`)) {
@@ -180,7 +179,7 @@ const patchOf = (calls: RecordedCall[]) =>
 
 describe('Settings and the strip: from which day a VAT scheme counts', () => {
   it('dates a first KOR answer in Settings from the books’ first day unless a day is named', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { calls } = open(`/settings?tab=finance&admin=${HOLD}`, {
       answer: withHold({ startDate: '2026-01-01', formKind: 'bv', vatFiling: null, vatSchemes: [] }),
     });
@@ -233,7 +232,7 @@ describe('Settings and the strip: from which day a VAT scheme counts', () => {
   }
 
   it('asks nothing more on the strip for a first KOR answer before any purchase is posted', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { calls } = openStrip(false);
     const stripEl = await stripElement();
     await user.click(stripEl.querySelector('[data-strip-form="eenmanszaak"]') as HTMLElement);
@@ -247,7 +246,7 @@ describe('Settings and the strip: from which day a VAT scheme counts', () => {
   });
 
   it('asks on the strip from which day a first KOR answer counts once a purchase is posted', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { calls } = openStrip(true);
     const stripEl = await stripElement();
     await user.click(stripEl.querySelector('[data-strip-form="eenmanszaak"]') as HTMLElement);
@@ -262,7 +261,7 @@ describe('Settings and the strip: from which day a VAT scheme counts', () => {
   });
 
   it('drops unsaved period edits when a VAT answer is picked, so the save never disagrees with itself', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { calls } = open(`/settings?tab=finance&admin=${HOLD}`, {
       answer: withHold({
         startDate: '2026-01-01',
@@ -293,7 +292,7 @@ describe('Settings and the strip: from which day a VAT scheme counts', () => {
   });
 
   it('refuses a period that ends on or after today', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     open(`/settings?tab=finance&admin=${HOLD}`, {
       answer: withHold({
         startDate: '2026-01-01',
@@ -355,7 +354,8 @@ describe('Overview and Reports dated VAT scheme display', () => {
       return el;
     });
     const tile = sub.closest('[data-finance-tile="vat"]') as HTMLElement;
-    expect(tile.textContent).toMatch(/[−-]/);
+    // VAT owed back: −€21.
+    expect(tile.textContent).toMatch(/−€21(?![\d.,])/);
     expect(sub.textContent).toContain(EN_FINANCE['fin.fig.vatKorIncidental']);
     expect(sub.textContent).not.toContain(EN_FINANCE['fin.fig.vatCashNote']);
     expect(tile.querySelector('[data-vat-incoming-waiting]')).toBeNull();
@@ -484,30 +484,7 @@ describe('Overview and Reports dated VAT scheme display', () => {
   });
 });
 
-describe('VAT scheme pure helpers: lookWords and noInputVat draft editing', () => {
-  const t = (key: string) => {
-    const val = (EN_FINANCE as Record<string, unknown>)[key];
-    return typeof val === 'string' ? val : key;
-  };
-
-  it('renders plain copy for all new look reasons and incidental_vat_return ready note', () => {
-    expect(lookReasonText({ code: 'vat_sale_in_no_returns', vatScheme: 'kor' }, t)).toContain('KOR');
-    expect(lookReasonText({ code: 'vat_sale_in_no_returns', vatScheme: 'exempt' }, t)).toContain('exempt');
-    expect(lookReasonText({ code: 'vat_eu_goods_threshold', vatScheme: 'kor' }, t)).toContain('€10,000');
-    expect(lookReasonText({ code: 'vat_gross_in_returns' }, t)).toBe(
-      EN_FINANCE['fin.look.vat_gross_in_returns'],
-    );
-    expect(
-      lookReasonText({ code: 'vat_credit_note_scheme', vatScheme: 'kor', why: 'booked_with_vat' }, t),
-    ).toContain('split VAT');
-    expect(
-      lookReasonText({ code: 'vat_credit_note_scheme', vatScheme: 'kor', why: 'unknown_invoice' }, t),
-    ).toContain('credit note');
-    expect(
-      readyNoteText({ code: 'incidental_vat_return', vatScheme: 'kor', kind: 'reverse_charge' }, t),
-    ).toContain('incidental');
-  });
-
+describe('VAT scheme pure helpers: noInputVat draft editing', () => {
   it('adds, recalculates, and removes non-deductible VAT cost + VAT due rows when editing reverse charge with noInputVat', () => {
     const accounts: FinanceAccount[] = [
       {
@@ -618,7 +595,7 @@ describe('the draft editor knows when a draft books no input VAT', () => {
     vatFiling: VatFiling,
     edit: (form: HTMLElement, user: ReturnType<typeof userEvent.setup>) => Promise<void>,
   ): Promise<ProposalLine[]> {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     let draftId = '';
     const { calls } = open(`/finance/journal?admin=${HOLD}`, {
       answer: async (call, res) => {
@@ -700,7 +677,7 @@ describe('the draft editor knows when a draft books no input VAT', () => {
   });
 
   it('books no input VAT when the VAT of such a credit note is chosen on its document', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     let proposalId = '';
     const { calls } = open('/finance/documents/fds_fxacme', {
       answer: async (call, res) => {
@@ -955,7 +932,7 @@ describe('a quarter whose scheme changed', () => {
 
 describe('a draft its VAT holds', () => {
   it('can’t be booked on its page, and keeps its VAT in the cost on the owner’s choice', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { calls } = open('/finance/documents/fds_fxacme', {
       answer: async (call, res) => {
         if (call.method !== 'GET' || !call.path.includes('/proposals/')) return res;

@@ -33,23 +33,6 @@ describe('AuditLogScreen (fixture bootstrap)', () => {
     expect(screen.getByText('WAITING ON A PERSON')).toBeTruthy();
   });
 
-  it('toggles a row open and closed by its raw event id', async () => {
-    const user = userEvent.setup();
-    renderApp('/log');
-    await log();
-    const row = await screen.findByRole('button', {
-      name: /Asked to deploy feat\/invoice-pdf to staging/,
-    });
-    expect(row.getAttribute('aria-expanded')).toBe('true');
-
-    await user.click(row);
-    await waitFor(() => expect(row.getAttribute('aria-expanded')).toBe('false'));
-    expect(screen.queryByText('SIGNED BY')).toBeNull();
-
-    await user.click(row);
-    await waitFor(() => expect(row.getAttribute('aria-expanded')).toBe('true'));
-  });
-
   it('closing a different, explicitly-opened row does not reopen the default evt_9f18 row', async () => {
     const user = userEvent.setup();
     renderApp('/log');

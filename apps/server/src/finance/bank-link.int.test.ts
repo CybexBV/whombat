@@ -264,30 +264,6 @@ describe('the bank link', () => {
       through: null,
     });
 
-    // A file that ends at 23:59:00 leaves the last minute out, where a €5 debit and its refund fell.
-    const m = await w.setup('Link last minute', {}, { statement: false });
-    await w.importCamt(
-      m.adminId,
-      camt(
-        m.iban,
-        'Link last minute-NOV',
-        ['2026-11-21', '2026-11-24'],
-        ['990.00', '1000.00'],
-        entry('10.00', 'CRDT', '2026-11-24', 'MIN-1', 'Avond'),
-        '23:59:00+01:00',
-      ),
-    );
-    m.ponto.book(
-      m.account.id,
-      line('tx-debit', '2026-11-24T22:59:15.000Z', '-5.00'),
-      line('tx-refund', '2026-11-24T22:59:45.000Z', '5.00'),
-    );
-    expect(await w.read(m, '2026-11-30T09:00:00.000Z')).toMatchObject({ statements: 0, lines: 0 });
-    expect(await w.accountOf(m, '2026-11-30T09:00:00.000Z')).toMatchObject({
-      status: 'behind',
-      behind: 'partial',
-    });
-
     // An end written without a zone is the clock in Brussels: 23:30 leaves the last half hour out. One written with
     // the zone at the day's last second covers it.
     const ends = async (name: string, endsAt: string) => {
@@ -938,26 +914,14 @@ describe('the bank link', () => {
     expect(await w.todoLinks(s.adminId, '2026-12-01T17:00:00.000Z')).toEqual([]);
   });
 
-  it('says an account whose lines run past what Whombat reads has too many, not an odd line', async () => {
-    const s = await w.setup('Link many');
-    // A page per line: 201 lines run past the 200 pages the box reads.
-    s.ponto.pageSize = 1;
-    for (let i = 0; i < 201; i++) s.ponto.book(s.account.id, line(`tx-${i}`, '2026-11-21', '1.00'));
-    s.account.balance = '1201.00';
-    await w.read(s, '2026-11-30T09:00:00.000Z');
-    expect(await w.accountOf(s, '2026-11-30T09:00:00.000Z')).toMatchObject({
-      status: 'behind',
-      behind: 'too_many',
-    });
-    expect(await w.linkLines(s.bankAccountId)).toEqual([]);
-  });
-
-  it('speaks of an account the link can’t read whole only while the statement files don’t keep up either', async () => {
+  it('says an account whose lines run past what Whombat reads has too many, and speaks of it only while the statement files don’t keep up either', async () => {
     const s = await w.setup('Link many files');
     s.ponto.pageSize = 1;
     for (let i = 0; i < 201; i++) s.ponto.book(s.account.id, line(`tx-${i}`, '2026-11-21', '1.00'));
     s.account.balance = '1201.00';
     await w.read(s, '2026-11-30T09:00:00.000Z');
+    // Too many lines to read whole, not an odd line: none of them goes in.
+    expect(await w.linkLines(s.bankAccountId)).toEqual([]);
     // Settings says so at once; To do and the Inbox wait until the files stand still too.
     expect(await w.accountOf(s, '2026-12-01T10:00:00.000Z')).toMatchObject({
       status: 'behind',

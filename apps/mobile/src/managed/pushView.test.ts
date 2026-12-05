@@ -47,14 +47,15 @@ describe('the Notifications row on Android', () => {
     expect(v.meta).toContain('“Needs you” and “Mentions and agent updates”');
   });
 
-  it('with the app-wide switch off (Android 8 to 12 keep the channels), says notifications aren’t allowed', () => {
+  it('with the app-wide switch off (Android 8 to 12 keep the channels) or every channel off, says notifications aren’t allowed', () => {
     const v = notificationsView(on, now, delivery({ enabled: false }));
-    expect(v).toMatchObject({
-      dot: 'warn',
-      title: 'Not allowed',
-      action: 'delivery',
-      page: { page: 'notifications' },
-    });
+    expect(v).toMatchObject({ dot: 'warn', action: 'delivery', page: { page: 'notifications' } });
+    const all = notificationsView(
+      on,
+      now,
+      delivery({ channels: blocked('whombat.needs-you', 'whombat.updates', 'whombat.runs') }),
+    );
+    expect(all).toMatchObject({ dot: 'warn', title: v.title, page: { page: 'notifications' } });
   });
 
   it('runs in progress off is a calm line with its channel’s page; with another channel off, only that one is named', () => {
@@ -73,15 +74,6 @@ describe('the Notifications row on Android', () => {
     );
     expect(both).toMatchObject({ dot: 'warn', page: { page: 'channel', channel: 'whombat.needs-you' } });
     expect(both.meta).not.toContain('Runs in progress');
-  });
-
-  it('with every channel off, says notifications aren’t allowed', () => {
-    const v = notificationsView(
-      on,
-      now,
-      delivery({ channels: blocked('whombat.needs-you', 'whombat.updates', 'whombat.runs') }),
-    );
-    expect(v).toMatchObject({ dot: 'warn', title: 'Not allowed', page: { page: 'notifications' } });
   });
 
   it('says so when the app’s battery use is restricted, and opens the app’s page', () => {
@@ -117,6 +109,7 @@ describe('the Notifications row on Android', () => {
         delivery({ channels: blocked('whombat.runs') }),
       ),
     ).toMatchObject({ title: 'Not allowed', action: 'settings' });
+    expect(notificationsView({ state: { status: 'off' }, lastReceivedAt: null }).action).toBe('enable');
   });
 });
 

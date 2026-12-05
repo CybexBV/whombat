@@ -11,7 +11,6 @@ import {
   changeWords,
   mainQueries,
   NO_VISITORS,
-  PLAUSIBLE_KIND,
   type PlausibleInput,
   type PlausibleMain,
   type PlausibleSnapshot,
@@ -180,6 +179,7 @@ describe('Plausible’s page in slots', () => {
     const days = perDay(fixture('query-days.json'), now, TZ).map((d) => d.visitors);
     expect(week.series[0]?.values).toEqual(days.slice(-7));
     expect(week.figure?.rest).toBe('visitors a day');
+    expect(week.stats?.[0]?.[0]?.text).toMatch(/%/);
     expect(week.labels?.at(-1)).toBe('Today');
   });
 
@@ -254,15 +254,5 @@ describe('Plausible’s Worth a look (SD-S18)', () => {
     // 15:00 UTC is 11:00 in New York: not past noon there.
     const ny = quietDay(90, { timeZone: 'America/New_York' });
     expect(plausibleView(input({ snapshot: snapshot({ now: 0, main: ny }) })).notices).toEqual([]);
-  });
-
-  it('watches the main site', () => {
-    expect(PLAUSIBLE_KIND.checks?.map((c) => [c.check, c.perItem])).toEqual([[NO_VISITORS, true]]);
-  });
-
-  it('is calm otherwise', () => {
-    const view = plausibleView(input());
-    expect(view.notices).toEqual([]);
-    expect(view.status?.status).toBe('ok');
   });
 });

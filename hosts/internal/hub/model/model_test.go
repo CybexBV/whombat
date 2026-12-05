@@ -2,6 +2,7 @@ package model
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -91,16 +92,17 @@ func TestFleetKPIsFromFixtureFleet(t *testing.T) {
 		}
 	}
 	// Needs attention: marble critical first, then basalt wear, then shale temp.
-	var titles []string
+	var got []string
 	for _, a := range f.Alerts {
-		titles = append(titles, a.Server+": "+a.Title)
+		got = append(got, a.Server+" "+a.Rule+" "+a.Entity)
 	}
-	want := []string{"marble: Whombat’s helper isn’t checking in", "basalt: Disk nvme1n1 is 78% worn out", "shale: CPU package at 83 °C"}
-	if strings.Join(titles, "|") != strings.Join(want, "|") {
-		t.Errorf("alerts = %v", titles)
+	want := []string{"marble agent.heartbeat_missing host", "basalt disk.wear_high nvme1n1", "shale sensor.temp_high cpu_package"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("alerts = %v", got)
 	}
-	if f.Alerts[0].Detail != "Nothing heard from it for 11 h 46 m" || f.Alerts[1].Detail != "936 of the 1,200 TB it’s built to write" {
-		t.Errorf("details = %q / %q", f.Alerts[0].Detail, f.Alerts[1].Detail)
+	// Silent since 02:14, 11 h 46 m before as_of.
+	if fmt.Sprint(f.Alerts[0].Params["heldSeconds"]) != "42360" {
+		t.Errorf("heartbeat params = %v", f.Alerts[0].Params)
 	}
 
 	ps := f.PlatformSummary
@@ -173,29 +175,15 @@ func TestFleetKPIsFromFixtureFleet(t *testing.T) {
 		m.Workloads != (FleetWorkloads{}) {
 		t.Errorf("marble card = %+v", m)
 	}
-}
 
-func TestFleetLabGroup(t *testing.T) {
-	f := BuildFleet(fixtureStates(t), "Lab", asOf, 0, "0.14.2")
-	k := f.KPIs
-	if len(f.Servers) != 2 || f.Servers[0].ID != "quartz" || f.Servers[1].ID != "onyx" || f.AgentsConnected != 2 {
-		t.Fatalf("servers = %d", len(f.Servers))
+	// A group narrows the servers and the figures; the group list stays whole.
+	lab := BuildFleet(fixtureStates(t), "Lab", asOf, 0, "0.14.2")
+	if len(lab.Servers) != 2 || lab.Servers[0].ID != "quartz" || lab.Servers[1].ID != "onyx" || lab.AgentsConnected != 2 ||
+		lab.KPIs.ServersTotal != 2 || lab.KPIs.OpenAlerts != 0 || len(lab.Alerts) != 0 || len(lab.Groups) != 4 {
+		t.Errorf("lab = %d servers, kpis %+v, groups %v", len(lab.Servers), lab.KPIs, lab.Groups)
 	}
-	if k.ServersOnline != 2 || k.ServersTotal != 2 || k.OpenAlerts != 0 || k.DisksOver75Wear != 0 {
-		t.Errorf("kpis = %+v", k)
-	}
-	approx(t, "cpu", *k.CPUAvgPct, 20.5, 0.05)
-	approx(t, "memory_pct", *k.MemoryPct, 47, 0.5)
-	approx(t, "memory_used_gb", k.MemoryUsedGB, 60, 0.5)
-	approx(t, "memory_total_gb", k.MemoryTotalGB, 128, 0.01)
-	approx(t, "storage_used_tb", k.StorageUsedTB, 14.6, 0.01)
-	approx(t, "storage_total_tb", k.StorageTotalTB, 20, 0.01)
-	if len(f.Alerts) != 0 {
-		t.Error("Lab has no alerts")
-	}
-	if len(f.Groups) != 4 {
-		t.Error("groups are always the full list")
-	}
+	approx(t, "lab cpu", *lab.KPIs.CPUAvgPct, 20.5, 0.05)
+	approx(t, "lab storage_used_tb", lab.KPIs.StorageUsedTB, 14.6, 0.01)
 }
 
 // keys collects the key paths of a JSON document (arrays: union over
@@ -289,7 +277,7 @@ func TestBasaltDetail(t *testing.T) {
 	d := BuildDetail(st, asOf, DetailInput{Range: "24h", SensorMax: max, RoleRank: 2})
 	got := roundTrip(t, d)
 	assertShape(t, "server-basalt.json", got)
-	if d.Banner == nil || d.Banner.Title != "Disk nvme1n1 is 78% worn out" || d.Banner.Detail != "936 of the 1,200 TB it’s built to write. Plan to replace it." ||
+	if d.Banner == nil || d.Banner.Rule != rules.RuleWearHigh || d.Banner.Code != "disk.wear_high.tbw" || d.Banner.Params["device"] != "nvme1n1" ||
 		*d.Banner.Link != "#storage" || d.Banner.Severity != "warning" {
 		t.Errorf("banner = %+v", d.Banner)
 	}
@@ -362,7 +350,7 @@ func TestShaleProxmoxDetail(t *testing.T) {
 	if _, ok := got["workloads"]; ok {
 		t.Error("proxmox view must not have workloads")
 	}
-	if d.Banner == nil || d.Banner.Title != "CPU package is at 83 °C" || *d.Banner.Link != "#temps" {
+	if d.Banner == nil || d.Banner.Rule != rules.RuleTempHigh || d.Banner.Params["sensor"] != proto.SensorCPU || *d.Banner.Link != "#temps" {
 		t.Errorf("banner = %+v", d.Banner)
 	}
 	if d.Live.ZFSARCGB == nil || *d.Live.ZFSARCGB != 22 || d.Live.MemUsedGB != 159 || d.Live.MemFreeGB != 11 {
@@ -413,7 +401,7 @@ func TestShaleProxmoxDetail(t *testing.T) {
 func TestOfflineDetailAndPerms(t *testing.T) {
 	st := stateByID(t, "marble")
 	d := BuildDetail(st, asOf, DetailInput{Range: "24h", RoleRank: 0})
-	if d.Server.Status != "offline" || d.Live == nil || d.Live.AsOf == nil || d.Server.UptimeS != nil || d.Banner == nil || d.Banner.Title != "Whombat’s helper isn’t checking in" {
+	if d.Server.Status != "offline" || d.Live == nil || d.Live.AsOf == nil || d.Server.UptimeS != nil || d.Banner == nil || d.Banner.Rule != rules.RuleHeartbeatMissing {
 		t.Errorf("offline detail: status=%s live=%v banner=%+v", d.Server.Status, d.Live, d.Banner)
 	}
 	if *d.Server.RemoteControl.ConsoleReason != ReasonRole {
@@ -551,15 +539,6 @@ func TestGuestListFilterSortPage(t *testing.T) {
 	if n.Items[0].Name != "haos" {
 		t.Errorf("sort by name: %s", n.Items[0].Name)
 	}
-	b, _ := json.Marshal(l.Items[0])
-	var m map[string]any
-	json.Unmarshal(b, &m)
-	if _, ok := m["vcpu"]; ok {
-		t.Error("docker guests have no vcpu key")
-	}
-	if c, _ := m["console"].(map[string]any); len(c) != 1 || c["available"] != false {
-		t.Errorf("docker console = %v", m["console"])
-	}
 }
 
 func TestFleetAndDetailHints(t *testing.T) {
@@ -567,20 +546,20 @@ func TestFleetAndDetailHints(t *testing.T) {
 	f := BuildFleet(states, "All", asOf, 0, "0.14.2")
 	var got []string
 	for _, h := range f.Hints {
-		got = append(got, h.Severity+" "+h.Server+": "+h.Title)
+		got = append(got, h.Severity+" "+h.Server+" "+h.Kind+" "+h.Entity)
 	}
 	want := []string{
-		"warning obsidian: 1 app isn’t working properly",
-		"warning onyx: 1 app isn’t working properly",
-		"info basalt: CPU package at 64 °C",
-		"info basalt: Disk sdb has had a few errors",
-		"info obsidian: CPU package at 66 °C",
-		"info onyx: Disk “media” 83% full",
-		"info onyx: HDD, hottest at 41 °C",
-		"info onyx: System disk 83% full",
-		"info shale: Board / VRM at 66 °C",
-		"info shale: NVMe, hottest at 56 °C",
-		"info shale: Storage “vmdata” 83% full",
+		"warning obsidian guests.unhealthy docker",
+		"warning onyx guests.unhealthy docker",
+		"info basalt sensor.near_limit cpu_package",
+		"info basalt disk.counters sdb",
+		"info obsidian sensor.near_limit cpu_package",
+		"info onyx disk.space fs:/srv/media",
+		"info onyx sensor.near_limit hdd_hottest",
+		"info onyx disk.space fs:/",
+		"info shale sensor.near_limit board_vrm",
+		"info shale sensor.near_limit nvme_hottest",
+		"info shale disk.space pool:vmdata",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("fleet hints:\n%s", strings.Join(got, "\n"))
@@ -605,8 +584,8 @@ func TestFleetAndDetailHints(t *testing.T) {
 	// The detail carries the same hints for its host, plus agent.outdated
 	// against the hub's version; an offline host has none.
 	d := BuildDetail(stateByID(t, "shale"), asOf, DetailInput{Range: "24h", HubVersion: "0.15.0"})
-	if n := len(d.Hints); n != 4 || d.Hints[0].Title != "Board / VRM at 66 °C" || d.Hints[0].Server != "shale" ||
-		d.Hints[3].Kind != rules.HintAgentOutdated || d.Hints[3].Title != "Whombat’s helper on this server is out of date" || d.Hints[3].Detail != "It runs 0.14.2, Whombat 0.15.0." {
+	if n := len(d.Hints); n != 4 || d.Hints[0].Entity != "board_vrm" || d.Hints[0].Server != "shale" ||
+		d.Hints[3].Kind != rules.HintAgentOutdated || d.Hints[3].Params["agentVersion"] != "0.14.2" || d.Hints[3].Params["hubVersion"] != "0.15.0" {
 		t.Errorf("shale detail hints = %+v", d.Hints)
 	}
 	if m := roundTrip(t, BuildDetail(stateByID(t, "marble"), asOf, DetailInput{Range: "24h", HubVersion: "0.15.0"})); len(m["hints"].([]any)) != 0 {

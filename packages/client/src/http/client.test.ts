@@ -118,14 +118,6 @@ describe('createClient: inputs', () => {
     expect(calls).toHaveLength(0);
   });
 
-  it('calls endpoints without input', async () => {
-    const { client } = over(() => ({
-      status: 200,
-      body: { ok: true, service: 'whombat-server', db: 'up', time: 't' },
-    }));
-    await expect(client.health.get()).resolves.toMatchObject({ ok: true, db: 'up' });
-  });
-
   it('calls onUnauthorized on 401 and throws a typed ApiError', async () => {
     const onUnauthorized = vi.fn();
     const { client } = over(

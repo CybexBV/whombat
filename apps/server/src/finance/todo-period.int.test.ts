@@ -8,13 +8,11 @@
  *   the next return's line counts it so;
  * - an invoice a card covers counts once on that line, also when a question about it is a row of the list;
  * - a question about one business's payment of another's invoice is dated by the payment;
- * - the groups of “Which business?” don't show beside it;
  * - a payment of an invoice from before the books never waits for that invoice.
  * Needs Postgres: the cards, the drafts the commit pipeline made, the documents' booking days and the payments' pairs
  * are read together in To do's one snapshot.
  */
-import { type FinanceTodoList, type InvoiceFields, newId, type SupplierChoiceRecord } from '@whombat/core';
-import { emptyInvoiceFields } from '@whombat/core/finance';
+import { type FinanceTodoList, newId, type SupplierChoiceRecord } from '@whombat/core';
 import { SESSION_PROTOCOL } from '@whombat/protocol/session';
 import { eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -288,63 +286,6 @@ describe('a question about one business’s payment of another’s invoice', () 
       expect(keys(await todo(billed, { ...query, period: '2026-Q2' }))).toContain(key);
       expect(keys(await todo(billed, { ...query, period: '2026-Q1' }))).not.toContain(key);
     }
-  });
-});
-
-describe('the groups of “Which business?” beside the period filter', () => {
-  it('are left out, as a group gathers documents of every period', async () => {
-    const admin = await business('PeriodGroups');
-    const party = await seedParty(admin, 'Voorbeeld Groepen B.V.');
-    for (const [n, issueDate] of [
-      ['1', '2026-02-03'],
-      ['2', '2026-08-03'],
-    ] as const) {
-      const id = newId('financeDossier');
-      const fields: InvoiceFields = {
-        ...emptyInvoiceFields(),
-        documentType: 'invoice',
-        currency: 'EUR',
-        issueDate,
-        invoiceNumber: `GRP-${n}`,
-        supplier: { ...emptyInvoiceFields().supplier, name: 'Voorbeeld Groepen B.V.' },
-        totalNet: 1_000,
-        totalVat: 0,
-        totalGross: 1_000,
-        amountDue: 1_000,
-      };
-      await db()
-        .insert(financeDossiers)
-        .values({
-          id,
-          burrowId: TEST_BURROW_ID,
-          adminId: null,
-          kind: 'purchase_invoice',
-          status: 'needs_review',
-          fields,
-          counterpartyId: party,
-          checks: [{ id: 'sums', ok: true, fields: [] }],
-          routing: { decision: 'ask', rule: null, evidence: [], candidates: [], reason: 'no_evidence' },
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        });
-      await db()
-        .insert(financeQuestions)
-        .values({
-          id: newId('financeQuestion'),
-          burrowId: TEST_BURROW_ID,
-          dossierId: id,
-          adminId: null,
-          reason: 'choose_administration',
-          status: 'open',
-          dossierVersion: 1,
-          createdAt: new Date(),
-        });
-    }
-    const groupKey = `supplier:${party}`;
-    const all = await todo(admin, { administrationId: undefined });
-    expect(all.businessGroups?.map((g) => g.key)).toContain(groupKey);
-    const q1 = await todo(admin, { administrationId: undefined, period: '2026-Q1' });
-    expect(q1.businessGroups).toBeUndefined();
   });
 });
 

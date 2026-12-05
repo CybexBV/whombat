@@ -70,8 +70,10 @@ func setupKVMLab(t *testing.T, e *env, admin *client) *fakeAgent {
 	return fa
 }
 
+// The detail view, and the guest that is this Whombat (web, by its MAC)
+// refusing changes on a plain libvirt host.
 func TestLibvirtDetailView(t *testing.T) {
-	e, admin := adminEnv(t, nil)
+	e, admin := adminEnv(t, func(c *Config) { c.SelfMACs = []string{"52:54:00:6b:1e:01"} })
 	setupKVMLab(t, e, admin)
 	var d struct {
 		Server struct {
@@ -116,6 +118,17 @@ func TestLibvirtDetailView(t *testing.T) {
 	if !found {
 		t.Errorf("hints: %+v", d.Hints)
 	}
+
+	base := "/api/v1/servers/kvm-lab"
+	if p := admin.problem(http.MethodPut, base+"/guests/libvirt:web/config", map[string]any{"set": map[string]string{"vcpus": "4"}}, 409); p.Code != "self_guest" {
+		t.Errorf("config.set on the self guest: %+v", p)
+	}
+	if p := admin.problem(http.MethodDelete, base+"/guests/libvirt:web?confirm_name=web", nil, 409); p.Code != "self_guest" {
+		t.Errorf("delete the self guest: %+v", p)
+	}
+	admin.json(http.MethodGet, base+"/guests/libvirt:web/config", nil, 200, nil)
+	admin.json(http.MethodPost, base+"/guests/libvirt:web/backups", map[string]any{}, 202, nil)
+	admin.json(http.MethodPut, base+"/guests/libvirt:win11/config", map[string]any{"set": map[string]string{"vcpus": "4"}}, 200, nil)
 }
 
 func TestLibvirtManageRoutes(t *testing.T) {
@@ -270,21 +283,4 @@ func TestLibvirtManageRoutes(t *testing.T) {
 	if recs := e.audit("manage.finished"); len(recs) == 0 || recs[len(recs)-1].Platform != "libvirt" {
 		t.Errorf("audit: %s", fmtRecs(recs))
 	}
-}
-
-// TestLibvirtSelfGuest: the VM the Whombat runs in refuses changes but
-// backups and clones (IU-02).
-func TestLibvirtSelfGuest(t *testing.T) {
-	e, admin := adminEnv(t, func(c *Config) { c.SelfMACs = []string{"52:54:00:6b:1e:01"} })
-	setupKVMLab(t, e, admin)
-	base := "/api/v1/servers/kvm-lab"
-	if p := admin.problem(http.MethodPut, base+"/guests/libvirt:web/config", map[string]any{"set": map[string]string{"vcpus": "4"}}, 409); p.Code != "self_guest" {
-		t.Errorf("config.set on the self guest: %+v", p)
-	}
-	if p := admin.problem(http.MethodDelete, base+"/guests/libvirt:web?confirm_name=web", nil, 409); p.Code != "self_guest" {
-		t.Errorf("delete the self guest: %+v", p)
-	}
-	admin.json(http.MethodGet, base+"/guests/libvirt:web/config", nil, 200, nil)
-	admin.json(http.MethodPost, base+"/guests/libvirt:web/backups", map[string]any{}, 202, nil)
-	admin.json(http.MethodPut, base+"/guests/libvirt:win11/config", map[string]any{"set": map[string]string{"vcpus": "4"}}, 200, nil)
 }

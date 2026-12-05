@@ -72,7 +72,7 @@ describe('schema-check and migrate as the appliance runs them', () => {
     return { code: out.code, json: JSON.parse(out.stdout) };
   }
 
-  it('an empty database: schema-check exits 10; migrate applies everything; then both answer 0', async () => {
+  it('an empty database: schema-check exits 10; migrate applies everything; then both answer 0, and again changes nothing', async () => {
     const before = await whombat(['schema-check', '--json', '--env']);
     expect(before.code).toBe(10);
     expect(before.json).toMatchObject({
@@ -104,17 +104,15 @@ describe('schema-check and migrate as the appliance runs them', () => {
       access: 'read-write',
       database: { version: VERSION, postgresMajor: 17 },
     });
-  }, 60_000);
 
-  it('migrate again applies nothing; the text answers say what they found', async () => {
+    // Migrate again applies nothing; the text answers say what they found.
     const target = targetFromEnv({ DATABASE_URL: url.toString() });
-    expect((await migrateCommand(target, { json: true })).code).toBe(0);
     const again = await migrateCommand(target, { json: true });
     expect(again.code).toBe(0);
     expect(JSON.parse(again.text)).toMatchObject({ ok: true, applied: [] });
     expect((await migrateCommand(target, { json: false })).text).toMatch(/up to date/);
     expect((await schemaCheckCommand(target, false)).text).toMatch(/^schema: current \(read-write\)/);
-  });
+  }, 60_000);
 
   it('a database that isn’t there is an error, not a verdict', async () => {
     const missing = new URL(url);

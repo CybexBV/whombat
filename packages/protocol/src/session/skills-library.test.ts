@@ -7,7 +7,6 @@ import { describe, expect, it } from 'vitest';
 import { utf8ByteLength } from '../bytes.js';
 import { SESSION_MAX_RESULT_BYTES } from '../limits.js';
 import { APP_ERROR_CODES } from './errors.js';
-import * as session from './index.js';
 import { UploadTarget } from './messages.js';
 import { operationSafety } from './operation-safety.js';
 import { API_OPERATIONS, createOperationAllowlist, EXPORT_OPS, EXPORT_READ_OPS } from './operations.js';
@@ -35,13 +34,6 @@ describe('Settings → Skills over the session (CT-415, CT-418, CT-1431)', () =>
     expect(
       UploadTarget.safeParse({ type: 'skill-archive', burrow: 'b', stagedArchiveId: 'pst_12345678' }).success,
     ).toBe(false);
-    for (const name of [
-      'SkillsStageInput',
-      'SkillStagedUploadOutput',
-      'StagedArchiveId',
-      'SKILL_ARCHIVE_MAX_BYTES',
-    ])
-      expect(name in session, name).toBe(false);
     expect(
       Object.keys(APP_ERROR_CODES)
         .filter((c) => c.startsWith('skill_'))

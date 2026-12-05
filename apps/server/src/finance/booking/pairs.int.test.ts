@@ -1245,8 +1245,8 @@ describe('the double check on costs', () => {
 });
 
 describe('the cost answers', () => {
-  const answers = (lineId: string, minor = FINANCE_COST_ANSWERS_MINOR, ready = true) =>
-    readBankLineAnswers(db(), TEST_BURROW_ID, lineId, '2026-09-30', minor, ready);
+  const answers = (lineId: string, minor = FINANCE_COST_ANSWERS_MINOR) =>
+    readBankLineAnswers(db(), TEST_BURROW_ID, lineId, '2026-09-30', minor, true);
   const answer = async (
     bankLineId: string,
     body: { answer: 'receipt_lost' | 'no_receipt_kind'; accountCode?: string },
@@ -1275,16 +1275,15 @@ describe('the cost answers', () => {
     const order = read.choices.map((c) => c.answer);
     expect(order).toEqual(expect.arrayContaining(['receipt_lost', 'no_receipt_kind']));
     expect(order.indexOf('no_receipt_kind')).toBeLessThan(order.indexOf('for_accountant'));
-    const lost = read.choices.find((c) => c.answer === 'receipt_lost');
-    expect(lost).toMatchObject({ available: true, accountCode: expenseCode });
-    const codes = lost && 'accounts' in lost ? lost.accounts.map((a) => a.code) : [];
-    expect(codes).toContain(expenseCode);
-    for (const never of ['1100', suspenseCode, payablesCode]) expect(codes).not.toContain(never);
+    expect(read.choices.find((c) => c.answer === 'receipt_lost')).toMatchObject({
+      available: true,
+      accountCode: expenseCode,
+    });
 
-    // An older app, a release gate still closed, and money in see neither.
-    for (const older of [await answers(out, FINANCE_REMATCH_MINOR), await answers(out, undefined, false)]) {
-      expect(older.choices.map((c) => c.answer)).not.toContain('receipt_lost');
-    }
+    // An older app and money in see neither.
+    expect((await answers(out, FINANCE_REMATCH_MINOR)).choices.map((c) => c.answer)).not.toContain(
+      'receipt_lost',
+    );
     const incoming = await bankLine({ amount: 1899, bookingDate: '2026-09-02', counterpartyIban: SHOP_IBAN });
     expect((await answers(incoming)).choices.map((c) => c.answer)).not.toContain('no_receipt_kind');
   });
@@ -2102,32 +2101,18 @@ describe('the double check and re-matching, kept to the facts', () => {
     });
   });
 
-  it('lists every posted cost answer for the accountant, marked when changed before posting', async () => {
-    const pays = (amount: number) =>
-      bankLine({
-        amount: -amount,
+  it('marks a cost answer whose words alone changed before posting as changed', async () => {
+    // A posted answer as drafted lists unchanged and one with changed lines lists changed; words alone count too.
+    const words = await costAnswerDraft(
+      await bankLine({
+        amount: -7477,
         bookingDate: '2026-08-20',
         counterpartyName: 'Kiosk Example',
         counterpartyIban: null,
-      });
-    // As Finance drafted it.
-    const plain = await costAnswerDraft(await pays(7455), 7455, '2026-08-20');
-    expect((await approve(plain)).status).toBe('ok');
-    // Another account chosen by hand before posting.
-    const movedLine = await pays(7466);
-    const moved = await costAnswerDraft(movedLine, 7466, '2026-08-20');
-    const movedSaved = await t.commit(IDS.mara, financeUpdateProposal, {
-      proposalId: moved.id,
-      expectedVersion: moved.version,
-      lines: [
-        pLine('1100', 0, 7466, { bankLineId: movedLine, vatCode: 'none' }),
-        pLine(otherExpenseCode, 7466, 0, { bankLineId: movedLine, vatCode: 'none' }),
-      ],
-    });
-    if (movedSaved.status !== 'ok') throw new Error('save failed');
-    expect((await approve(movedSaved.result)).status).toBe('ok');
-    // Only its words changed: posted from a later version, so not as Finance answered it either.
-    const words = await costAnswerDraft(await pays(7477), 7477, '2026-08-20');
+      }),
+      7477,
+      '2026-08-20',
+    );
     const wordsSaved = await t.commit(IDS.mara, financeUpdateProposal, {
       proposalId: words.id,
       expectedVersion: words.version,
@@ -2138,12 +2123,8 @@ describe('the double check and re-matching, kept to the facts', () => {
 
     const items = await purchasePairItems(db(), adminId, '2026-08-20', '2026-08-20');
     const costs = items.flatMap((i) => (i.kind === 'cost_answer' ? [i] : []));
-    expect(
-      costs.map((c) => [c.entryId === null, c.lines.map((l) => [l.accountCode, l.debit]), c.edited]),
-    ).toEqual([
-      [false, [[expenseCode, 7455]], false],
-      [false, [[otherExpenseCode, 7466]], true],
-      [false, [[expenseCode, 7477]], true],
+    expect(costs.map((c) => [c.lines.map((l) => [l.accountCode, l.debit]), c.edited])).toEqual([
+      [[[expenseCode, 7477]], true],
     ]);
   });
 

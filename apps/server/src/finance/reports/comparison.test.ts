@@ -45,16 +45,3 @@ describe('the comparison’s VAT return', () => {
     expect(waiting.sources).toBeUndefined();
   });
 });
-
-describe('the comparison’s sources', () => {
-  it('names the import that stored each side, and none for a side without one', () => {
-    const source = { importId: 'fim_q1', documentId: 'fdc_q1', importedAt: '2027-04-02T09:00:00.000Z' };
-    const view = comparisonView(
-      'fad_holding',
-      '2027-Q1',
-      { ...figures(0, 0), sources: { vat: source, balances: null } },
-      [],
-    );
-    expect(view.sources).toEqual({ vat: source, balances: null });
-  });
-});

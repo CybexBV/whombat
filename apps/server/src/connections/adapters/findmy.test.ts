@@ -235,12 +235,8 @@ describe('findmy_timeline’s words', () => {
       notFound: false,
     });
     expect(pickTimelinePeople(kept, read, 'Mara').notFound).toBe(true);
-    expect(FIND_MY_TIMELINE_TEXT.notKept(['Ilse'])).toBe(
-      'Whombat keeps no timeline for Ilse. Turn it on under Find My → Timeline.',
-    );
-  });
-
-  it('is served by the Find My adapter', () => {
-    expect(Object.keys(FINDMY_ADAPTER).sort()).toEqual(['findmy_people', 'findmy_timeline', 'findmy_watch']);
+    const notKept = FIND_MY_TIMELINE_TEXT.notKept(['Ilse']);
+    expect(notKept).toContain('Ilse');
+    expect(notKept).toContain('Find My → Timeline');
   });
 });

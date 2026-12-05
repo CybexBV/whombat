@@ -6,7 +6,7 @@
  * for an invoice in a business, and on Whombat's own draft only. Facts (which call, which body, which business), not
  * sentences.
  */
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { FinanceBusinessGroup } from '@whombat/core';
 import { burrow } from '@whombat/fixtures';
@@ -37,6 +37,9 @@ function open(
   return { calls, groupCalls: () => calls.filter((c) => c.path === `${FIN}/dossiers/answer-group`) };
 }
 
+const rowsText = () =>
+  [...document.querySelectorAll<HTMLElement>('[data-todo-row]')].map((r) => r.textContent ?? '').join('\n');
+
 const cardOf = (key: string) =>
   waitFor(() => {
     const el = document.querySelector<HTMLElement>(`[data-business-group="${key}"]`);
@@ -61,6 +64,9 @@ describe('To do’s “Which business?” groups', () => {
     expect(shopBusinesses.map((b) => b.dataset.groupBusiness)).toEqual([TRADE, HOLD]);
     expect(shop.querySelector('[data-group-paid]')?.getAttribute('data-group-paid')).toBe(TRADE);
     expect(sam.querySelector('[data-group-private]')).not.toBeNull();
+    // The card stands for its questions: they leave the list.
+    await screen.findByRole('region', { name: /Questions for you/ });
+    expect(rowsText()).not.toContain('VS-24017');
   });
 
   it('answers the ticked invoices at the versions shown, leaving out the unticked one', async () => {
@@ -114,22 +120,7 @@ describe('To do’s “Which business?” groups', () => {
     await waitFor(() => expect(sam.querySelector('[data-group-error]')).not.toBeNull());
   });
 
-  it('stands for its questions: they leave the list, and stay beside that question’s own filter', async () => {
-    const rowsText = () =>
-      [...document.querySelectorAll<HTMLElement>('[data-todo-row]')]
-        .map((r) => r.textContent ?? '')
-        .join('\n');
-    open('/finance/todo');
-    await cardOf(SAM);
-    await screen.findByRole('region', { name: /Questions for you/ });
-    expect(rowsText()).not.toContain('VS-24017');
-  });
-
   it('keeps its questions as rows beside that question’s own filter', async () => {
-    const rowsText = () =>
-      [...document.querySelectorAll<HTMLElement>('[data-todo-row]')]
-        .map((r) => r.textContent ?? '')
-        .join('\n');
     open('/finance/todo?reason=choose_administration');
     await cardOf(SAM);
     await waitFor(() => expect(rowsText()).toContain('VS-24017'));
@@ -223,7 +214,7 @@ describe('the document’s business card', () => {
     await user.click(await screen.findByRole('button', { name: 'Choose another' }));
     let ask = await askCard();
     expect(within(ask).queryByRole('radio', { name: /Private, not for a business/ })).toBeNull();
-    document.body.innerHTML = '';
+    cleanup();
     madeBy = 'rule';
     open('/finance/documents/fds_fxcafe', { answer });
     await user.click(await screen.findByRole('button', { name: 'Choose another' }));

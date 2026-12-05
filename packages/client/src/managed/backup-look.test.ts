@@ -6,7 +6,6 @@ import {
   lookItemMeta,
   lookProblemText,
   lookStage,
-  togglePick,
 } from './backup-look';
 
 const bring = (over: Record<string, unknown>) =>
@@ -63,11 +62,5 @@ describe('bringing things back from a backup: the shared view', () => {
     expect(lookDoneLine(null)).toBeNull();
     expect(backupLookText('en').bring(1)).toBe('Bring back 1 thing');
     expect(backupLookText('en').bring(3)).toBe('Bring back 3 things');
-  });
-
-  it('picks and unpicks', () => {
-    const one = togglePick(new Set(), 'thread:msg_1');
-    expect([...one]).toEqual(['thread:msg_1']);
-    expect([...togglePick(one, 'thread:msg_1')]).toEqual([]);
   });
 });

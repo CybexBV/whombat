@@ -148,7 +148,7 @@
     {
       "name": "contracts-conformance",
       "inFull": true,
-      "about": "Generated contract vectors/schemas or conformance sources changed: typecheck `@whombat/conformance` and run the conformance tests plus the two vector-reading tests in web and secure-channel, locally without triggering a full run.",
+      "about": "Generated contract vectors/schemas or conformance sources changed: typecheck `@whombat/conformance` and run the conformance tests plus the two vector-reading tests in the client and secure-channel, locally without triggering a full run.",
       "when": [
         "contracts/conformance/src/**",
         "contracts/vectors/**",
@@ -156,7 +156,7 @@
         "contracts/go/testdata/**"
       ],
       "unless": ["**/*.md"],
-      "run": "pnpm --filter @whombat/conformance typecheck && pnpm --filter @whombat/conformance test && pnpm exec vitest run --project @whombat/web --project @whombat/secure-channel apps/web/src/managed/recovery-ceremony.test.ts packages/secure-channel/test/identity-auth.test.ts",
+      "run": "pnpm --filter @whombat/conformance typecheck && pnpm --filter @whombat/conformance test && pnpm exec vitest run --project @whombat/client --project @whombat/secure-channel packages/client/src/managed/recovery.test.ts packages/secure-channel/test/identity-auth.test.ts",
       "retry": false
     },
     {

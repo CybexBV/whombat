@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import type { BluetoothPairing } from './bluetooth';
-import { BLUETOOTH_KINDS } from './bluetooth';
 import { BT, chipView, deviceLine, foundLabel, pairingView, refusalText } from './bluetoothCopy';
 
 const pairing = (p: Partial<BluetoothPairing>): BluetoothPairing => ({
@@ -26,10 +25,7 @@ function allWords(): string[] {
 }
 
 describe('the Bluetooth words (BT-11)', () => {
-  it('names every kind and uses curly quotes', () => {
-    for (const k of BLUETOOTH_KINDS) expect(BT.kinds[k]).toBeTruthy();
-    expect(BT.kinds.gamepad).toBe('Game controller');
-    expect(BT.kinds.other).toBe('Device');
+  it('uses curly quotes', () => {
     for (const w of allWords()) expect(w).not.toMatch(/['"]/);
   });
 

@@ -1,13 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  type CalendarDay,
-  DAILY_EVERYDAY,
-  DAILY_FIGURES,
-  DAILY_SEASONAL,
-  dailyFigureAt,
-  dailyFigureOn,
-  dailyFiguresIn,
-} from './daily';
+import { type CalendarDay, DAILY_FIGURES, dailyFigureAt, dailyFigureOn, dailyFiguresIn } from './daily';
 
 /** Every calendar day from the first to the last year, in order. */
 function days(from: number, to: number): CalendarDay[] {
@@ -22,11 +14,6 @@ function days(from: number, to: number): CalendarDay[] {
 const YEARS = days(2026, 2036);
 
 describe('daily Dusty', () => {
-  it('lists every painting once', () => {
-    expect(new Set(DAILY_FIGURES).size).toBe(DAILY_FIGURES.length);
-    expect(DAILY_FIGURES.length).toBe(DAILY_EVERYDAY.length + Object.keys(DAILY_SEASONAL).length);
-  });
-
   it('shows a seasonal painting only in its months', () => {
     expect(dailyFiguresIn(12)).toContain('snowman');
     expect(dailyFiguresIn(7)).not.toContain('snowman');

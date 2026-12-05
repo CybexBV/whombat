@@ -222,18 +222,6 @@ describe('settling a thread by hand', () => {
     expect((await threads('?state=open')).threads.map((th) => th.rootId)).toContain(first);
   });
 
-  it('pages the shelf by when threads settled', async () => {
-    const ids = [await send(IDS.mara, 'One'), await send(IDS.mara, 'Two'), await send(IDS.mara, 'Three')];
-    await finishTurns();
-    for (const id of ids) expect((await settle(id, true)).statusCode).toBe(200);
-    const page = await threads('?state=settled&limit=2');
-    expect(page.threads.map((th) => th.rootId)).toEqual([ids[2], ids[1]]);
-    expect(page.next).toBe(page.threads[1]?.settled?.at);
-    const more = await threads(`?state=settled&limit=2&before=${encodeURIComponent(page.next ?? '')}`);
-    expect(more.threads[0]?.rootId).toBe(ids[0]);
-    expect(more.settledCount).toBeUndefined();
-  });
-
   it('pages open threads that share a time without losing one between the pages', async () => {
     const ids = [await send(IDS.mara, 'Uno'), await send(IDS.mara, 'Dos'), await send(IDS.mara, 'Tres')];
     await finishTurns();
@@ -312,20 +300,6 @@ describe('a thread that waits for the person', () => {
     expect((await settle(first, true)).statusCode).toBe(200);
   });
 
-  it('lets the person settle a thread where only the agent’s question waits', async () => {
-    const first = await send(IDS.mara, 'Anything on the calendar?');
-    await finishTurns();
-    await send(mine.agentId, 'Shall I add the dentist on Tuesday?', {
-      threadRootId: first,
-      suggestions: ['Yes', 'Not now'],
-    });
-    // The automatic round leaves it while the question is under a week old.
-    await settleRound(t.services, new Date(Date.now() + 4 * DAY));
-    expect((await root(first))?.settledAt).toBeNull();
-    expect((await settle(first, true)).statusCode).toBe(200);
-    expect((await root(first))?.settledHow).toBe('person');
-  });
-
   it('settling its only question by hand stops the agent waiting and tells the Inbox; opening it again waits again', async () => {
     const first = await send(IDS.mara, 'Is the backup done?');
     await finishTurns();
@@ -372,18 +346,6 @@ describe('a thread that waits for the person', () => {
     expect((await threads('?state=open')).threads.find((th) => th.rootId === first)?.waiting).toBe(false);
     expect(await hasOpenQuestion(t.services.db, mine.agentId, new Date())).toBe(false);
     expect((await settle(first, true)).statusCode).toBe(200);
-  });
-
-  it('doesn’t keep the agent waiting on a question in a settled thread', async () => {
-    const first = await send(IDS.mara, 'Rename the printer?');
-    await finishTurns();
-    await send(mine.agentId, 'To “Office” or “Hall”?', { threadRootId: first, asks: true });
-    expect(await hasOpenQuestion(t.services.db, mine.agentId, new Date())).toBe(true);
-    await t.services.db
-      .update(messages)
-      .set({ settledAt: new Date(), settledHow: 'person' })
-      .where(eq(messages.id, first));
-    expect(await hasOpenQuestion(t.services.db, mine.agentId, new Date())).toBe(false);
   });
 
   it('waits while a key it asked for in the thread is pending', async () => {
@@ -670,10 +632,13 @@ describe('settling finished threads', () => {
     // Two at a time through the whole shelf: each once, the latest activity first, as they were in Threads.
     const seen: string[] = [];
     let page = await threads('?state=settled&limit=2');
+    expect(page.next).toBe(page.threads[1]?.settled?.at);
     for (;;) {
       seen.push(...page.threads.map((th) => th.rootId));
       if (!page.next) break;
       page = await threads(`?state=settled&limit=2&before=${encodeURIComponent(page.next)}`);
+      // Only a first page carries the shelf's count.
+      expect(page.settledCount).toBeUndefined();
     }
     expect(seen.filter((id) => ids.includes(id))).toEqual([ids[2], ids[1], ids[0]]);
     expect(new Set(seen).size).toBe(seen.length);

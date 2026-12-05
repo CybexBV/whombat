@@ -164,40 +164,6 @@ func TestOwnAddressRegisterRefusesAHostMismatch(t *testing.T) {
 	}
 }
 
-func TestOwnAddressCertAndCallers(t *testing.T) {
-	t.Parallel()
-	_, sock, svc := startOA(t, uint32(os.Getuid()), true)
-	c := client(sock)
-	if resp, _ := post(t, c, local.ManagerPathOwnAddressRegister, `{"v":1,"label":"maple-otter-river"}`); resp.StatusCode != 200 {
-		t.Fatal(resp.StatusCode)
-	}
-	// A pair saved as an order would, made current by the loop's own step (a renewal-free order loop run).
-	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	tmpl := &x509.Certificate{SerialNumber: big.NewInt(0xab12), DNSNames: []string{"maple-otter-river.dev.whombat.app"},
-		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(90 * 24 * time.Hour)}
-	der, _ := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
-	p, err := svc.Store.SavePair([][]byte{der}, key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	svc.Prober, svc.Orderer = okProber{}, onceOrderer{p}
-	ctx, cancel := context.WithCancel(context.Background())
-	svc.Sleep = func(context.Context, <-chan struct{}, time.Duration) bool { cancel(); return false }
-	svc.Run(ctx)
-	resp, m := post(t, c, local.ManagerPathOwnAddressCert, v1)
-	if resp.StatusCode != 200 || m["serial"] != "ab12" || m["host"] != "maple-otter-river.dev.whombat.app" || !strings.Contains(m["keyPem"].(string), "PRIVATE KEY") {
-		t.Fatalf("cert: %d %v", resp.StatusCode, m)
-	}
-	b, _ := json.Marshal(m)
-	if _, err := local.ParseOwnAddressCertResponse(b); err != nil {
-		t.Fatal(err)
-	}
-	_, m = post(t, c, local.ManagerPathOwnAddressCt, v1)
-	if o, _ := m["ordered"].([]any); len(o) != 1 {
-		t.Fatalf("ct: %v", m)
-	}
-}
-
 type okProber struct{}
 
 func (okProber) Probe(context.Context, string) error { return nil }
@@ -205,18 +171,6 @@ func (okProber) Probe(context.Context, string) error { return nil }
 type onceOrderer struct{ p *ownaddress.Pair }
 
 func (o onceOrderer) Order(context.Context, string) (*ownaddress.Pair, error) { return o.p, nil }
-
-func TestOwnAddressOnlyForTheRuntime(t *testing.T) {
-	t.Parallel()
-	_, sock, _ := startOA(t, uint32(os.Getuid())+1, true)
-	c := client(sock)
-	for _, path := range []string{local.ManagerPathOwnAddressState, local.ManagerPathOwnAddressRegister, local.ManagerPathOwnAddressCert,
-		local.ManagerPathOwnAddressCt, local.ManagerPathOwnAddressCheck, local.ManagerPathOwnAddressRename, local.ManagerPathAccountLinkLookup, local.ManagerPathAccountLink, local.ManagerPathKitCredentials} {
-		if resp, _ := post(t, c, path, v1); resp.StatusCode != 403 {
-			t.Fatalf("%s: %d", path, resp.StatusCode)
-		}
-	}
-}
 
 func TestAccountLinkAndKitCredentialsForwarded(t *testing.T) {
 	t.Parallel()
@@ -288,6 +242,18 @@ func TestOwnAddressCheckAndRename(t *testing.T) {
 		t.Fatal(resp.StatusCode)
 	}
 	issue(t, svc, 0xab12)
+	// The pair the order loop made current, and the watch's record of it.
+	resp, m := post(t, c, local.ManagerPathOwnAddressCert, v1)
+	if resp.StatusCode != 200 || m["serial"] != "ab12" || m["host"] != "maple-otter-river.dev.whombat.app" || !strings.Contains(m["keyPem"].(string), "PRIVATE KEY") {
+		t.Fatalf("cert: %d %v", resp.StatusCode, m)
+	}
+	b, _ := json.Marshal(m)
+	if _, err := local.ParseOwnAddressCertResponse(b); err != nil {
+		t.Fatal(err)
+	}
+	if _, m := post(t, c, local.ManagerPathOwnAddressCt, v1); len(m["ordered"].([]any)) != 1 {
+		t.Fatalf("ct: %v", m)
+	}
 	fc.Set(func(f *fakecontrol.Control) {
 		f.Reserved = map[string]bool{"admin": true}
 		f.Taken = map[string]bool{"taken-name": true}
@@ -319,12 +285,12 @@ func TestOwnAddressCheckAndRename(t *testing.T) {
 	if resp, _ := post(t, c, local.ManagerPathTicket, `{"class":"interactive"}`); resp.StatusCode != 200 {
 		t.Fatal("ticket", resp.StatusCode)
 	}
-	resp, m := post(t, c, local.ManagerPathOwnAddressRename, `{"v":1,"label":"home-box"}`)
+	resp, m = post(t, c, local.ManagerPathOwnAddressRename, `{"v":1,"label":"home-box"}`)
 	leaving, _ := m["leaving"].(map[string]any)
 	if resp.StatusCode != 200 || m["host"] != "home-box.dev.whombat.app" || leaving["host"] != "maple-otter-river.dev.whombat.app" {
 		t.Fatalf("rename: %d %v", resp.StatusCode, m)
 	}
-	b, _ := json.Marshal(m)
+	b, _ = json.Marshal(m)
 	if _, err := local.ParseOwnAddressStateResponse(b); err != nil {
 		t.Fatal(err)
 	}

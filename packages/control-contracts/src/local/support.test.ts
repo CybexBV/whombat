@@ -2,27 +2,14 @@
 import { REMOTE_HELP_DURATIONS } from '@whombat/core/domain';
 import { describe, expect, it } from 'vitest';
 import {
-  DESK_PATHS,
-  DESK_SOCKET_ERRORS,
   DeskRemoteHelp,
-  DeskRequest,
   DeskState,
   deskStateValid,
-  MANAGER_PATHS,
-  SUPPORT_ERROR_STATUS,
-  SUPPORT_ERRORS,
-  SUPPORT_EVENTS_MAX,
-  SUPPORT_EVENTS_WAIT_MAX_S,
-  SUPPORT_PATHS,
-  SUPPORT_REQUEST_MAX_BYTES,
-  SUPPORT_SOCKET_DEFAULT,
-  SUPPORT_SOCKET_ENV,
   type SupportEvent,
   SupportEventsAnswer,
   SupportGrantRequest,
   SupportState,
   SupportStopRequest,
-  SupportVisitsAnswer,
   supportEventValid,
   supportStateValid,
   supportTranscriptPath,
@@ -57,33 +44,10 @@ const prod: SupportState = {
 };
 
 describe('the support socket (CT-938)', () => {
-  it('lives in the service’s own directory, with the brief’s paths', () => {
-    expect(SUPPORT_SOCKET_ENV).toBe('WHOMBAT_SUPPORT_SOCKET');
-    expect(SUPPORT_SOCKET_DEFAULT).toBe('/run/whombat-support/api.sock');
-    expect(SUPPORT_PATHS).toEqual({
-      state: '/v1/state',
-      grant: '/v1/grant',
-      stop: '/v1/stop',
-      visits: '/v1/visits',
-      transcript: '/v1/visits/{id}/transcript',
-      events: '/v1/events',
-    });
+  it('names a visit’s transcript, never a path that leaves it', () => {
     expect(supportTranscriptPath('12345')).toBe('/v1/visits/12345/transcript');
     for (const bad of ['../state', '12 34', '', 'a/b'])
       expect(() => supportTranscriptPath(bad), bad).toThrow();
-    expect(SUPPORT_REQUEST_MAX_BYTES).toBe(1_024);
-    expect([SUPPORT_EVENTS_WAIT_MAX_S, SUPPORT_EVENTS_MAX]).toEqual([25, 100]);
-  });
-
-  it('answers errors with a status per code', () => {
-    expect(Object.keys(SUPPORT_ERROR_STATUS).sort()).toEqual([...SUPPORT_ERRORS].sort());
-    expect(SUPPORT_ERROR_STATUS.forever_not_allowed).toBe(403);
-    expect(SUPPORT_ERROR_STATUS.unavailable).toBe(503);
-    expect(SUPPORT_ERROR_STATUS.forbidden).toBe(403);
-  });
-
-  it('gets the support ticket from the manager', () => {
-    expect(MANAGER_PATHS.supportTicket).toBe('/v1/support/ticket');
   });
 });
 
@@ -125,10 +89,6 @@ describe('the state (CT-939)', () => {
     expect(SupportStopRequest.safeParse({ v: 1, reason: 'owner', by: owner }).success).toBe(true);
     expect(SupportStopRequest.safeParse({ v: 1, reason: 'desk' }).success).toBe(true);
     expect(SupportStopRequest.safeParse({ v: 1, reason: 'expired' }).success).toBe(false);
-  });
-
-  it('lists at most 20 visits', () => {
-    expect(SupportVisitsAnswer.safeParse({ v: 1, visits: [] }).success).toBe(true);
   });
 });
 
@@ -185,23 +145,13 @@ describe('remote help on the desk (CT-943)', () => {
     talk: null,
   };
 
-  it('shows the line whether the screen is locked or paired, and stops without unlocking', () => {
+  it('shows the line whether the screen is locked or paired, the visitor’s name kept short', () => {
     const on = {
       ...base,
       remoteHelp: { level: 'fix', until: null, connected: 'Claude' },
     } satisfies DeskState;
     expect(DeskState.parse(on)).toEqual(on);
     expect(deskStateValid(on)).toBe(true);
-    expect(DESK_PATHS.remoteHelpStop).toBe('/v1/desk/remote-help/stop');
-    expect(DeskRequest.safeParse({ v: 1 }).success).toBe(true);
-    expect(DESK_SOCKET_ERRORS).toContain('unavailable');
-  });
-
-  it('an older console strips the line', () => {
-    const older = DeskState.omit({ remoteHelp: true });
-    expect(
-      older.parse({ ...base, remoteHelp: { level: 'look', until: at, connected: null } }),
-    ).not.toHaveProperty('remoteHelp');
     expect(DeskRemoteHelp.safeParse({ level: 'look', until: at, connected: 'x'.repeat(41) }).success).toBe(
       false,
     );

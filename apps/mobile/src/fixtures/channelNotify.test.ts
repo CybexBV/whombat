@@ -1,8 +1,5 @@
-/**
- * The demo box takes what is on screen (`viewing.set`), and keeps what Mara hears about each channel
- * (`channels.setNotify`): every new message by default, her own choice after it, null back to the default.
- */
-import { sessionOps } from '@whombat/client/session';
+/** The demo box keeps what Mara hears about each channel (`channels.setNotify`): every new message by default, her
+ * own choice after it, null back to the default. */
 import { api } from '@whombat/core';
 import { createFixtureFetch } from '@whombat/fixtures/fetch';
 import { describe, expect, it } from 'vitest';
@@ -18,17 +15,6 @@ function client() {
 }
 
 const params = { burrow: 'burrow-hq', conversationId: 'cnv_ch_general' as never };
-
-describe('the demo box and what is on screen', () => {
-  it('takes a conversation, a thread in it and nothing alike', async () => {
-    const session = client().session;
-    if (!session) throw new Error('no session');
-    await expect(
-      sessionOps.viewingSet(session, { conversationId: 'cnv_ch_general', threadRootId: null }),
-    ).resolves.toEqual({ ok: true });
-    await expect(sessionOps.viewingSet(session, null)).resolves.toEqual({ ok: true });
-  });
-});
 
 describe('what Mara hears about a channel in the demo world', () => {
   it('starts at every new message, keeps her choice and goes back to the default on null', async () => {

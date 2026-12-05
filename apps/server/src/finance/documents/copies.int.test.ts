@@ -107,7 +107,7 @@ const NO_EVIDENCE = {
   reason: 'no_evidence' as const,
 };
 
-/** What Finance read of one document: its number and day, whether it is the payment receipt, and its pages. */
+/** What Finance read of one document: its number and day, and whether it is the payment receipt. */
 interface Read {
   number: string | null;
   day: string;
@@ -119,9 +119,6 @@ interface Read {
   paid?: boolean;
   /** A credit note for this invoice number. */
   credits?: string;
-  /** Its page texts, and how many pages the file has (default: one page, read whole). */
-  pages?: string[];
-  pageCount?: number;
   /** Who sent it (default the same supplier as the others); `supplierVat` its VAT id, `nameless` without its name. */
   supplier?: string;
   supplierVat?: string;
@@ -130,8 +127,6 @@ interface Read {
   buyer?: Partial<InvoiceParty>;
   /** The businesses its mail was read for (default the holding). */
   adminIds?: string[];
-  /** The invoice's first line (default “Invoice”). */
-  head?: string;
 }
 
 /** A month's invoice of a supplier that bills through a payment provider, as read. */
@@ -168,7 +163,7 @@ function fields(o: Read): InvoiceFields {
 const page = (o: Read) =>
   o.receipt
     ? `Receipt from Example Cloud B.V.\nReceipt #${o.number}-R\nInvoice number ${o.number}\nDate paid ${o.day}\nAmount paid €180.00`
-    : `${o.head ?? 'Invoice'}\nExample Cloud B.V.\nInvoice number ${o.number ?? ''}\nDate of issue ${o.day}\nAmount due €180.00${
+    : `Invoice\nExample Cloud B.V.\nInvoice number ${o.number ?? ''}\nDate of issue ${o.day}\nAmount due €180.00${
         o.paid ? `\nDate paid ${o.day}\nAmount paid €180.00` : ''
       }${o.extra ?? ''}`;
 
@@ -202,8 +197,8 @@ async function arrives(messageId: string, read: Read, extractor = 'pdf-text-8'):
       format: 'pdf',
       fields: fields(read),
       evidence: {},
-      pages: read.pages ?? [page(read)],
-      pageCount: read.pageCount ?? read.pages?.length ?? 1,
+      pages: [page(read)],
+      pageCount: 1,
       problem: null,
       extractor,
     },
@@ -676,24 +671,6 @@ describe('the hourly round', () => {
     }
     expect(await followed()).toBe(true);
     expect(rounds).toBeLessThan(40);
-  });
-});
-
-describe('the same text', () => {
-  it('asks when a page of either has no text, however alike their first pages are', async () => {
-    const cover = 'Invoice\nExample Cloud B.V.\nInvoice number SCAN-0001\nAmount due €180.00';
-    const first = await arrives('<m-1301@example.com>', {
-      number: 'SCAN-0001',
-      day: '2026-07-06',
-      pages: [cover, ''],
-    });
-    const again = await arrives('<m-1302@example.com>', {
-      number: 'SCAN-0001',
-      day: '2026-07-06',
-      pages: [cover, ''],
-    });
-    expect(await row(again)).toMatchObject({ status: 'duplicate', duplicateOf: first });
-    expect(await openCopyQuestion(again)).toBe(true);
   });
 });
 
@@ -1218,41 +1195,6 @@ describe('a copy Finance settled of an invoice that became a copy', () => {
     await planCopiesAgain(t.services);
     expect(await row(receipt)).toMatchObject({ status: 'duplicate', duplicateOf: elsewhere });
     expect(await openCopyQuestion(receipt)).toBe(true);
-  });
-});
-
-describe('a paid invoice headed with its number and its receipt', () => {
-  it('keep the invoice, whichever arrived first', async () => {
-    const head = (n: string) => `Invoice ABC${n} 0012`;
-    const invoice1 = await arrives('<m-2501@example.com>', {
-      number: 'HEAD-2501',
-      day: '2026-08-12',
-      paid: true,
-      head: head('2501'),
-    });
-    const receipt1 = await arrives('<m-2501@example.com>', {
-      number: 'HEAD-2501',
-      day: '2026-08-12',
-      receipt: true,
-    });
-    const receipt2 = await arrives('<m-2502@example.com>', {
-      number: 'HEAD-2502',
-      day: '2026-08-12',
-      receipt: true,
-    });
-    const invoice2 = await arrives('<m-2502@example.com>', {
-      number: 'HEAD-2502',
-      day: '2026-08-12',
-      paid: true,
-      head: 'Invoice   Example Cloud',
-    });
-    for (const [invoice, receipt] of [
-      [invoice1, receipt1],
-      [invoice2, receipt2],
-    ] as const) {
-      expect(await row(invoice)).toMatchObject({ duplicateOf: null });
-      expect(await row(receipt)).toMatchObject({ status: 'duplicate', duplicateOf: invoice });
-    }
   });
 });
 

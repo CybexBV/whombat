@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import {
   copyFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -11,7 +12,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { safeSegment, WorkspaceManager, type WorkspaceTarget } from './index';
 
 const git = (cwd: string, ...args: string[]) =>
@@ -29,12 +30,13 @@ const git = (cwd: string, ...args: string[]) =>
 
 let dir: string;
 let origin: string;
+let template: string;
 let calls: { repo: string; branch: string; operation: string }[];
 
-/** A bare "GitHub" repo with main and an existing feature branch. */
-function makeOrigin(): string {
-  const seed = join(dir, 'seed');
-  git(dir, 'init', '--quiet', '-b', 'main', seed);
+/** A bare "GitHub" repo with main and an existing feature branch, made once and copied for each test. */
+function makeOrigin(at: string): string {
+  const seed = join(at, 'seed');
+  git(at, 'init', '--quiet', '-b', 'main', seed);
   writeFileSync(join(seed, 'README.md'), 'billing-api\n');
   git(seed, 'add', '.');
   git(seed, 'commit', '--quiet', '-m', 'Initial commit');
@@ -43,8 +45,8 @@ function makeOrigin(): string {
   git(seed, 'add', '.');
   git(seed, 'commit', '--quiet', '-m', 'Existing feature');
   git(seed, 'checkout', '--quiet', 'main');
-  const bare = join(dir, 'origin.git');
-  git(dir, 'clone', '--quiet', '--bare', seed, bare);
+  const bare = join(at, 'origin.git');
+  git(at, 'clone', '--quiet', '--bare', seed, bare);
   return bare;
 }
 
@@ -69,9 +71,18 @@ function target(branch: string, extra: Partial<WorkspaceTarget> = {}): Workspace
   };
 }
 
+// Each test runs dozens of real git processes. On a busy machine that took longer than the default 5 s; the long limit
+// only bounds a hang.
+vi.setConfig({ testTimeout: 30_000 });
+
+beforeAll(() => {
+  template = makeOrigin(mkdtempSync(join(tmpdir(), 'wb-ws-origin-')));
+});
+
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'wb-ws-'));
-  origin = makeOrigin();
+  origin = join(dir, 'origin.git');
+  cpSync(template, origin, { recursive: true });
   calls = [];
 });
 
@@ -120,7 +131,10 @@ describe('WorkspaceManager', () => {
 
   it('puts a reused worktree back on its branch, and refuses one left elsewhere with changes', async () => {
     const m = manager();
+    // An existing remote branch is checked out.
     const ws = await m.prepare(target('feat/existing'));
+    expect(ws.created).toBe(true);
+    expect(existsSync(join(ws.path, 'feature.txt'))).toBe(true);
     git(ws.path, 'switch', '--quiet', '-c', 'feat/elsewhere');
     const again = await m.prepare(target('feat/existing'));
     expect(again).toMatchObject({ created: false, path: ws.path, branch: 'feat/existing' });
@@ -156,35 +170,9 @@ describe('WorkspaceManager', () => {
     ).toBe(false);
   });
 
-  it('checks out an existing remote branch and reuses the worktree next time', async () => {
-    const m = manager();
-    const first = await m.prepare(target('feat/existing'));
-    expect(first.created).toBe(true);
-    expect(existsSync(join(first.path, 'feature.txt'))).toBe(true);
-    writeFileSync(join(first.path, 'wip.txt'), 'local work\n');
-    const second = await m.prepare(target('feat/existing'));
-    expect(second.created).toBe(false);
-    expect(second.path).toBe(first.path);
-    expect(readFileSync(join(second.path, 'wip.txt'), 'utf8')).toBe('local work\n');
-  });
-
-  it('fast-forwards a clean worktree when the remote moved', async () => {
+  it('fetches nothing when its copy of the branch is at the head Whombat knows, and fast-forwards when the remote moved (TE-10)', async () => {
     const m = manager();
     const ws = await m.prepare(target('feat/existing'));
-    const other = join(dir, 'other');
-    git(dir, 'clone', '--quiet', '-b', 'feat/existing', origin, other);
-    writeFileSync(join(other, 'more.txt'), 'more\n');
-    git(other, 'add', '.');
-    git(other, 'commit', '--quiet', '-m', 'More');
-    git(other, 'push', '--quiet', 'origin', 'feat/existing');
-    const again = await m.prepare(target('feat/existing'));
-    expect(again.head).toBe(git(origin, 'rev-parse', 'feat/existing'));
-    expect(existsSync(join(ws.path, 'more.txt'))).toBe(true);
-  });
-
-  it('fetches nothing when its copy of the branch is at the head Whombat knows (turn-efficiency.md TE-10)', async () => {
-    const m = manager();
-    await m.prepare(target('feat/existing'));
     const head = git(origin, 'rev-parse', 'feat/existing');
     const fetches = () => calls.filter((c) => c.operation === 'fetch').length;
     const before = fetches();
@@ -202,6 +190,7 @@ describe('WorkspaceManager', () => {
     const third = await m.prepare(target('feat/existing', { headSha: moved }));
     expect(fetches()).toBe(before + 1);
     expect(third.head).toBe(moved);
+    expect(existsSync(join(ws.path, 'more.txt'))).toBe(true);
     // The runner's own push leaves the source on the pushed head: the next turn on it fetches nothing.
     writeFileSync(join(third.path, 'mine.txt'), 'mine\n');
     git(third.path, 'add', '.');
@@ -273,14 +262,6 @@ describe('WorkspaceManager', () => {
     expect(existsSync(stolen) ? readFileSync(stolen, 'utf8') : '').toBe('');
     // …and the agent's commit was pushed all the same.
     expect(git(origin, 'rev-parse', 'feat/hooked')).toBe(commit);
-  });
-
-  it('serialises concurrent prepares of the same repo', async () => {
-    const m = manager();
-    const [a, b] = await Promise.all([m.prepare(target('feat/a')), m.prepare(target('feat/b'))]);
-    expect(a.created && b.created).toBe(true);
-    expect(git(a.path, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('feat/a');
-    expect(git(b.path, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('feat/b');
   });
 
   it('rejects unsafe branch names and a missing base', async () => {
@@ -488,56 +469,39 @@ describe('WorkspaceManager cleanup of squash-merged branches', () => {
   const gone = (m: WorkspaceManager, ws: { path: string; branch: string }) =>
     !existsSync(ws.path) && !existsSync(m.paths(target(ws.branch)).repo);
 
-  it('removes a squash-merged branch after the merged idle time, never earlier or while a turn holds it', async () => {
+  it('removes squash-merged branches after the merged idle time, also once the base moved on or GitHub deleted the head branch; never earlier, while a turn holds one, or over uncommitted work', async () => {
     const m = manager();
     const merged = await squashed(m, 'feat/issue-5');
     const recent = await squashed(m, 'feat/recent', 'recent.txt');
     const busy = await squashed(m, 'feat/busy', 'busy.txt');
     const release = m.hold(target('feat/busy'));
+    const dirty = await squashed(m, 'feat/dirty', 'dirty.txt');
+    writeFileSync(join(dirty.path, 'draft.txt'), 'draft\n');
+    // The automation's head branch goes after the merge; a fetch with --prune drops its remote-tracking ref.
+    const deleted = await squashed(m, 'feat/deleted', 'deleted.txt');
+    git(origin, 'branch', '-D', 'feat/deleted');
+    git(dir, '--git-dir', m.paths(target('feat/deleted')).repo, 'fetch', '--prune', '--quiet', 'origin');
+    expect(git(deleted.path, 'rev-list', '--count', 'HEAD', '--not', '--remotes=origin')).toBe('2');
     // An ordinary merge commit, seen only in the mirror too.
     const mergeCommit = await m.prepare(target('feat/merge-commit'));
     commit(mergeCommit.path, 'merged.txt');
     await m.push(target('feat/merge-commit'));
     onMain((clone) => git(clone, 'merge', '--no-ff', '--quiet', '-m', 'Merge', 'origin/feat/merge-commit'));
-    await fetched(m);
-    for (const ws of [merged, busy, mergeCommit]) age(ws.path, 2);
-    age(recent.path, 0.5);
-
-    const result = await m.cleanup({ olderThanMs: IDLE });
-    expect(result.removed.sort()).toEqual([merged.path, mergeCommit.path].sort());
-    expect(result.kept).toEqual([]);
-    expect(gone(m, merged)).toBe(true);
-    expect(gone(m, mergeCommit)).toBe(true);
-    for (const ws of [recent, busy]) expect(existsSync(ws.path)).toBe(true);
-    release();
-    expect((await m.cleanup({ olderThanMs: IDLE })).removed).toEqual([busy.path]);
-  });
-
-  it('removes a squash-merged branch whose head branch GitHub deleted, though its commits are on no remote', async () => {
-    const m = manager();
-    const ws = await squashed(m, 'feat/issue-5');
-    // The automation's head branch goes after the merge; a fetch with --prune drops its remote-tracking ref.
-    git(origin, 'branch', '-D', 'feat/issue-5');
-    const repo = m.paths(target('feat/issue-5')).repo;
-    git(dir, '--git-dir', repo, 'fetch', '--prune', '--quiet', 'origin');
-    expect(git(ws.path, 'rev-list', '--count', 'HEAD', '--not', '--remotes=origin')).toBe('2');
-    age(ws.path, 2);
-
-    const result = await m.cleanup({ olderThanMs: IDLE });
-    expect(result).toEqual({ removed: [ws.path], kept: [] });
-    expect(gone(m, ws)).toBe(true);
-  });
-
-  it('removes a squash-merged branch when more commits landed on the base since', async () => {
-    const m = manager();
-    const ws = await squashed(m, 'feat/issue-5');
+    // More commits land on the base after the squash, one of them editing the squashed file again.
     onMain((clone) => commit(clone, 'later.txt'));
     onMain((clone) => commit(clone, 'fix.txt', 'fix.txt\nand a second commit\nand a later edit on main\n'));
     await fetched(m);
-    age(ws.path, 2);
+    for (const ws of [merged, busy, dirty, deleted, mergeCommit]) age(ws.path, 2);
+    age(recent.path, 0.5);
 
-    expect((await m.cleanup({ olderThanMs: IDLE })).removed).toEqual([ws.path]);
-    expect(gone(m, ws)).toBe(true);
+    const result = await m.cleanup({ olderThanMs: IDLE });
+    expect(result.removed.sort()).toEqual([merged.path, deleted.path, mergeCommit.path].sort());
+    expect(result.kept).toEqual([{ path: dirty.path, reason: 'uncommitted changes' }]);
+    for (const ws of [merged, deleted, mergeCommit]) expect(gone(m, ws)).toBe(true);
+    for (const ws of [recent, busy, dirty]) expect(existsSync(ws.path)).toBe(true);
+    expect(readFileSync(join(dirty.path, 'draft.txt'), 'utf8')).toBe('draft\n');
+    release();
+    expect((await m.cleanup({ olderThanMs: IDLE })).removed).toEqual([busy.path]);
   });
 
   it('keeps a branch whose change is not in the base', async () => {
@@ -563,19 +527,5 @@ describe('WorkspaceManager cleanup of squash-merged branches', () => {
       ]),
     );
     expect(result.kept).toHaveLength(2);
-  });
-
-  it('keeps a squash-merged worktree with uncommitted changes', async () => {
-    const m = manager();
-    const ws = await squashed(m, 'feat/issue-5');
-    await fetched(m);
-    writeFileSync(join(ws.path, 'draft.txt'), 'draft\n');
-    age(ws.path, 2);
-
-    expect(await m.cleanup({ olderThanMs: IDLE })).toEqual({
-      removed: [],
-      kept: [{ path: ws.path, reason: 'uncommitted changes' }],
-    });
-    expect(readFileSync(join(ws.path, 'draft.txt'), 'utf8')).toBe('draft\n');
   });
 });

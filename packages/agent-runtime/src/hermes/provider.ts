@@ -181,6 +181,11 @@ export interface HermesProviderOptions {
   idleTimeoutMs?: number;
   /** The longest turn (default 8 h). */
   turnTimeoutMs?: number;
+  /**
+   * After a failed prompt, how long to wait for Hermes's process to end, which tells a crash from a turn Hermes refused
+   * and lived on (default 1 s).
+   */
+  failedEndWaitMs?: number;
   /** Timings and decisions, for the runner's journal. */
   log?: (message: string) => void;
   /**
@@ -1293,7 +1298,9 @@ export class HermesProvider implements AgentProvider {
           (o
             ? await Promise.race([
                 o.ended,
-                new Promise<null>((r) => setTimeout(() => r(null), 1000).unref?.()),
+                new Promise<null>((r) =>
+                  setTimeout(() => r(null), this.#options.failedEndWaitMs ?? 1000).unref?.(),
+                ),
               ])
             : null);
         if (signal.aborted || finished || stoppingNow) return;

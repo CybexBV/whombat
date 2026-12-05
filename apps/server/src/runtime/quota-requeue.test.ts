@@ -4,11 +4,13 @@ import { carriesOnText } from './failure';
 
 describe('a usage limit’s message', () => {
   it('says the agent carries on after the reset instead of asking for Try again', () => {
-    expect(
-      carriesOnText(
-        'I stopped because the Claude usage limit was reached. It resets at 14:00; press Try again after that.',
-      ),
-    ).toBe('I stopped because the Claude usage limit was reached. It resets at 14:00; I’ll carry on then.');
-    expect(carriesOnText('Something else.')).toBe('Something else. I’ll carry on once it resets.');
+    const said = carriesOnText(
+      'The usage limit was reached. It resets at 14:00; press Try again after that.',
+    );
+    expect(said).toContain('resets at 14:00');
+    expect(said).toContain('carry on');
+    expect(said).not.toContain('Try again');
+    const other = carriesOnText('Something else.');
+    expect(other).toMatch(/^Something else\. .*carry on/);
   });
 });

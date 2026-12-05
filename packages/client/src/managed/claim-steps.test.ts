@@ -1,15 +1,7 @@
 import type { ClientStatus, ProviderSignIn } from '@whombat/core/domain';
 import { describe, expect, it } from 'vitest';
 import type { ClientsList, SignInsList } from '../signins/model';
-import {
-  CLAIM_STEPS,
-  CONNECT_AI_PROVIDERS,
-  claimStepKicker,
-  connectAiStep,
-  connectAiText,
-  readyProviders,
-} from './claim-steps';
-import { COPY } from './copy';
+import { connectAiStep, connectAiText, readyProviders } from './claim-steps';
 
 const claude = (installed: boolean): ClientStatus => ({
   provider: 'claude',
@@ -37,19 +29,6 @@ const signIns = (...ready: ('claude' | 'codex')[]): SignInsList => ({
   logins: [],
   modes: [],
   consoles: [],
-});
-
-describe('the claim’s steps (first-day.md)', () => {
-  it('are two, numbered on each step: where backups go isn’t one of them', () => {
-    expect(CLAIM_STEPS).toEqual(['claim', 'ai']);
-    expect(COPY.claim.kicker).toBe('CLAIM · STEP 1 OF 2');
-    expect(connectAiText().kicker).toBe(claimStepKicker('ai'));
-    expect(claimStepKicker('ai')).toBe('CLAIM · STEP 2 OF 2');
-  });
-
-  it('offers ChatGPT first: it needs nothing installed', () => {
-    expect(CONNECT_AI_PROVIDERS).toEqual(['codex', 'claude']);
-  });
 });
 
 describe('Connect your AI (first-day.md)', () => {

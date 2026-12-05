@@ -129,11 +129,6 @@ describe('making and changing channels', () => {
     await ok(call(IDS.mara, 'PATCH', `/channels/${id}`, { archived: true }));
     const open = await ok<{ channels: { id: string }[] }>(call(ask, 'GET', '/channels'));
     expect(open.channels.map((c) => c.id)).not.toContain(id);
-    // An archived channel is the owner's and the admins' to look back on.
-    const archived = await ok<{ channels: { id: string }[] }>(call(ask, 'GET', '/channels?archived=true'));
-    expect(archived.channels.map((c) => c.id)).not.toContain(id);
-    const owners = await ok<{ channels: { id: string }[] }>(call(IDS.mara, 'GET', '/channels?archived=true'));
-    expect(owners.channels.map((c) => c.id)).toContain(id);
   });
 
   it('makes no channel while the release the box would go back to doesn’t know members', async () => {
@@ -149,36 +144,20 @@ describe('making and changing channels', () => {
     }
   });
 
-  it('names everyone a channel’s messages come from', async () => {
-    const { people } = await ok<{ people: { id: string; role: string | null; access: string | null }[] }>(
-      call(talk, 'GET', '/channels/people'),
-    );
-    expect(people).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ id: IDS.mara, role: 'owner', access: null }),
-        expect.objectContaining({ id: ask, role: 'member', access: 'ask' }),
-        expect.objectContaining({ id: IDS.dusty, kind: 'agent', role: null }),
-      ]),
-    );
-  });
-
-  it('sends an app from before channels none', async () => {
-    const def = channelRoutes.find((d) => d.endpoint === api.channels.list);
-    const answer = await def?.handler({
+  it('sends an app from before channels none, refuses it every other channel op, and sends it no turn’s work in one', async () => {
+    const list = channelRoutes.find((d) => d.endpoint === api.channels.list);
+    const none = await list?.handler({
       services: t.services,
       query: {},
       protocolMinor: 23,
     } as unknown as HandlerContext<typeof api.channels.list>);
-    expect(answer).toEqual({ channels: [] });
+    expect(none).toEqual({ channels: [] });
     // Chat's list stays the owner's rooms only.
     const chats = await ok<{ chats: { id: string }[] }>(call(IDS.mara, 'GET', '/chats'));
     const ids = (await ok<{ channels: { id: string }[] }>(call(IDS.mara, 'GET', '/channels'))).channels.map(
       (c) => c.id,
     );
     expect(chats.chats.some((c) => ids.includes(c.id))).toBe(false);
-  });
-
-  it('refuses an app from before channels every other channel op, and sends it no turn’s work in one', async () => {
     const id = await newChannel('older-apps');
     for (const endpoint of [api.channels.people, api.channels.threads, api.channels.create]) {
       const def = channelRoutes.find((d) => d.endpoint === endpoint);

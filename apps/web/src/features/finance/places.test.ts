@@ -1,25 +1,15 @@
 /**
- * Where Finance shows and how its addresses read (Whombat finance.md): the sidebar's place only for the owner of a box
- * that speaks Finance once it is on, its row after Automations, the addresses of its tabs, a business's form in
- * Settings, and the business form's changes.
+ * Where Finance sits on the web and how its addresses read (Whombat finance.md): its row after Automations, the
+ * addresses of its tabs, a business's form in Settings, and the business form's changes. Who sees Finance at all is
+ * the client's (`@whombat/client/finance`).
  */
-import {
-  financeAddressLookup,
-  financeAvailable,
-  financeSettingsShown,
-  financeShown,
-} from '@whombat/client/finance';
 import type { FinanceAdministration } from '@whombat/core';
-import { FINANCE_ADDRESS_MINOR, FINANCE_MINOR, SESSION_PROTOCOL } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { validateSettingsSearch } from '../../app/routing/search';
 import { buildAssistantSidebarModel } from '../../app/shell/assistantSidebarModel';
 import { parseShellLocation } from '../../app/shell/location';
 import { changedFields, changeFieldKeys, draftOf, newBusinessDraft } from './BusinessForm';
 import { financeAlias, isFinanceTabParam, validateFinanceSearch } from './search';
-
-const speaks = { major: SESSION_PROTOCOL.major, minor: FINANCE_MINOR };
-const older = { major: SESSION_PROTOCOL.major, minor: FINANCE_MINOR - 1 };
 
 const navIds = (finance: boolean | undefined) =>
   buildAssistantSidebarModel(
@@ -31,29 +21,6 @@ const navIds = (finance: boolean | undefined) =>
   ).nav.map((r) => [r.id, r.selected] as const);
 
 describe('Finance’s place', () => {
-  it('shows only for the owner, on a box that speaks Finance, once it is on', () => {
-    expect(financeShown({ protocol: speaks, owner: true, enabled: true })).toBe(true);
-    expect(financeShown({ protocol: speaks, owner: true, enabled: false })).toBe(false);
-    // Unknown yet: it doesn't flash in.
-    expect(financeShown({ protocol: speaks, owner: true, enabled: undefined })).toBe(false);
-    expect(financeShown({ protocol: speaks, owner: false, enabled: true })).toBe(false);
-    expect(financeShown({ protocol: older, owner: true, enabled: true })).toBe(false);
-    expect(financeShown({ protocol: null, owner: true, enabled: true })).toBe(false);
-  });
-
-  it('asks a business’s address as its postcode and number only of a box that looks it up', () => {
-    expect(financeAddressLookup({ major: SESSION_PROTOCOL.major, minor: FINANCE_ADDRESS_MINOR })).toBe(true);
-    expect(financeAddressLookup(speaks)).toBe(false);
-    expect(financeAddressLookup(null)).toBe(false);
-  });
-
-  it('keeps Settings → Finance for the owner, on or off, where it is turned on', () => {
-    expect(financeSettingsShown({ protocol: speaks, owner: true })).toBe(true);
-    expect(financeSettingsShown({ protocol: speaks, owner: false })).toBe(false);
-    expect(financeSettingsShown({ protocol: older, owner: true })).toBe(false);
-    expect(financeAvailable({ protocol: speaks, owner: true })).toBe(true);
-  });
-
   it('sits after Automations in the sidebar, selected on its pages, and is absent otherwise', () => {
     const ids = navIds(true).map(([id]) => id);
     expect(ids.indexOf('finance')).toBe(ids.indexOf('automations') + 1);
@@ -106,9 +73,7 @@ describe('Finance’s addresses', () => {
         from: 'inbox',
       }),
     ).toEqual({});
-  });
-
-  it('has an address of its own for each page but the overview, Import among them', () => {
+    // Each page but the overview has an address of its own, Import among them.
     expect(isFinanceTabParam('todo')).toBe(true);
     expect(isFinanceTabParam('reports')).toBe(true);
     expect(isFinanceTabParam('import')).toBe(true);

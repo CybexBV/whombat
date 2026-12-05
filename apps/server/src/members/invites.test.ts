@@ -11,9 +11,7 @@ describe('an invitation’s state', () => {
     expect(inviteState({ usedAt: earlier, withdrawnAt: null, expiresAt: later }, now)).toBe('used');
     expect(inviteState({ usedAt: null, withdrawnAt: earlier, expiresAt: later }, now)).toBe('withdrawn');
     expect(inviteState({ usedAt: null, withdrawnAt: null, expiresAt: now }, now)).toBe('expired');
-  });
-
-  it('says it was used or withdrawn rather than only that it ran out', () => {
+    // Used or withdrawn says more than that it ran out.
     expect(inviteState({ usedAt: earlier, withdrawnAt: null, expiresAt: earlier }, now)).toBe('used');
     expect(inviteState({ usedAt: null, withdrawnAt: earlier, expiresAt: earlier }, now)).toBe('withdrawn');
   });

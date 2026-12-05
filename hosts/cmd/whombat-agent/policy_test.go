@@ -9,7 +9,8 @@ import (
 	"rackoon/internal/agent"
 )
 
-func TestSwitchSentence(t *testing.T) {
+// The policy commands' words: which switches each sentence names, and the not-running clause.
+func TestPolicyWords(t *testing.T) {
 	sw := func(on ...string) map[string]bool {
 		m := map[string]bool{}
 		for _, k := range on {
@@ -21,23 +22,49 @@ func TestSwitchSentence(t *testing.T) {
 		before, now map[string]bool
 		named       []string
 		on, applied bool
-		want        string
+		want        []string
 	}{
 		{sw("diagnose"), sw("power", "manage", "diagnose"), []string{"power", "manage"}, true, true,
-			"pve-02 now allows power, guest editing and diagnostics."},
-		{sw(), sw("manage"), []string{"manage"}, true, false,
-			"pve-02 now allows guest editing; its agent is not running, so this applies when it starts."},
+			[]string{"now allows power, guest editing and diagnostics."}},
+		{sw(), sw("manage"), []string{"manage"}, true, false, []string{"now allows guest editing;", "not running"}},
 		{sw("power", "manage"), sw("power"), []string{"manage"}, false, true,
-			"pve-02 no longer allows guest editing and still allows power."},
+			[]string{"no longer allows guest editing", "still allows power"}},
 		{sw("power", "manage"), sw(), []string{"power", "manage"}, false, true,
-			"pve-02 no longer allows power or guest editing, and allows nothing else."},
+			[]string{"no longer allows power or guest editing", "nothing else"}},
 		{sw("diagnose"), sw("diagnose"), []string{"console"}, false, true,
-			"pve-02 did not allow consoles anyway, and allows diagnostics."},
+			[]string{"did not allow consoles", "allows diagnostics"}},
+	}
+	check := func(got string, want []string, applied bool) {
+		t.Helper()
+		for _, w := range want {
+			if !strings.Contains(got, w) {
+				t.Errorf("%q lacks %q", got, w)
+			}
+		}
+		if applied == strings.Contains(got, "not running") {
+			t.Errorf("%q: applied=%v", got, applied)
+		}
 	}
 	for _, tc := range cases {
-		if got := switchSentence("pve-02", tc.before, tc.now, tc.named, tc.on, tc.applied); got != tc.want {
-			t.Errorf("got  %q\nwant %q", got, tc.want)
+		check(switchSentence("pve-02", tc.before, tc.now, tc.named, tc.on, tc.applied), tc.want, tc.applied)
+	}
+	check(levelSentence("pve-03", "operate", sw("console", "power", "diagnose"), true),
+		[]string{"Restart and consoles", "allows consoles, power and diagnostics."}, true)
+	check(levelSentence("pve-03", "watch", sw("diagnose"), false), []string{"Watch only", "allows diagnostics;"}, false)
+
+	var b bytes.Buffer
+	printPolicy(&b, "pve-02", "/etc/whombat-agent/agent.toml", sw("manage", "diagnose"))
+	state := map[string]string{}
+	for _, line := range strings.Split(b.String(), "\n") {
+		if f := strings.Fields(line); len(f) >= 2 && strings.HasPrefix(line, "  ") {
+			state[f[0]] = f[1]
 		}
+	}
+	if state["manage"] != "on" || state["diagnose"] != "on" || state["console"] != "off" || state["power"] != "off" {
+		t.Errorf("switch states %v in\n%s", state, b.String())
+	}
+	if !strings.Contains(b.String(), "/etc/whombat-agent/agent.toml") {
+		t.Errorf("no config path in\n%s", b.String())
 	}
 }
 
@@ -54,29 +81,6 @@ func TestPolicyArgs(t *testing.T) {
 	}
 	if _, _, _, err := policyArgs("allow", []string{"--config-dir"}); err == nil {
 		t.Fatal("--config-dir without a directory")
-	}
-}
-
-func TestPrintPolicy(t *testing.T) {
-	var b bytes.Buffer
-	printPolicy(&b, "pve-02", "/etc/whombat-agent/agent.toml", map[string]bool{"manage": true, "diagnose": true})
-	out := b.String()
-	for _, want := range []string{"What pve-02 allows from Whombat (/etc/whombat-agent/agent.toml):", "  manage      on   guest editing: settings",
-		"  console     off  consoles,", "whombat-agent allow SWITCH"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("missing %q in\n%s", want, out)
-		}
-	}
-}
-
-func TestLevelSentence(t *testing.T) {
-	if got := levelSentence("pve-03", "operate", map[string]bool{"console": true, "power": true, "diagnose": true}, true); got !=
-		"pve-03 is set to Restart and consoles: it allows consoles, power and diagnostics." {
-		t.Errorf("got %q", got)
-	}
-	if got := levelSentence("pve-03", "watch", map[string]bool{"diagnose": true}, false); got !=
-		"pve-03 is set to Watch only: it allows diagnostics; its agent is not running, so this applies when it starts." {
-		t.Errorf("got %q", got)
 	}
 }
 

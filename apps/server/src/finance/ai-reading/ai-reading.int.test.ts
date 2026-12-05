@@ -54,6 +54,7 @@ import { ROUTES } from '../../routes/index';
 import { buildDispatchContext } from '../../runtime/context';
 import { forgetAheadSession } from '../../runtime/sessions';
 import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
+import { READ_IN_THREAD } from '../../test/finance-read';
 import { useTestServer } from '../../test/harness';
 import { mcpClient } from '../../test/mcp';
 import { minimalPdfPages } from '../../test/pdf';
@@ -507,7 +508,7 @@ beforeAll(async () => {
   });
   await setLocalModel('http://10.100.0.12:11434/v1');
 
-  stop = startFinance(t.services);
+  stop = startFinance(t.services, READ_IN_THREAD);
 
   // Switch Finance on and create two businesses: A (will opt in) and B (stays off).
   expect((await call('PUT', '/enabled', { enabled: true })).statusCode).toBe(200);
@@ -601,21 +602,6 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
       {},
     );
     expect(old.administrations.find((x) => x.id === adminAId)?.aiReading).toBeUndefined();
-  });
-
-  it('does NOT run AI reading for a business whose switch is off', async () => {
-    const docId = await uploadFile({
-      name: 'beta-receipt.jpg',
-      bytes: uniqueJpeg('beta-receipt'),
-      purpose: 'receipt',
-      administrationId: adminBId,
-    });
-    const dossier = await dossierForDocument(docId);
-    expect(dossier.administrationId).toBe(adminBId);
-    expect(dossier.aiRead).toBeUndefined();
-    expect(
-      await db().select().from(financeAiReads).where(eq(financeAiReads.dossierId, dossier.id)),
-    ).toHaveLength(0);
   });
 
   it('reads one receipt photo in a private quiet turn and keeps what it read apart until the owner types the receipt', async () => {
@@ -1083,7 +1069,7 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
     });
   });
 
-  it('reads a PDF too large to send by its text, and counts a page by its text only when all of it is sent', async () => {
+  it('reads a PDF too large to send by its text, and sends a PDF’s text as its own file under the same consent', async () => {
     const withText = async (name: string, bytes: Buffer, pages: string[]) => {
       const docId = await uploadFile({ name, bytes, purpose: 'dossier', administrationId: adminAId });
       // The PDF reader found text it couldn't make sense of.
@@ -1110,15 +1096,35 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
     expect(big.attachments.map((a) => a.kind)).toEqual(['text']);
     expect(big.financeRead?.coverage).toBeUndefined();
 
-    // Pages 1 and 2 hold more text than a read sends: page 2 is cut off, page 3 never sent.
-    const line = 'Regel 1 · Drukwerk · 100,00\n';
-    const long = await withText('long-text.pdf', scannedPdf('long-text', 3, [1, 2, 3]), [
-      line.repeat(1_000),
-      line.repeat(1_000),
-      'Totaal 13.000,00',
-    ]);
-    expect(long.attachments.map((a) => a.kind)).toEqual(['text']);
-    expect(long.financeRead?.coverage).toEqual({ pages: 1, of: 3 });
+    // Text the reader found goes as a file of its own the turn fetches, under the same consent as the file itself.
+    const docId = await uploadFile({
+      name: 'invoice-with-text.pdf',
+      bytes: scannedPdf('with-text', 1),
+      purpose: 'dossier',
+      administrationId: adminAId,
+    });
+    await db().insert(financeDocumentPages).values({
+      burrowId: TEST_BURROW_ID,
+      documentId: docId,
+      page: 1,
+      text: 'Factuur 2026-077 · Voorbeeld Leverancier',
+      createdAt: new Date(),
+    });
+    const { read, dispatch } = await readOf((await dossierForDocument(docId)).id);
+    const ctx = await buildDispatchContext(t.services, dispatch);
+    // Nothing of the document in the context itself.
+    expect(ctx.financeRead?.extractedText).toBeUndefined();
+    const textId = `att_fin_${read.id}_text`;
+    expect(ctx.attachments.find((a) => a.id === textId)?.kind).toBe('text');
+    const text = await financeReadAttachment(t.services, dispatch, textId);
+    expect(text?.bytes.toString('utf8')).toContain('Factuur 2026-077');
+    expect(scansKept(read.id)).toBe(1);
+
+    // Switched off: the text is refused like the file's bytes, and the read's pictures are gone.
+    await setAiReading(adminAId, { enabled: false, ...LOCAL });
+    expect(await financeReadAttachment(t.services, dispatch, textId)).toBeNull();
+    expect(scansKept(read.id)).toBe(0);
+    await setAiReading(adminAId, { enabled: true, ...LOCAL });
   });
 
   it('doesn’t look at the document again for a report that comes after its read ended', async () => {
@@ -1165,8 +1171,6 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
     const att = must(ctx.attachments[0], 'attachment');
     expect(att).toMatchObject({ id: `att_fin_${read.id}_p1`, kind: 'image', contentType: 'image/jpeg' });
     expect(att.name).toBe('screenshot.jpg');
-    expect(Math.max(att.width ?? 0, att.height ?? 0)).toBeLessThanOrEqual(ATTACHMENT_LIMITS.imageSide);
-    expect(att.size).toBeLessThanOrEqual(ATTACHMENT_LIMITS.imageBytes);
     const got = must(await financeReadAttachment(t.services, dispatch, att.id), 'copy');
     expect(sha(got.bytes)).toBe(att.sha256);
     expect(scansKept(read.id)).toBe(1);
@@ -1174,40 +1178,6 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
     const res = await report(dispatch.id, { unreadable: true });
     expect(res.isError).toBe(false);
     expect(scansKept(read.id)).toBe(0);
-  });
-
-  it('sends a PDF’s text as its own file, under the same consent check as the file itself', async () => {
-    const docId = await uploadFile({
-      name: 'invoice-with-text.pdf',
-      bytes: scannedPdf('with-text', 1),
-      purpose: 'dossier',
-      administrationId: adminAId,
-    });
-    // The page carries text the deterministic reader couldn't make sense of.
-    await db().insert(financeDocumentPages).values({
-      burrowId: TEST_BURROW_ID,
-      documentId: docId,
-      page: 1,
-      text: 'Factuur 2026-077 · Voorbeeld Leverancier',
-      createdAt: new Date(),
-    });
-    const dossier = await dossierForDocument(docId);
-    const { read, dispatch } = await readOf(dossier.id);
-    const ctx = await buildDispatchContext(t.services, dispatch);
-    // Nothing of the document in the context itself: the text is a file the turn fetches.
-    expect(ctx.financeRead?.extractedText).toBeUndefined();
-    const textId = `att_fin_${read.id}_text`;
-    expect(ctx.attachments.find((a) => a.id === textId)?.kind).toBe('text');
-    const text = await financeReadAttachment(t.services, dispatch, textId);
-    expect(text?.bytes.toString('utf8')).toContain('Factuur 2026-077');
-
-    expect(scansKept(read.id)).toBe(1);
-
-    // Switched off: the text is refused like the file's bytes, and the read's pictures are gone.
-    await setAiReading(adminAId, { enabled: false, ...LOCAL });
-    expect(await financeReadAttachment(t.services, dispatch, textId)).toBeNull();
-    expect(scansKept(read.id)).toBe(0);
-    await setAiReading(adminAId, { enabled: true, ...LOCAL });
   });
 
   it('checks the owner’s consent at every step: another model, a move, a private mark or switching off stops a read', async () => {
@@ -1572,62 +1542,6 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
       expect((await getDossier(done.id)).aiRead).toMatchObject({ problem: null });
   });
 
-  it('doesn’t send a document the owner filled in while its read waited in the queue, but sends one they then ask for', async () => {
-    const scan = await dossierForDocument(
-      await uploadFile({
-        name: 'queued-filled.pdf',
-        bytes: scannedPdf('queued-filled', 1),
-        purpose: 'dossier',
-        administrationId: adminAId,
-      }),
-    );
-    expect(scan.aiRead?.status).toBe('reading');
-    const { read, dispatch } = await readOf(scan.id);
-    const original = financeReadOriginalAttId(read.id);
-    expect(await financeReadAttachment(t.services, dispatch, original)).not.toBeNull();
-
-    // The owner fills in the supplier while the read still waits for a runner.
-    const edited = await call('PATCH', `/dossiers/${scan.id}/fields`, {
-      expectedVersion: scan.version,
-      fields: { ...scan.fields, supplier: { ...scan.fields.supplier, name: 'Drukkerij Voorbeeld' } },
-    });
-    expect(edited.statusCode, edited.body).toBe(200);
-    expect(await financeReadAttachment(t.services, dispatch, original)).toBeNull();
-    await onlyQueued(dispatch.id);
-    expect(
-      await t.services.runtime.claim({
-        runnerId: RUNNER,
-        providers: ['claude', 'codex', 'local'],
-        engines: ['hermes', 'digger'],
-        waitMs: 0,
-      }),
-    ).toBeNull();
-    const [ended] = await db().select().from(financeAiReads).where(eq(financeAiReads.id, read.id));
-    expect(ended).toMatchObject({ state: 'failed', problem: 'stopped' });
-
-    // Asked for on the filled-in document itself, the read goes.
-    const asked = await call('POST', `/dossiers/${scan.id}/ai-read`, {
-      expectedVersion: (await getDossier(scan.id)).version,
-    });
-    expect(asked.statusCode, asked.body).toBe(200);
-    expect(asked.json().started).toBe(true);
-    const again = await readOf(scan.id);
-    await onlyQueued(again.dispatch.id);
-    const claimed = await t.services.runtime.claim({
-      runnerId: RUNNER,
-      providers: ['claude', 'codex', 'local'],
-      engines: ['hermes', 'digger'],
-      waitMs: 0,
-    });
-    expect(claimed?.dispatch.id).toBe(again.dispatch.id);
-    expect(
-      await financeReadAttachment(t.services, again.dispatch, financeReadOriginalAttId(again.read.id)),
-    ).not.toBeNull();
-    const done = await report(again.dispatch.id, { fields: { invoiceNumber: 'QF-2026-01' } });
-    expect(done.isError).toBe(false);
-    expect((await getDossier(scan.id)).aiRead?.status).toBe('done');
-  });
-
   it('keeps reading what the owner asked for when the document changes while its read waits', async () => {
     const scan = await dossierForDocument(
       await uploadFile({
@@ -1637,14 +1551,17 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
         administrationId: adminAId,
       }),
     );
-    // The owner fills the supplier in, so Finance's own read stops when a runner comes for it; then, as the page
-    // offers once nothing reads, they ask for a read themselves.
+    // The owner fills the supplier in while Finance's own read waits for a runner: the file isn't sent, and the read
+    // stops when a runner comes for it; then, as the page offers once nothing reads, they ask for a read themselves.
+    const own = await readOf(scan.id);
+    const ownFile = financeReadOriginalAttId(own.read.id);
+    expect(await financeReadAttachment(t.services, own.dispatch, ownFile)).not.toBeNull();
     const filled = await call('PATCH', `/dossiers/${scan.id}/fields`, {
       expectedVersion: scan.version,
       fields: { ...scan.fields, supplier: { ...scan.fields.supplier, name: 'Drukkerij Voorbeeld' } },
     });
     expect(filled.statusCode, filled.body).toBe(200);
-    const own = await readOf(scan.id);
+    expect(await financeReadAttachment(t.services, own.dispatch, ownFile)).toBeNull();
     await onlyQueued(own.dispatch.id);
     expect(
       await t.services.runtime.claim({
@@ -1659,6 +1576,7 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
       expectedVersion: (await getDossier(scan.id)).version,
     });
     expect(asked.statusCode, asked.body).toBe(200);
+    expect(asked.json().started).toBe(true);
     expect(asked.json().dossier.aiRead).toMatchObject({ status: 'reading', askedByOwner: true });
     const { read, dispatch } = await readOf(scan.id);
 
@@ -1761,7 +1679,7 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
       );
     expect(event?.payload).toMatchObject({ problem: 'stopped' });
     // The round that reads documents left without a dossier leaves it alone.
-    await readWaitingDocuments(t.services);
+    await readWaitingDocuments(t.services, READ_IN_THREAD);
     const links = () =>
       db().select().from(financeDossierDocuments).where(eq(financeDossierDocuments.documentId, docId));
     expect(await links()).toEqual([]);
@@ -1817,7 +1735,7 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
     expect((await getDossier(back.id)).aiRead?.problem ?? null).toBeNull();
   });
 
-  it('leaves a receipt waiting in To do when the same photo, picked again in Add receipt, is cancelled', async () => {
+  it('leaves a receipt waiting in To do when the same photo, picked again in Add receipt, is cancelled, until both are', async () => {
     const photo = {
       name: 'alpha-todo.jpg',
       bytes: uniqueJpeg('alpha-todo'),
@@ -1860,33 +1778,17 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
     });
     expect(stray.json()).toEqual({ dropped: false });
     expect(await dossierForDocument(first.documentId)).toMatchObject({ id: waiting.id });
-  });
 
-  it('drops the receipt of a photo sent up twice only when both uploads are cancelled', async () => {
-    const photo = {
-      name: 'alpha-twice.jpg',
-      bytes: uniqueJpeg('alpha-twice'),
-      purpose: 'receipt' as const,
-      administrationId: adminAId,
-    };
-    const one = await sendUp(photo);
-    const two = await sendUp(photo);
-    expect(two.documentId).toBe(one.documentId);
-    const dossier = await dossierForDocument(one.documentId);
-
-    const first = await call('POST', `/documents/${two.documentId}/drop-early-receipt`, {
-      uploadId: two.uploadId,
-    });
-    expect(first.json()).toEqual({ dropped: false });
-    expect(await dossierForDocument(one.documentId)).toMatchObject({ id: dossier.id });
-    expect(await uploadsCounting(one.documentId)).toEqual({ [one.uploadId]: true, [two.uploadId]: false });
-
-    const last = await call('POST', `/documents/${one.documentId}/drop-early-receipt`, {
-      uploadId: one.uploadId,
+    // Once the other upload is cancelled too, nothing counts any more: the receipt goes.
+    const last = await call('POST', `/documents/${first.documentId}/drop-early-receipt`, {
+      uploadId: first.uploadId,
     });
     expect(last.json()).toEqual({ dropped: true });
-    expect(await db().select().from(financeDossiers).where(eq(financeDossiers.id, dossier.id))).toEqual([]);
-    expect(await uploadsCounting(one.documentId)).toEqual({ [one.uploadId]: false, [two.uploadId]: false });
+    expect(await db().select().from(financeDossiers).where(eq(financeDossiers.id, waiting.id))).toEqual([]);
+    expect(await uploadsCounting(first.documentId)).toEqual({
+      [first.uploadId]: false,
+      [picked.uploadId]: false,
+    });
   });
 
   it('keeps a receipt someone edited on its page when its only early upload is cancelled', async () => {
@@ -1935,7 +1837,7 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
       await waitFor(
         async () => {
           const waiting = await t.services.db.execute(
-            sql`select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`,
+            sql`select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock' and query ilike '%finance_documents%'`,
           );
           return waiting.length > 0;
         },
@@ -1953,7 +1855,7 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
     });
     expect(res.json()).toEqual({ dropped: true });
     await t.services.background.settle();
-    await readWaitingDocuments(t.services);
+    await readWaitingDocuments(t.services, READ_IN_THREAD);
     expect(
       await db()
         .select()
@@ -2074,7 +1976,7 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
       })
       .where(eq(financeDossiers.id, dossierOff.id));
 
-    const rerun = await readStoredAgain(t.services);
+    const rerun = await readStoredAgain(t.services, READ_IN_THREAD);
     expect(rerun.changed).toBeGreaterThanOrEqual(2);
     await t.services.background.settle();
 

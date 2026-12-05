@@ -21,6 +21,7 @@ import (
 func TestCommunityTakesTheNewestRelease(t *testing.T) {
 	t.Parallel()
 	w := testworld.New(t)
+	fast(w)
 	w.SetEdition("community")
 	w.Keep(testworld.Factory, testworld.RuntimeGood)
 	ctx := context.Background()
@@ -83,6 +84,7 @@ func TestCommunityTakesTheNewestRelease(t *testing.T) {
 func TestCommunityHostFailureRollsBack(t *testing.T) {
 	t.Parallel()
 	w := testworld.New(t)
+	fast(w)
 	w.SetEdition("community")
 	w.Keep(testworld.Factory, testworld.HostNoBoot)
 	repo := w.Refresh()
@@ -105,21 +107,9 @@ func TestCommunityHostFailureRollsBack(t *testing.T) {
 func TestChannelTakesTheNewestOfItsChannel(t *testing.T) {
 	t.Parallel()
 	w := testworld.New(t)
+	fast(w)
 	w.SetChannel("development")
 	ctx := context.Background()
-	publishIn := func(channel string, f devtuf.FakeRelease) {
-		t.Helper()
-		if err := w.Repo.InChannel(channel); err != nil {
-			t.Fatal(err)
-		}
-		defer w.Repo.InChannel("")
-		if _, err := w.Repo.AddFakeRelease(f); err != nil {
-			t.Fatal(err)
-		}
-		if err := w.Repo.Publish(); err != nil {
-			t.Fatal(err)
-		}
-	}
 	offer := func(want update.Decision, wantRelease string) {
 		t.Helper()
 		repo := w.Refresh()
@@ -131,15 +121,15 @@ func TestChannelTakesTheNewestOfItsChannel(t *testing.T) {
 			t.Fatalf("offered %+v, want %q", o, wantRelease)
 		}
 	}
-	publishIn("production", devtuf.StandardRelease("whombat-dev-20261118.9", "26.05.1", "9.0.0"))
-	publishIn("development", devtuf.StandardRelease("whombat-dev-20261118.1", "26.05.1", "1.1.0"))
+	publishIn(t, w, "production", devtuf.StandardRelease("whombat-dev-20261118.9", "26.05.1", "9.0.0"))
+	publishIn(t, w, "development", devtuf.StandardRelease("whombat-dev-20261118.1", "26.05.1", "1.1.0"))
 	targets := w.Refresh().TargetsVersion
 	offer(update.DecisionStarted, "whombat-dev-20261118.1")
 	w.Run(300, testworld.PhaseIs(update.Healthy))
 	if st := w.State(); st.Current.ReleaseID != "whombat-dev-20261118.1" {
 		t.Fatalf("current %s", st.Current.ReleaseID)
 	}
-	publishIn("development", devtuf.StandardRelease("whombat-dev-20261118.2", "26.05.1", "1.2.0"))
+	publishIn(t, w, "development", devtuf.StandardRelease("whombat-dev-20261118.2", "26.05.1", "1.2.0"))
 	if w.Refresh().TargetsVersion != targets {
 		t.Fatal("the top-level targets changed")
 	}
@@ -169,6 +159,7 @@ func publishIn(t *testing.T, w *testworld.World, channel string, f devtuf.FakeRe
 func TestChannelReleaseOfferedOnce(t *testing.T) {
 	t.Parallel()
 	w := testworld.New(t)
+	fast(w)
 	w.SetChannel("development")
 	ctx := context.Background()
 	// The box runs development's .1 (a rollback goes only to a release its channel lists).
@@ -207,6 +198,7 @@ func TestChannelReleaseOfferedOnce(t *testing.T) {
 func TestChannelChangeReplacesAWaitingOffer(t *testing.T) {
 	t.Parallel()
 	w := testworld.New(t)
+	fast(w)
 	w.SetChannel("production")
 	askFirst(t, w, true)
 	ctx := context.Background()
@@ -240,6 +232,7 @@ func TestChannelChangeReplacesAWaitingOffer(t *testing.T) {
 func TestOffChannelOfferNeverDrains(t *testing.T) {
 	t.Parallel()
 	w := testworld.New(t)
+	fast(w)
 	w.SetChannel("development")
 	askFirst(t, w, true)
 	ctx := context.Background()
@@ -284,6 +277,7 @@ func TestOffChannelOfferNeverDrains(t *testing.T) {
 func TestSwitchToAChannelWithTheSameRelease(t *testing.T) {
 	t.Parallel()
 	w := testworld.New(t)
+	fast(w)
 	w.SetChannel("development")
 	askFirst(t, w, true)
 	ctx := context.Background()
@@ -320,6 +314,7 @@ func TestOnceFailedReleaseTriedAgain(t *testing.T) {
 	ctx := context.Background()
 	t.Run("the owner's check", func(t *testing.T) {
 		w := testworld.New(t)
+		fast(w)
 		w.SetChannel("development")
 		publishIn(t, w, "development", devtuf.StandardRelease("whombat-dev-20261118.1", "26.05.1", "1.1.0"))
 		if dec, why, _, err := w.Engine.OfferLatest(ctx, w.Refresh(), "dev-1", "dev"); err != nil || dec != update.DecisionStarted {
@@ -343,6 +338,7 @@ func TestOnceFailedReleaseTriedAgain(t *testing.T) {
 	})
 	t.Run("a forward repair for a passing cause", func(t *testing.T) {
 		w := testworld.New(t)
+		fast(w)
 		w.SetChannel("development")
 		id := "whombat-dev-20261118.4"
 		f := devtuf.StandardRelease(id, "26.05.1", "1.8.4")
@@ -379,6 +375,7 @@ func TestChannelPauseStopsUpdatesKeepsRollbackAndResumes(t *testing.T) {
 
 	t.Run("paused offers nothing, never downgrades, resumes cleanly", func(t *testing.T) {
 		w := testworld.New(t)
+		fast(w)
 		w.SetChannel("production")
 		publishIn(t, w, "development", devtuf.StandardRelease("whombat-20261121.1", "26.05.1", "1.1.0"))
 		publishIn(t, w, "development", devtuf.StandardRelease("whombat-20261121.2", "26.05.1", "1.2.0"))
@@ -443,6 +440,7 @@ func TestChannelPauseStopsUpdatesKeepsRollbackAndResumes(t *testing.T) {
 
 	t.Run("staged candidate is held while paused and proceeds after resume", func(t *testing.T) {
 		w := testworld.New(t)
+		fast(w)
 		w.SetChannel("production")
 		askFirst(t, w, true)
 		publishIn(t, w, "development", devtuf.StandardRelease("whombat-20261121.1", "26.05.1", "1.1.0"))
@@ -487,6 +485,7 @@ func TestChannelPauseStopsUpdatesKeepsRollbackAndResumes(t *testing.T) {
 
 	t.Run("rollback to the release before still works while paused", func(t *testing.T) {
 		w := testworld.New(t)
+		fast(w)
 		w.SetChannel("production")
 		publishIn(t, w, "development", devtuf.StandardRelease("whombat-20261121.1", "26.05.1", "1.1.0"))
 		if _, err := w.Repo.Promote("whombat-20261121.1", "development", "production", nil); err != nil {
@@ -522,6 +521,7 @@ func TestChannelPauseStopsUpdatesKeepsRollbackAndResumes(t *testing.T) {
 
 	t.Run("older channel role version or wrong channel never replaces a newer offer, even after restart", func(t *testing.T) {
 		w := testworld.New(t)
+		fast(w)
 		w.SetChannel("production")
 		publishIn(t, w, "development", devtuf.StandardRelease("whombat-20261121.1", "26.05.1", "1.1.0"))
 		if _, err := w.Repo.Promote("whombat-20261121.1", "development", "production", nil); err != nil {
@@ -589,6 +589,7 @@ func TestChannelPauseStopsUpdatesKeepsRollbackAndResumes(t *testing.T) {
 
 	t.Run("zero or missing channel role version is stale once a version is recorded", func(t *testing.T) {
 		w := testworld.New(t)
+		fast(w)
 		w.SetChannel("production")
 		publishIn(t, w, "development", devtuf.StandardRelease("whombat-20261121.1", "26.05.1", "1.1.0"))
 		if _, err := w.Repo.Promote("whombat-20261121.1", "development", "production", nil); err != nil {
@@ -641,6 +642,7 @@ func TestChannelPauseStopsUpdatesKeepsRollbackAndResumes(t *testing.T) {
 
 	t.Run("withdrawing a candidate without pausing retires waiting, retryable failed, and queued releases", func(t *testing.T) {
 		w := testworld.New(t)
+		fast(w)
 		w.SetChannel("production")
 		askFirst(t, w, true)
 		publishIn(t, w, "development", devtuf.StandardRelease("whombat-20261121.1", "26.05.1", "1.1.0"))

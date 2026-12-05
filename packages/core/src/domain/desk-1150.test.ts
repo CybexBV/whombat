@@ -4,14 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { DeskDispatchContext } from '../contracts/runner.js';
-import {
-  DESK_GUEST_STATES,
-  DESK_SERVER_ID_RE,
-  DESK_SERVER_RANGES,
-  DESK_WORDS,
-  DeskServerId,
-  fillDeskWords,
-} from './desk.js';
+import { DESK_GUEST_STATES, DESK_SERVER_ID_RE, DESK_WORDS, DeskServerId, fillDeskWords } from './desk.js';
 import { HostGuestState } from './hosts.js';
 
 describe('a server’s own screen (CT-862…CT-867)', () => {
@@ -22,8 +15,7 @@ describe('a server’s own screen (CT-862…CT-867)', () => {
       expect(DESK_SERVER_ID_RE.test(id), id).toBe(false);
   });
 
-  it('looks back an hour, 24 hours or 7 days, and knows the hosts service’s guest states', () => {
-    expect(DESK_SERVER_RANGES).toEqual(['1h', '24h', '7d']);
+  it('knows every guest state the hosts service sends', () => {
     expect([...DESK_GUEST_STATES]).toEqual(HostGuestState.options);
   });
 
@@ -44,16 +36,6 @@ describe('a server’s own screen (CT-862…CT-867)', () => {
 describe('the words (CT-868)', () => {
   const s = DESK_WORDS.server;
 
-  it('labels a card’s three lines and opens it by name', () => {
-    expect([DESK_WORDS.card.cpu, DESK_WORDS.card.memory, DESK_WORDS.card.disk]).toEqual([
-      'CPU',
-      'MEM',
-      'DISK',
-    ]);
-    expect(fillDeskWords(DESK_WORDS.card.open, { name: 'pve-01' })).toContain('pve-01');
-    expect(fillDeskWords(DESK_WORDS.hot, { n: 84 })).toContain('84°');
-  });
-
   it('fills every hole of a server’s screen', () => {
     const filled = fillDeskWords(s.ask, { assistant: 'Neo', server: 'pve-01' });
     expect(filled).toContain('Neo');
@@ -64,14 +46,5 @@ describe('the words (CT-868)', () => {
     expect(fillDeskWords(s.tempNote, { tone: DESK_WORDS.box.tones.ok, n: 85 })).toMatch(/cool.*85°/);
     for (const w of [s.ask, s.cpuPeak, s.guestsCount, s.diskOf, s.tempNote, s.off, s.yesterday])
       expect(w, w).toMatch(/\{[a-z]+\}/);
-  });
-
-  it('names every range and guest state', () => {
-    for (const r of DESK_SERVER_RANGES) {
-      expect(s.ranges[r]).toBeTruthy();
-      expect(s.rangeChips[r]).toBeTruthy();
-    }
-    for (const g of DESK_GUEST_STATES) expect(s.guestStates[g]).toBeTruthy();
-    expect(s.guestStates.stopped).toBe('off');
   });
 });

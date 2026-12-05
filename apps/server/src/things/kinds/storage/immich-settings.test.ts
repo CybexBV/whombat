@@ -145,18 +145,11 @@ describe('Immich declared settings', () => {
 
   it('refuses every Immich setting write so no whole-config PUT can overwrite concurrent sign-in changes', async () => {
     reset();
+    // A choice, a switch and a number stand for the rest: the first test shows no row offers a change.
     for (const [target, value] of [
       ['video_transcode', 'disabled'],
-      ['video_resolution', '1080'],
       ['machine_learning', false],
-      ['smart_search', false],
-      ['face_recognition', false],
-      ['duplicate_detection', false],
-      ['version_check', false],
-      ['trash_days', 60],
-      ['db_backup_enabled', false],
       ['db_backup_keep', 7],
-      ['auth_and_users', true],
     ] as const) {
       await expect(act(ctx, { target, value })).rejects.toThrow();
       expect(await describeSetting(IMMICH_SETTINGS, ctx, { target, value })).toBeNull();

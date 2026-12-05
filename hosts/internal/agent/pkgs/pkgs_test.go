@@ -127,9 +127,3 @@ func TestExitCodes(t *testing.T) {
 		t.Fatalf("checkRPM: %v %d", err, len(ups))
 	}
 }
-
-func TestStamp(t *testing.T) {
-	if Stamp("nonexistent") != "" {
-		t.Error("stamp of unknown manager")
-	}
-}

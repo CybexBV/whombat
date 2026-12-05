@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"net/netip"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -345,7 +344,12 @@ func TestEnrollmentSingleUse(t *testing.T) {
 	if !got.RCConsole || !got.RCPower || got.RCHostShell || got.RCHostPower || got.RCManage || !got.RCDiagnose {
 		t.Errorf("approved switches = %+v", got)
 	}
-	if list, _ := s.ListEnrollments(ctx, EnrollApproved); len(list) != 2 || list[0].EnrollSettings != set && list[1].EnrollSettings != set {
+	list, _ := s.ListEnrollments(ctx, EnrollApproved)
+	byID := map[string]Enrollment{}
+	for _, en := range list {
+		byID[en.ID] = en
+	}
+	if len(list) != 2 || byID["en_3"].EnrollSettings != set || byID["en_1"].EnrollSettings != (EnrollSettings{}) {
 		t.Errorf("list = %+v", list)
 	}
 }
@@ -495,7 +499,6 @@ func TestMigrationKeepsSnapshot(t *testing.T) {
 			t.Fatal(err)
 		}
 		s.Close()
-		time.Sleep(5 * time.Millisecond)
 	}
 	m, _ := filepath.Glob(path + ".pre-v*.bak")
 	if len(m) != 3 {
@@ -667,15 +670,9 @@ func TestAddressLookupSurvivesHubRollback(t *testing.T) {
 		if spec.DNSType != "" && spec.DNSType != "A" {
 			t.Errorf("%s: old hub would send record type %q", c.ID, spec.DNSType)
 		}
-		// Run validates the same spec a deployed agent receives.
-		result := checks.Run(ctx, spec)
-		if !result.OK || len(result.Answer) == 0 {
-			t.Fatalf("%s: old lookup failed: %+v", c.ID, result)
-		}
-		for _, answer := range result.Answer {
-			if address, err := netip.ParseAddr(answer); err != nil || !address.Is4() {
-				t.Fatalf("%s: got a non-A answer %q", c.ID, answer)
-			}
+		// The previous hub's agents must accept the spec it would send them.
+		if err := checks.Validate(spec); err != nil {
+			t.Fatalf("%s: an old agent refuses the spec: %v", c.ID, err)
 		}
 	}
 }

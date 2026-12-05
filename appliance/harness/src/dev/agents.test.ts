@@ -5,11 +5,9 @@ import { describe, expect, it } from 'vitest';
 import { ports } from '../lib/paths.ts';
 import { LIVE_PORT_SHIFT, liveEnv } from '../ship/live.ts';
 import { scenarioEnv } from '../validate/scenario-groups.ts';
-import type { EnvState } from './env.ts';
 import {
   agentNetDir,
   agentNetEnv,
-  agentsOf,
   directListenerEnv,
   hostLoginsUnset,
   runnerAgentEnv,
@@ -120,11 +118,6 @@ describe('agents in the dev environment: Hermes, the managed sandbox and the com
     ]);
     expect(Object.values(unset).every((v) => v === undefined)).toBe(true);
   });
-
-  it('restarts keep the mode dev/up recorded; older environments are scripted', () => {
-    expect(agentsOf({ agents: 'live' } as EnvState)).toBe('live');
-    expect(agentsOf({} as EnvState)).toBe('scripted');
-  });
 });
 
 describe('the runtime’s direct listener (Whombat HE-50, IN-419)', () => {
@@ -133,7 +126,6 @@ describe('the runtime’s direct listener (Whombat HE-50, IN-419)', () => {
       WHOMBAT_DIRECT_PORT: String(ports.direct),
       WHOMBAT_DIRECT_INTERFACES: 'loopback',
     });
-    if (!process.env.WB_MGD_DIRECT_PORT) expect(ports.direct).toBe(4621);
     expect(Object.values(ports).filter((p) => p === ports.direct)).toHaveLength(1);
     const base = { home: '/h/mgd', container: 'whombat-mgd-pg', ports };
     expect(liveEnv(base).WB_MGD_DIRECT_PORT).toBe(String(ports.direct + LIVE_PORT_SHIFT));

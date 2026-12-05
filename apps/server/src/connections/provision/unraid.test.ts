@@ -182,14 +182,12 @@ describe('Unraid sign in once (CS-32)', () => {
 
   it('refuses a wrong password once, and says when Unraid starts pausing', async () => {
     const first = await refusalOf(provisionUnraid(input({ password: 'not-it' })), 'not-it');
-    expect([first.reason, first.message]).toEqual([
-      'password',
-      'Wrong password. Unraid pauses sign-ins for 15 minutes after three wrong tries.',
-    ]);
+    expect(first.reason).toBe('password');
+    expect(first.message).toContain('three wrong tries');
     expect(stub.to('POST', '/login')).toHaveLength(1);
     knobs.fails = 2;
     const third = await refusalOf(provisionUnraid(input({ password: 'not-it' })), 'not-it');
-    expect(third.message).toBe('Wrong password. Unraid now pauses sign-ins for 15 minutes.');
+    expect(third.message).toContain('now pauses');
     const locked = await refusalOf(provisionUnraid(input()));
     expect(locked.reason).toBe('locked');
   });
@@ -204,10 +202,8 @@ describe('Unraid sign in once (CS-32)', () => {
   it('refuses an Unraid without its API', async () => {
     knobs.apiMissing = true;
     const err = await refusalOf(provisionUnraid(input()));
-    expect([err.reason, err.message]).toEqual([
-      'unsupported',
-      'Unraid’s API isn’t answering: it needs Unraid 7.2 or later, or the Unraid Connect plugin.',
-    ]);
+    expect(err.reason).toBe('unsupported');
+    expect(err.message).toContain('7.2');
     expect(stub.to('GET', '/logout')).toHaveLength(1);
   });
 });

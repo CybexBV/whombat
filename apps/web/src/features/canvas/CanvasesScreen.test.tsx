@@ -3,10 +3,6 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { fixtureServices, renderApp } from '../../test/renderApp';
 
-function _grid() {
-  return document.querySelector('[data-screen="canvases"]') as HTMLElement;
-}
-
 describe('CanvasesScreen quiet states (TODO 16.4)', () => {
   it('shows a one-line error with Retry when the list fails to load', async () => {
     const user = userEvent.setup();

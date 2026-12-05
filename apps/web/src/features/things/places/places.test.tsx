@@ -74,7 +74,10 @@ describe('a place on a narrow window', () => {
     const rows = await list('Servers');
     expect(screen.getByRole('heading', { level: 1, name: 'Servers' })).toBeTruthy();
     expect(app.location()).toBe('/servers');
-    await user.click(await within(rows).findByRole('link', { name: /^pve-02/ }));
+    const pve02 = await within(rows).findByRole('link', { name: /^pve-02/ });
+    // A list with rows has no Dusty over it.
+    expect(rows.querySelector('[data-dusty-figure]')).toBeNull();
+    await user.click(pve02);
     await waitFor(() => expect(app.location()).toMatch(/^\/things\/server%3Apve-02/));
     const back = await screen.findByRole('link', { name: 'Servers' }, { timeout: 12_000 });
     expect(back.closest('main')).toBeTruthy();
@@ -107,12 +110,5 @@ describe('a place with nothing in it', () => {
     expect(await within(rows).findByText('No servers yet.')).toBeTruthy();
     expect(rows.querySelector('[data-row="internet"]')).toBeTruthy();
     expect(rows.querySelector('[data-dusty-figure="toolbox"]')).toBeTruthy();
-  });
-
-  it('shows no Dusty over a list with rows', async () => {
-    renderApp('/servers', world());
-    const rows = await list('Servers');
-    await within(rows).findByRole('link', { name: /^pve-02/ });
-    expect(rows.querySelector('[data-dusty-figure]')).toBeNull();
   });
 });

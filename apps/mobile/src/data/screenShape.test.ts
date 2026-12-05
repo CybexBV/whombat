@@ -213,14 +213,9 @@ const DUO_CLOSED: ShapeInput = {
 };
 
 describe('the same shape again', () => {
-  it('counts as the same when every field matches, so a repeated report draws nothing anew', () => {
-    expect(sameShape(screenShape(DUO_OPEN), screenShape({ ...DUO_OPEN, folds: [...DUO_OPEN.folds] }))).toBe(
-      true,
-    );
-  });
-
-  it('differs when the window, the fold or the bar change', () => {
+  it('counts as the same when every field matches, so a repeated report draws nothing anew; else differs', () => {
     const open = screenShape(DUO_OPEN);
+    expect(sameShape(open, screenShape({ ...DUO_OPEN, folds: [...DUO_OPEN.folds] }))).toBe(true);
     expect(sameShape(open, screenShape(DUO_CLOSED))).toBe(false);
     expect(sameShape(open, screenShape({ ...DUO_OPEN, folds: [] }))).toBe(false);
   });

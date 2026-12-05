@@ -15,7 +15,7 @@ import (
 )
 
 // The heartbeat tells control the box's channel, its release, the newest release its channel listed and when the box
-// read it; a box that hasn't read its channel yet says so with nulls.
+// read it; a box that hasn't read its channel yet says so with nulls, and one without a channel says nothing.
 func TestHeartbeatUpdatesSayChannelReleaseAndNewest(t *testing.T) {
 	t.Parallel()
 	w := testworld.NewAt(t, time.Now().UTC().Truncate(time.Second))
@@ -46,13 +46,8 @@ func TestHeartbeatUpdatesSayChannelReleaseAndNewest(t *testing.T) {
 	if u.CheckedAt == nil || *u.CheckedAt < before {
 		t.Fatalf("checkedAt: %v (read at %d or later)", u.CheckedAt, before)
 	}
-}
 
-// A box without a channel takes control's assignments: it says nothing about updates.
-func TestHeartbeatUpdatesNoneWithoutChannel(t *testing.T) {
-	t.Parallel()
-	w := testworld.NewAt(t, time.Now().UTC().Truncate(time.Second))
-	d, _ := newPauseTestDaemon(t, w)
+	// A box without a channel takes control's assignments: it says nothing about updates.
 	d.Channel = nil
 	if u := d.heartbeatUpdates(); u != nil {
 		t.Fatalf("updates without a channel: %+v", u)

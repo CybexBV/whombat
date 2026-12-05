@@ -141,8 +141,7 @@ describe('CONTROL messages from a newer runtime (AP-257)', () => {
     realtime.onEvent((e) => seen.push(e.type));
     realtime.subscribe(['conv:cnv_billing']);
     realtime.connect();
-    await until(() => realtime.status() === 'open');
-    await new Promise((r) => setTimeout(r, 5));
+    await until(() => appliance.stats().subscribes.length === 1);
     appliance.publish('conv:cnv_billing', { type: 'ledger.updated', entries: [] });
     appliance.publish('conv:cnv_billing', {
       type: 'typing',

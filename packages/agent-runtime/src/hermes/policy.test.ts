@@ -40,6 +40,12 @@ function turn(
   });
 }
 
+/** Whether a name matches one of the plugin's tool patterns. */
+const matches = (patterns: readonly string[], name: string) =>
+  patterns.some((p) =>
+    new RegExp(`^${p.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*/g, '.*')}$`).test(name),
+  );
+
 /** What the plugin decides for one call (its first-match rule, without the path rules' file system). */
 function decide(policy: HermesPolicy, tool: string, path?: string) {
   const glob = (p: string) => new RegExp(`^${p.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`);
@@ -370,8 +376,7 @@ describe('a turn the server keeps out of past sessions (Whombat finance.md)', ()
     });
   });
 
-  it('searches as before when the server says nothing or allows it (an older server, a box that never had Finance)', () => {
-    expect(decide(hermesPolicy(turn({})), 'session_search')).toMatchObject({ action: 'allow' });
+  it('searches as before when the server allows it (a box that never had Finance)', () => {
     expect(decide(hermesPolicy(shared({ pastSessions: true })), 'session_search')).toMatchObject({
       action: 'allow',
     });
@@ -379,11 +384,6 @@ describe('a turn the server keeps out of past sessions (Whombat finance.md)', ()
 });
 
 describe('Finance’s results stay out of memory and skills (Whombat finance.md)', () => {
-  const matches = (patterns: readonly string[], name: string) =>
-    patterns.some((p) =>
-      new RegExp(`^${p.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*/g, '.*')}$`).test(name),
-    );
-
   it('names every Finance tool as private, as Claude Code and Hermes name it, in every turn that may run tools', () => {
     for (const policy of [hermesPolicy(turn({})), hermesPolicy(turn({}), { replyOnly: true })]) {
       expect(policy.privateTools?.message).toBe(FINANCE_MEMORY_REFUSED);
@@ -460,10 +460,6 @@ describe('Finance’s results stay out of memory and skills (Whombat finance.md)
 });
 
 describe('a turn with the owner’s books open runs Finance’s short list (Whombat finance.md)', () => {
-  const matches = (patterns: readonly string[], name: string) =>
-    patterns.some((p) =>
-      new RegExp(`^${p.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*/g, '.*')}$`).test(name),
-    );
   /** Everything that could carry the books out: commands, writes, browser, web, pictures, helpers, to-dos, the Vault. */
   const OUT = [
     'terminal',

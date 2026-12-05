@@ -1,14 +1,11 @@
 /**
  * Windows PCs as servers without Postgres (docs/decisions/windows-servers.md): the hub's Windows shapes mapped to the
- * contract, the protection hints in Dutch, the desk's words for a PC, and the assistant leaving a PC's updates to the
- * person.
+ * contract and the protection hints in Dutch.
  */
 import { HostFleet, HostServerDetail } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
-import { serverLine } from '../desk/options';
 import { hubWords } from './localize';
 import { osFamily, serverPlatform, toHostEnrollment, toHostFleet, toHostServerDetail } from './map';
-import { WINDOWS_UPDATES_NOTE } from './tools-updates';
 
 const NOW = new Date('2026-11-28T10:00:00Z');
 
@@ -42,13 +39,9 @@ const windowsBlock = {
 };
 
 describe('a Windows PC from the hosts service', () => {
-  it('is its own kind of page and OS family', () => {
+  it('maps a PC’s card, its detail and its install line, unknowns as null', () => {
     expect(serverPlatform('windows')).toBe('windows');
-    expect(osFamily('windows')).toBe('windows');
     expect(osFamily(undefined, 'windows')).toBe('windows');
-  });
-
-  it('maps a PC’s card and its detail, unknowns as null', () => {
     const fleet = toHostFleet(
       {
         fleet: {
@@ -99,9 +92,7 @@ describe('a Windows PC from the hosts service', () => {
       ],
     });
     expect(parsed.windows?.protection.defender?.signaturesAt).toBe('2026-11-27T22:00:00Z');
-  });
-
-  it('takes the PowerShell line when the hub gives one, and does without', () => {
+    // The PowerShell line when the hub gives one.
     const base = { code: 'ABCD-1234', expires_at: NOW.toISOString(), install_command: 'curl … | sh' };
     expect(toHostEnrollment({ ...base, install_command_windows: 'iex …' }).installCommandWindows).toBe(
       'iex …',
@@ -117,12 +108,5 @@ describe('a Windows PC from the hosts service', () => {
     expect(realtime?.detail).toContain('realtime');
     expect(hubWords({ code: 'windows.signatures_old', params: { days: 9 } }, 'nl')?.title).toContain('9');
     expect(hubWords({ code: 'windows.protection_off' }, 'en')).toBeNull();
-  });
-
-  it('calls it Windows on the desk, and Whombat leaves its updates to the person', () => {
-    expect(serverLine({ platform: 'windows', os: 'Windows 11 Pro', cpu: { cores: 8 } } as never)).toContain(
-      'Windows',
-    );
-    expect(WINDOWS_UPDATES_NOTE).toContain('Windows Update');
   });
 });

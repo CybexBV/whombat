@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ConnectionDiscovery, DiscoveredService, HideFoundServiceBody } from './connections.js';
-import { api } from './index.js';
+import { DiscoveredService, HideFoundServiceBody } from './connections.js';
 
 const found = {
   catalogId: 'proxmox',
@@ -26,22 +25,5 @@ describe('hiding a found service (CT-316)', () => {
     expect(HideFoundServiceBody.parse({ catalogId: 'proxmox', url: found.url, hidden: false }).hidden).toBe(
       false,
     );
-  });
-
-  it('answers the discovery', () => {
-    const op = api.connections.hideFound;
-    expect(op.id).toBe('connections.hideFound');
-    expect(op.method).toBe('POST');
-    expect(op.path).toBe('/burrows/:burrow/connections/discover/hidden');
-    const answer = {
-      state: 'done',
-      progress: null,
-      startedAt: null,
-      finishedAt: null,
-      networks: [],
-      found: [{ ...found, hidden: true }],
-    };
-    expect(op.response).toBe(ConnectionDiscovery);
-    expect(ConnectionDiscovery.parse(answer).found[0]?.hidden).toBe(true);
   });
 });

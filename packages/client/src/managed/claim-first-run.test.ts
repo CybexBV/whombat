@@ -28,11 +28,8 @@ describe('nearbyClaimStep', () => {
 });
 
 describe('looksNearbyFirst', () => {
-  it('looks for an organization without Whombats', () => {
+  it('looks only for an organization without Whombats, not while the list loads', () => {
     expect(looksNearbyFirst([])).toBe(true);
-  });
-
-  it('does not look while the list loads, or once there is a Whombat', () => {
     expect(looksNearbyFirst(null)).toBe(false);
     expect(looksNearbyFirst([mine])).toBe(false);
   });

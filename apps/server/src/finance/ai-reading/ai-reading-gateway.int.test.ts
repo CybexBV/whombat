@@ -31,6 +31,7 @@ import {
 } from '../../db/schema/index';
 import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
 import { BUSY_POOL_SIZE } from '../../test/db';
+import { READ_IN_THREAD } from '../../test/finance-read';
 import { FakeFusebox } from '../../test/fusebox';
 import { useTestServer } from '../../test/harness';
 import { mcpClient } from '../../test/mcp';
@@ -266,7 +267,7 @@ beforeAll(async () => {
     waitMs: 0,
   });
 
-  stop = startFinance(t.services);
+  stop = startFinance(t.services, READ_IN_THREAD);
   expect((await call('PUT', '/enabled', { enabled: true })).statusCode).toBe(200);
   const created = await call('POST', '/administrations', {
     name: 'Gamma',
@@ -404,7 +405,7 @@ describe('a Finance read through the AI gateway', () => {
         await waitFor(
           async () => {
             const waiting = await t.services.db.execute(
-              sql`select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`,
+              sql`select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock' and query ilike '%vault_networks%'`,
             );
             return waiting.length > 0;
           },

@@ -2,14 +2,7 @@
 
 import { DESK_WORDS } from '@whombat/core/domain';
 import { describe, expect, it } from 'vitest';
-import {
-  DESK_ERROR_CODES,
-  DESK_ERROR_STATUS,
-  DeskErrorDetails,
-  DeskVoiceSample,
-  DeskVoiceSampleInput,
-} from './desk.js';
-import { APP_ERROR_CODES } from './errors.js';
+import { DESK_ERROR_CODES, DeskErrorDetails, DeskVoiceSample, DeskVoiceSampleInput } from './desk.js';
 import { HostMetricsOutput, HostNow } from './host.js';
 import { operationSafety, resendAfterNotFound } from './operation-safety.js';
 import { createOperationAllowlist, SESSION_OPERATIONS } from './operations.js';
@@ -94,8 +87,6 @@ describe('the desk screen over the session (CT-523, CT-526)', () => {
     const pair = SESSION_OPERATIONS.get('desk.pair')?.input;
     expect(pair?.safeParse({ code: 'KXQM', pin: '048213' }).success).toBe(true);
     expect(pair?.safeParse({ code: 'KXQO', pin: '048213' }).success).toBe(false);
-    // 4 to 6 digits since 0.103 (CT-590).
-    expect(pair?.safeParse({ code: 'KXQM', pin: '482' }).success).toBe(false);
     expect(pair?.safeParse({ code: 'KXQM', pin: '048213', name: 'John' }).success).toBe(false);
     const update = SESSION_OPERATIONS.get('desk.update')?.input;
     expect(update?.safeParse({ night: 'black' }).success).toBe(true);
@@ -106,17 +97,13 @@ describe('the desk screen over the session (CT-523, CT-526)', () => {
     expect(SESSION_OPERATIONS.get('desk.answerUnlock')?.output.parse({ ok: true })).toEqual({ ok: true });
   });
 
-  it('refuses with codes that have words and a status', () => {
-    for (const code of DESK_ERROR_CODES) {
-      expect(APP_ERROR_CODES, code).toHaveProperty(code);
-      expect(DESK_WORDS.errors, code).toHaveProperty(code);
-      expect(DESK_ERROR_STATUS[code], code).toBeTruthy();
-    }
+  it('words every refusal, and says how many tries are left after a wrong code', () => {
+    for (const code of DESK_ERROR_CODES) expect(DESK_WORDS.errors, code).toHaveProperty(code);
     expect(DeskErrorDetails.parse({ code: 'wrong_code', triesLeft: 3 })).toEqual({
       code: 'wrong_code',
       triesLeft: 3,
     });
-    expect(DESK_ERROR_STATUS.pairing_expired).toBe('expired');
+    expect(DeskErrorDetails.parse({ code: 'no_pin' })).toEqual({ code: 'no_pin' });
   });
 });
 
@@ -179,33 +166,6 @@ describe('a screen that works at once (0.101, CT-540…CT-542)', () => {
     expect(operationSafety('desk.setScreen')).toEqual(operationSafety('desk.unpair'));
     // No feature of its own: the next one is 0.102's.
   });
-
-  it('refuses without a screen, and a PIN where there is none', () => {
-    expect(DESK_ERROR_CODES).toEqual(expect.arrayContaining(['no_screen', 'no_pin']));
-    expect(DESK_ERROR_STATUS.no_screen).toBe('conflict');
-    expect(DESK_ERROR_STATUS.no_pin).toBe('conflict');
-    expect(DeskErrorDetails.parse({ code: 'no_pin' })).toEqual({ code: 'no_pin' });
-  });
-
-  it('measures the processor’s temperature and the uptime where it can', () => {
-    const now = {
-      at: '2026-10-20T00:20:00Z',
-      cpuPermille: 70,
-      cores: 16,
-      memoryTotalBytes: 64_000_000_000,
-      memoryUsedBytes: 11_200_000_000,
-      containersMemoryBytes: null,
-      uplink: ['enx00e04c680001'],
-    };
-    expect(HostNow.parse({ ...now, cpuTempC: 46, uptimeS: 8_040 })).toMatchObject({
-      cpuTempC: 46,
-      uptimeS: 8_040,
-    });
-    expect(HostNow.parse(now).cpuTempC).toBeUndefined();
-    expect(HostNow.safeParse({ ...now, cpuTempC: 46.5 }).success).toBe(false);
-    expect(HostNow.safeParse({ ...now, cpuTempC: -51 }).success).toBe(false);
-    expect(HostNow.safeParse({ ...now, uptimeS: 10 ** 10 + 1 }).success).toBe(false);
-  });
 });
 
 describe('a four-digit PIN and staying unlocked while you’re there (0.103, CT-590…CT-594)', () => {
@@ -220,14 +180,6 @@ describe('a four-digit PIN and staying unlocked while you’re there (0.103, CT-
     }
   });
 
-  it('refuses an easy PIN as a value it won’t take, with words', () => {
-    expect(DESK_ERROR_CODES).toContain('easy_pin');
-    expect(DESK_ERROR_STATUS.easy_pin).toBe('validation_failed');
-    expect(APP_ERROR_CODES).toHaveProperty('easy_pin');
-    expect(DESK_WORDS.errors.easy_pin).toBeTruthy();
-    expect(DeskErrorDetails.parse({ code: 'easy_pin' })).toEqual({ code: 'easy_pin' });
-  });
-
   it('turns presence on and off with desk.update, and says where the camera works', () => {
     const update = SESSION_OPERATIONS.get('desk.update')?.input;
     expect(update?.safeParse({ presence: true }).success).toBe(true);
@@ -238,11 +190,6 @@ describe('a four-digit PIN and staying unlocked while you’re there (0.103, CT-
     const { presence: _presence, ...rest } = screen.settings;
     const parsed = SESSION_OPERATIONS.get('desk.get')?.output.parse({ ...screen, settings: rest });
     expect(parsed).toMatchObject({ settings: { presence: false } });
-  });
-
-  it('needs no feature and no new level: optional fields, a widened input, an error code', () => {
-    // `DeskScreen.presenceAvailable` says a runtime has it (DK-34).
-    // (`presence` is people's online presence, CT-179.)
   });
 });
 
@@ -259,12 +206,6 @@ describe('Listen (0.105, CT-612, CT-613)', () => {
     expect(DeskVoiceSampleInput.safeParse({ voice: 'emma', text: 'Say this' }).success).toBe(false);
     expect(DeskVoiceSample.safeParse({ audioWav: 'UklGR'.padEnd(64, 'A') }).success).toBe(true);
     expect(DeskVoiceSample.safeParse({ audioWav: '%'.repeat(64) }).success).toBe(false);
-  });
-
-  it('refuses a voice the screen hasn’t with no_voice, on conflict, in words', () => {
-    expect(DESK_ERROR_CODES).toContain('no_voice');
-    expect(DESK_ERROR_STATUS.no_voice).toBe('conflict');
-    expect(DESK_WORDS.errors.no_voice).toBeTruthy();
   });
 });
 

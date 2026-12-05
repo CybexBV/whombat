@@ -20,16 +20,7 @@ describe('planScan', () => {
     expect(plan.sendOriginal).toBe(false);
     expect(plan.coverage).toEqual({ pages: 1, of: 2 });
     expect(plan.coverageUnknown).toBe(false);
-  });
-
-  it('gives Claude the PDF itself only on Digger: Hermes gives every model pictures and text', () => {
-    expect(routeShowsPdfPages('digger', 'claude')).toBe(true);
-    expect(routeShowsPdfPages('hermes', 'claude')).toBe(false);
-    expect(routeShowsPdfPages('digger', 'codex')).toBe(false);
-    expect(routeShowsPdfPages('digger', 'local')).toBe(false);
-  });
-
-  it('counts a page in bands, one shown and one left out, as seen only in part', () => {
+    // A page drawn in bands, one shown and one left out, is seen only in part: its text doesn't make it whole.
     const striped: ScanResult = {
       ok: true,
       pages: 2,
@@ -37,13 +28,17 @@ describe('planScan', () => {
       shown: [1, 2],
       unshown: [1],
     };
-    const plan = planScan(striped, {
-      textPages: new Set([1]),
-      pageCount: 2,
-      pdfFits: true,
-      pdfShowsPages: false,
-    });
-    expect(plan.coverage).toEqual({ pages: 0, of: 2 });
+    expect(
+      planScan(striped, { textPages: new Set([1]), pageCount: 2, pdfFits: true, pdfShowsPages: false })
+        .coverage,
+    ).toEqual({ pages: 0, of: 2 });
+  });
+
+  it('gives Claude the PDF itself only on Digger: Hermes gives every model pictures and text', () => {
+    expect(routeShowsPdfPages('digger', 'claude')).toBe(true);
+    expect(routeShowsPdfPages('hermes', 'claude')).toBe(false);
+    expect(routeShowsPdfPages('digger', 'codex')).toBe(false);
+    expect(routeShowsPdfPages('digger', 'local')).toBe(false);
   });
 
   it('plans nothing for the model of a scan whose pages it can’t be shown, so the read fails before a turn', () => {

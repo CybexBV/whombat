@@ -150,11 +150,6 @@ describe('a first server (painted-dusty.md)', () => {
     expect(dialog.querySelector('[data-dusty-figure="cheering"]')).toBeTruthy();
   }, 25_000);
 
-  it('stays as it is when there were servers before', async () => {
-    const dialog = await addPve03(withServers());
-    expect(dialog.querySelector('[data-dusty-figure]')).toBeNull();
-  }, 25_000);
-
   it('counts as first only when the servers read holds no other one', () => {
     expect(isFirstServer([], 'pve-03')).toBe(true);
     expect(isFirstServer([{ id: 'pve-03' }], 'pve-03')).toBe(true);

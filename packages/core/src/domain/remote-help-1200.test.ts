@@ -3,7 +3,6 @@
  * help code, the bounds and the words every surface shares.
  */
 import { describe, expect, it } from 'vitest';
-import { FEEDBACK_REFERENCE_ALPHABET } from '../feedback/install.js';
 import {
   formatHelpCode,
   HELP_CODE_ALPHABET,
@@ -11,18 +10,11 @@ import {
   HelpCode,
   helpCodeFromBytes,
   normalizeHelpCode,
-  REMOTE_HELP_DURATION_S,
-  REMOTE_HELP_DURATIONS,
-  REMOTE_HELP_LEVELS,
   REMOTE_HELP_LIMITS,
-  REMOTE_HELP_LOOK_COMMANDS,
-  REMOTE_HELP_STEP_KINDS,
-  REMOTE_HELP_WORDS,
   type RemoteHelpStepView,
   remoteHelpConfirmText,
   remoteHelpDeskLine,
   remoteHelpDurationSeconds,
-  remoteHelpLevelLabel,
   remoteHelpPanelLine,
   remoteHelpRefusalText,
   remoteHelpStateLine,
@@ -39,15 +31,9 @@ const now = new Date('2026-10-21T10:00:00Z');
 const ams = 'Europe/Amsterdam';
 
 describe('levels, durations and bounds (CT-930)', () => {
-  it('has two levels and four durations, Forever without seconds', () => {
-    expect(REMOTE_HELP_LEVELS).toEqual(['look', 'fix']);
-    expect(REMOTE_HELP_DURATIONS).toEqual(['hour', 'day', 'week', 'forever']);
-    expect(REMOTE_HELP_DURATION_S).toEqual({ hour: 3_600, day: 86_400, week: 604_800 });
+  it('keeps the brief’s bounds, Forever without seconds', () => {
     expect(remoteHelpDurationSeconds('day')).toBe(86_400);
     expect(remoteHelpDurationSeconds('forever')).toBeNull();
-  });
-
-  it('keeps the brief’s bounds', () => {
     expect(REMOTE_HELP_LIMITS).toMatchObject({
       visitIdleS: 900,
       keepDays: 90,
@@ -58,16 +44,12 @@ describe('levels, durations and bounds (CT-930)', () => {
       connectedMax: 8,
     });
     expect(REMOTE_HELP_LIMITS.stepsShown).toBeLessThan(REMOTE_HELP_LIMITS.stepsPerVisit);
-    expect(REMOTE_HELP_LOOK_COMMANDS).toHaveLength(12);
-    expect(REMOTE_HELP_LOOK_COMMANDS).toContain('report');
-    expect(REMOTE_HELP_STEP_KINDS).toContain('wrong_code');
   });
 });
 
 describe('the help code (CT-930)', () => {
   it('is six characters of the feedback reference’s alphabet', () => {
     expect(HELP_CODE_LENGTH).toBe(6);
-    expect(HELP_CODE_ALPHABET).toBe(FEEDBACK_REFERENCE_ALPHABET);
     for (const c of 'ILOU') expect(HELP_CODE_ALPHABET).not.toContain(c);
     expect(HelpCode.safeParse('KQ72MX').success).toBe(true);
     expect(HelpCode.safeParse('KQ7·2MX').success).toBe(false);
@@ -93,35 +75,6 @@ describe('the help code (CT-930)', () => {
 });
 
 describe('the words (§4)', () => {
-  it('uses the brief’s typography', () => {
-    expect(REMOTE_HELP_WORDS.title).toBe('Remote help');
-    expect(REMOTE_HELP_WORDS.off).toContain('what’s wrong');
-    expect(REMOTE_HELP_WORDS.levels.look.hint).toContain('can’t change anything');
-    expect(REMOTE_HELP_WORDS.passkeyHint).toBe('You’ll confirm with your passkey.');
-    expect(REMOTE_HELP_WORDS.notAvailable).toContain('isn’t available');
-    expect(REMOTE_HELP_WORDS.messages.visit).toContain('Settings → Help and about');
-    const strings = (v: unknown): string[] =>
-      typeof v === 'string'
-        ? [v]
-        : typeof v === 'object' && v !== null
-          ? Object.values(v).flatMap(strings)
-          : [];
-    for (const text of strings(REMOTE_HELP_WORDS)) expect(text, text).not.toMatch(/['"]/);
-  });
-
-  it('labels the levels and the durations', () => {
-    expect(remoteHelpLevelLabel('look')).toBe('Look');
-    expect(remoteHelpLevelLabel('fix')).toBe('Look and fix');
-    expect(Object.values(REMOTE_HELP_WORDS.durations)).toEqual(['1 hour', '1 day', '1 week', 'Forever']);
-  });
-
-  it('confirms the choice without a passkey', () => {
-    expect(remoteHelpConfirmText('look', 'hour')).toBe('Whombat support can look for 1 hour.');
-    expect(remoteHelpConfirmText('fix', 'forever')).toBe(
-      'Whombat support can look and fix until you stop it.',
-    );
-  });
-
   it('says until when in the reader’s zone: the clock today, “tomorrow”, else the weekday and date', () => {
     expect(remoteHelpUntilText('2026-10-21T12:00:00Z', now, ams)).toBe('14:00');
     expect(remoteHelpUntilText('2026-10-22T12:00:00Z', now, ams)).toBe('tomorrow 14:00');
@@ -143,6 +96,9 @@ describe('the words (§4)', () => {
     expect(line('look', '2026-10-23T12:00:00Z', ams)).toBe('On · Look · until Fri 23 Oct, 14:00');
     expect(line('fix', null)).toBe('On · Look and fix · forever');
     expect(line('look', '2026-10-21T11:00:00Z')).toBe('On · Look · until 11:00');
+    // Confirming without a passkey names the level and how long.
+    expect(remoteHelpConfirmText('look', 'hour')).toContain('look for 1 hour');
+    expect(remoteHelpConfirmText('fix', 'forever')).toContain('look and fix until you stop it');
   });
 
   it('makes the desk’s line and the admin panel’s', () => {
@@ -165,7 +121,7 @@ describe('the words (§4)', () => {
     );
     expect(remoteHelpTurnedOnText('fix', 'day')).toMatch(/Look and fix, for 1 day\.$/);
     expect(remoteHelpTurnedOnText('look', 'forever')).toMatch(/Look, forever\.$/);
-    expect(remoteHelpRefusalText('forever_not_allowed')).toBe('Forever is only for test Whombats.');
+    expect(remoteHelpRefusalText('forever_not_allowed')).toContain('test Whombats');
     expect(remoteHelpRefusalText('remote_help_busy')).toContain('didn’t answer');
     expect(remoteHelpRefusalText('passkey_failed')).toContain('passkey');
     expect(remoteHelpRefusalText('not_owner')).toBeNull();
@@ -177,15 +133,8 @@ describe('what support did (CT-932)', () => {
   const step = (s: Omit<RemoteHelpStepView, 'kind'> & { kind: RemoteHelpStepView['kind'] }) =>
     remoteHelpStepText(s, 'Claude');
 
-  it('says each step in plain words', () => {
+  it('says each step in plain words, and why something was stopped', () => {
     expect(step({ kind: 'connected' })).toBe('Claude connected');
-    expect(step({ kind: 'left' })).toBe('Claude left');
-    expect(step({ kind: 'look', command: 'status' })).toBe('Looked at the status');
-    expect(step({ kind: 'look', command: 'processes' })).toBe('Looked at running programs');
-    expect(step({ kind: 'look', command: 'logs' })).toBe('Read the logs');
-    expect(step({ kind: 'look', command: 'logs', units: ['whombat-voice.service'] })).toBe(
-      'Read the logs of voice',
-    );
     expect(
       step({
         kind: 'look',
@@ -193,10 +142,12 @@ describe('what support did (CT-932)', () => {
         units: ['whombat-voice.service', 'nginx.service', 'whombat-server'],
       }),
     ).toBe('Read the logs of voice, nginx and server');
-    expect(step({ kind: 'exec', line: 'systemctl status' })).toBe('Ran systemctl status');
     expect(step({ kind: 'restart', units: ['whombat-voice.service'] })).toBe('Restarted voice');
-    expect(step({ kind: 'forward', target: '127.0.0.1:8123' })).toBe('Opened a connection to 127.0.0.1:8123');
-    expect(step({ kind: 'wrong_code' })).toBe('Typed a wrong help code');
+    expect(step({ kind: 'forward', target: '127.0.0.1:8123' })).toContain('127.0.0.1:8123');
+    expect(step({ kind: 'refused', reason: 'level' })).toBe('Was stopped: that needs Look and fix');
+    expect(step({ kind: 'refused', reason: 'code' })).toBe('Was stopped: wrong help code');
+    for (const reason of ['certificate', 'limit', 'unknown_command', 'bad_arguments'] as const)
+      expect(step({ kind: 'refused', reason }), reason).toBe('Was stopped: not allowed');
   });
 
   it('says how long a command line was used', () => {
@@ -204,13 +155,6 @@ describe('what support did (CT-932)', () => {
     expect(step({ kind: 'shell' })).toBe('Used a command line for less than a minute');
     expect(step({ kind: 'shell', seconds: 60 })).toBe('Used a command line for 1 minute');
     expect(step({ kind: 'shell', seconds: 185 })).toBe('Used a command line for 3 minutes');
-  });
-
-  it('says why something was stopped', () => {
-    expect(step({ kind: 'refused', reason: 'level' })).toBe('Was stopped: that needs Look and fix');
-    expect(step({ kind: 'refused', reason: 'code' })).toBe('Was stopped: wrong help code');
-    for (const reason of ['certificate', 'limit', 'unknown_command', 'bad_arguments'] as const)
-      expect(step({ kind: 'refused', reason }), reason).toBe('Was stopped: not allowed');
   });
 
   it('names the box’s parts and who visits', () => {

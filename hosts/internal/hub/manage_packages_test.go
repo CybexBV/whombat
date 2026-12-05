@@ -115,8 +115,17 @@ func TestPackagesRoutes(t *testing.T) {
 	if res.Task == nil || res.Task.ID != pkgTestTask || res.AuditID == "" {
 		t.Fatalf("check: %+v", res)
 	}
-	if req := fa.lastManage(t); req.Op != proto.OpPackagesCheck && req.Op != proto.OpTaskStatus || req.Platform != proto.PlatformHost {
-		t.Errorf("agent got %+v", req)
+	// The hub follows the task after the check, so look for the check itself.
+	var check *proto.ManageRequest
+	fa.mu.Lock()
+	for _, req := range fa.manages {
+		if req.Op == proto.OpPackagesCheck {
+			check = &req
+		}
+	}
+	fa.mu.Unlock()
+	if check == nil || check.Platform != proto.PlatformHost {
+		t.Errorf("agent got %+v", check)
 	}
 	if ev := finished(); ev["op"] != proto.OpPackagesCheck || ev["result"] != "ok" || ev["guest"] != nil || ev["code"] != nil {
 		t.Errorf("check finished: %v", ev)

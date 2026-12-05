@@ -91,18 +91,13 @@ describe('KeptReads', () => {
 });
 
 describe('updateStateOf', () => {
-  it('says what the manager does now with a release', () => {
+  it('says what the manager does now with a release, and nothing while one waits, after it, or without facts', () => {
     expect(updateStateOf({ state: 'Downloading' })).toBe('downloading');
-    expect(updateStateOf({ state: 'Assigned' })).toBe('downloading');
     expect(updateStateOf({ state: 'Activating' })).toBe('installing');
     expect(updateStateOf({ state: 'Verifying' })).toBe('restarting');
-  });
-
-  it('says nothing while one waits, after it, or without facts', () => {
-    for (const state of ['Staged', 'WaitingForSafeBoundary', 'Healthy', 'Failed', 'RolledBack'] as const)
-      expect(updateStateOf({ state })).toBeNull();
+    expect(updateStateOf({ state: 'Staged' })).toBeNull();
+    expect(updateStateOf({ state: 'Healthy' })).toBeNull();
     expect(updateStateOf(null)).toBeNull();
-    expect(updateStateOf(undefined)).toBeNull();
   });
 });
 
@@ -250,16 +245,6 @@ describe('createDeskCalmSources over the hosts service', () => {
     expect(calls).toHaveLength(3);
   });
 
-  it('doesn’t wait for a slow server: its line comes on the next glance', async () => {
-    const slow = later<unknown>();
-    const { hosts } = fakeHosts({ metrics: () => slow.promise });
-    const { sources } = sourcesWith(hosts);
-    expect((await sources.sparks('brw_home', ['pve-01'], NOW)).size).toBe(0);
-    slow.resolve({ step_seconds: 60, series: { cpu_pct: [10, 20] } });
-    await slow.promise;
-    expect((await sources.sparks('brw_home', ['pve-01'], NOW)).get('pve-01')).toEqual([10, 20]);
-  });
-
   it('reads nothing for a burrow the hosts service doesn’t serve', async () => {
     const { hosts, calls } = fakeHosts({ serves: false });
     const { sources } = sourcesWith(hosts);
@@ -331,12 +316,5 @@ describe('createDeskCalmSources over the hosts service', () => {
     state = 'Healthy';
     expect(await sources.update()).toBeNull();
     expect(await sourcesWith(hosts).sources.update()).toBeNull();
-  });
-
-  it('names each kind’s activity for Settings', () => {
-    const { sources } = sourcesWith(fakeHosts({}).hosts);
-    expect(sources.activityLine('plex')).toBe('Who’s watching');
-    expect(sources.activityLine('homeassistant')).toBeNull();
-    expect(sources.activityLine('no-such-kind')).toBeNull();
   });
 });

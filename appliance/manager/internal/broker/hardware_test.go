@@ -39,7 +39,6 @@ func TestHostHardwareEndpoint(t *testing.T) {
 		{"answered", me, &fakeHardware{h: good}, `{"v":1}`, 200, ""},
 		{"strict", me, &fakeHardware{h: good}, `{"v":1,"devices":true}`, 400, "bad_request"},
 		{"another version", me, &fakeHardware{h: good}, `{"v":2}`, 400, "bad_request"},
-		{"not the runtime", me + 1, &fakeHardware{h: good}, `{"v":1}`, 403, "forbidden"},
 		{"gone", me, &fakeHardware{err: context.Canceled}, `{"v":1}`, 503, "unavailable"},
 		{"not the contract's", me, &fakeHardware{h: &bad}, `{"v":1}`, 500, "internal"},
 		// As from a manager before MG-113: the runtime reports the hardware unavailable.

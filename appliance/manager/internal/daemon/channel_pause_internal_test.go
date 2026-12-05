@@ -18,6 +18,7 @@ import (
 	"github.com/CybexBV/whombat/appliance/manager/internal/update"
 	"github.com/CybexBV/whombat/appliance/manager/internal/updatechannel"
 	"github.com/CybexBV/whombat/appliance/release-tools/devtuf"
+	"github.com/theupdateframework/go-tuf/v2/metadata/fetcher"
 )
 
 func publishPauseTestRelease(t *testing.T, r *devtuf.Repo, id, hostV, rtV string, promote bool) {
@@ -46,12 +47,16 @@ func newPauseTestDaemon(t *testing.T, w *testworld.World) (*Daemon, *updatechann
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	ch := &updatechannel.Service{Helper: helperclient.Client{Socket: w.P.HelperSock}}
 	w.Engine.Channel = ch.Current
+	// Every refresh has one download that fails on purpose (the next root version: 404); go-tuf's 2 s wait before it
+	// tries again would be most of the test.
+	f := tufclient.NewHTTPFetcher("test")
+	f.(*fetcher.DefaultFetcher).SetRetry(10*time.Millisecond, 2)
 	tuf := &tufclient.Client{
 		PinnedRootPath: w.P.Pinned,
 		CacheDir:       t.TempDir(),
 		MirrorDir:      w.P.Mirror,
 		MetadataURL:    meta.URL,
-		Fetcher:        tufclient.NewHTTPFetcher("test"),
+		Fetcher:        f,
 		Channel:        ch.Current,
 	}
 	d := &Daemon{

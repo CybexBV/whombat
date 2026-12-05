@@ -10,7 +10,6 @@ import { forgetKindReads } from '../read';
 import { slotProblems } from '../slots';
 import {
   appOf,
-  HYDRA_CHECKS,
   type HydraIndexer,
   type HydraInput,
   type HydraSnapshot,
@@ -21,7 +20,6 @@ import {
   hydraSnapshot,
   hydraView,
   hydraWeek,
-  NZBHYDRA_KIND,
   parseGrabs,
   parseIndexers,
   parseWeekGrabs,
@@ -399,16 +397,6 @@ describe('quiet notices (quiet-notices.md QN-01…QN-04, QN-11)', () => {
       'nzbhydra.indexer_off',
       'nzbhydra.limit',
       'nzbhydra.vip',
-    ]);
-  });
-
-  it('lists every check it can raise', () => {
-    expect(NZBHYDRA_KIND.checks).toBe(HYDRA_CHECKS);
-    expect(HYDRA_CHECKS.map((c) => c.check)).toEqual([
-      'nzbhydra.indexer_off',
-      'nzbhydra.vip',
-      'nzbhydra.limit',
-      'nzbhydra.old',
     ]);
   });
 });

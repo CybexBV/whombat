@@ -1,5 +1,5 @@
 /** A community Whombat on the phone (AP-5470…AP-5475): the record a link leaves, its addresses and the words. */
-import { COMMUNITY_TEXT, readLocalLink } from '@whombat/client/managed';
+import { readLocalLink } from '@whombat/client/managed';
 import { COMMUNITY_APPLIANCE, DEVICE_LINK, DIRECT_ADDRESSES } from '@whombat/fixtures';
 import { directRoutesFor } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
@@ -51,9 +51,7 @@ describe('a community box on this phone', () => {
   });
 
   it('says there are no phone notifications, with nothing to turn on', () => {
-    const v = communityNotificationsView();
-    expect(v.title).toBe(COMMUNITY_TEXT.push.phoneTitle);
-    expect(v.action).toBeNull();
+    expect(communityNotificationsView().action).toBeNull();
   });
 });
 
@@ -131,10 +129,5 @@ describe('joining at a typed address (LNK-08)', () => {
       tailscale: null,
       routes: [{ way: 'lan', socket: 'ws://10.100.1.20:4480/v1/direct', web: 'http://10.100.1.20:4480/' }],
     });
-  });
-
-  it('has no price and nothing to buy on the first screen', () => {
-    const words = JSON.stringify(phoneCommunityText());
-    expect(words).not.toMatch(/€|price|subscri|buy|sign up/i);
   });
 });

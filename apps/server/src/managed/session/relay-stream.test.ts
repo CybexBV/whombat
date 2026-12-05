@@ -30,16 +30,6 @@ function fakeSocket() {
 }
 
 describe('RelayDuplex', () => {
-  it('passes incoming Buffer messages without copying them', () => {
-    const { ws } = fakeSocket();
-    const stream = new RelayDuplex(ws as unknown as WebSocket, { remote: '203.0.113.1', local: 'door' });
-    const original = Buffer.from('hello door');
-    ws.emit('message', original, true);
-    const got = stream.read();
-    expect(got).toBe(original);
-    stream.destroy();
-  });
-
   it('coalesces corked writes into fewer WebSocket frames bounded by RELAY_MAX_MESSAGE_BYTES', async () => {
     const { ws, sent } = fakeSocket();
     const stream = new RelayDuplex(ws as unknown as WebSocket, { remote: '203.0.113.1', local: 'door' });

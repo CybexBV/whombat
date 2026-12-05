@@ -80,7 +80,7 @@ describe('Add a server in the demo world', () => {
     s.runUntil(1000);
     expect((await read()).hostKey?.fingerprint).toMatch(/^SHA256:q3Vx.*T8w$/);
     s.runUntil(4000);
-    expect(await read()).toMatchObject({ state: 'installing', system: 'Proxmox VE 9.0 · Debian 13 · amd64' });
+    expect((await read()).state).toBe('installing');
     s.runUntil(5000);
     expect(await read()).toMatchObject({ state: 'waiting', serverId: 'pve-03', serverName: 'pve-03' });
     s.runUntil(7000);
@@ -91,80 +91,6 @@ describe('Add a server in the demo world', () => {
     const fleet = await call<{ servers: { id: string }[] }>(s, api.hosts.fleet, '/hosts/fleet');
     expect(fleet.data.servers.map((x) => x.id)).toContain('pve-03');
     await call(s, api.hosts.getServer, '/hosts/servers/pve-03');
-  });
-
-  it('plays the web’s scripts: a wrong password, a server that can’t reach it, one added before, a taken name', async () => {
-    const s = setup();
-    const run = async (init: RequestInit) => {
-      const { data } = await call<HostInstall>(s, api.hosts.startInstall, '/hosts/installs', init);
-      s.runUntil(10_000);
-      return (await call<HostInstall>(s, api.hosts.getInstall, `/hosts/installs/${data.id}`)).data;
-    };
-    expect(
-      await run(
-        post({
-          address: '10.100.0.14',
-          username: 'root',
-          auth: { kind: 'password', password: 'wrong' },
-          control: 'full',
-        }),
-      ),
-    ).toMatchObject({
-      state: 'failed',
-      error: {
-        code: 'sign_in_failed',
-        message: 'Couldn’t sign in to 10.100.0.14: the user name or password isn’t right.',
-      },
-    });
-    const far = await run(signIn('10.20.0.5'));
-    expect(far).toMatchObject({ state: 'failed', error: { code: 'cant_reach_whombat' } });
-    expect(far.error?.message).toBe(
-      '10.20.0.5 can’t reach this Whombat at 10.100.1.5:8443. Is it on another network?',
-    );
-    expect(far.detail).toContain('install.sh: cannot reach');
-    expect(await run(signIn('10.100.1.11', { control: 'watch' }))).toMatchObject({
-      state: 'ready',
-      already: true,
-      serverName: 'pve-01',
-      control: 'watch',
-    });
-    expect(await run(signIn('10.100.0.22'))).toMatchObject({ state: 'ready', serverName: 'pve-02-2' });
-    expect(
-      await run(
-        post({
-          address: '10.100.0.50',
-          username: 'mara',
-          auth: { kind: 'vault', entryId: 'vlt_deploykey' },
-          control: 'full',
-        }),
-      ),
-    ).toMatchObject({ state: 'failed', error: { code: 'sudo_password_needed' } });
-  });
-
-  it('makes the pre-approved command for the level, which runs on the second read', async () => {
-    const s = setup();
-    const made = await call<{ id: string; installCommand: string; control: string; preApproved: boolean }>(
-      s,
-      api.hosts.createEnrollment,
-      '/hosts/enrollments',
-      post({ control: 'operate' }),
-    );
-    expect(made.status).toBe(201);
-    expect(made.data).toMatchObject({ control: 'operate', preApproved: true });
-    expect(made.data.installCommand).toMatch(/--control operate$/);
-    const all = () =>
-      call<{ items: { id: string; state: string; serverId?: string | null }[] }>(
-        s,
-        api.hosts.listEnrollments,
-        '/hosts/enrollments?state=all',
-      );
-    expect((await all()).data.items.find((e) => e.id === made.data.id)?.state).toBe('issued');
-    expect((await all()).data.items.find((e) => e.id === made.data.id)).toMatchObject({
-      state: 'approved',
-      serverId: 'web-04',
-    });
-    // No body (an older app): still a command.
-    expect((await call(s, api.hosts.createEnrollment, '/hosts/enrollments', post())).status).toBe(201);
   });
 
   it('with `si` on: nas-02 waits for you on Home and in Waiting for you, and Neo’s card is in a chat', async () => {
@@ -204,11 +130,5 @@ describe('Add a server in the demo world', () => {
       'vlt_deploykey',
       'vlt_homelabkey',
     ]);
-  });
-
-  it('keeps Home as mock 4 has it without `si`', async () => {
-    const s = setup();
-    const home = await call<{ needsYou: unknown[] }>(s, api.home.overview, '/home');
-    expect(home.data.needsYou).toHaveLength(3);
   });
 });

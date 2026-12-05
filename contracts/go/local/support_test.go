@@ -119,13 +119,6 @@ func TestRemoteHelpVectors(t *testing.T) {
 	}
 }
 
-func TestSupportErrorStatus(t *testing.T) {
-	if len(SupportErrorStatus) != 6 || SupportErrorStatus[SupportErrorForeverNotAllowed] != 403 ||
-		SupportErrorStatus[SupportErrorUnavailable] != 503 {
-		t.Fatalf("SupportErrorStatus = %v", SupportErrorStatus)
-	}
-}
-
 func TestGenerateHelpCodeShortRead(t *testing.T) {
 	if _, err := GenerateHelpCode(bytes.NewReader([]byte{1, 2, 3})); err == nil {
 		t.Fatal("a short read made a code")

@@ -39,13 +39,9 @@ const pve = (n: number, extra: CareGuest[] = []): CareGuest[] => [
 ];
 
 describe('the quiet hours for changes', () => {
-  it('are 03:00–05:00 until the person moves them', () => {
-    expect(W).toEqual({ start: '03:00', end: '05:00' });
+  it('take a time inside them, and run past midnight when they end before they start', () => {
     expect(changeWindowText(W)).toBe('03:00–05:00');
     expect(changeWindowMinutes(W)).toBe(120);
-  });
-
-  it('take a time inside them, and run past midnight when they end before they start', () => {
     expect(inChangeWindow('03:00', W)).toBe(true);
     expect(inChangeWindow('04:59', W)).toBe(true);
     expect(inChangeWindow('05:00', W)).toBe(false);
@@ -104,13 +100,13 @@ describe('a care plan per kind of server (care-plan.md)', () => {
       W,
     );
     expect(steps.map((s) => s.id)).toEqual(['backup', 'restore_test', 'updates']);
-    expect(steps[0]?.text).toBe('Back up all 6 machines every night at 02:00 to pbs-01, keeping a week');
+    for (const fact of ['6 machines', '02:00', 'pbs-01']) expect(steps[0]?.text).toContain(fact);
     expect(steps[0]?.step).toContain('backup_job_set');
     expect(steps[0]?.step).toContain('"last": 7');
     expect(steps[0]?.step).toContain('selection all');
     // Whombat turns the weekly restore test on itself (backup-trust.md).
     expect(steps[1]?.restoreTests).toBe(true);
-    expect(steps[2]?.text).toBe('Install system updates on Sundays at 03:00 and restart if needed');
+    expect(steps[2]?.text).toContain('03:00');
     expect(steps[2]?.automation).toBe('updates');
   });
 
@@ -125,7 +121,8 @@ describe('a care plan per kind of server (care-plan.md)', () => {
       }),
       W,
     );
-    expect(steps[0]?.text).toBe('Back up vm-1 every night at 02:00 to local, keeping a week');
+    expect(steps[0]?.text).toContain('vm-1');
+    expect(steps[0]?.text).toContain('local');
     // Only the person's own machine: the job lists it rather than taking every guest.
     expect(steps[0]?.step).toContain('selection guests');
     expect(steps[0]?.step).not.toContain('pve:190');
@@ -177,7 +174,7 @@ describe('a care plan per kind of server (care-plan.md)', () => {
       W,
     );
     expect(steps.map((s) => s.id)).toEqual(['snapshots', 'updates']);
-    expect(steps[0]?.text).toBe('Take a snapshot of the 2 machines every day at 02:00, keeping a week');
+    expect(steps[0]?.text).toContain('2 machines');
     expect(steps[0]?.step).toContain('"snapshots.schedule": "0 2 * * *"');
     expect(steps[0]?.step).toContain('"snapshots.expiry": "7d"');
     expect(steps[0]?.step).not.toContain('job-9');
@@ -193,7 +190,7 @@ describe('a care plan per kind of server (care-plan.md)', () => {
     );
     expect(steps.map((s) => s.id)).toEqual(['vm_backup', 'updates']);
     expect(steps[0]).toMatchObject({ automation: 'vm_backup', guests: ['libvirt:win11'] });
-    expect(steps[0]?.text).toBe('Back up win11 every Sunday at 02:00');
+    expect(steps[0]?.text).toContain('win11');
   });
 
   it('a plain Linux server with apps: updates in the quiet hours, and app updates told', () => {
@@ -209,7 +206,8 @@ describe('a care plan per kind of server (care-plan.md)', () => {
     );
     expect(steps.map((s) => s.id)).toEqual(['updates', 'apps']);
     expect(steps[0]?.text).toContain('01:00');
-    expect(steps[1]?.text).toBe('Tell you when apps have updates');
+    // Apps outside a Compose project are only told about, not updated by an automation.
+    expect(steps[1]?.automation).toBeUndefined();
   });
 
   it('a server with Docker Compose apps: their updates on Sunday night, as an automation (app-updates.md)', () => {
@@ -242,28 +240,18 @@ describe('a care plan per kind of server (care-plan.md)', () => {
     ).toEqual([]);
   });
 
-  it('Unraid keeps its own updates; the server this Whombat runs on asks for its own', () => {
-    expect(
-      careSteps(facts({ server: { id: 'blackbox', name: 'blackbox', platform: 'unraid', self: false } }), W),
-    ).toEqual([]);
+  it('leaves updates to Unraid, a Mac and a Windows PC; the server this Whombat runs on asks for its own', () => {
+    for (const platform of ['unraid', 'macos', 'windows'] as const)
+      expect(
+        careSteps(facts({ server: { id: 'x', name: 'x', platform, self: false } }), W),
+        platform,
+      ).toEqual([]);
     const self = careSteps(
       facts({ server: { id: 'home', name: 'home', platform: 'standard', self: true } }),
       W,
     );
     expect(self.map((s) => s.id)).toEqual(['updates']);
     expect(self[0]?.text).toContain('Ask you');
-  });
-
-  it('leaves a Mac’s updates to the person (they restart their computer)', () => {
-    expect(
-      careSteps(facts({ server: { id: 'studio', name: 'studio', platform: 'macos', self: false } }), W),
-    ).toEqual([]);
-  });
-
-  it('leaves a Windows PC’s updates to the person (Whombat doesn’t install them)', () => {
-    expect(
-      careSteps(facts({ server: { id: 'pc', name: 'pc', platform: 'windows', self: false } }), W),
-    ).toEqual([]);
   });
 
   it('leaves out what is in place already', () => {

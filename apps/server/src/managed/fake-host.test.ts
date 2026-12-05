@@ -3,12 +3,7 @@
  * through the guard's phases on the clock it is given — committed, failed with a wrong password, reverted without
  * internet — with the manager's refusals (`busy`, `no_wifi`, `in_use`, `not_saved`, 404 from an older one).
  */
-import {
-  HostHardwareResponse,
-  NetworkStateResponse,
-  WifiChangeResponse,
-  WifiScanResponse,
-} from '@whombat/control-contracts/local';
+import { NetworkStateResponse, WifiChangeResponse } from '@whombat/control-contracts/local';
 import { hostNetworkValid } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { FakeHost } from './fake-host';
@@ -53,31 +48,6 @@ const refusal = (fn: () => unknown) => {
 };
 
 describe('the fake box (HD-S08)', () => {
-  it('reports a Z13-like machine within the contract, without serials or MAC addresses', () => {
-    const { hardware } = HostHardwareResponse.parse(box().host.hostHardware());
-    expect(hardware.machine).toMatchObject({ model: expect.stringContaining('Flow Z13'), virtual: false });
-    const by = (id: string) => hardware.devices.find((d) => d.id === id);
-    expect(by('14c3:7925')).toMatchObject({ kind: 'wifi', driver: 'mt7925e', status: 'ok' });
-    expect(by('1002:1586')).toMatchObject({ kind: 'graphics', driver: 'amdgpu' });
-    expect(by('0bda:8153')).toMatchObject({ kind: 'wired', bus: 'usb', driver: 'r8152' });
-    expect(hardware.devices.find((d) => d.card === 'acppdmmach')).toMatchObject({ capture: 1, playback: 0 });
-    expect(hardware.devices.some((d) => d.kind === 'battery')).toBe(true);
-    expect(JSON.stringify(hardware)).not.toMatch(/serial|([0-9a-f]{2}:){5}[0-9a-f]{2}/i);
-  });
-
-  it('scans strongest first, leaves hidden networks out and marks the saved and connected one', () => {
-    const { scan } = WifiScanResponse.parse(box().host.wifiScan());
-    expect(scan.networks.map((n) => n.ssid)).toEqual([
-      'Home',
-      'Lumio Corp',
-      'Office',
-      'Café Lumen',
-      'OldRouter',
-    ]);
-    expect(scan.networks.find((n) => n.ssid === 'Office')).toMatchObject({ saved: true, connected: true });
-    expect(scan.networks.find((n) => n.ssid === 'Lumio Corp')?.security).toBe('enterprise');
-  });
-
   it('joins through applying → confirming → committed, and keeps the previous network’s name', () => {
     const b = box();
     const change = b.join('Home', 'correct-horse-42');
@@ -120,27 +90,6 @@ describe('the fake box (HD-S08)', () => {
       change: { phase: 'reverted', failure: 'no_internet', previous: 'Office' },
     });
     expect(b.state().wifi?.saved.map((s) => s.ssid)).toEqual(['Office']);
-  });
-
-  it('commits without confirming when the box couldn’t reach Whombat before', () => {
-    const b = box();
-    b.host.controlReachable = false;
-    b.join('Home', 'correct-horse-42');
-    b.later(100);
-    expect(b.state().change?.phase).toBe('committed');
-  });
-
-  it('finds a hidden network only by name, and can’t join company or WEP networks', () => {
-    const b = box();
-    b.join('Attic', 'attic-pass-7');
-    b.later(100);
-    expect(b.state().change).toMatchObject({ phase: 'failed', failure: 'not_found' });
-    b.join('Attic', 'attic-pass-7', true);
-    b.later(300);
-    expect(b.state().change).toMatchObject({ ssid: 'Attic', phase: 'committed' });
-    b.join('Lumio Corp');
-    b.later(100);
-    expect(b.state().change).toMatchObject({ phase: 'failed', failure: 'failed' });
   });
 
   it('refuses a passphrase for an open network, and none for a secured one it doesn’t know', () => {

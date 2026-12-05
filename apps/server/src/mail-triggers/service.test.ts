@@ -3,6 +3,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import type { MailProviderCursor } from '../connectors/types';
+import { connections } from '../db/schema/index';
 import { ApiError } from '../lib/errors';
 import type { Services } from '../services';
 import { MAIL_RECORDED_MAX_ATTACHMENTS, recordMailReceived, setMailCursor } from './commands';
@@ -68,6 +69,110 @@ function makeServices() {
   return { services, warn };
 }
 
+const ACTIVATION = new Date('2026-10-28T10:00:00.000Z');
+const GMAIL = {
+  id: 'con_gmail',
+  accountId: 'acc_1',
+  provider: 'google',
+  status: 'active',
+  services: ['mail'],
+  email: 'you@example.com',
+};
+
+interface CursorRow {
+  connectionId: string;
+  cursor: MailProviderCursor;
+  since: Date;
+  succeededAt: Date;
+  problemCode: string | null;
+  problem: string | null;
+  readFailures: Record<string, number> | null;
+}
+
+const cursorRow = (cursor: MailProviderCursor, succeededAt = ACTIVATION): CursorRow => ({
+  connectionId: 'con_gmail',
+  cursor,
+  since: ACTIVATION,
+  succeededAt,
+  problemCode: null,
+  problem: null,
+  readFailures: null,
+});
+
+type Command = { name: string; schema: { parse: (v: unknown) => unknown } };
+
+/**
+ * The Gmail mailbox's services: the connection and its cursor are read by table (a copy of `cursor` each time, so a
+ * test may move it between syncs), and every commit goes to `commit`.
+ */
+function gmailServices(options: {
+  cursor: CursorRow;
+  clock: () => Date;
+  commit: (cmd: Command, input: Record<string, unknown>) => unknown;
+  store?: { stage?: (...args: unknown[]) => unknown; discard?: (...args: unknown[]) => unknown };
+  background?: { run: (label: string, fn: () => Promise<unknown>) => void };
+}): Services {
+  return {
+    schemaAccess: 'read-write',
+    clock: options.clock,
+    db: {
+      select: () => ({
+        from: (table: unknown) => ({
+          where: async () => (table === connections ? [GMAIL] : [{ ...options.cursor }]),
+        }),
+      }),
+    },
+    google: { tokens: { accessFor: vi.fn(async () => 'tok') } },
+    files: {
+      maxBytes: 10 * 1024 * 1024,
+      store: { stage: vi.fn(), discard: vi.fn(), ...options.store },
+    },
+    pipeline: {
+      commit: vi.fn(async (cmd: Command, input: Record<string, unknown>) => options.commit(cmd, input)),
+    },
+    log: { warn: vi.fn(), debug: vi.fn(), info: vi.fn(), error: vi.fn() },
+    background: options.background ?? { run: vi.fn() },
+    housekeeping: { add: vi.fn() },
+    automations: { nudge: vi.fn() },
+    newerAutomations: { ready: async () => true },
+  } as unknown as Services;
+}
+
+const header = (id: string, over: Record<string, unknown> = {}) => ({
+  id,
+  threadId: `t_${id}`,
+  messageId: `<${id}@example.com>`,
+  from: 'billing@example.com',
+  to: ['you@example.com'],
+  subject: 'Invoice',
+  snippet: '',
+  date: '2026-10-28T10:04:55.000Z',
+  hasAttachments: false,
+  attachments: [],
+  ...over,
+});
+
+const message = (id: string, over: Record<string, unknown> = {}) => ({
+  id,
+  threadId: `t_${id}`,
+  from: 'billing@example.com',
+  to: ['you@example.com'],
+  cc: [],
+  subject: 'Invoice',
+  snippet: '',
+  body: 'Body text',
+  bodyTruncated: false,
+  date: '2026-10-28T10:04:55.000Z',
+  unread: true,
+  labels: ['INBOX'],
+  attachments: [],
+  ...over,
+});
+
+const PDF = Buffer.from('%PDF-1.4\nhello\n%%EOF').toString('base64');
+const staged = (token: string) =>
+  vi.fn(async () => ({ token, size: 16, sha256: token.slice(-1).repeat(64) }));
+
 describe('MailTriggerService.pollOnce', () => {
   it('isolates one mailbox failure and runs mailboxes concurrently so a stalled mailbox never blocks others', async () => {
     const mailboxes = new Map<string, ListenedMailbox>([
@@ -120,101 +225,30 @@ describe('MailTriggerService.pollOnce', () => {
   });
 
   it('records succeededAt from before the provider read rather than after slow body/attachment processing', async () => {
-    const activation = new Date('2026-10-28T10:00:00.000Z');
     const beforeRead = new Date('2026-10-28T10:05:00.000Z');
     const afterBodies = new Date('2026-10-28T10:07:30.000Z');
     let now = beforeRead;
-
-    const connRow = {
-      id: 'con_gmail',
-      accountId: 'acc_1',
-      provider: 'google',
-      status: 'active',
-      services: ['mail'],
-      email: 'you@example.com',
-    };
-    const existingCursorRow = {
-      connectionId: 'con_gmail',
-      cursor: { kind: 'gmail', historyId: '500' } satisfies MailProviderCursor,
-      since: activation,
-      succeededAt: new Date('2026-10-28T10:04:00.000Z'),
-      problemCode: null,
-      problem: null,
-      readFailures: null,
-    };
-
-    let selectCall = 0;
+    const existing = cursorRow({ kind: 'gmail', historyId: '500' }, new Date('2026-10-28T10:04:00.000Z'));
     const committed: { name: string; input: Record<string, unknown> }[] = [];
-    const services = {
-      schemaAccess: 'read-write',
+    const services = gmailServices({
+      cursor: existing,
       clock: () => now,
-      db: {
-        select: () => ({
-          from: () => ({
-            where: async () => {
-              selectCall += 1;
-              return selectCall === 1 ? [connRow] : [existingCursorRow];
-            },
-          }),
-        }),
+      commit: (cmd, input) => {
+        committed.push({ name: cmd.name, input });
+        return { status: 'ok', result: { created: true, rowId: 'mti_1' } };
       },
-      google: { tokens: { accessFor: vi.fn(async () => 'tok') } },
-      files: { maxBytes: 10 * 1024 * 1024, store: { stage: vi.fn(), discard: vi.fn() } },
-      pipeline: {
-        commit: vi.fn(async (cmd: { name: string }, input: Record<string, unknown>) => {
-          committed.push({ name: cmd.name, input });
-          return { status: 'ok', result: { created: true, rowId: 'mti_1' } };
-        }),
-      },
-      log: { warn: vi.fn(), debug: vi.fn(), info: vi.fn(), error: vi.fn() },
-      background: { run: vi.fn() },
-      housekeeping: { add: vi.fn() },
-      automations: { nudge: vi.fn() },
-      newerAutomations: { ready: async () => true },
-    } as unknown as Services;
+    });
 
     vi.mocked(providerWorkspace).mockReturnValue({
       mailChanges: vi.fn(async () => {
         // Clock advances slightly during provider read; recovery boundary was captured before it.
         now = new Date('2026-10-28T10:05:02.000Z');
-        return {
-          cursor: { kind: 'gmail', historyId: '505' },
-          headers: [
-            {
-              id: 'm_1',
-              threadId: 't_1',
-              messageId: '<m1@example.com>',
-              from: 'billing@example.com',
-              to: ['you@example.com'],
-              subject: 'Invoice',
-              snippet: 'Attached',
-              date: '2026-10-28T10:04:55.000Z',
-              hasAttachments: false,
-              attachments: [],
-            },
-          ],
-        };
+        return { cursor: { kind: 'gmail', historyId: '505' }, headers: [header('m_1')] };
       }),
       mailRead: vi.fn(async () => {
         // Downloading full body and attachments takes 2.5 minutes.
         now = afterBodies;
-        return [
-          {
-            id: 'm_1',
-            threadId: 't_1',
-            from: 'billing@example.com',
-            to: ['you@example.com'],
-            cc: [],
-            subject: 'Invoice',
-            snippet: 'Attached',
-            body: 'Body text',
-            bodyTruncated: false,
-            date: '2026-10-28T10:04:55.000Z',
-            unread: true,
-            labels: ['INBOX'],
-            attachments: [],
-          },
-        ];
+        return [message('m_1')];
       }),
       mailAttachment: vi.fn(),
     } as unknown as ReturnType<typeof providerWorkspace>);
@@ -229,14 +263,13 @@ describe('MailTriggerService.pollOnce', () => {
       succeeded: true,
       succeededAt: beforeRead.toISOString(),
     });
-    expect(cursorCommit?.input.succeededAt).not.toBe(afterBodies.toISOString());
 
     // Verify setMailCursor.apply stores the supplied pre-read succeededAt instead of the later commit ctx.now.
     let savedValues: Record<string, unknown> | null = null;
     const tx = {
       select: () => ({
         from: () => ({
-          where: async () => [existingCursorRow],
+          where: async () => [existing],
         }),
       }),
       insert: () => ({
@@ -260,67 +293,26 @@ describe('MailTriggerService.pollOnce', () => {
   });
 
   it('keeps the pre-backfill recovery boundary when finishing a multi-page Gmail backfill', async () => {
-    const activation = new Date('2026-10-28T10:00:00.000Z');
     const priorSucceededAt = new Date('2026-10-28T10:01:00.000Z');
-    const page2ReadTime = new Date('2026-10-28T10:06:00.000Z');
-
-    const connRow = {
-      id: 'con_gmail',
-      accountId: 'acc_1',
-      provider: 'google',
-      status: 'active',
-      services: ['mail'],
-      email: 'you@example.com',
-    };
-    const backfillCursorRow = {
-      connectionId: 'con_gmail',
-      cursor: {
-        kind: 'gmail',
-        historyId: '500',
-        backfill: { pageToken: 'page_2', afterSeconds: 1761645500, sinceMs: activation.getTime() },
-      } satisfies MailProviderCursor,
-      since: activation,
-      succeededAt: priorSucceededAt,
-      problemCode: null,
-      problem: null,
-      readFailures: null,
-    };
-
-    let selectCall = 0;
     const committed: { name: string; input: Record<string, unknown> }[] = [];
-    const services = {
-      schemaAccess: 'read-write',
-      clock: () => page2ReadTime,
-      db: {
-        select: () => ({
-          from: () => ({
-            where: async () => {
-              selectCall += 1;
-              return selectCall === 1 ? [connRow] : [backfillCursorRow];
-            },
-          }),
-        }),
+    const services = gmailServices({
+      cursor: cursorRow(
+        {
+          kind: 'gmail',
+          historyId: '500',
+          backfill: { pageToken: 'page_2', afterSeconds: 1761645500, sinceMs: ACTIVATION.getTime() },
+        },
+        priorSucceededAt,
+      ),
+      clock: () => new Date('2026-10-28T10:06:00.000Z'),
+      commit: (cmd, input) => {
+        committed.push({ name: cmd.name, input });
+        return { status: 'ok', result: { created: false, rowId: null } };
       },
-      google: { tokens: { accessFor: vi.fn(async () => 'tok') } },
-      files: { maxBytes: 10 * 1024 * 1024, store: { stage: vi.fn(), discard: vi.fn() } },
-      pipeline: {
-        commit: vi.fn(async (cmd: { name: string }, input: Record<string, unknown>) => {
-          committed.push({ name: cmd.name, input });
-          return { status: 'ok', result: { created: false, rowId: null } };
-        }),
-      },
-      log: { warn: vi.fn(), debug: vi.fn(), info: vi.fn(), error: vi.fn() },
-      background: { run: vi.fn() },
-      housekeeping: { add: vi.fn() },
-      automations: { nudge: vi.fn() },
-      newerAutomations: { ready: async () => true },
-    } as unknown as Services;
+    });
 
     vi.mocked(providerWorkspace).mockReturnValue({
-      mailChanges: vi.fn(async () => ({
-        cursor: { kind: 'gmail', historyId: '500' },
-        headers: [],
-      })),
+      mailChanges: vi.fn(async () => ({ cursor: { kind: 'gmail', historyId: '500' }, headers: [] })),
     } as unknown as ReturnType<typeof providerWorkspace>);
 
     const svc = new MailTriggerService(services);
@@ -335,120 +327,49 @@ describe('MailTriggerService.pollOnce', () => {
   });
 
   it('caps attachment metadata at 100, clips oversized fields, records omitted count, and advances the cursor', async () => {
-    const activation = new Date('2026-10-28T10:00:00.000Z');
     const now = new Date('2026-10-28T10:05:00.000Z');
-    const connRow = {
-      id: 'con_gmail',
-      accountId: 'acc_1',
-      provider: 'google',
-      status: 'active',
-      services: ['mail'],
-      email: 'you@example.com',
-    };
-    const existingCursorRow = {
-      connectionId: 'con_gmail',
-      cursor: { kind: 'gmail', historyId: '500' } satisfies MailProviderCursor,
-      since: activation,
-      succeededAt: activation,
-      problemCode: null,
-      problem: null,
-      readFailures: null,
-    };
-
-    let selectCall = 0;
     const committed: { name: string; input: Record<string, unknown> }[] = [];
-    const services = {
-      schemaAccess: 'read-write',
+    const services = gmailServices({
+      cursor: cursorRow({ kind: 'gmail', historyId: '500' }),
       clock: () => now,
-      db: {
-        select: () => ({
-          from: () => ({
-            where: async () => {
-              selectCall += 1;
-              return selectCall === 1 ? [connRow] : [existingCursorRow];
-            },
-          }),
-        }),
+      store: { stage: staged('00000000-0000-4000-8000-000000000001'), discard: vi.fn(async () => undefined) },
+      commit: (cmd, input) => {
+        committed.push({ name: cmd.name, input: cmd.schema.parse(input) as Record<string, unknown> });
+        return { status: 'ok', result: { created: true, rowId: 'mti_many' } };
       },
-      google: { tokens: { accessFor: vi.fn(async () => 'tok') } },
-      files: {
-        maxBytes: 10 * 1024 * 1024,
-        store: {
-          stage: vi.fn(async () => ({
-            token: '00000000-0000-4000-8000-000000000001',
-            size: 16,
-            sha256: 'a'.repeat(64),
-          })),
-          discard: vi.fn(async () => undefined),
-        },
-      },
-      pipeline: {
-        commit: vi.fn(
-          async (
-            cmd: { name: string; schema: { parse: (v: unknown) => unknown } },
-            input: Record<string, unknown>,
-          ) => {
-            const parsed = cmd.schema.parse(input) as Record<string, unknown>;
-            committed.push({ name: cmd.name, input: parsed });
-            return { status: 'ok', result: { created: true, rowId: 'mti_many' } };
-          },
-        ),
-      },
-      log: { warn: vi.fn(), debug: vi.fn(), info: vi.fn(), error: vi.fn() },
-      background: { run: vi.fn() },
-      housekeeping: { add: vi.fn() },
-      automations: { nudge: vi.fn() },
-      newerAutomations: { ready: async () => true },
-    } as unknown as Services;
+    });
 
-    const pdfBase64 = Buffer.from('%PDF-1.4\nhello\n%%EOF').toString('base64');
     const hugeAttachments = Array.from({ length: 105 }, (_, i) => ({
       id: `att_${i + 1}`,
       name: `${'x'.repeat(600)}-${i + 1}.pdf`,
       mimeType: `application/${'y'.repeat(250)}`,
       size: 20,
     }));
-    const oversizedMessageId = `<${'m'.repeat(600)}@example.com>`;
+    const oversized = { subject: 's'.repeat(1500), snippet: 'n'.repeat(800) };
 
     vi.mocked(providerWorkspace).mockReturnValue({
       mailChanges: vi.fn(async () => ({
         cursor: { kind: 'gmail', historyId: '506' },
         headers: [
-          {
-            id: 'm_many',
-            threadId: 't_many',
-            messageId: oversizedMessageId,
-            from: 'billing@example.com',
-            to: ['you@example.com'],
-            subject: 's'.repeat(1500),
-            snippet: 'n'.repeat(800),
-            date: '2026-10-28T10:04:55.000Z',
+          header('m_many', {
+            messageId: `<${'m'.repeat(600)}@example.com>`,
             hasAttachments: true,
-            attachments: [],
-          },
+            ...oversized,
+          }),
         ],
       })),
       mailRead: vi.fn(async () => [
-        {
-          id: 'm_many',
-          threadId: 't_many',
+        message('m_many', {
           from: `${'A'.repeat(600)} <billing@example.com>`,
-          to: ['you@example.com'],
-          cc: [],
-          subject: 's'.repeat(1500),
-          snippet: 'n'.repeat(800),
           body: 'b'.repeat(60_000),
-          bodyTruncated: false,
-          date: '2026-10-28T10:04:55.000Z',
-          unread: true,
-          labels: ['INBOX'],
           attachments: hugeAttachments,
-        },
+          ...oversized,
+        }),
       ]),
       mailAttachment: vi.fn(async () => ({
         name: 'doc.pdf',
         mimeType: 'application/pdf',
-        contentBase64: pdfBase64,
+        contentBase64: PDF,
       })),
     } as unknown as ReturnType<typeof providerWorkspace>);
 
@@ -505,256 +426,106 @@ describe('MailTriggerService.pollOnce', () => {
     expect(scope.attachmentCount).toBe(105);
     expect((scope.missingAttachments as unknown[]).length).toBe(20);
     expect(scope.missingAttachmentsOmitted).toBe(75);
-    expect(String(scope.text)).toContain('and 85 more');
-    expect(String(scope.text)).toContain('and 75 more (attachment limit reached)');
+    // The prompt carries both counts.
+    expect(String(scope.text)).toContain('85 more');
+    expect(String(scope.text)).toContain('75 more');
   });
 
   it('routes commit validation failures through the 3-attempt bounded skip logic so one bad message never stalls a mailbox', async () => {
-    const activation = new Date('2026-10-28T10:00:00.000Z');
-    const now = new Date('2026-10-28T10:05:00.000Z');
-    const connRow = {
-      id: 'con_gmail',
-      accountId: 'acc_1',
-      provider: 'google',
-      status: 'active',
-      services: ['mail'],
-      email: 'you@example.com',
-    };
-    const cursorRow: {
-      connectionId: string;
-      cursor: MailProviderCursor;
-      since: Date;
-      succeededAt: Date;
-      problemCode: string | null;
-      problem: string | null;
-      readFailures: Record<string, number> | null;
-    } = {
-      connectionId: 'con_gmail',
-      cursor: { kind: 'gmail', historyId: '600' },
-      since: activation,
-      succeededAt: activation,
-      problemCode: null,
-      problem: null,
-      readFailures: null,
-    };
-
+    const row = cursorRow({ kind: 'gmail', historyId: '600' });
     const discarded: unknown[] = [];
-    const cursorCommits: Record<string, unknown>[] = [];
     let goodCommitted = 0;
+    const services = gmailServices({
+      cursor: row,
+      clock: () => new Date('2026-10-28T10:05:00.000Z'),
+      store: {
+        stage: staged('00000000-0000-4000-8000-000000000002'),
+        discard: vi.fn(async (s: unknown) => {
+          discarded.push(s);
+        }),
+      },
+      commit: (cmd, input) => {
+        if (cmd.name === recordMailReceived.name) {
+          if (input.externalId === 'm_bad')
+            throw new ApiError('validation_failed', 'Some fields are not valid.');
+          goodCommitted += 1;
+          return { status: 'ok', result: { created: true, rowId: 'mti_good' } };
+        }
+        if (cmd.name === setMailCursor.name) {
+          if (input.cursor) row.cursor = input.cursor as MailProviderCursor;
+          if ('readFailures' in input)
+            row.readFailures = (input.readFailures as Record<string, number> | null) ?? null;
+          if ('problemCode' in input) row.problemCode = (input.problemCode as string | null) ?? null;
+          if ('problem' in input) row.problem = (input.problem as string | null) ?? null;
+        }
+        return { status: 'ok', result: { connectionId: 'con_gmail', cleared: false } };
+      },
+    });
 
-    const makeSvc = () => {
-      let selectCall = 0;
-      const services = {
-        schemaAccess: 'read-write',
-        clock: () => now,
-        db: {
-          select: () => ({
-            from: () => ({
-              where: async () => {
-                selectCall += 1;
-                return selectCall % 2 === 1 ? [connRow] : [{ ...cursorRow }];
-              },
-            }),
-          }),
-        },
-        google: { tokens: { accessFor: vi.fn(async () => 'tok') } },
-        files: {
-          maxBytes: 10 * 1024 * 1024,
-          store: {
-            stage: vi.fn(async () => ({
-              token: '00000000-0000-4000-8000-000000000002',
-              size: 16,
-              sha256: 'b'.repeat(64),
-            })),
-            discard: vi.fn(async (s: unknown) => {
-              discarded.push(s);
-            }),
-          },
-        },
-        pipeline: {
-          commit: vi.fn(async (cmd: { name: string }, input: Record<string, unknown>) => {
-            if (cmd.name === recordMailReceived.name) {
-              if (input.externalId === 'm_bad') {
-                throw new ApiError('validation_failed', 'Some fields are not valid.');
-              }
-              goodCommitted += 1;
-              return { status: 'ok', result: { created: true, rowId: 'mti_good' } };
-            }
-            if (cmd.name === setMailCursor.name) {
-              cursorCommits.push(input);
-              if (input.cursor) cursorRow.cursor = input.cursor as MailProviderCursor;
-              if ('readFailures' in input) {
-                cursorRow.readFailures = (input.readFailures as Record<string, number> | null) ?? null;
-              }
-              if ('problemCode' in input)
-                cursorRow.problemCode = (input.problemCode as string | null) ?? null;
-              if ('problem' in input) cursorRow.problem = (input.problem as string | null) ?? null;
-            }
-            return { status: 'ok', result: { connectionId: 'con_gmail', cleared: false } };
-          }),
-        },
-        log: { warn: vi.fn(), debug: vi.fn(), info: vi.fn(), error: vi.fn() },
-        background: { run: vi.fn() },
-        housekeeping: { add: vi.fn() },
-        automations: { nudge: vi.fn() },
-        newerAutomations: { ready: async () => true },
-      } as unknown as Services;
-      return new MailTriggerService(services);
-    };
-
-    const pdfBase64 = Buffer.from('%PDF-1.4\nhello\n%%EOF').toString('base64');
     vi.mocked(providerWorkspace).mockReturnValue({
       mailChanges: vi.fn(async () => ({
         cursor: { kind: 'gmail', historyId: '605' },
         headers: [
-          {
-            id: 'm_bad',
-            threadId: 't_bad',
-            messageId: '<bad@example.com>',
-            from: 'billing@example.com',
-            to: ['you@example.com'],
-            subject: 'Bad message',
-            snippet: '',
-            date: '2026-10-28T10:04:55.000Z',
-            hasAttachments: true,
-            attachments: [],
-          },
-          {
-            id: 'm_good',
-            threadId: 't_good',
-            messageId: '<good@example.com>',
-            from: 'billing@example.com',
-            to: ['you@example.com'],
-            subject: 'Good message',
-            snippet: '',
-            date: '2026-10-28T10:04:56.000Z',
-            hasAttachments: false,
-            attachments: [],
-          },
+          header('m_bad', { subject: 'Bad message', hasAttachments: true }),
+          header('m_good', { subject: 'Good message', date: '2026-10-28T10:04:56.000Z' }),
         ],
       })),
       mailRead: vi.fn(async (_tok: string, q: { messageId?: string }) => [
-        {
-          id: q.messageId ?? 'm_bad',
-          threadId: q.messageId === 'm_good' ? 't_good' : 't_bad',
-          from: 'billing@example.com',
-          to: ['you@example.com'],
-          cc: [],
-          subject: q.messageId === 'm_good' ? 'Good message' : 'Bad message',
-          snippet: '',
-          body: 'Body',
-          bodyTruncated: false,
-          date: '2026-10-28T10:04:55.000Z',
-          unread: true,
-          labels: ['INBOX'],
-          attachments:
-            q.messageId === 'm_bad'
-              ? [{ id: 'a1', name: 'a.pdf', mimeType: 'application/pdf', size: 20 }]
-              : [],
-        },
+        q.messageId === 'm_good'
+          ? message('m_good', { subject: 'Good message', body: 'Body' })
+          : message('m_bad', {
+              subject: 'Bad message',
+              body: 'Body',
+              attachments: [{ id: 'a1', name: 'a.pdf', mimeType: 'application/pdf', size: 20 }],
+            }),
       ]),
-      mailAttachment: vi.fn(async () => ({
-        name: 'a.pdf',
-        mimeType: 'application/pdf',
-        contentBase64: pdfBase64,
-      })),
+      mailAttachment: vi.fn(async () => ({ name: 'a.pdf', mimeType: 'application/pdf', contentBase64: PDF })),
     } as unknown as ReturnType<typeof providerWorkspace>);
 
-    const svc = makeSvc();
+    const svc = new MailTriggerService(services);
     // Attempts 1 and 2 hold the cursor back and increment readFailures while discarding staged files.
     expect(await svc.syncConnection('con_gmail', makeMailbox('con_gmail'))).toBe(0);
-    expect(cursorRow.readFailures).toEqual({ m_bad: 1 });
-    expect(cursorRow.cursor).toEqual({ kind: 'gmail', historyId: '600' });
+    expect(row.readFailures).toEqual({ m_bad: 1 });
+    expect(row.cursor).toEqual({ kind: 'gmail', historyId: '600' });
 
     expect(await svc.syncConnection('con_gmail', makeMailbox('con_gmail'))).toBe(0);
-    expect(cursorRow.readFailures).toEqual({ m_bad: 2 });
-    expect(cursorRow.cursor).toEqual({ kind: 'gmail', historyId: '600' });
+    expect(row.readFailures).toEqual({ m_bad: 2 });
+    expect(row.cursor).toEqual({ kind: 'gmail', historyId: '600' });
 
     // Attempt 3 skips m_bad, processes m_good, records the skipped-mail problem, and advances the cursor.
     expect(await svc.syncConnection('con_gmail', makeMailbox('con_gmail'))).toBe(1);
     expect(goodCommitted).toBe(1);
-    expect(cursorRow.readFailures).toBeNull();
-    expect(cursorRow.cursor).toEqual({ kind: 'gmail', historyId: '605' });
-    expect(cursorRow.problemCode).toBe('read_failed');
+    expect(row.readFailures).toBeNull();
+    expect(row.cursor).toEqual({ kind: 'gmail', historyId: '605' });
+    expect(row.problemCode).toBe('read_failed');
     expect(discarded).toHaveLength(3);
   });
 
   it('commits Gmail history paging cursor with succeeded=false and schedules an immediate follow-up sync until paging finishes', async () => {
-    const activation = new Date('2026-10-28T10:00:00.000Z');
     const priorSucceededAt = new Date('2026-10-28T10:01:00.000Z');
     const poll2Time = new Date('2026-10-28T10:05:00.000Z');
-    const connRow = {
-      id: 'con_gmail',
-      accountId: 'acc_1',
-      provider: 'google',
-      status: 'active',
-      services: ['mail'],
-      email: 'you@example.com',
-    };
-    const cursorRow: {
-      connectionId: string;
-      cursor: MailProviderCursor;
-      since: Date;
-      succeededAt: Date;
-      problemCode: string | null;
-      problem: string | null;
-      readFailures: Record<string, number> | null;
-    } = {
-      connectionId: 'con_gmail',
-      cursor: { kind: 'gmail', historyId: '500' },
-      since: activation,
-      succeededAt: priorSucceededAt,
-      problemCode: null,
-      problem: null,
-      readFailures: null,
-    };
-
-    let selectCall = 0;
+    const row = cursorRow({ kind: 'gmail', historyId: '500' }, priorSucceededAt);
     const committed: Record<string, unknown>[] = [];
     const bgRuns: (() => Promise<unknown>)[] = [];
-    const services = {
-      schemaAccess: 'read-write',
+    const services = gmailServices({
+      cursor: row,
       clock: () => poll2Time,
-      db: {
-        select: () => ({
-          from: () => ({
-            where: async () => {
-              selectCall += 1;
-              return selectCall % 2 === 1 ? [connRow] : [{ ...cursorRow }];
-            },
-          }),
-        }),
-      },
-      google: { tokens: { accessFor: vi.fn(async () => 'tok') } },
-      files: { maxBytes: 10 * 1024 * 1024, store: { stage: vi.fn(), discard: vi.fn() } },
-      pipeline: {
-        commit: vi.fn(
-          async (
-            cmd: { name: string; schema: { parse: (v: unknown) => unknown } },
-            input: Record<string, unknown>,
-          ) => {
-            const parsed = cmd.schema.parse(input) as Record<string, unknown>;
-            committed.push(parsed);
-            if (cmd.name === setMailCursor.name && parsed.cursor) {
-              cursorRow.cursor = parsed.cursor as MailProviderCursor;
-              if (parsed.succeeded && typeof parsed.succeededAt === 'string') {
-                cursorRow.succeededAt = new Date(parsed.succeededAt);
-              }
-            }
-            return { status: 'ok', result: { connectionId: 'con_gmail', cleared: false } };
-          },
-        ),
-      },
-      log: { warn: vi.fn(), debug: vi.fn(), info: vi.fn(), error: vi.fn() },
       background: {
         run: vi.fn((label: string, fn: () => Promise<unknown>) => {
           if (label === 'mail triggers resync') bgRuns.push(fn);
         }),
       },
-      housekeeping: { add: vi.fn() },
-      automations: { nudge: vi.fn() },
-      newerAutomations: { ready: async () => true },
-    } as unknown as Services;
+      commit: (cmd, input) => {
+        const parsed = cmd.schema.parse(input) as Record<string, unknown>;
+        committed.push(parsed);
+        if (cmd.name === setMailCursor.name && parsed.cursor) {
+          row.cursor = parsed.cursor as MailProviderCursor;
+          if (parsed.succeeded && typeof parsed.succeededAt === 'string')
+            row.succeededAt = new Date(parsed.succeededAt);
+        }
+        return { status: 'ok', result: { connectionId: 'con_gmail', cleared: false } };
+      },
+    });
 
     const mailChanges = vi
       .fn()
@@ -785,7 +556,7 @@ describe('MailTriggerService.pollOnce', () => {
       succeeded: false,
     });
     expect(committed[0]?.succeededAt).toBeUndefined();
-    expect(cursorRow.succeededAt).toEqual(priorSucceededAt);
+    expect(row.succeededAt).toEqual(priorSucceededAt);
     expect(bgRuns).toHaveLength(1);
 
     // Running the queued follow-up sync completes paging, clears paging, and advances succeededAt.

@@ -14,8 +14,10 @@ import {
   automationPage,
   automationRunLabel,
   automationRunRows,
+  canDeleteAutomation,
   runBars,
   runBarsLabel,
+  waitingLine,
 } from './automationView';
 
 const now = new Date('2026-10-30T20:00:00.000Z');
@@ -92,12 +94,10 @@ describe('a row on the Automations list (automation-page.md AP-6330)', () => {
     expect(row.name).toBe('Assess and fix Acme Desk reports');
     expect(row.when).toContain('Acme Desk dev');
     expect(row.state.tone).toBe('on');
+    expect(row.line.map((p) => p.key)).toEqual(['state', 'last', 'next']);
     // The last run's finish time, with its date.
-    expect(row.line.map((p) => p.text)).toEqual([
-      'On',
-      'Last run worked · 30 Oct, 20:04',
-      'Next run on a new report or customer reply',
-    ]);
+    expect(row.line[1]?.text).toContain('Last run worked');
+    expect(row.line[1]?.text).toContain('30 Oct, 20:04');
     expect(row.tile).toMatchObject({ source: 'tracker', label: 'Acme Desk dev' });
     expect(row.accessibilityLabel).toContain('Acme Desk dev');
     expect(row.accessibilityLabel).toContain('Last run worked');
@@ -168,18 +168,11 @@ describe('a tracker automation’s tile', () => {
       }),
     );
 
-  it('is called what its tracker is, as its recipe keeps it, whatever the tracker', () => {
-    const acme = made({ product: 'Acme Desk', team: 'Acme team' });
-    expect(automationListRow(automation({ definition: acme }), now, zone, names).tile.label).toBe(
-      'Acme Desk',
-    );
+  it('is called what its tracker is as its recipe keeps it, else its connection, else a plain word', () => {
     const beacon = made({ product: 'Beacon Helpdesk', team: 'Beacon support' });
     const row = automationListRow(automation({ definition: beacon }), now, zone, names);
     expect(row.tile.label).toBe('Beacon Helpdesk');
     expect(row.accessibilityLabel).toContain('Beacon Helpdesk');
-  });
-
-  it('says its connection without the tracker’s words, else a plain word', () => {
     expect(automationListRow(automation({ definition: made() }), now, zone, names).tile.label).toBe(
       'Acme Desk dev',
     );
@@ -387,25 +380,20 @@ describe('the overview’s reads: the automations and the agent’s schedules', 
     count: o.count === undefined ? 0 : o.count,
   });
 
-  it('shows nothing yet only when both reads worked and found nothing', () => {
+  it('shows nothing yet only when both reads worked and found nothing, and keeps rows read when one fails', () => {
     expect(automationOverview(read(), read()).body).toBe('empty');
     // The schedules didn't load: what was read stays, with a notice, never “No automations yet”.
-    const failed = automationOverview(read(), read({ failed: true, count: null }));
-    expect(failed).toEqual({ body: 'list', schedules: 'failed' });
-    // The schedules are still on their first read: rows without a count, not an empty list.
-    expect(automationOverview(read(), read({ pending: true, count: null })).body).toBe('loading');
-  });
-
-  it('a schedules read that failed is retryable beside the automations, and a refresh keeps the rows read', () => {
-    expect(automationOverview(read({ count: 3 }), read({ failed: true, count: null }))).toEqual({
+    expect(automationOverview(read(), read({ failed: true, count: null }))).toEqual({
       body: 'list',
       schedules: 'failed',
     });
+    // The schedules are still on their first read: rows without a count, not an empty list.
+    expect(automationOverview(read(), read({ pending: true, count: null })).body).toBe('loading');
+    // A failed refresh keeps the schedules read before, with the notice to retry.
     expect(automationOverview(read({ count: 3 }), read({ failed: true, count: 2 }))).toEqual({
       body: 'list',
       schedules: 'failed',
     });
-    // Read again, and it worked.
     expect(automationOverview(read({ count: 3 }), read({ count: 2 }))).toEqual({
       body: 'list',
       schedules: 'rows',
@@ -414,13 +402,39 @@ describe('the overview’s reads: the automations and the agent’s schedules', 
     expect(automationOverview(read({ count: 3 }), read({ pending: true, count: null })).schedules).toBe(
       'hidden',
     );
-  });
-
-  it('the automations’ own read decides loading and a list that didn’t load', () => {
+    // The automations' own read decides loading and a list that didn't load.
     expect(automationOverview(read({ pending: true, count: null }), read()).body).toBe('loading');
     expect(automationOverview(read({ failed: true, count: null }), read({ count: 2 }))).toEqual({
       body: 'unread',
       schedules: 'rows',
     });
+  });
+});
+
+describe('an automation’s page, on the web and the phone', () => {
+  it('lets a person delete it, never the agent', () => {
+    expect(canDeleteAutomation({ id: 'prn_mara', kind: 'person' })).toBe(true);
+    expect(canDeleteAutomation({ id: 'prn_banjo', kind: 'agent' })).toBe(false);
+  });
+
+  it('says which run waits for a person, newest first', () => {
+    const run = (number: number, status: AutomationRunStatus, waitingOn: 'approval' | 'review' | null) => ({
+      number,
+      status,
+      waitingOn,
+    });
+    const waiting = [
+      run(3, 'running', null),
+      run(2, 'waiting', 'approval'),
+      run(1, 'needs_review', 'review'),
+    ];
+    expect(waitingLine(waiting)).toEqual({
+      number: 2,
+      text: 'Run #2 is waiting for a yes.',
+      accessibilityLabel: 'Run #2 is waiting for a yes. Open.',
+    });
+    expect(waitingLine(waiting.slice(2))?.text).toBe('Run #1 needs you to look at it.');
+    // Waiting for an agent, checks or time is no one's to answer.
+    expect(waitingLine([run(1, 'waiting', null)])).toBeNull();
   });
 });

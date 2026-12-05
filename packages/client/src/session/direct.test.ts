@@ -5,7 +5,7 @@ import {
   DIRECT_SUBPROTOCOL_V2_INTERACTIVE,
 } from '@whombat/protocol/direct';
 import type { DirectRoute } from '@whombat/protocol/session';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ByteStreamLike, RelaySocket, SecureChannelPort, SecureConnectionLike } from './connector';
 import { createDirectConnector, createRoutedConnector } from './direct';
 import { ConnectError, type SessionConnector, type WireConnection } from './wire';
@@ -136,19 +136,23 @@ function network(answers: Record<string, Answer>) {
 
 const request = () => ({ class: 'interactive' as const, signal: new AbortController().signal });
 
-function until(check: () => boolean, ms = 2000): Promise<void> {
-  const end = Date.now() + ms;
-  return new Promise((resolve, reject) => {
-    const tick = () => {
-      if (check()) return resolve();
-      if (Date.now() > end) return reject(new Error('timed out waiting'));
-      setTimeout(tick, 2);
-    };
-    tick();
-  });
+/** Lets the connector's own time pass (fake timers), so a busy machine can't move a head start or a stagger. */
+const pass = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
+
+/** Lets the connector's time pass a millisecond at a time until `done`. */
+async function until(done: () => boolean) {
+  for (let i = 0; i < 5000 && !done(); i++) await pass(1);
+  expect(done()).toBe(true);
 }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+function fakeTimers() {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+}
 
 describe('the direct connector (AP-5302)', () => {
   it('offers v2 and falls back to v1 hello/welcome on an older box, with the box pinned', async () => {
@@ -212,23 +216,30 @@ describe('the direct connector (AP-5302)', () => {
   });
 
   it('dials the next address before a silent one times out, gives the silent one up, and opens nothing else once one answers', async () => {
-    const net = network({ [lan.socket]: 'silent', [lan2.socket]: { peer: BOX } });
-    const c = createDirectConnector({
-      routes: () => [lan, lan2, tailnet],
-      secure: net.secure,
-      identity: async () => 'me',
-      appliance: { peerId: BOX },
-      socket: net.socket,
-      dialTimeoutMs: 60_000,
-      staggerMs: 10,
-    });
-    await c.connect(request());
-    expect(net.opened.map((o) => o.url)).toEqual([lan.socket, lan2.socket]);
-    expect(net.opened[0]?.closed()).toBe(true);
-    // The address that worked goes first next time, and answers before the next one is due.
-    await c.connect(request());
-    await sleep(40);
-    expect(net.opened.map((o) => o.url)).toEqual([lan.socket, lan2.socket, lan2.socket]);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const net = network({ [lan.socket]: 'silent', [lan2.socket]: { peer: BOX } });
+      const c = createDirectConnector({
+        routes: () => [lan, lan2, tailnet],
+        secure: net.secure,
+        identity: async () => 'me',
+        appliance: { peerId: BOX },
+        socket: net.socket,
+        dialTimeoutMs: 60_000,
+        staggerMs: 10,
+      });
+      const first = c.connect(request());
+      await pass(10);
+      await first;
+      expect(net.opened.map((o) => o.url)).toEqual([lan.socket, lan2.socket]);
+      expect(net.opened[0]?.closed()).toBe(true);
+      // The address that worked goes first next time, and answers before the next one is due.
+      await c.connect(request());
+      await pass(100);
+      expect(net.opened.map((o) => o.url)).toEqual([lan.socket, lan2.socket, lan2.socket]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('is offline when no route answers, and never the identity stop', async () => {
@@ -327,12 +338,19 @@ describe('direct first, the relay after (HE-50)', () => {
     return c;
   };
 
-  it('uses the box directly when it answers, else the relay; and leaves the direct ways alone for a while', async () => {
+  it('uses the box directly when it answers, else the relay; and leaves the direct ways alone for a while, or until the network changes', async () => {
     let t = 0;
+    let currentNet = 'cellular|';
     const direct = scripted([new ConnectError('offline'), new ConnectError('offline'), wire]);
     const relay = scripted([wire]);
     const ways: string[] = [];
-    const c = createRoutedConnector({ direct, relay, now: () => t, onWay: (w) => ways.push(w) });
+    const c = createRoutedConnector({
+      direct,
+      relay,
+      now: () => t,
+      networkKey: () => currentNet,
+      onWay: (w) => ways.push(w),
+    });
     await c.connect(request());
     expect(ways).toEqual(['relay']);
     t = 30_000;
@@ -341,7 +359,9 @@ describe('direct first, the relay after (HE-50)', () => {
     t = 61_000;
     await c.connect(request());
     expect(direct.calls()).toBe(2);
-    t = 130_000;
+    // Inside the next pause, but on home Wi-Fi now: the box is tried again at once.
+    t = 62_000;
+    currentNet = 'wifi|192.168.1.42';
     await c.connect(request());
     expect(ways).toEqual(['relay', 'relay', 'relay', 'direct']);
   });
@@ -367,99 +387,76 @@ describe('direct first, the relay after (HE-50)', () => {
     return { c, attempts };
   };
 
-  it('starts the relay beside direct ways that haven’t opened, gives them up when it opens first, and goes straight to it for a while', async () => {
-    const direct = held();
-    const relay = held();
-    const ways: string[] = [];
-    const c = createRoutedConnector({
-      direct: direct.c,
-      relay: relay.c,
-      relayAfterMs: 20,
-      onWay: (w) => ways.push(w),
+  describe('racing the relay', () => {
+    fakeTimers();
+
+    it('starts the relay beside direct ways that haven’t opened, gives them up when it opens first, and goes straight to it for a while', async () => {
+      const direct = held();
+      const relay = held();
+      const ways: string[] = [];
+      const c = createRoutedConnector({
+        direct: direct.c,
+        relay: relay.c,
+        relayAfterMs: 20,
+        onWay: (w) => ways.push(w),
+      });
+      const first = c.connect(request());
+      await until(() => relay.attempts.length === 1);
+      expect(direct.attempts).toHaveLength(1);
+      relay.attempts[0]?.open(wire);
+      await expect(first).resolves.toBe(wire);
+      expect(direct.attempts[0]?.signal.aborted).toBe(true);
+      const next = c.connect(request());
+      await until(() => relay.attempts.length === 2);
+      relay.attempts[1]?.open(wire);
+      await next;
+      expect(direct.attempts).toHaveLength(1);
+      expect(ways).toEqual(['relay', 'relay']);
     });
-    const first = c.connect(request());
-    await until(() => relay.attempts.length === 1);
-    expect(direct.attempts).toHaveLength(1);
-    relay.attempts[0]?.open(wire);
-    await expect(first).resolves.toBe(wire);
-    expect(direct.attempts[0]?.signal.aborted).toBe(true);
-    const next = c.connect(request());
-    await until(() => relay.attempts.length === 2);
-    relay.attempts[1]?.open(wire);
-    await next;
-    expect(direct.attempts).toHaveLength(1);
-    expect(ways).toEqual(['relay', 'relay']);
-  });
 
-  it('never asks the relay when the box opens within the head start, and prefers the box when it opens after the relay started', async () => {
-    const direct = held();
-    const relay = held();
-    const c = createRoutedConnector({ direct: direct.c, relay: relay.c, relayAfterMs: 20 });
-    const first = c.connect(request());
-    await until(() => direct.attempts.length === 1);
-    direct.attempts[0]?.open(wire);
-    await first;
-    await sleep(40);
-    expect(relay.attempts).toHaveLength(0);
-    const second = c.connect(request());
-    await until(() => relay.attempts.length === 1);
-    direct.attempts[1]?.open(wire);
-    await expect(second).resolves.toBe(wire);
-    expect(relay.attempts[0]?.signal.aborted).toBe(true);
-  });
-
-  it('tries the relay at once when the direct ways failed, waits for the box when the relay fails first, and gives the relay’s answer when both fail', async () => {
-    const direct = held();
-    const relay = held();
-    const late = createRoutedConnector({ direct: direct.c, relay: relay.c, relayAfterMs: 60_000 });
-    const first = late.connect(request());
-    await until(() => direct.attempts.length === 1);
-    direct.attempts[0]?.fail(new ConnectError('offline'));
-    await until(() => relay.attempts.length === 1);
-    relay.attempts[0]?.open(wire);
-    await expect(first).resolves.toBe(wire);
-
-    const c = createRoutedConnector({ direct: direct.c, relay: relay.c, relayAfterMs: 10 });
-    const second = c.connect(request());
-    await until(() => relay.attempts.length === 2);
-    relay.attempts[1]?.fail(new ConnectError('appliance_offline'));
-    await sleep(20);
-    direct.attempts[1]?.open(wire);
-    await expect(second).resolves.toBe(wire);
-
-    const third = createRoutedConnector({ direct: direct.c, relay: relay.c, relayAfterMs: 10 }).connect(
-      request(),
-    );
-    await until(() => relay.attempts.length === 3);
-    relay.attempts[2]?.fail(new ConnectError('appliance_offline'));
-    direct.attempts[2]?.fail(new ConnectError('offline'));
-    await expect(third).rejects.toMatchObject({ reason: 'appliance_offline' });
-  });
-
-  it('clears the direct pause immediately when networkKey changes', async () => {
-    let t = 0;
-    let currentNet = 'cellular|';
-    const direct = scripted([new ConnectError('offline'), wire]);
-    const relay = scripted([wire]);
-    const ways: string[] = [];
-    const c = createRoutedConnector({
-      direct,
-      relay,
-      now: () => t,
-      networkKey: () => currentNet,
-      onWay: (w) => ways.push(w),
+    it('never asks the relay when the box opens within the head start, and prefers the box when it opens after the relay started', async () => {
+      const direct = held();
+      const relay = held();
+      const c = createRoutedConnector({ direct: direct.c, relay: relay.c, relayAfterMs: 20 });
+      const first = c.connect(request());
+      await until(() => direct.attempts.length === 1);
+      direct.attempts[0]?.open(wire);
+      await first;
+      await pass(40);
+      expect(relay.attempts).toHaveLength(0);
+      const second = c.connect(request());
+      await until(() => relay.attempts.length === 1);
+      direct.attempts[1]?.open(wire);
+      await expect(second).resolves.toBe(wire);
+      expect(relay.attempts[0]?.signal.aborted).toBe(true);
     });
-    await c.connect(request());
-    expect(ways).toEqual(['relay']);
-    // Same network inside the 60 s pause: direct is skipped.
-    t = 5_000;
-    await c.connect(request());
-    expect(direct.calls()).toBe(1);
-    // Switching to home Wi-Fi clears the pause immediately.
-    currentNet = 'wifi|192.168.1.42';
-    t = 6_000;
-    await c.connect(request());
-    expect(direct.calls()).toBe(2);
-    expect(ways).toEqual(['relay', 'relay', 'direct']);
+
+    it('tries the relay at once when the direct ways failed, waits for the box when the relay fails first, and gives the relay’s answer when both fail', async () => {
+      const direct = held();
+      const relay = held();
+      const late = createRoutedConnector({ direct: direct.c, relay: relay.c, relayAfterMs: 60_000 });
+      const first = late.connect(request());
+      await until(() => direct.attempts.length === 1);
+      direct.attempts[0]?.fail(new ConnectError('offline'));
+      await until(() => relay.attempts.length === 1);
+      relay.attempts[0]?.open(wire);
+      await expect(first).resolves.toBe(wire);
+
+      const c = createRoutedConnector({ direct: direct.c, relay: relay.c, relayAfterMs: 10 });
+      const second = c.connect(request());
+      await until(() => relay.attempts.length === 2);
+      relay.attempts[1]?.fail(new ConnectError('appliance_offline'));
+      await pass(20);
+      direct.attempts[1]?.open(wire);
+      await expect(second).resolves.toBe(wire);
+
+      const third = createRoutedConnector({ direct: direct.c, relay: relay.c, relayAfterMs: 10 }).connect(
+        request(),
+      );
+      await until(() => relay.attempts.length === 3);
+      relay.attempts[2]?.fail(new ConnectError('appliance_offline'));
+      direct.attempts[2]?.fail(new ConnectError('offline'));
+      await expect(third).rejects.toMatchObject({ reason: 'appliance_offline' });
+    });
   });
 });

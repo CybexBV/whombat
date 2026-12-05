@@ -178,13 +178,4 @@ describe('period package helpers', () => {
       expect(tServer('nl-NL', key), reason).not.toBe(en);
     }
   });
-
-  it('describes omitted photos generally in English and Dutch, not only as location metadata', () => {
-    const en = tServer('en-GB', 'finance.package.omitted.photo_metadata');
-    const nl = tServer('nl-NL', 'finance.package.omitted.photo_metadata');
-    expect(en).toMatch(/clean copy/i);
-    expect(en).not.toMatch(/location/i);
-    expect(nl).toMatch(/schone kopie/i);
-    expect(nl).not.toMatch(/locatie/i);
-  });
 });

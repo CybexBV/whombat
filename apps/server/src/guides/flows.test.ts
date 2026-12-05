@@ -20,7 +20,7 @@ import {
   startSteps,
   transition,
 } from './flows';
-import { pickSuggestion, suggestionDue } from './suggestions';
+import { suggestionDue } from './suggestions';
 import { mailStep } from './welcome';
 
 function facts(over: Partial<GuideFacts> = {}): GuideFacts {
@@ -110,7 +110,6 @@ describe('the welcome (AG-04)', () => {
 describe('connect topics (AG-05)', () => {
   it('offers Google and other email (IMAP), with Microsoft 365 coming soon', () => {
     const p = only(startSteps('email', facts()));
-    expect(p.text).toBe('I’ll guide you through it. You only do this once; after that it keeps working.');
     const card = cardOf(p);
     expect(card.title).toBe('Connect your email');
     const [choices] = card.blocks;
@@ -282,21 +281,7 @@ describe('suggestions (AG-11)', () => {
   });
 });
 
-describe('the skills pack offer is gone (skill-store.md SST-09, SST-S20)', () => {
-  const connected = {
-    email: 'mara@example.com',
-    services: ['mail', 'calendar', 'files', 'docs', 'sheets', 'contacts'] as const,
-    status: 'active' as const,
-    checks: [],
-  };
-
-  it('is neither started nor suggested', () => {
-    expect(startSteps('skills', facts())).toEqual([]);
-    const done = facts({ connection: connected });
-    expect(pickSuggestion(done)).toBeNull();
-    expect(pickSuggestion(facts())).toBe('email');
-  });
-
+describe('the skills pack offer is gone', () => {
   it('an old card’s Add changes nothing and points to Settings → Skills', () => {
     const actions = [
       { id: 'attach', label: 'Add the skills', style: 'primary', href: null },
@@ -320,10 +305,6 @@ describe('cards', () => {
   it('are open only while they wait for the person', () => {
     expect(actionable(cardOf(only([mailStep])))).toBe(true);
     expect(cardOf(only([resultStep(null, null)])).state).toBe('done');
-  });
-
-  it('a step that asks never stands', () => {
-    expect(cardOf(only([mailStep])).standing).toBeUndefined();
   });
 });
 
@@ -363,7 +344,7 @@ describe('the app form (AG-06 step 5)', () => {
       throw new Error('accepted');
     };
     expect(refusal({ clientJson: JSON.stringify({ installed: {} }) }).fields).toEqual({
-      clientJson: ['This is a Desktop app client. Create one of type Web application.'],
+      clientJson: [copy.DESKTOP_CLIENT_ERROR],
     });
     expect(refusal({ clientJson: 'not json' }).fields).toEqual({ clientJson: [copy.NOT_A_CLIENT_FILE] });
     expect(refusal({ clientSecret: 'GOCSPX-secret1' }).fields).toEqual({

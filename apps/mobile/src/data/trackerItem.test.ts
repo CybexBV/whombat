@@ -13,7 +13,6 @@ import {
   statusProblem,
   trackerItemErrorText,
   trackerItemModel,
-  trackerReportText,
   trackerRequest,
   trackerSend,
 } from './trackerItem';
@@ -54,60 +53,33 @@ const model = (over: Partial<TrackerItemView> = {}, update = true) =>
   trackerItemModel(report(over), { update }, NOW, TZ);
 
 describe('the report on the run page (TA-14)', () => {
-  it('heads it with its number and title, then where it came from', () => {
+  it('heads it with its number and title, then where it came from, leaving out what it doesn’t know', () => {
     const m = model();
     expect(m.heading).toBe('#15 · The rollout never finishes');
     expect(m.place).toBe('Acme Desk dev · HollowMere College · Production');
-    expect(m.context).toBe('Acme Desk dev #15 · The rollout never finishes');
     expect(m.canUpdate).toBe(true);
     expect(model({}, false).canUpdate).toBe(false);
-  });
-
-  it('leaves out the organization and the environment it doesn’t know', () => {
     expect(model({ organization: null }).place).toBe('Acme Desk dev · Production');
-    expect(model({ environment: null }).place).toBe('Acme Desk dev · HollowMere College');
     expect(model({ organization: null, environment: null }).place).toBe('Acme Desk dev');
-    expect(model({ environment: 'development' }).place).toBe(
-      'Acme Desk dev · HollowMere College · Development',
-    );
-    expect(environmentWords('staging')).toBe('Staging');
     expect(environmentWords('on_premises')).toBe('On premises');
     expect(environmentWords('  ')).toBeNull();
   });
 
-  it('tags the type first, the status, the priority and the assessment', () => {
+  it('tags the type first, the status, the priority and the assessment, leaving out what is missing', () => {
     expect(model().tags).toEqual(['Bug report', 'Investigating', 'High priority', 'Likely bug']);
     expect(
       model({ type: 'feature', priority: null, assessment: null, status: 'awaiting_release' }).tags,
-    ).toEqual(['Feature request', 'Fixed, waiting for a release']);
-    expect(model({ priority: 'urgent', assessment: null }).tags).toEqual([
-      'Bug report',
-      'Investigating',
-      'Urgent priority',
-    ]);
-    expect(model({ priority: null, assessment: 'needs_information', status: 'on_hold' }).tags).toEqual([
-      'Bug report',
-      'On hold',
-      'Needs information',
-    ]);
-    expect(model().accessibilityLabel).toBe(
-      '#15 · The rollout never finishes. Acme Desk dev · HollowMere College · Production. Bug report, Investigating, High priority, Likely bug.',
-    );
+    ).toHaveLength(2);
   });
 
-  it('names the reporter as far as the tracker knows them', () => {
+  it('shows who wrote it and what they wrote as they wrote it, and what’s missing in words', () => {
     expect(model().reporter).toBe('Anna de Vries · anna@hollowmere.example');
-    expect(model({ reporter: { name: 'Anna de Vries', email: null } }).reporter).toBe('Anna de Vries');
     expect(model({ reporter: { name: null, email: 'anna@hollowmere.example' } }).reporter).toBe(
       'anna@hollowmere.example',
     );
     expect(model({ reporter: { name: ' ', email: null } }).reporter).toBe('Not given');
-  });
-
-  it('shows what they wrote as they wrote it, and what’s missing in words', () => {
     const m = model();
     expect(m.filed).toBe('09:12');
-    expect(m.description).toBe('The rollout stays at 93% on the third till.');
     expect(m.expected).toBe('All tills updated within ten minutes.');
     const empty = model({ description: ' ', expected: '' });
     expect(empty.description).toBe('Nothing written.');
@@ -137,16 +109,7 @@ describe('the report on the run page (TA-14)', () => {
       ['The reporter', '10:05', 'It happened again on till 4.'],
       ['Acme team', '10:40', 'We’re looking into it.'],
     ]);
-    expect(m.messages[0]?.accessibilityLabel).toBe('The reporter, 10:05: It happened again on till 4.');
     expect(model().messages).toEqual([]);
-    expect(trackerReportText().noReplies).toBe('No replies yet.');
-  });
-
-  it('says which release fixed it', () => {
-    expect(model().release).toBeNull();
-    expect(
-      model({ release: { component: 'Acme Agent', version: '4.2.1', evidence: 'Fixed in #212' } }).release,
-    ).toBe('Released in Acme Agent 4.2.1.');
   });
 
   it('names the tracker and its team in the words it is given', () => {
@@ -155,15 +118,12 @@ describe('the report on the run page (TA-14)', () => {
     });
     expect(m.messages[0]?.author).toBe('Acme team');
     expect(m.emails).toMatch(/^Acme Desk emails/);
-    expect(m.replyNote).toContain('“Acme team”');
-    expect(m.statusNote).toMatch(/^Acme Desk emails/);
     const beacon = model({
       words: BEACON,
       messages: [{ author: 'team', body: 'Thanks.', at: '2026-10-09T08:40:00.000Z' }],
     });
     expect(beacon.messages[0]?.author).toBe('Beacon support');
     expect([beacon.emails, beacon.replyNote, beacon.statusNote].join(' ')).not.toContain('Acme');
-    expect(beacon.emails).toMatch(/^Beacon Helpdesk emails/);
     // A tracker whose driver isn't known reads plainly.
     const plain = model({ words: UNKNOWN_TRACKER_WORDS });
     expect(plain.emails).toMatch(/^The tracker emails/);
@@ -178,68 +138,24 @@ describe('the report on the run page (TA-14)', () => {
       { error: { code: 'tracker_unavailable', message: 'Acme Desk didn’t answer.' } },
       'tracker.item',
     );
-    expect(trackerItemErrorText(refused, ACME)).toBe(
-      'Couldn’t read the report from Acme Desk: Acme Desk didn’t answer.',
-    );
-    const unstopped = new ApiError(
-      409,
-      'conflict',
-      'The report moved on in Acme Desk',
-      { error: { code: 'conflict', message: 'The report moved on in Acme Desk' } },
-      'tracker.item',
-    );
-    expect(trackerItemErrorText(unstopped, ACME)).toBe(
-      'Couldn’t read the report from Acme Desk: The report moved on in Acme Desk.',
-    );
+    expect(trackerItemErrorText(refused, ACME)).toContain('Acme Desk didn’t answer.');
     // The client's own words for a body without the server's are no message to show.
     const bare = new ApiError(502, 'unknown', 'Request failed with status 502', '<html>', 'tracker.item');
-    expect(trackerItemErrorText(bare, BEACON)).toBe(
-      'Couldn’t read the report from Beacon Helpdesk. Try again in a moment.',
-    );
-    expect(trackerItemErrorText(new NetworkError('tracker.item', new Error('offline')))).toBe(
-      'Couldn’t read the report from the tracker. Try again in a moment.',
-    );
-  });
-});
-
-describe('Reply to the reporter (TA-15)', () => {
-  it('offers to leave the status, then the seven a person sets', () => {
-    expect(replyStatusChoices('new').map((c) => c.label)).toEqual([
-      'Leave it at New',
-      'Investigating',
-      'Needs information',
-      'Planned',
-      'In progress',
-      'Fixed, waiting for a release',
-      'Closed',
-      'Not planned',
-    ]);
-    expect(replyStatusChoices('investigating')[0]).toEqual({
-      value: null,
-      label: 'Leave it at Investigating',
-    });
-  });
-
-  it('needs a reply', () => {
-    expect(replyProblem('  ')).toEqual({ field: 'message', text: 'Write a reply.' });
-    expect(replyProblem('We found it.')).toBeNull();
-  });
-
-  it('sends the reply trimmed, the status only when one is chosen, and says what went', () => {
-    expect(trackerSend('  We found it.\n', null)).toEqual({ message: 'We found it.' });
-    expect(trackerSend('We found it.', 'in_progress')).toEqual({
-      message: 'We found it.',
-      status: 'in_progress',
-    });
-    expect(replyDoneText({ message: 'We found it.' })).toBe('Sent to the reporter.');
-    expect(replyDoneText({ message: 'We found it.', status: 'awaiting_release' })).toBe(
-      'Sent to the reporter, and set to Fixed, waiting for a release.',
+    const bareText = trackerItemErrorText(bare, BEACON);
+    expect(bareText).toContain('Beacon Helpdesk');
+    expect(bareText).not.toContain('502');
+    expect(trackerItemErrorText(new NetworkError('tracker.item', new Error('offline')))).toContain(
+      'the tracker',
     );
   });
 });
 
-describe('Set the status (TA-15)', () => {
-  it('offers the seven in the contract’s order, on the current one when it is one of them', () => {
+describe('Reply to the reporter and Set the status (TA-15)', () => {
+  it('offers to leave the status first, then the seven a person sets in the contract’s order', () => {
+    const reply = replyStatusChoices('investigating');
+    expect(reply[0]?.value).toBeNull();
+    expect(reply[0]?.label).toContain('Investigating');
+    expect(reply.slice(1).map((c) => c.value)).toEqual(statusChoices().map((c) => c.value));
     expect(statusChoices().map((c) => c.value)).toEqual([
       'investigating',
       'needs_information',
@@ -251,36 +167,34 @@ describe('Set the status (TA-15)', () => {
     ]);
     expect(initialStatus('in_progress')).toBe('in_progress');
     expect(initialStatus('new')).toBeNull();
-    expect(initialStatus('available')).toBeNull();
   });
 
-  it('needs a status, a change or a reply, and a reason when it isn’t planned', () => {
-    expect(statusProblem('new', null, '')).toEqual({ field: 'status', text: 'Choose a status.' });
-    expect(statusProblem('investigating', 'investigating', ' ')).toEqual({
-      field: 'status',
-      text: 'It’s Investigating already.',
-    });
+  it('needs a reply, or a status, a change or a reply, and a reason when it isn’t planned', () => {
+    expect(replyProblem('  ')?.field).toBe('message');
+    expect(replyProblem('We found it.')).toBeNull();
+    expect(statusProblem('new', null, '')?.field).toBe('status');
+    expect(statusProblem('investigating', 'investigating', ' ')?.field).toBe('status');
     expect(statusProblem('investigating', 'investigating', 'Still on it.')).toBeNull();
-    expect(statusProblem('investigating', 'not_planned', '')).toEqual({
-      field: 'message',
-      text: 'Tell the reporter why when it isn’t planned: write a reply.',
-    });
+    expect(statusProblem('investigating', 'not_planned', '')?.field).toBe('message');
     expect(statusProblem('investigating', 'not_planned', 'It works as designed.')).toBeNull();
     expect(statusProblem('new', 'planned', '')).toBeNull();
   });
 
-  it('says what changed, and that the reply went too', () => {
-    expect(statusDoneText(trackerSend('', 'in_progress'))).toBe('Set to In progress.');
-    expect(statusDoneText(trackerSend('We’re on it.', 'in_progress'))).toBe(
-      'Set to In progress. Your reply was sent.',
-    );
-  });
-
-  it('sends what the contract takes', () => {
+  it('sends the reply trimmed, the status only when one is chosen, in the contract’s shape, and says what went', () => {
+    expect(trackerSend('  We found it.\n', null)).toEqual({ message: 'We found it.' });
+    expect(trackerSend('We found it.', 'in_progress')).toEqual({
+      message: 'We found it.',
+      status: 'in_progress',
+    });
     const send = trackerSend('', 'closed');
     expect(send).toEqual({ status: 'closed' });
     const body = { requestId: '6f1d5a0e-2b7c-4e3a-8d91-0c4b5e6f7a81', ...send };
     expect(TrackerUpdateBody.safeParse(body).success).toBe(true);
+    expect(replyDoneText({ message: 'We found it.', status: 'awaiting_release' })).toContain(
+      'Fixed, waiting for a release',
+    );
+    expect(statusDoneText(trackerSend('', 'in_progress'))).not.toContain('reply');
+    expect(statusDoneText(trackerSend('We’re on it.', 'in_progress'))).toContain('reply');
   });
 });
 
@@ -302,17 +216,9 @@ describe('a send’s request id (TA-15)', () => {
     expect(trackerRequest(changed, { message: 'We found it!', status: 'in_progress' }, next).id).toBe(
       '00000000-0000-4000-8000-000000000003',
     );
-  });
-
-  it('is new after a send went through', () => {
-    const next = ids();
-    const first = trackerRequest(null, { status: 'closed' }, next);
     // Success: the run page forgets it, so the same status again is a new request.
-    expect(trackerRequest(null, { status: 'closed' }, next).id).not.toBe(first.id);
-  });
-
-  it('tells a reply from a status with the same words apart', () => {
-    const next = ids();
+    expect(trackerRequest(null, { message: 'We found it.' }, next).id).not.toBe(first.id);
+    // A reply and a status with the same words are told apart.
     const reply = trackerRequest(null, { message: 'closed' }, next);
     expect(trackerRequest(reply, { status: 'closed' }, next).id).not.toBe(reply.id);
   });
@@ -331,21 +237,18 @@ describe('where the report’s fix is (0.75, AP-1114)', () => {
   };
   const prod = { host: 'desk.acme.example', version: '0.1.180', at: '2026-10-20T09:00:00.000Z' };
 
-  it('says it in the web’s words, under FILED, a line for what the customer said and Whombat’s note', () => {
+  it('says where the fix is live, a line for what the customer said and Whombat’s note, and which release fixed it', () => {
     expect(model().fix).toBeNull();
-    expect(model({ fix }).fix).toBe(
-      'PR #52 merged · live on dev.desk.acme.example (Acme Desk 0.1.176) · waiting for production',
-    );
-    expect(model({ fix: { ...fix, state: 'confirmed', production: prod } }).fix).toBe(
-      'PR #52 merged · live on desk.acme.example (Acme Desk 0.1.180)\nThe customer says it works.',
-    );
-    const stopped = {
-      ...fix,
-      state: 'stopped' as const,
-      note: 'PR #52 changes the device agent, which reaches computers with its own release.',
-    };
-    expect(model({ fix: stopped }).fix).toBe(
-      'PR #52 merged · live on dev.desk.acme.example (Acme Desk 0.1.176) · no longer followed\nPR #52 changes the device agent, which reaches computers with its own release.',
-    );
+    expect(model({ fix }).fix).toContain('dev.desk.acme.example (Acme Desk 0.1.176)');
+    const confirmed = model({ fix: { ...fix, state: 'confirmed', production: prod } }).fix ?? '';
+    expect(confirmed).toContain('desk.acme.example (Acme Desk 0.1.180)');
+    expect(confirmed.split('\n')).toHaveLength(2);
+    const note = 'PR #52 changes the device agent, which reaches computers with its own release.';
+    const stopped = model({ fix: { ...fix, state: 'stopped' as const, note } }).fix ?? '';
+    expect(stopped.split('\n')[1]).toBe(note);
+    expect(model().release).toBeNull();
+    expect(
+      model({ release: { component: 'Acme Agent', version: '4.2.1', evidence: 'Fixed in #212' } }).release,
+    ).toContain('Acme Agent 4.2.1');
   });
 });

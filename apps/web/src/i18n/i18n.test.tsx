@@ -208,9 +208,7 @@ describe('the language a new box is claimed in', () => {
     expect(now()).toBe('en-GB');
     expect(claimantLocale(null, '', ['nl-BE', 'en'])).toBe('nl-NL');
     expect(claimantLocale(null, '', null)).toBe('en-GB');
-  });
-
-  it('takes the tab’s test language, but never the pseudo-locale', () => {
+    // The tab's test language, but never the pseudo-locale.
     expect(claimantLocale(null, '?lang=nl', ['en'])).toBe('nl-NL');
     expect(claimantLocale(null, '?lang=pseudo', ['en'])).toBe('en-GB');
   });
@@ -252,7 +250,16 @@ describe('the shared packages’ words', () => {
 });
 
 describe('the legal pages', () => {
-  it('say in Dutch that the English text governs, and keep the English text', async () => {
+  it('say in Dutch that the English text governs, keep the English text, and show no notice in English', async () => {
+    const english = render(
+      <WebI18nProvider>
+        <LegalPage text={'# Terms\n\nThe English text.'} />
+      </WebI18nProvider>,
+    );
+    expect(await screen.findByText('The English text.')).toBeTruthy();
+    expect(screen.queryByText(NL['legal.englishGoverns'])).toBeNull();
+    english.unmount();
+
     at('/?lang=nl');
     render(
       <WebI18nProvider>
@@ -261,16 +268,6 @@ describe('the legal pages', () => {
     );
     expect(await screen.findByText(NL['legal.englishGoverns'])).toBeTruthy();
     expect(screen.getByText('The English text.').closest('[lang="en"]')).not.toBeNull();
-  });
-
-  it('show no notice in English', async () => {
-    render(
-      <WebI18nProvider>
-        <LegalPage text={'# Terms\n\nThe English text.'} />
-      </WebI18nProvider>,
-    );
-    expect(await screen.findByText('The English text.')).toBeTruthy();
-    expect(screen.queryByText(NL['legal.englishGoverns'])).toBeNull();
   });
 });
 
@@ -413,7 +410,7 @@ describe('Settings → Look and language → Language on an older box', () => {
     await waitFor(() => expect(document.documentElement.lang).toBe('nl-NL'));
     const firstPut = steps.indexOf('put');
     expect(firstPut).toBeGreaterThan(0);
-    expect(steps.slice(0, firstPut).filter((step) => step === 'cancel')).toHaveLength(2);
+    expect(steps.slice(0, firstPut)).toContain('cancel');
   });
 });
 
@@ -469,36 +466,12 @@ function worker(url: string, withCache = false) {
 }
 
 describe('the push worker’s language', () => {
-  const dutch = pushText('nl-NL');
-  const english = pushText();
-
-  it('hides a preview the payload marks private, in the language of its address', async () => {
-    const w = worker('/sw.js?lang=nl');
-    await w.push({ title: 'Mara', body: 'The secret plan', kind: 'message', ref: 'r1', preview: false });
-    await w.push({ title: 'Mara', body: 'The secret plan', kind: 'approval', ref: 'r2', generic: true });
-    expect(w.shown).toEqual([
-      { title: 'Whombat', body: dutch.message },
-      { title: 'Whombat', body: dutch.approval },
-    ]);
-  });
-
-  it('still reads control’s fixed English text as no preview', async () => {
-    const w = worker('/sw.js?lang=nl');
-    await w.push({ title: 'Whombat', body: 'Whombat needs you', kind: 'run', ref: 'r3' });
-    expect(w.shown).toEqual([{ title: 'Whombat', body: dutch.run }]);
-  });
-
-  it('shows a real preview as it came', async () => {
-    const w = worker('/sw.js?lang=nl');
-    await w.push({ title: 'Mara', body: 'Lunch?', kind: 'message', ref: 'r4' });
-    expect(w.shown).toEqual([{ title: 'Mara', body: 'Lunch?' }]);
-  });
-
+  // The lines themselves, per language and kind, are checked in push/sw.test.ts.
   it('is English without a language, and takes the page’s language from a message', async () => {
     const w = worker('/sw.js', true);
     await w.push({ title: 'Mara', body: 'x', kind: 'message', ref: 'r5', preview: false });
     await w.message({ type: 'locale', lang: 'nl' });
     await w.push({ title: 'Mara', body: 'x', kind: 'message', ref: 'r6', preview: false });
-    expect(w.shown.map((s) => s.body)).toEqual([english.message, dutch.message]);
+    expect(w.shown.map((s) => s.body)).toEqual([pushText().message, pushText('nl-NL').message]);
   });
 });

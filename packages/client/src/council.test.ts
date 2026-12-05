@@ -2,7 +2,6 @@ import type { CouncilCard, CouncilCardMember } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { attachmentsBesideCard, wordsUnderCard } from './cardDisplay';
 import {
-  COUNCIL_WORDS,
   councilCardView,
   councilElderPose,
   councilScoreTable,
@@ -81,14 +80,13 @@ describe('council card words', () => {
       expect(councilElderPose({ state, verdict: null })).toBe('resting');
   });
 
-  it('says a verdict in the page’s language and names its kind for the style', () => {
+  it('says a verdict and names its kind for the style', () => {
     const base = card();
     const members = base.members.map((m, i) => (i === 1 ? { ...m, verdict: 'agree' as const } : m));
-    const english = councilCardView({ ...base, members }, NOW).members[1];
-    const dutch = councilCardView({ ...base, members }, NOW, 'nl-NL').members[1];
-    expect(english).toMatchObject({ verdict: 'Agrees', verdictKind: 'agree' });
-    expect(dutch?.verdictKind).toBe('agree');
-    expect(dutch?.verdict).not.toBe(english?.verdict);
+    expect(councilCardView({ ...base, members }, NOW).members[1]).toMatchObject({
+      verdict: 'Agrees',
+      verdictKind: 'agree',
+    });
     expect(councilCardView(base, NOW).members[0]?.verdictKind).toBeNull();
   });
 
@@ -108,7 +106,7 @@ describe('council card words', () => {
     expect(long.members[1]?.cut).toBe(true);
   });
 
-  it('keeps a score table of every round', () => {
+  it('keeps a score table of every round, with halves', () => {
     const table = councilScoreTable([
       {
         stage: 'research',
@@ -173,9 +171,6 @@ describe('council card words', () => {
       ['6/10', '9/10'],
       ['7.5/10', 'Didn’t answer'],
     ]);
-  });
-
-  it('formats halves', () => {
     expect(councilScoreText(7)).toBe('7/10');
     expect(councilScoreText(8.5)).toBe('8.5/10');
   });
@@ -205,13 +200,5 @@ describe('council card words', () => {
     // A finished card's own status is its head's already; a live one's still shows.
     expect(wordsUnderCard(card({ live: false, note: 'The council finished.' }))).toBeNull();
     expect(wordsUnderCard(card({ live: true, note: 'The council finished.' }))).toBe('The council finished.');
-  });
-});
-
-describe('the card’s controls', () => {
-  it('asks before Stop, with Stop and Keep going', () => {
-    expect(COUNCIL_WORDS.stopAsk.title).toContain('Stop');
-    expect(COUNCIL_WORDS.stopAsk.keep).toBeTruthy();
-    expect(COUNCIL_WORDS.readAnswer).not.toBe(COUNCIL_WORDS.hideAnswer);
   });
 });

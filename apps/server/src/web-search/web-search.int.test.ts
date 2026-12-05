@@ -158,6 +158,7 @@ describe('web search with a Brave Search key', () => {
   });
 
   it('the person’s turns carry the key, an outsiders’ turn doesn’t', async () => {
+    await set(KEY);
     expect((await turnContext(false)).webSearch).toEqual({ v: 1, provider: 'brave', apiKey: KEY });
     expect((await turnContext(true)).webSearch).toBeNull();
   });

@@ -71,6 +71,10 @@ describe('an account the bank link gives', () => {
     expect(accountWords(account({ status: 'behind', behind: 'consent' }), words)).toBe(
       'fin.link.why.consent',
     );
+    // A statement also fills the days after one Ponto stopped giving.
+    const gone = accountWords(account({ status: 'behind', behind: 'gone' }), words);
+    expect(gone).toContain('fin.link.why.gone');
+    expect(gone).toContain('fin.link.fix');
   });
 
   it.each(['stale', 'unfinished'] as const)(
@@ -79,12 +83,6 @@ describe('an account the bank link gives', () => {
       expect(accountWords(account({ status: 'behind', behind }), words)).toBe(`fin.link.why.${behind}`);
     },
   );
-
-  it('says a statement fills the days after one Ponto stopped giving', () => {
-    const gone = accountWords(account({ status: 'behind', behind: 'gone' }), words);
-    expect(gone).toContain('fin.link.why.gone');
-    expect(gone).toContain('fin.link.fix');
-  });
 
   it('names the first day it brings in when it started without a statement before it', () => {
     expect(fromWords(account({ from: '2026-11-21' }), words)).toContain('day:2026-11-21');
@@ -109,11 +107,8 @@ describe('an account the bank link gives', () => {
     expect(consentWords(account({ consent: 'ended', consentEndsAt: endsAt }), words, after)).toContain(
       'day:2026-12-12',
     );
-  });
-
-  it('says the bank ended the consent without a date when it ended before the day Ponto expected', () => {
+    // The bank ended it before the day Ponto expected: no date.
     const before = Date.parse('2026-12-01T00:00:00.000Z');
-    const endsAt = '2026-12-12T09:00:00.000Z';
     expect(consentWords(account({ consent: 'ended', consentEndsAt: endsAt }), words, before)).toBe(
       'fin.link.consentEndedNoDate',
     );
@@ -200,12 +195,10 @@ describe('To do’s rows for a link', () => {
     );
     expect(ended?.title).toContain('fin.todo.link.ended');
     expect(ended?.line).toContain('day:2026-11-20');
-  });
-
-  it('says the bank ended the consent without naming a day it doesn’t know', () => {
-    const [ended] = linkTodoRows(need({ consent: 'ended', consentEndsAt: null }), words);
-    expect(ended).toMatchObject({ title: 'fin.todo.link.ended', line: 'fin.todo.link.endedLineNoDate' });
-    expect(ended?.action).toBe('ponto');
+    // Without naming a day it doesn't know.
+    expect(linkTodoRows(need({ consent: 'ended', consentEndsAt: null }), words)).toMatchObject([
+      { title: 'fin.todo.link.ended', line: 'fin.todo.link.endedLineNoDate', action: 'ponto' },
+    ]);
   });
 
   it('names each account behind by its IBAN and offers a statement for its days', () => {

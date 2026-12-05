@@ -54,7 +54,7 @@ afterEach(async () => {
 });
 
 describe('ToolRegistry model tool list', () => {
-  it('builds plain JSON-serializable tool schemas filtered by policy and sandbox', () => {
+  it('builds the model’s tool list filtered by policy and sandbox', () => {
     const policy = parseToolPolicy({
       rules: [
         { tools: ['Read', 'Write', 'Edit', 'Glob', 'Grep'], action: 'allow' },
@@ -73,6 +73,7 @@ describe('ToolRegistry model tool list', () => {
     });
 
     const rwNames = rwRegistry.modelTools().map((t) => t.name);
+    // Unconditionally blocked tools (Bash) and MCP tools the policy doesn't name are omitted.
     expect(rwNames).toEqual([
       'Read',
       'Write',
@@ -82,16 +83,6 @@ describe('ToolRegistry model tool list', () => {
       'web_search',
       'mcp__whombat__post_message',
     ]);
-    // Unconditionally blocked tools and unnamed MCP tools are omitted.
-    expect(rwNames).not.toContain('Bash');
-    expect(rwNames).not.toContain('mcp__whombat__forbidden_mcp');
-
-    // Every entry is plain data (name, description, inputSchema) with no functions.
-    const serialized = JSON.parse(JSON.stringify(rwRegistry.modelTools()));
-    expect(serialized).toEqual(rwRegistry.modelTools());
-    for (const entry of rwRegistry.modelTools()) {
-      expect(Object.keys(entry).sort()).toEqual(['description', 'inputSchema', 'name']);
-    }
 
     // Read-only sandbox omits workspace-writing tools (Write, Edit) from modelTools.
     const roRegistry = createTurnRegistry({

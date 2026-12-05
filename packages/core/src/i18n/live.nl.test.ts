@@ -2,56 +2,41 @@
 import { describe, expect, it } from 'vitest';
 import { missingAttachmentsText } from '../automations/mail.js';
 import { liveActivityPush, runLiveActivity } from '../contracts/live-activity.js';
-import { STEP_KIND_LABELS, stepKindLabel, stepKindLabels } from '../domain/automation.js';
+import { stepKindLabel } from '../domain/automation.js';
 import {
   IMAP_PROVIDER_HINTS,
   imapConnectFailureText,
   imapProviderHint,
   imapServersLine,
-  NEW_CLIENT_NEEDS_SECRET_TEXT,
-  newClientNeedsSecretText,
   serviceLabel,
 } from '../domain/connectors.js';
 import { type FindMyWatchView, findMyWatchCardLines, findMyWatchEndText } from '../domain/findmy-watch.js';
 import type { Run } from '../domain/run.js';
 import {
   describeScheduleWhen,
-  SCHEDULE_COPY,
-  SCHEDULE_END_LABELS,
-  SCHEDULE_STATUS_LABELS,
   scheduleCardTitle,
   scheduleCopy,
-  scheduleCopyWords,
-  scheduleEndLabels,
   scheduleStatusLabels,
 } from '../domain/schedules.js';
 import { type ThingWatchView, thingWatchCardLines, thingWatchStartText } from '../domain/thing-watch.js';
-import { WORK_SECTIONS, workHealth, workSections } from '../domain/work.js';
+import { workHealth, workSections } from '../domain/work.js';
 
 const AMS = 'Europe/Amsterdam';
 const NOW = '2026-10-03T10:00:00.000Z';
 
 describe('word tables keep their English', () => {
-  it('constants equal their functions in English', () => {
-    expect(SCHEDULE_STATUS_LABELS).toEqual(scheduleStatusLabels('en'));
-    expect(SCHEDULE_END_LABELS).toEqual(scheduleEndLabels('en'));
-    expect(SCHEDULE_COPY).toEqual(scheduleCopyWords('en'));
-    expect(WORK_SECTIONS).toEqual(workSections('en'));
-    expect(STEP_KIND_LABELS).toEqual(stepKindLabels('en'));
-    expect(NEW_CLIENT_NEEDS_SECRET_TEXT).toBe(newClientNeedsSecretText('en'));
-    expect(WORK_SECTIONS.map((s) => s.title)).toContain('RECENTLY DONE');
-  });
-
   it('known providers keep their English sentence', () => {
     for (const provider of IMAP_PROVIDER_HINTS) expect(imapProviderHint(provider).text).toBe(provider.text);
   });
 });
 
 describe('schedules in Dutch', () => {
-  it('labels and copy', () => {
+  it('labels, copy and card title', () => {
     expect(scheduleStatusLabels('nl').paused).toBe('Gepauzeerd');
     expect(scheduleCopy('Neo', 'nl').empty).toContain('Neo');
     expect(scheduleCopy('Neo', 'nl').cancel).toBe('Annuleren');
+    expect(scheduleCardTitle('Neo', null, 'nl')).toContain('ingepland');
+    expect(scheduleCardTitle('Neo', null)).toBe('Neo scheduled a task');
   });
 
   it('when it runs', () => {
@@ -71,11 +56,6 @@ describe('schedules in Dutch', () => {
     );
     expect(other).toContain('vrijdag');
     expect(other).toContain('tijd in New York');
-  });
-
-  it('card title', () => {
-    expect(scheduleCardTitle('Neo', null, 'nl')).toContain('ingepland');
-    expect(scheduleCardTitle('Neo', null)).toBe('Neo scheduled a task');
   });
 });
 
@@ -129,8 +109,8 @@ describe('mail accounts in Dutch', () => {
     expect(
       imapConnectFailureText('imap_unreachable', { host: 'imap.example.com', port: 993 }, 'nl'),
     ).toContain('op poort 993');
-    expect(imapConnectFailureText('imap_unreachable', { host: 'imap.example.com', port: 993 })).toBe(
-      'Whombat couldn’t reach imap.example.com on port 993.',
+    expect(imapConnectFailureText('imap_unreachable', { host: 'imap.example.com', port: 993 })).toContain(
+      'imap.example.com on port 993',
     );
     const gmail = IMAP_PROVIDER_HINTS.find((p) => p.id === 'google');
     expect(gmail && imapProviderHint(gmail, 'nl').text).toContain('app-wachtwoord');
@@ -190,8 +170,6 @@ describe('steps and attachments in Dutch', () => {
       'te groot',
     );
     expect(missingAttachmentsText([], 1, 10, 'nl')).toContain('Nog 1 bijlage');
-    expect(missingAttachmentsText([], 1)).toBe(
-      '1 more attachment didn’t come along (attachment limit reached).',
-    );
+    expect(missingAttachmentsText([], 1)).toContain('1 more attachment');
   });
 });

@@ -114,11 +114,9 @@ describe('the Wi-Fi sheet’s form', () => {
 
 describe('the Wi-Fi sheet’s head', () => {
   it('names the step: the list, a network, Other network…, and the change it follows', () => {
-    expect(wifiSheetHead({ at: 'list' }, NAME).title).toBe(NETWORK_TEXT.dialog.title);
     expect(wifiSheetHead({ at: 'list' }, NAME).lead).toContain(NAME);
     expect(wifiSheetHead(form(row()), NAME)).toMatchObject({ title: 'Neighbours' });
-    expect(wifiSheetHead(form(row()), NAME).lead).toContain(NAME);
-    expect(wifiSheetHead(form(null), NAME).title).toBe(NETWORK_TEXT.dialog.otherTitle);
+    expect(wifiSheetHead(form(null), NAME).title).not.toBe(wifiSheetHead({ at: 'list' }, NAME).title);
     expect(
       wifiSheetHead({ at: 'following', id: 'c-00000001', ssid: 'Attic', network: null }, NAME).title,
     ).toBe('Attic');
@@ -142,17 +140,15 @@ describe('following a change', () => {
     expect(back.meta).toContain('Home');
   });
 
-  it('goes back to the form under the password when the password was wrong', () => {
+  it('goes back to the form, under the password when the password was wrong, else with why', () => {
     const back = wifiAfterChange(following, change({ phase: 'failed', failure: 'wrong_password' }), NAME);
     expect(back?.step).toEqual({ at: 'form', network: row() });
     expect(back?.problem?.field).toBe('password');
     expect(back?.note).toBeNull();
-  });
-
-  it('goes back to the form with why for another refusal', () => {
-    const back = wifiAfterChange(following, change({ phase: 'failed', failure: 'not_found' }), NAME);
-    expect(back?.problem).toBeNull();
-    expect(back?.note).toContain('Neighbours');
+    // Another refusal: back to the form with why.
+    const other = wifiAfterChange(following, change({ phase: 'failed', failure: 'not_found' }), NAME);
+    expect(other?.problem).toBeNull();
+    expect(other?.note).toContain('Neighbours');
   });
 
   it('stays while it runs, once it joined or went back, and for another change', () => {
@@ -169,7 +165,7 @@ describe('following a change', () => {
 });
 
 describe('the hardware report’s header', () => {
-  it('names the Whombat, its version, this app and its build', () => {
+  it('names the Whombat, its version, this app and its build, leaving out what it doesn’t know', () => {
     const about = hardwareReportAbout({
       burrow: NAME,
       app: '0.105.0',
@@ -181,17 +177,15 @@ describe('the hardware report’s header', () => {
     expect(about.version).toContain('Whombat 0.112.1');
     expect(about.version).toContain('Android app 0.105.0');
     expect(about.version).toContain('build 105000');
-  });
-
-  it('leaves out what it doesn’t know', () => {
-    const about = hardwareReportAbout({
+    // What it doesn’t know is left out.
+    const ios = hardwareReportAbout({
       burrow: NAME,
       app: '0.105.0',
       build: null,
       runtime: null,
       platform: 'ios',
     });
-    expect(about.version).toBe('iOS app 0.105.0');
+    expect(ios.version).toBe('iOS app 0.105.0');
   });
 });
 
@@ -215,19 +209,13 @@ describe('Use Wi-Fi only and the cable again, asked in an alert', () => {
     wifiOnly: false,
   });
 
-  it('names the network, the guard, and the other-network note only when it applies', () => {
+  it('names the network, adds the other-network note only when it applies, and asks the cable again with its own button', () => {
     const same = cableConfirm(network('10.100.1.97'), 'wifi', NAME);
-    expect(same.title).toBe(NETWORK_TEXT.wifiOnlyDialog.title);
-    expect(same.submit).toBe('Use Wi-Fi only');
-    expect(same.message).toContain('“Home”');
-    expect(same.message.split('\n\n')).toHaveLength(2);
-    expect(cableConfirm(network('192.168.50.4'), 'wifi', NAME).message.split('\n\n')).toHaveLength(3);
-  });
-
-  it('asks the cable again with its own button', () => {
+    expect(same.message).toContain('Home');
+    const other = cableConfirm(network('192.168.50.4'), 'wifi', NAME);
+    expect(other.message.length).toBeGreaterThan(same.message.length);
     const c = cableConfirm(network('10.100.1.97'), 'cable', NAME);
-    expect(c.title).toBe('Use the cable again?');
-    expect(c.submit).toBe('Use the cable');
+    expect(c.submit).not.toBe(same.submit);
     expect(c.message).toContain(NAME);
   });
 });

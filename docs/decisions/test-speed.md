@@ -28,7 +28,7 @@ Production defaults are unchanged, and no assertion was removed.
 | TS-S02 | **TCP_NODELAY for the Vault's SSH sockets under the test seam**: `VaultNet.noDelay` (tests only, on by default in `useVaultNetForTests`) makes `dial` set it, and both in-process SSH fakes (`vault/testing/ssh-fake.ts`, `hosts/testing/fake-install-ssh.ts`) set it on their side. Production sockets are unchanged. | Every SSH round trip on loopback waited ~40 ms on Nagle plus delayed ACKs: a channel open took ~150 ms, an SFTP read ~600 ms. `hosts/install.int.test.ts` went from ~30 s to ~4 s, `vault/ssh.int.test.ts` from ~37 s to ~13 s. Whether production should set TCP_NODELAY on Vault SSH (interactive, latency-bound calls) is left open; that is a product change, not a test one. |
 | TS-S03 | **`VaultNet.closeGraceMs`** (tests only) replaces `SSH_CLOSE_GRACE_MS` (5 s) through `sshCloseGraceMs(services)`; `sshExec` takes `graceMs`. The VT-D56 test uses 300 ms and keeps its elapsed-time bound, scaled to it, and gives the never-opened channel a 0.5 s connect deadline for that one call. | The test waited the real 1 s timeout + 5 s grace + 3 s open deadline. |
 | TS-S04 | **The canary's slow Vault call runs out on a 300 ms deadline** (the seam swapped for that call and put back). | It only has to time out; the canary checks what leaks, not how long. |
-| TS-S05 | **Test apps end their open connections before `app.close()`**: `useTestServer`'s teardown, `approved-write` and `golden-path` call `app.server.closeAllConnections()` first. | A request still running when a suite closes its app (a stopped runner's last claim long-poll) becomes an idle keep-alive connection after `close()` began, and holds the close for Fastify's 72 s keep-alive. Every suite with a runner spent ~70 s in `afterAll`. The same can delay a production shutdown while a runner long-polls; not changed here. |
+| TS-S05 | **Test apps end their open connections when they close**: under `NODE_ENV=test` the server is built with Fastify's `forceCloseConnections: true` (production keeps `'idle'`), so no suite has to remember `closeAllConnections()`; `push-approval` had forgotten it and took 72 s for one test. | A request still running when a suite closes its app (a stopped runner's last claim long-poll) becomes an idle keep-alive connection after `close()` began, and holds the close for Fastify's 72 s keep-alive. Every suite with a runner spent ~70 s in `afterAll`. The same can delay a production shutdown while a runner long-polls; not changed here. |
 | TS-S06 | **The ACP suite sets `unrunnableMs: 0` in `beforeAll`**, before any dispatch. | The engine keeps one unrunnable timer, armed by the first queued dispatch with the value of that moment (5 s): setting it inside the last test left that test waiting for the earlier timer. |
 | TS-S07 | **Suites that start the automations engine pass `automations: { lockCheckMs: 50 }`** (`approved-write`, `golden-path`). Golden path's restart check waits until the new engine is active, runs two passes and gives the runner 1 s of claims, instead of a fixed 3 s. | The engine's handover holds the lock two `lockCheckMs` (2 × 5 s) before acting, so the first test (and the test after a restart) waited 10 s. Before, the 3 s restart check ran before the new engine was even active; now it covers its recovery and passes. |
 | TS-S08 | **`startHosts(services, { serverFlushMs })`** (default `SERVER_FLUSH_MS`, 5 s); `hosts/hosts.int.test.ts` uses 200 ms. | The `hosts.server` frame test waited for the 5 s batch. |
@@ -48,3 +48,38 @@ Left as they are:
   `Services`). Each test file has its own module graph, so a process-wide cache wouldn't help.
 - `sandbox.test.ts` “blocking stdio”: its 1 s pause of the reader is what the test checks.
 - `canary`'s remaining ~5 s is real work through every door (HTTP, MCP, SSH, packs, every read).
+
+## The December audit (TS-10…TS-19), 2026-12-06
+
+John asked to radically improve the suite's quality, speed and reliability, expecting that half of the tests could go.
+Every test file was audited in 100 slices (a quick model read each slice, a stronger one checked each finding against
+the code and made the change), then 13 structural packages followed: long poles, recorded flakes, tests repeated across
+layers, tests of fakes and fixture worlds, and the Go update engine. Measured on the build server (the unit and integration runs alone, the two Go parts side by side),
+`CI=true` (no kept transform cache), on `deb1b329` before and after:
+
+| Part | Before | After |
+|---|---|---|
+| Unit tests (`vitest run`) | 21,064 tests, 59.4 s | 18,550 tests, 51.3 s |
+| Server integration (`pnpm test:server`) | 4,600 tests, 129.0 s | 4,346 tests, 53.9 s |
+| Appliance part (`full.sh`, Go with `-race`, harness, console) | 379 s | 125 s |
+| Hosts part (Go with `-race`, beside the appliance part) | 49 s | 40 s |
+| Go test functions | 2,326 | 2,212 (and fewer table rows) |
+
+Half did not hold: about one test in ten was a duplicate, a check of a constant, of a framework or of a fake's content,
+or waited for real time. The rest check behaviour nothing else checks; the time was in waiting, not in the number of
+tests. Coverage (`pnpm test:coverage`, unit and integration together) went from 79.29 % to 78.71 % of lines and from
+68.69 % to 67.96 % of branches; most of the lines no longer run are in fakes and fixture worlds (TS-11) and in
+`apps/web/src/managed/BillingScreen.tsx`, which nothing in the app renders any more.
+
+| # | Decision | Why |
+|---|---|---|
+| TS-10 | **A behaviour is tested once, at the lowest layer that owns it**: core, then client, then the app. A web or phone test checks what that app adds (interaction, focus, routing, native stand-ins, its own state); a phone test that was the only test of a client function moves into the client's tests. | The web and phone suites re-tested client and core formatters, models and rules; a change to one of them broke three files. |
+| TS-11 | **A fake or fixture world is tested for keeping to the contract and little else**: one table-driven conformance test per world reads every answer under the real schema; a fake keeps the refusals product tests rely on; a demo keeps one write round trip per feature a person can try. Its content (names, counts, history) isn't tested. | About 130 tests checked which servers the demo world has. |
+| TS-12 | **Our own TypeScript started as a child process runs bundled** (`scripts/vitest-bundle.ts`, `bundleForTest`), as a release runs it, never through `node --import tsx`. | A cold tsx start took 1–5 s under load; it was the cause of most recorded flakes (Digger's crash recovery, server start, scripted Hermes). |
+| TS-13 | **A test never waits out a product interval**: polls, debounces, open times, settles, leases and the systemd probe go through an injectable value (a `…ForTests` setter, a fixture option, a policy field) set to milliseconds for that scope; engines settle until a pass writes nothing, not a fixed number of passes. | The slow files spent their time waiting: the onboarding install waited two 1 s polls, automations ran six engine passes. |
+| TS-14 | **Size limits are tested at a small size**: the logic with small injected limits, plus one check that the production limits equal the contract's constants. | Writing 2,001 files or 65,535 rows took up to a minute and flaked under load. |
+| TS-15 | **An integration file past about 10 s is split by behaviour** into sibling files that share a `use…World()` kit in a `testing/` folder, called once at the top of each file. | The suite runs files side by side, so one 53 s file set its length. |
+| TS-16 | **A test that needs a migrated database copies the suite's template** (`createTestDb`); only tests about migrating run migrations. | The compatibility and peek tests migrated from empty per test. |
+| TS-17 | **Only a case that expects a timeout gets a short one**; a race between processes asserts the guarantee (one active, no overlap), never who wins; a click waits for the button to be enabled, not for its label. | These were the remaining flakes' causes. |
+| TS-18 | **Costs only tests feel are paid once or lowered through a variable with the production default**: the update engine's worlds copy one signed TUF repository per test binary; daemons notify systemd through their own hook so their tests run in parallel. Never in the hosts service's agents, where any change to their code ships a newly signed agent to every server. | Under the race detector they made the appliance part three times longer. |
+| TS-19 | **A test that passed only on its retry is a bug to fix, not noise**: `.git/fast-test/retried-tests/` is read when looking for flakes. | Every recorded flake in it had a cause that could fail a real run. |

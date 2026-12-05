@@ -8,7 +8,13 @@ import { OperationError } from '../session/managed-ops';
 import { createSecureSession } from '../session/secure';
 import { base64 } from '../svg';
 import { deskApi } from './api';
-import { DEFAULT_DESK_SETTINGS, DESK_VOICES, DESK_WORDS, DeskScreen } from './contract';
+import {
+  DEFAULT_DESK_SETTINGS,
+  DESK_VOICE_SAMPLE_WAV_MAX_BYTES,
+  DESK_VOICES,
+  DESK_WORDS,
+  DeskScreen,
+} from './contract';
 import { createFakeDesk, deskToneWav, type FakeDeskPerson, fakeDeskApi } from './fake';
 import {
   DESK_TEXT,
@@ -60,9 +66,6 @@ function pairedDesk(voices: string[] | null = SIX) {
   return desk;
 }
 
-const codeOf = (r: { body: unknown }) =>
-  (r.body as { error?: { code: string; details?: { code: string } } }).error;
-
 describe('the Voice row (AP-3400…)', () => {
   it('lists the six voices in their order, each with its name and kind, the chosen one marked', () => {
     const v = deskVoiceView(
@@ -84,6 +87,8 @@ describe('the Voice row (AP-3400…)', () => {
       'Neo',
     );
     expect(emma?.value).toBe('emma');
+    // It is among the paired screen's rows.
+    expect(deskSectionView(screen(), CTX).mine?.voice?.options).toHaveLength(6);
   });
 
   it('keeps only the voices this app knows; a voice it doesn’t know shows none chosen', () => {
@@ -106,10 +111,6 @@ describe('the Voice row (AP-3400…)', () => {
     expect(deskVoiceView(screen({ hasMicrophone: false }), 'Neo')).toBeNull();
     expect(deskVoiceView(screen({ voiceAvailable: false }), 'Neo')).toBeNull();
   });
-
-  it('is among the paired screen’s rows', () => {
-    expect(deskSectionView(screen(), CTX).mine?.voice?.options).toHaveLength(6);
-  });
 });
 
 describe('Listen (AP-3400…)', () => {
@@ -118,6 +119,9 @@ describe('Listen (AP-3400…)', () => {
     expect(deskSampleWav({ audioWav: base64(wav) })).toEqual(wav);
     expect(() => deskSampleWav({ audioWav: 'not base64!' })).toThrow();
     expect(() => deskSampleWav({ audioWav: base64(new TextEncoder().encode('RIFF....NOPE')) })).toThrow();
+    const tooLarge = new Uint8Array(DESK_VOICE_SAMPLE_WAV_MAX_BYTES + 1);
+    tooLarge.set(wav.subarray(0, 12));
+    expect(() => deskSampleWav({ audioWav: base64(tooLarge) })).toThrow();
   });
 
   it('says why it didn’t play: the box’s refusal, else that the voice couldn’t play', () => {
@@ -171,27 +175,5 @@ describe('the fake screen’s voices', () => {
     expect(DeskScreen.safeParse(before).success).toBe(true);
     expect((await john.update({ speechVoice: 'george' })).settings.speechVoice).toBe('george');
     expect('voices' in (await fakeDeskApi(pairedDesk(null), JOHN).get())).toBe(false);
-  });
-
-  it('refuses a voice the box doesn’t list, and the member on a runtime from before', () => {
-    const two = pairedDesk(['heart', 'bella']);
-    expect(codeOf(two.call('desk.update', { speechVoice: 'emma' }, JOHN))?.details?.code).toBe('no_voice');
-    expect(codeOf(two.call('desk.voiceSample', { voice: 'emma' }, JOHN))?.details?.code).toBe('no_voice');
-    const older = pairedDesk(null);
-    expect(codeOf(older.call('desk.update', { speechVoice: 'bella' }, JOHN))?.code).toBe('validation_failed');
-    expect(codeOf(older.call('desk.voiceSample', { voice: 'bella' }, JOHN))?.code).toBe('unknown_op');
-  });
-
-  it('plays a sample once paired, a different tone per voice', async () => {
-    const desk = pairedDesk();
-    const john = fakeDeskApi(desk, JOHN);
-    const heart = await john.voiceSample('heart');
-    const george = await john.voiceSample('george');
-    expect(heart.byteLength).toBe(george.byteLength);
-    expect(heart).not.toEqual(george);
-    const unpaired = createFakeDesk({ hardware: { voices: SIX } });
-    await expect(fakeDeskApi(unpaired, JOHN).voiceSample('heart')).rejects.toMatchObject({
-      details: { code: 'not_paired' },
-    });
   });
 });

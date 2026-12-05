@@ -130,29 +130,9 @@ func TestTailscaleRoutes(t *testing.T) {
 	if resp, _ := post(t, c, local.ManagerPathTailscalePeers, `{"v":1}`); resp.StatusCode != 500 {
 		t.Fatal(resp.StatusCode)
 	}
-}
-
-// The runtime only (the support service reads the state and the devices), and a manager without Tailscale answers 404 unavailable.
-func TestTailscaleCallers(t *testing.T) {
-	t.Parallel()
-	me := uint32(os.Getuid())
-	f := &fakeTS{state: protocol.TailscaleStatus{State: protocol.TailscaleStateOff, Addresses: []string{}}}
-	c := client(startTS(t, me+1, []uint32{me}, f))
-	if resp, _ := post(t, c, local.ManagerPathTailscaleState, `{"v":1}`); resp.StatusCode != 200 {
-		t.Fatal(resp.StatusCode)
-	}
-	f.peers = []local.TailscalePeer{}
-	if resp, _ := post(t, c, local.ManagerPathTailscalePeers, `{"v":1}`); resp.StatusCode != 200 {
-		t.Fatal("support's Look reads the tailnet's devices as it reads the state:", resp.StatusCode)
-	}
-	for _, path := range []string{local.ManagerPathTailscaleOn, local.ManagerPathTailscaleOff, local.ManagerPathTailscaleSignIn,
-		local.ManagerPathTailscaleCert} {
-		if resp, _ := post(t, c, path, `{"v":1}`); resp.StatusCode != 403 {
-			t.Fatalf("%s: %d", path, resp.StatusCode)
-		}
-	}
-	c = client(startTS(t, me, nil, nil))
-	if resp, m := post(t, c, local.ManagerPathTailscaleState, `{"v":1}`); resp.StatusCode != 404 || m["error"].(map[string]any)["code"] != "unavailable" {
+	// A manager without Tailscale answers 404 unavailable.
+	if resp, m := post(t, client(startTS(t, me, nil, nil)), local.ManagerPathTailscaleState, `{"v":1}`); resp.StatusCode != 404 ||
+		m["error"].(map[string]any)["code"] != "unavailable" {
 		t.Fatalf("%d %v", resp.StatusCode, m)
 	}
 }

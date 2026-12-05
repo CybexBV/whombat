@@ -70,7 +70,7 @@ func checkFixtures(t *testing.T, dir string) {
 					t.Fatal(err)
 				}
 				raw, _ := os.ReadFile(filepath.Join(dir, m.Assignment))
-				if _, err := trust.VerifyAssignment(raw, ks, trust.VerifyParams{DeviceID: m.DeviceID, Env: m.Env, Now: m.VerifyAt}); err != nil && c.Name == "valid" {
+				if _, err := trust.VerifyAssignment(raw, ks, trust.VerifyParams{DeviceID: m.DeviceID, Env: m.Env, Now: m.VerifyAt}); err != nil {
 					t.Fatalf("assignment: %v", err)
 				}
 			case "artifact":

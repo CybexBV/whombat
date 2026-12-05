@@ -61,9 +61,7 @@ describe('/mobile (AP-521) and Settings → Phone app (settings-phone-link.md SP
   it('without a control (self-hosted, fixtures): the download and the email note, no QR code', async () => {
     renderApp('/mobile');
     expect(await screen.findByText('41 MB · Updates itself')).toBeTruthy();
-    expect(
-      screen.getByText('On this server, the app signs in with your email, like this browser did.'),
-    ).toBeTruthy();
+    expect(screen.getByText(/signs in with your email/)).toBeTruthy();
     expect(screen.queryByRole('img', { name: /QR code/ })).toBeNull();
   });
 
@@ -85,7 +83,7 @@ describe('/mobile (AP-521) and Settings → Phone app (settings-phone-link.md SP
     expect(
       await screen.findByRole('img', { name: 'QR code that signs your phone in to Whombat' }),
     ).toBeTruthy();
-    expect(screen.getByText('It signs your phone in as you and asks Burrow HQ to let it in.')).toBeTruthy();
+    expect(screen.getByText(/asks Burrow HQ to let it in/)).toBeTruthy();
     expect(
       await screen.findByText('The Android app isn’t published here yet. Check back soon.'),
     ).toBeTruthy();

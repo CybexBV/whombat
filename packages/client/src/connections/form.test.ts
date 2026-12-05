@@ -2,15 +2,20 @@ import { catalogEntry } from '@whombat/core/domain';
 import { describe, expect, it } from 'vitest';
 import { ApiError, InvalidRequestError } from '../http/errors';
 import {
+  connectableEntry,
   connectButtonText,
   connectionState,
   connectionStateKind,
   connectProblem,
   httpWarning,
   SESSION_CHECK_FAILED,
+  sessionSecret,
   signInChoices,
   signsInForSession,
   switchText,
+  usedByAgents,
+  usedByAutomations,
+  usedByGateway,
   visibleFields,
 } from './form';
 
@@ -102,9 +107,7 @@ describe('refusals in a sentence with the fix (CX-41, CT-269)', () => {
         port: 8123,
       }),
     );
-    expect(p.message).toBe(
-      'That address is on your network. Add 192.168.1.0/24 port 8123 to the home network list to connect.',
-    );
+    expect(p.message).toContain('192.168.1.0/24 port 8123');
     expect(p.network).toEqual({ cidr: '192.168.1.0/24', port: 8123 });
     // A public address refused for another reason belongs under Address.
     expect(
@@ -149,7 +152,7 @@ describe('refusals in a sentence with the fix (CX-41, CT-269)', () => {
     ).toContain('didn’t accept that token');
     expect(
       connectProblem(apiError(409, 'conflict', { code: 'limit_reached', limit: 'shared' })).message,
-    ).toBe('That’s as many connections as there can be. Remove one first.');
+    ).toContain('Remove one');
     expect(
       connectProblem(
         apiError(400, 'validation_failed', undefined, 'Invalid', { 'fields.url': ['Not a URL.'] }),
@@ -166,44 +169,32 @@ describe('refusals in a sentence with the fix (CX-41, CT-269)', () => {
     expect(
       connectProblem(new InvalidRequestError('connections.create', 'body', { secret: ['Too long.'] })).fields,
     ).toEqual({ secret: 'Too long.' });
-    expect(connectProblem(new Error('boom')).message).toBe('That didn’t work. Try again in a moment.');
+    expect(connectProblem(new Error('boom')).message).toContain('Try again');
   });
 
   it('asks for a second factor’s code, and says what a refused sign in once means (CT-314)', () => {
-    const code = connectProblem(
-      apiError(
-        409,
-        'conflict',
-        { code: 'second_factor_needed' },
-        'Enter the code from your authenticator app, or the one UniFi just emailed you.',
-      ),
-    );
-    expect(code.secondFactor).toBe(
-      'Enter the code from your authenticator app, or the one UniFi just emailed you.',
-    );
+    // The server's own words are kept; without them, the usual ask.
+    const asks = 'Enter the code UniFi just emailed you.';
+    const code = connectProblem(apiError(409, 'conflict', { code: 'second_factor_needed' }, asks));
+    expect(code.secondFactor).toBe(asks);
     expect(code.message).toBeNull();
-    expect(connectProblem(apiError(409, 'conflict', { code: 'second_factor_needed' })).secondFactor).toBe(
-      'Enter the code from your authenticator app.',
-    );
-    const wrong = connectProblem(
-      apiError(
-        409,
-        'conflict',
-        { code: 'sign_in_refused', reason: 'password' },
-        'Wrong username, password or realm.',
-      ),
-    );
-    expect([wrong.message, wrong.switchTo]).toEqual(['Wrong username, password or realm.', null]);
     expect(
-      connectProblem(apiError(409, 'conflict', { code: 'sign_in_refused', reason: 'code' })).fields,
-    ).toEqual({ code: 'That code didn’t work. Enter the newest one.' });
+      connectProblem(apiError(409, 'conflict', { code: 'second_factor_needed' })).secondFactor,
+    ).toContain('authenticator');
+    const refused = 'Wrong username, password or realm.';
+    const wrong = connectProblem(
+      apiError(409, 'conflict', { code: 'sign_in_refused', reason: 'password' }, refused),
+    );
+    expect([wrong.message, wrong.switchTo]).toEqual([refused, null]);
+    expect(
+      connectProblem(apiError(409, 'conflict', { code: 'sign_in_refused', reason: 'code' })).fields.code,
+    ).toContain('newest');
     const nextcloud = connectProblem(
-      apiError(
-        409,
-        'conflict',
-        { code: 'sign_in_refused', reason: 'second_factor', method: 'nextcloud_login' },
-        'This account uses two-step sign-in. Sign in with Nextcloud instead.',
-      ),
+      apiError(409, 'conflict', {
+        code: 'sign_in_refused',
+        reason: 'second_factor',
+        method: 'nextcloud_login',
+      }),
     );
     expect(nextcloud.switchTo).toBe('nextcloud_login');
     expect(switchText('nextcloud_login', entry('nextcloud'))).toBe('Sign in with Nextcloud instead');
@@ -219,27 +210,14 @@ describe('refusals in a sentence with the fix (CX-41, CT-269)', () => {
 
   it('keeps the challenge a code belongs to, from the ask and from a refused code (CT-731, SG-06)', () => {
     const asked = connectProblem(
-      apiError(
-        409,
-        'conflict',
-        { code: 'second_factor_needed', challenge: 'sealed-1' },
-        'Enter the code UniFi just emailed to m•••@example.com.',
-      ),
+      apiError(409, 'conflict', { code: 'second_factor_needed', challenge: 'sealed-1' }, 'Enter the code.'),
     );
-    expect([asked.secondFactor, asked.challenge]).toEqual([
-      'Enter the code UniFi just emailed to m•••@example.com.',
-      'sealed-1',
-    ]);
+    expect(asked.challenge).toBe('sealed-1');
     const wrong = connectProblem(
-      apiError(
-        409,
-        'conflict',
-        { code: 'sign_in_refused', reason: 'code', challenge: 'sealed-2' },
-        'That code didn’t work. Enter the newest code.',
-      ),
+      apiError(409, 'conflict', { code: 'sign_in_refused', reason: 'code', challenge: 'sealed-2' }, 'Wrong.'),
     );
     expect(wrong.challenge).toBe('sealed-2');
-    expect(wrong.fields.code).toContain('newest code');
+    expect(wrong.fields.code).toBe('Wrong.');
     expect(connectProblem(apiError(409, 'conflict', { code: 'second_factor_needed' })).challenge).toBeNull();
     // Another refusal never carries one.
     expect(
@@ -270,16 +248,12 @@ describe('refusals in a sentence with the fix (CX-41, CT-269)', () => {
     const fingerprint = Array.from({ length: 32 }, (_, i) => (i * 7).toString(16).padStart(2, '0').slice(-2))
       .join(':')
       .toUpperCase();
+    const words = `Its certificate can’t be verified. It presents ${fingerprint}.`;
     const p = connectProblem(
-      apiError(
-        409,
-        'conflict',
-        { code: 'check_failed', certificateSha256: fingerprint },
-        `Its certificate can’t be verified: it’s self-signed, expired or for another name. It presents ${fingerprint}; if UniFi Network shows the same fingerprint, use it as the certificate fingerprint.`,
-      ),
+      apiError(409, 'conflict', { code: 'check_failed', certificateSha256: fingerprint }, words),
     );
     expect(p.certificate).toBe(fingerprint);
-    expect(p.message).toContain('if UniFi Network shows the same fingerprint');
+    expect(p.message).toBe(words);
     expect(
       connectProblem(apiError(409, 'conflict', { code: 'check_failed', status: 500 })).certificate,
     ).toBeNull();
@@ -289,7 +263,7 @@ describe('refusals in a sentence with the fix (CX-41, CT-269)', () => {
 describe('a connection’s state', () => {
   const base = { catalogId: 'homeassistant', status: 'active', signIn: 'token', reauthReason: null } as const;
 
-  it('decides from the status, whatever the language', () => {
+  it('decides from the status, whatever the language, and says it', () => {
     expect(connectionStateKind(base)).toBe('active');
     expect(connectionStateKind({ ...base, status: 'needs_reauth' })).toBe('needs_reauth');
     expect(connectionStateKind({ ...base, status: 'error' })).toBe('error');
@@ -299,12 +273,48 @@ describe('a connection’s state', () => {
     expect(
       connectionStateKind({ ...base, catalogId: 'pihole', status: 'needs_reauth', reauthReason: 'expired' }),
     ).toBe('needs_reauth');
+    const pihole = { ...base, catalogId: 'pihole', status: 'needs_reauth' } as const;
+    expect(connectionState(pihole)).toMatchObject({
+      tone: 'warn',
+      text: expect.stringContaining('app password'),
+    });
+  });
+});
+
+describe('whose a connection is, and what may connect', () => {
+  it('marks Fusebox and the AI gateway as the gateway’s, a tracker as automations’, the rest as agents’', () => {
+    for (const id of ['fusebox', 'ai_gateway']) {
+      expect(usedByGateway(id)).toBe(true);
+      expect(usedByAutomations(id)).toBe(false);
+      expect(usedByAgents(id)).toBe(false);
+    }
+    expect(usedByGateway('homeassistant')).toBe(false);
+    expect(usedByAgents('homeassistant')).toBe(true);
+    expect(usedByAutomations('tracker')).toBe(true);
+    expect(usedByAutomations(entry('homeassistant'))).toBe(false);
+    // An id this app doesn't know is the agent's entry.
+    expect(usedByAutomations('newer_service')).toBe(false);
   });
 
-  it('words each kind in the page’s language', () => {
-    const pihole = { ...base, catalogId: 'pihole', status: 'needs_reauth' } as const;
-    expect(connectionState(pihole).text).toContain('app password');
-    expect(connectionState(pihole, 'nl-NL').text).not.toBe(connectionState(pihole).text);
-    expect(connectionState(pihole, 'nl-NL').tone).toBe('warn');
+  it('says what a gateway’s refusals mean: one per Whombat, and a Fusebox too old', () => {
+    const served = 'This Whombat already sends its AI through Fusebox. Remove that connection first.';
+    expect(connectProblem(apiError(409, 'conflict', { code: 'gateway_exists' }, served)).message).toBe(
+      served,
+    );
+    expect(connectProblem(apiError(409, 'conflict', { code: 'gateway_too_old' })).message).toBe(
+      'This Fusebox is too old to add a client key for Whombat. Update Fusebox and connect again.',
+    );
+  });
+
+  it('opens connect pages only for connectable entries, and names a session sign-in’s secret', () => {
+    expect(connectableEntry('homeassistant')?.name).toBe('Home Assistant');
+    expect(connectableEntry('github')).toBeNull();
+    expect(connectableEntry('nope')).toBeNull();
+    expect(connectableEntry(undefined)).toBeNull();
+    expect([sessionSecret(entry('pihole')), sessionSecret(entry('nginx_proxy_manager'))]).toEqual([
+      'app password',
+      'password',
+    ]);
+    expect(sessionSecret(entry('homeassistant'))).toBeNull();
   });
 });

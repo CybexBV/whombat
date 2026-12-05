@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { classifyTurnFailure, type FailureSignals } from '../../../../agent-runtime/src/failures.js';
 import { nextRetryDelayMs, resolveRetryPolicy } from '../../loop/retry.js';
 import { ModelTransportError } from '../../model/types.js';
 import {
@@ -18,42 +19,18 @@ import { resolveApiKey } from './transforms.js';
 
 const NOW_MS = Date.parse('2026-11-30T18:00:00Z');
 
-// Mirrors the key classification patterns in `packages/agent-runtime/src/failures.ts` so every
-// mapped route error is verified to classify the same way Hermes errors do.
-const GATEWAY_NO_ROOM = /all accounts for \S+ are rate limited(?:; next available in (\d+)s)?/i;
-const PROVIDER_DECLINED =
-  /safety filter refused|content[_ ]polic(?:y|ies)|safeguards? flagged|flagged (?:this|your) (?:message|request|prompt)|refused (?:this|the|your) (?:request|prompt)|declined to (?:answer|respond)|won['’]t answer this/i;
-const USAGE_LIMIT_TEXT =
-  /usage[_ ]limit|hit your (usage )?limit|limit (has been )?reached|insufficient[_ ]quota|quota (exceeded|exhausted)|credit balance is too low|usageLimitExceeded/i;
-const SIGNIN_TEXT =
-  /not logged in|please run \/login|log ?in again|sign in again|oauth token (has )?(expired|been revoked)|token[_ ]expired|invalid[_ ]grant|refresh token|could not be refreshed|token refresh failed|no codex credentials|re-?authenticate|invalid (api|x-api-)key|authentication[_ ](error|failed)|\b401\b|unauthori[sz]ed|not signed in/i;
-const PROVIDER_TEXT =
-  /Fusebox is restarting|Fusebox stopped before the answer was complete|overloaded|\b5\d\d\b|internal server error|bad gateway|service unavailable|gateway time-?out|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|socket hang up|fetch failed|connection (error|refused|reset)|stream disconnected|error sending request|timed out|rate[_ ]limit|\b429\b|too many requests|flex capacity|upstream for \S+ stalled/i;
-
+// Every mapped route error must classify the way Whombat classifies a failed turn, so this asks the real
+// classifier rather than a copy of its patterns.
 function classifyLikeWhombat(info: {
   message: string;
   credentialState?: string | null;
   credentialUntil?: string | null;
-}): { code: string; resetsAt?: string | null } {
-  if (info.credentialState === 'quota_exhausted') {
-    return { code: 'usage_limit', resetsAt: info.credentialUntil ?? null };
-  }
-  if (info.credentialState === 'auth_revoked' || info.credentialState === 'auth_expired') {
-    return { code: 'signin' };
-  }
-  if (info.credentialState === 'outage') {
-    return { code: 'provider' };
-  }
-  if (PROVIDER_DECLINED.test(info.message)) return { code: 'refused' };
-  if (GATEWAY_NO_ROOM.test(info.message)) {
-    return { code: 'usage_limit', resetsAt: info.credentialUntil ?? null };
-  }
-  if (USAGE_LIMIT_TEXT.test(info.message)) {
-    return { code: 'usage_limit', resetsAt: info.credentialUntil ?? null };
-  }
-  if (SIGNIN_TEXT.test(info.message)) return { code: 'signin' };
-  if (PROVIDER_TEXT.test(info.message)) return { code: 'provider' };
-  return { code: 'internal' };
+}) {
+  return classifyTurnFailure({
+    error: info.message,
+    credentialState: info.credentialState as FailureSignals['credentialState'],
+    credentialUntil: info.credentialUntil,
+  });
 }
 
 describe('shared route error classification and rate-limit parsing', () => {
@@ -489,7 +466,7 @@ describe('shared route error classification and rate-limit parsing', () => {
       expect(info).toMatchObject({ retryable: true, credentialState: null, retryAfterMs: 28 });
     });
 
-    it('still reads usage_limit_reached as the plan’s usage limit, resetting with the window', () => {
+    it('still reads usage_limit_reached, usage_not_included and the window-reached header as the plan’s usage limit', () => {
       const info = classifyRouteHttpError({
         providerLabel: 'ChatGPT',
         routeKind: 'chatgpt-subscription',
@@ -506,9 +483,8 @@ describe('shared route error classification and rate-limit parsing', () => {
         credentialUntil: '2026-11-30T23:00:00Z',
       });
       expect(nextRetryDelayMs(info, { quick: 0, outageRounds: 0 }, policy, NOW_MS)).toBeNull();
-    });
 
-    it('still reads usage_not_included and the window-reached header as the plan’s usage limit', () => {
+      // usage_not_included and the window-reached header mean the plan's limit too.
       const notIncluded = classifyRouteHttpError({
         providerLabel: 'ChatGPT',
         routeKind: 'chatgpt-subscription',
@@ -533,50 +509,39 @@ describe('shared route error classification and rate-limit parsing', () => {
     });
   });
 
-  it('waits out an untagged 429 that names a short wait, whatever its words say', () => {
-    // A compatible server sends OpenAI's wording without its error code.
-    const info = classifyRouteHttpError({
-      providerLabel: 'OpenAI',
-      routeKind: 'openai-api',
-      status: 429,
-      bodyText: JSON.stringify({
-        error: { message: 'Rate limit reached for gpt-6-sol on requests per min. Please try again in 1.2s.' },
-      }),
-      nowMs: NOW_MS,
-    });
-    expect(info).toMatchObject({
-      code: 'rate_limit',
-      retryable: true,
-      credentialState: null,
-      retryAfterMs: 1200,
-    });
-  });
-
-  it('reads a usage limit as the limit when the wait it names is hours long', () => {
-    const info = classifyRouteHttpError({
-      providerLabel: 'Anthropic',
-      routeKind: 'anthropic-api',
-      status: 429,
+  // A wait the provider names decides between a passing limit and the plan's own; a quota code or usage-limit
+  // wording wins over a wait named beside it.
+  it.each([
+    {
+      what: 'an untagged 429 naming a short wait in OpenAI’s words',
+      routeKind: 'openai-api' as const,
+      headers: undefined,
+      error: { message: 'Rate limit reached for gpt-6-sol on requests per min. Please try again in 1.2s.' },
+      expected: { code: 'rate_limit', retryable: true, credentialState: null, retryAfterMs: 1200 },
+    },
+    {
+      what: 'a usage limit whose named wait is hours long',
+      routeKind: 'anthropic-api' as const,
       headers: { 'retry-after': '18000' },
-      bodyText: JSON.stringify({
-        error: { type: 'rate_limit_error', message: 'You have hit your usage limit' },
-      }),
-      nowMs: NOW_MS,
-    });
-    expect(info).toMatchObject({ retryable: false, credentialState: 'quota_exhausted' });
-  });
-
-  it('still reads a quota code as the limit when a wait is named beside it', () => {
-    const info = classifyRouteHttpError({
-      providerLabel: 'OpenAI',
-      routeKind: 'openai-api',
-      status: 429,
+      error: { type: 'rate_limit_error', message: 'You have hit your usage limit' },
+      expected: { retryable: false, credentialState: 'quota_exhausted' },
+    },
+    {
+      what: 'a quota code with a wait named beside it',
+      routeKind: 'openai-api' as const,
       headers: { 'retry-after': '20' },
-      bodyText: JSON.stringify({
-        error: { code: 'insufficient_quota', message: 'You exceeded your current quota.' },
-      }),
+      error: { code: 'insufficient_quota', message: 'You exceeded your current quota.' },
+      expected: { retryable: false, credentialState: 'quota_exhausted' },
+    },
+  ])('reads $what', ({ routeKind, headers, error, expected }) => {
+    const info = classifyRouteHttpError({
+      providerLabel: 'Provider',
+      routeKind,
+      status: 429,
+      ...(headers ? { headers } : {}),
+      bodyText: JSON.stringify({ error }),
       nowMs: NOW_MS,
     });
-    expect(info).toMatchObject({ retryable: false, credentialState: 'quota_exhausted' });
+    expect(info).toMatchObject(expected);
   });
 });

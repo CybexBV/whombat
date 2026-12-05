@@ -60,7 +60,7 @@ const diagnosticPayload = {
 describe('what iOS reports about a crash', () => {
   const notes = notesOfPayload(JSON.stringify(diagnosticPayload), input) ?? [];
 
-  it('is an ending of the app, with iOS’s reason, the build it was about and its frames', () => {
+  it('is an ending of the app, with iOS’s reason, the build it was about and its frames; a hang is a page note', () => {
     const crash = notes.find((n) => n.name === DIAGNOSTIC_NAMES.crash);
     expect(AppErrorNote.parse(crash)).toEqual(crash);
     // The build iOS names, not the one that read the report: it can arrive after an update.
@@ -74,9 +74,7 @@ describe('what iOS reports about a crash', () => {
       'UIKitCore 70B89F27-1634-3580-A695-57CDB41D7001 +1001',
       'UIKitCore 70B89F27-1634-3580-A695-57CDB41D7002 +1002',
     ]);
-  });
-
-  it('and a hang is something the app may have gone on after', () => {
+    // A hang is something the app may have gone on after.
     const hang = notes.find((n) => n.name === DIAGNOSTIC_NAMES.hang);
     expect(AppErrorNote.parse(hang)).toEqual(hang);
     expect(hang?.kind).toBe('page');
@@ -133,6 +131,13 @@ describe('the endings iOS counts in a day', () => {
     expect(note?.message).not.toContain('MemoryPressure');
     expect(note?.message).not.toContain('BadAccess');
     expect(note?.message).toContain('more than one app version');
+    // A day of ordinary endings is no note.
+    expect(
+      notesOfPayload(
+        metric({ cumulativeNormalAppExitCount: 9 }, { cumulativeMemoryPressureExitCount: 4 }),
+        input,
+      ),
+    ).toEqual([]);
   });
 
   it('name the build under whichever name iOS gave the version', () => {
@@ -142,15 +147,6 @@ describe('the endings iOS counts in a day', () => {
       applicationExitMetrics: { foregroundExitData: { cumulativeBadAccessExitCount: 1 } },
     });
     expect(notesOfPayload(payload, input)?.[0]?.build).toBe('ios 3.128.0 (3128000)');
-  });
-
-  it('are no note on a day of ordinary endings', () => {
-    expect(
-      notesOfPayload(
-        metric({ cumulativeNormalAppExitCount: 9 }, { cumulativeMemoryPressureExitCount: 4 }),
-        input,
-      ),
-    ).toEqual([]);
   });
 });
 

@@ -329,12 +329,6 @@ describe('idempotent clientRequestId, launch_sent and launch_answered', () => {
     await again.end();
   });
 
-  it('registers t3code.launch_sent, t3code.launch_answered and t3code.launch_told on the pipeline', () => {
-    expect(t.services.pipeline.has('t3code.launch_sent')).toBe(true);
-    expect(t.services.pipeline.has('t3code.launch_answered')).toBe(true);
-    expect(t.services.pipeline.has('t3code.launch_told')).toBe(true);
-  });
-
   it('refuses an unanswered launch after sign-in renewal, then allows the next try after moving credentialVersion', async () => {
     const turn = await openTurn({ attempts: 1 });
     const requestId = t3ClientRequestId({

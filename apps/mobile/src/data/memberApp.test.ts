@@ -3,7 +3,6 @@ import { type Agent, agentLookOf, type ChannelPerson, type MeResponse } from '@w
 import { describe, expect, it } from 'vitest';
 import { FIXTURE_CHANNEL_PEOPLE } from '../fixtures/channels';
 import {
-  MEMBER_PAGES,
   memberBootstrap,
   memberPages,
   ownerNameOf,
@@ -29,14 +28,11 @@ const me = {
 } as unknown as MeResponse;
 
 describe('roleOfMe', () => {
-  it('reads the membership, and is the owner’s on a Whombat from before members', () => {
+  it('reads the membership and an admin, and is the owner’s on a Whombat from before members', () => {
     expect(roleOfMe(me, 'home')).toMatchObject({ role: 'member', access: 'talk', admin: false });
     const old = { memberships: [{ ...membership, role: undefined, access: undefined }] };
     expect(roleOfMe(old as unknown as MeResponse, 'home')).toMatchObject({ role: 'owner', access: null });
     expect(roleOfMe(undefined)).toMatchObject({ role: 'owner', access: null });
-  });
-
-  it('knows an admin', () => {
     const admin = { memberships: [{ ...membership, admin: true }] } as unknown as MeResponse;
     expect(roleOfMe(admin, 'home')).toMatchObject({ role: 'member', admin: true });
   });
@@ -51,12 +47,8 @@ describe('a member’s shell', () => {
     expect(tabFor('owner', 'Automations')).toBe('Automations');
   });
 
-  it('lists only their own Settings pages', () => {
-    expect(MEMBER_PAGES.map((p) => p.id)).toEqual(['profile', 'look', 'notifications', 'devices']);
-    expect(memberPages(false)).toEqual(MEMBER_PAGES);
-  });
-
-  it('gives an admin People too', () => {
+  it('lists only their own Settings pages, and People too for an admin', () => {
+    expect(memberPages(false).map((p) => p.id)).not.toContain('people');
     const pages = memberPages(true);
     expect(pages.map((p) => p.id)).toContain('people');
     expect(pages.find((p) => p.id === 'people')?.route).toBe('SettingsPeople');

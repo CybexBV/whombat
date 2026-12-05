@@ -1,6 +1,6 @@
 /**
- * Finance in the whole app, against the fixture world (Whombat finance.md): its place in the sidebar once it is on,
- * Settings → Finance where it is turned on, and the Inbox's link to the documents that wait for a business.
+ * Finance in the whole app, against the fixture world (Whombat finance.md): Settings → Finance where it is turned
+ * on, which puts it in the sidebar, and the Inbox's link to the documents that wait for a business.
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -11,14 +11,6 @@ const navIds = () =>
   [...document.querySelectorAll<HTMLElement>('nav [data-nav]')].map((el) => el.dataset.nav);
 
 describe('Finance in the app', () => {
-  it('shows both businesses, its place right after Automations', async () => {
-    renderApp('/finance', fixtureServices({ finance: 'seeded' }));
-    expect((await screen.findAllByText('Voorbeeld Holding B.V.')).length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Example Trading B.V.').length).toBeGreaterThan(0);
-    await waitFor(() => expect(navIds()).toContain('finance'));
-    expect(navIds().indexOf('finance')).toBe(navIds().indexOf('automations') + 1);
-  });
-
   it('is turned on in Settings → Finance, which the sidebar then shows', async () => {
     const user = userEvent.setup();
     renderApp('/settings?tab=finance', fixtureServices({ finance: 'new' }));

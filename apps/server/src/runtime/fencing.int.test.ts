@@ -46,17 +46,18 @@ describe('managed fencing tokens', () => {
       text: '@Dusty did the backup run?',
     });
     expect(res.status).toBe('ok');
-    // Generation 7 claims it with a short lease …
-    Object.assign(t.services.runtime.options, { leaseMs: 30 });
+    // Generation 7 claims it …
     const first = await claim(G7);
     if (!first) throw new Error('no claim');
     const stale = { runnerId: G7, attempt: first.dispatch.attempts };
     expect(stale.attempt).toBe(1);
 
     // … and dies without a word; its lease expires and generation 8 claims the dispatch again.
-    await new Promise((r) => setTimeout(r, 60));
+    await t.services.db
+      .update(dispatches)
+      .set({ leaseExpiresAt: new Date(Date.now() - 1000) })
+      .where(eq(dispatches.id, first.dispatch.id));
     expect(await t.services.runtime.sweep()).toBe(1);
-    Object.assign(t.services.runtime.options, { leaseMs: 60_000 });
     const second = await claim(G8);
     expect(second?.dispatch).toMatchObject({ id: first.dispatch.id, runnerId: G8, attempts: 2 });
     const current = { runnerId: G8, attempt: 2 };

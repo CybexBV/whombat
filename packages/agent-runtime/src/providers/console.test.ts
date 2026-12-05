@@ -65,12 +65,17 @@ afterEach(async () => {
 function setup(options: Partial<LocalSignInExecutorOptions> = {}) {
   const root = options.root ?? mkdtempSync(join(tmpdir(), 'wb-console-'));
   const events: ConsoleSignInEvent[] = [];
+  // Waiters look again at every console event, so a wait ends when the event comes, not on a poll.
+  const waiters = new Set<() => void>();
   const executor = new LocalSignInExecutor({
     root,
     commands: { claude: FAKE_CLAUDE },
     hostEnv: HOST_ENV,
     onDeviceDone: () => {},
-    onConsoleEvent: (e) => events.push(ConsoleSignInEvent.parse(e)),
+    onConsoleEvent: (e) => {
+      events.push(ConsoleSignInEvent.parse(e));
+      for (const wake of [...waiters]) wake();
+    },
     ...options,
   });
   executors.push(executor);
@@ -85,13 +90,21 @@ function setup(options: Partial<LocalSignInExecutorOptions> = {}) {
       (e): e is Extract<ConsoleSignInEvent, { kind: 'exit' }> =>
         e.consoleId === consoleId && e.kind === 'exit',
     );
-  const until = async (what: () => unknown, ms = 10_000) => {
-    const deadline = Date.now() + ms;
-    while (!what()) {
-      if (Date.now() > deadline) throw new Error('timed out waiting');
-      await new Promise((r) => setTimeout(r, 20));
-    }
-  };
+  const until = (what: () => unknown, ms = 10_000) =>
+    new Promise<void>((resolve, reject) => {
+      if (what()) return resolve();
+      const timer = setTimeout(() => {
+        waiters.delete(wake);
+        reject(new Error('timed out waiting'));
+      }, ms);
+      const wake = () => {
+        if (!what()) return;
+        clearTimeout(timer);
+        waiters.delete(wake);
+        resolve();
+      };
+      waiters.add(wake);
+    });
   const job = (consoleId: string, over: Partial<ConsoleStartJob> = {}): ConsoleStartJob => ({
     consoleId,
     provider: 'claude',
@@ -129,18 +142,11 @@ function setup(options: Partial<LocalSignInExecutorOptions> = {}) {
   return { root, executor, events, text, exitOf, until, job, home, ownerDir, staged, calls, started };
 }
 
-// Generous: a PTY and a Node CLI start slowly on a busy machine (the waits are `until`'s 10 s, not sleeps).
+// Generous: a PTY and a Node CLI start slowly on a busy machine (the waits end on events; 10 s is only the limit).
 describe('Claude sign-in console (fake claude in a PTY)', { timeout: 30_000 }, () => {
   it('runs exactly `claude auth login --claudeai` with a clean environment and keeps a sign-in its status confirms', async () => {
     const s = setup();
     await s.started('pcn_console01');
-    // Output: raw bytes in order, offsets from 0, base64 at the boundary.
-    const outputs = s.events.filter((e) => e.kind === 'output');
-    let next = 0;
-    for (const e of outputs) {
-      expect(e.offset).toBe(next);
-      next += Buffer.from(e.data, 'base64').length;
-    }
     expect(s.text('pcn_console01')).toContain('https://claude.ai/oauth/authorize');
     expect(s.text('pcn_console01')).toContain('Browser didn’t open?');
 
@@ -151,6 +157,20 @@ describe('Claude sign-in console (fake claude in a PTY)', { timeout: 30_000 }, (
       await s.until(() => s.text('pcn_console01').includes('SIZE 100x30'), 250).catch(() => {});
     }
     expect(s.text('pcn_console01')).toContain('SIZE 100x30');
+
+    // Output: raw bytes in order, offsets from 0, base64 at the boundary; long output in pieces of at most 16 KiB.
+    await s.executor.consoleInput('pcn_console01', 'big\r');
+    await s.until(() => s.text('pcn_console01').includes('é'));
+    let offset = 0;
+    for (const e of s.events.filter((e) => e.kind === 'output')) {
+      const bytes = Buffer.from(e.data, 'base64');
+      expect(bytes.length).toBeGreaterThan(0);
+      expect(bytes.length).toBeLessThanOrEqual(PROVIDER_CONSOLE_READ_MAX_BYTES);
+      expect(e.offset).toBe(offset);
+      offset += bytes.length;
+    }
+    expect(offset).toBeGreaterThan(40_000);
+    expect(s.text('pcn_console01').split('x').length - 1).toBeGreaterThanOrEqual(39_998);
 
     expect(await s.executor.consoleInput('pcn_console01', 'good\r')).toEqual({ ok: true });
     await s.until(() => s.exitOf('pcn_console01'));
@@ -189,24 +209,6 @@ describe('Claude sign-in console (fake claude in a PTY)', { timeout: 30_000 }, (
       for (const key of call.envKeys) expect(ALLOWED_ENV.has(key), key).toBe(true);
       expect(call.HOME).not.toBe('/home/operator');
     }
-  });
-
-  it('splits output into pieces of at most 16 KiB with contiguous offsets', async () => {
-    const s = setup();
-    await s.started('pcn_console02');
-    await s.executor.consoleInput('pcn_console02', 'big\r');
-    await s.until(() => s.text('pcn_console02').includes('é'));
-    const outputs = s.events.filter((e) => e.kind === 'output');
-    let next = 0;
-    for (const e of outputs) {
-      const bytes = Buffer.from(e.data, 'base64');
-      expect(bytes.length).toBeGreaterThan(0);
-      expect(bytes.length).toBeLessThanOrEqual(PROVIDER_CONSOLE_READ_MAX_BYTES);
-      expect(e.offset).toBe(next);
-      next += bytes.length;
-    }
-    expect(next).toBeGreaterThan(40_000);
-    expect(s.text('pcn_console02').split('x').length - 1).toBeGreaterThanOrEqual(39_998);
   });
 
   it('exit 0 without a sign-in fails with provider.login_missing and keeps nothing', async () => {

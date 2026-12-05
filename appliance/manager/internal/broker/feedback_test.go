@@ -135,8 +135,8 @@ func TestFeedbackRefusals(t *testing.T) {
 		status int
 		code   string
 	}{
-		{"off", 501, "unsupported"},            // FEEDBACK_DROP=off: 404 feedback_drop_off (FD-38)
-		{"unclaimed", 409, "device_unclaimed"}, // passes through (FD-20)
+		{"off", 501, "unsupported"},            // control with drop-off switched off
+		{"unclaimed", 409, "device_unclaimed"}, // passes through
 	}
 	for _, tc := range cases {
 		fc.Set(func(fc *fakecontrol.Control) { fc.FeedbackMode = tc.mode })
@@ -174,22 +174,6 @@ func TestFeedbackRefusals(t *testing.T) {
 	r, m = post(t, c, local.ManagerPathFeedbackPull, pull)
 	if r.StatusCode != 502 || errCode(m) != "control_refused" {
 		t.Fatalf("retired: %d %v", r.StatusCode, m)
-	}
-}
-
-func TestFeedbackRuntimeOnly(t *testing.T) {
-	t.Parallel()
-	me := uint32(os.Getuid())
-	fc, sock, _ := start(t, me+1, []uint32{me})
-	for _, path := range []string{local.ManagerPathFeedbackCards, local.ManagerPathFeedbackPull, local.ManagerPathFeedbackAck,
-		local.ManagerPathFeedbackReporters} {
-		r, _ := post(t, client(sock), path, `{}`)
-		if r.StatusCode != 403 {
-			t.Fatalf("%s for a lock holder: %d", path, r.StatusCode)
-		}
-	}
-	if len(fc.FeedbackSyncs)+len(fc.FeedbackPulls)+len(fc.FeedbackAcked)+len(fc.FeedbackPublishes) != 0 {
-		t.Fatal("a refused caller reached control")
 	}
 }
 

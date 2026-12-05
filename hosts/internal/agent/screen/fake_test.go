@@ -35,7 +35,6 @@ type fakeSharing struct {
 	events   []string // "key <sym> <down>", "ptr <mask> <x> <y>"
 	signIns  int
 	refused  int
-	ended    int  // signed-in sessions that ended
 	chatty   bool // send a bell and clipboard text before each update
 	conns    []net.Conn
 }
@@ -116,12 +115,6 @@ func (f *fakeSharing) waitSeen(t *testing.T, ev string, n int) {
 	}
 }
 
-func (f *fakeSharing) endedSessions() int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.ended
-}
-
 func (f *fakeSharing) counts() (signIns, refused int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -140,14 +133,6 @@ func (f *fakeSharing) dropAll() {
 
 func (f *fakeSharing) serve(c net.Conn) {
 	defer c.Close()
-	signedIn := false
-	defer func() {
-		if signedIn {
-			f.mu.Lock()
-			f.ended++
-			f.mu.Unlock()
-		}
-	}()
 	io.WriteString(c, "RFB 003.889\n")
 	br := bufio.NewReader(c)
 	if _, err := io.ReadFull(br, make([]byte, 12)); err != nil {
@@ -185,7 +170,6 @@ func (f *fakeSharing) serve(c net.Conn) {
 	ok := cstr(creds[:64]) == f.user && cstr(creds[64:]) == f.password
 	if ok {
 		f.signIns++
-		signedIn = true
 	} else {
 		f.refused++
 	}

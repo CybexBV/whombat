@@ -120,9 +120,7 @@ describe('a head without check runs (PL-02)', () => {
     expect(
       noChecksAfter({ answer: 'unchanged', none: later.none, handled: true, now: T + 600_000 }).mark,
     ).toBe(false);
-  });
-
-  it('a 304 for a head that had runs is nothing new', () => {
+    // A 304 for a head that had runs is nothing new.
     expect(noChecksAfter({ answer: 'unchanged', none: null, handled: false, now: T })).toEqual({
       none: null,
       mark: false,

@@ -17,6 +17,7 @@ import { IDS } from '../seed/test-world';
 import { makePng, upload } from '../test/files';
 import { useTestServer } from '../test/harness';
 import { addPersonalAgent, type PersonalSetup } from '../test/personal';
+import { waitFor } from '../test/runner';
 import { sessionFor } from '../test/tokens';
 import { createShare } from './commands';
 import { SHARE_WORDS, useShares } from './publish';
@@ -366,14 +367,14 @@ describe('shared links', () => {
     const [a] = await t.services.db.select().from(approvals).where(eq(approvals.id, asked.approvalId));
     const yes = await t.commit(IDS.mara, decideApproval, { number: a?.number, decision: 'approve' });
     expect(yes.status).toBe('ok');
-    const deadline = Date.now() + 5_000;
-    let row: typeof shares.$inferSelect | undefined;
-    while (Date.now() < deadline) {
-      [row] = await t.services.db.select().from(shares).where(eq(shares.rootId, rootId));
-      if (row?.viewerUrl) break;
-      await new Promise((r) => setTimeout(r, 25));
-    }
-    expect(row?.viewerUrl).toBeTruthy();
-    expect(row?.createdById).toBe(mine.agentId);
+    const row = await waitFor(
+      async () => {
+        const [made] = await t.services.db.select().from(shares).where(eq(shares.rootId, rootId));
+        return made?.viewerUrl ? made : null;
+      },
+      5_000,
+      'the link',
+    );
+    expect(row.createdById).toBe(mine.agentId);
   });
 });

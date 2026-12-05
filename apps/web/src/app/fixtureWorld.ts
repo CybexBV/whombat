@@ -74,7 +74,7 @@ function fixtureSession(options: WebFixtureOptions, voice: FakeVoice | null = nu
   const fetch = createWebFixtureFetch(options) as (url: string, init: RequestInit) => Promise<Response>;
   const rest = restHandler(fetch, { origin: FIXTURE_BASE_URL });
   // Backup places (backup-places.md AP-6716): blackbox keeps the backups; setting one up takes a moment, moving longer.
-  const places = createFakeBackupPlaces({ setupMs: 1500, moveMs: 4000 });
+  const places = createFakeBackupPlaces(options.backupPlacesMs ?? { setupMs: 1500, moveMs: 4000 });
   // Backup options and the list of backups (backup-options.md AP-6800): blackbox's, like the mocks.
   const backups = createFakeBackupOptions({ available: options.backupOptions !== false });
   if (options.backupFake) backups.set(options.backupFake);
@@ -83,7 +83,10 @@ function fixtureSession(options: WebFixtureOptions, voice: FakeVoice | null = nu
   if ((offsite === 'ok' || offsite === 'failing') && options.backupFake?.offsite === undefined)
     backups.set({ offsite });
   // Getting one thing back from a backup (backup-look.md AP-6940).
-  const look = createFakeBackupLook({ available: options.backupOptions !== false });
+  const look = createFakeBackupLook({
+    available: options.backupOptions !== false,
+    ...(options.backupLookOpenMs !== undefined ? { openMs: options.backupLookOpenMs } : {}),
+  });
   // People and channels (members-channels.md): Settings → People's ops, and a member's session confined to theirs.
   const channelsKind = channelsSeeded(options.channels);
   const people = channelsKind ? channelsFixturesFor(options, channelsKind) : null;

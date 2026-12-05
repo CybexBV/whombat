@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_DESK_SETTINGS, DESK_SERVER_ID_RE, DeskSettings, DeskSettingsPatch } from './desk.js';
+import { DEFAULT_DESK_SETTINGS, DeskSettings, DeskSettingsPatch } from './desk.js';
 import {
   applyDeskShowPatch,
   DEFAULT_DESK_SHOW,
-  DESK_STRIP_ID_RE,
   DeskCalm,
   DeskShow,
   deskShowDefault,
@@ -11,10 +10,6 @@ import {
 } from './desk-glance.js';
 
 describe('what the screen shows (3.2, CT-1620…CT-1625)', () => {
-  it('keeps the strip’s id pattern the same as a desk server’s', () => {
-    expect(DESK_STRIP_ID_RE.source).toBe(DESK_SERVER_ID_RE.source);
-  });
-
   it('defaults servers to Always, widgets to Off and the rest to When it matters', () => {
     expect(deskShowDefault('server:pve-01')).toBe('always');
     expect(deskShowDefault('widget:w1')).toBe('off');

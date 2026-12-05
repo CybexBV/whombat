@@ -30,6 +30,6 @@ describe('PreviewBroker', () => {
     const [asked] = broker.forRunner('dsp_1');
     expect(asked?.dir).toBe('dist');
     broker.fulfil('dsp_1', asked?.id as string, { files: [] });
-    expect('error' in (await answer)).toBe(true);
+    expect(await answer).toMatchObject({ error: expect.stringContaining('no files') });
   });
 });

@@ -2,14 +2,13 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { settingsDetailWords, settingsPageWords } from '@whombat/client';
-import { clientTranslator } from '@whombat/client/i18n';
 import { linkText } from '@whombat/client/managed';
 import { describe, expect, it } from 'vitest';
 import { placeLabel } from '../data/places';
 import { tabWords } from '../data/shell';
 import { memoryStore } from '../lib/kv';
 import { statusWidgetPayload } from '../live/statusWidget';
-import { boxLocale, deviceLocale, MOBILE_LANGUAGES, readBoxLocale, saveBoxLocale } from './locale';
+import { boxLocale, deviceLocale, readBoxLocale, saveBoxLocale } from './locale';
 import { mobileTranslator } from './translate';
 
 const read = (name: string) => readFileSync(join(import.meta.dirname, name), 'utf8');
@@ -47,22 +46,6 @@ describe('phone languages', () => {
     expect(await readBoxLocale(store, 'managed:org/box-1')).toBe('nl-NL');
     expect(await readBoxLocale(store, 'managed:org/box-2')).toBe('en-GB');
     expect(await readBoxLocale(store, 'managed:other/box-1')).toBeNull();
-  });
-
-  it('puts the language picker on Look and language and saves only the language preference', () => {
-    expect(MOBILE_LANGUAGES).toEqual([
-      { title: 'English', value: 'en-GB' },
-      { title: 'Nederlands', value: 'nl-NL' },
-    ]);
-    expect(clientTranslator('nl-NL').t('settings.language.title')).toBe('Taal');
-    expect(read('../settings/SettingsPages.tsx').split('function SettingsLookScreen')[1]).toContain(
-      '<LanguageSection',
-    );
-    const picker = read('../settings/LanguageSection.tsx');
-    expect(picker).toContain('saveLocale(next)');
-    expect(picker).toContain('language.dutchVoiceHint');
-    expect(picker).not.toContain('setDutchVoice');
-    expect(read('provider.tsx')).toMatch(/updatePreferences\(\{ body: \{ locale: next \} \}\)/);
   });
 
   it('carries Dutch widget status and locale to the native renderer', () => {
@@ -106,7 +89,7 @@ describe.each(['en', 'nl'])('where the phone sends you on your computer, in %s',
   const phoneApp = settingsDetailWords('Dusty', locale).phone.title;
   const t = (key: Parameters<ReturnType<typeof mobileTranslator>['t']>[0]) => mobileTranslator(locale).t(key);
 
-  it('the computer’s QR code is under Sign-in and security → Phone app', () => {
+  it('names Sign-in and security → Phone app for the computer’s QR code and a phone let in with a link', () => {
     for (const key of [
       'copy.copy.signIn.scanSub',
       'copy.copy.phone.scanWrong',
@@ -119,9 +102,7 @@ describe.each(['en', 'nl'])('where the phone sends you on your computer, in %s',
     }
     // Signing in, the scanner takes the box's own QR code too (“Show QR code” at its own address).
     expect(t('copy.copy.signIn.scanSub')).toContain(linkText(locale).device.make);
-  });
-
-  it('a phone let in with a link shows under Sign-in and security', () => {
+    // A phone let in with a link shows under Sign-in and security.
     expect(t('community.phoneCommunityText.device.tip')).toContain(page);
   });
 });

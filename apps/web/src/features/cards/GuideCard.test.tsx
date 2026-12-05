@@ -149,11 +149,15 @@ describe('GuideCard', () => {
   it('shows the label row, the body and the choices; a tap acts at once and locks the card', async () => {
     const user = userEvent.setup();
     let release: () => void = () => {};
-    const { calls } = renderDm([guideWelcome], () => {
-      return new Promise((resolve) => {
-        release = () => resolve({ status: 'ok', httpStatus: 200, data: { ok: true } });
-      });
-    });
+    const onActed = vi.fn();
+    const { calls } = renderDm(
+      [guideWelcome],
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve({ status: 'ok', httpStatus: 200, data: { ok: true } });
+        }),
+      onActed,
+    );
     const card = await cardNamed('Hi Mara, I’m Neo, your agent.');
     expect(within(card).getByText('SET UP')).toBeTruthy();
     expect(within(card).getByText('You can also just type what you need.')).toBeTruthy();
@@ -169,15 +173,9 @@ describe('GuideCard', () => {
     expect(within(card).queryByRole('button', { name: /Maybe later/ })).toBeNull();
     expect(within(card).getByText('(your choice)', { exact: false })).toBeTruthy();
     expect(card.getAttribute('data-state')).toBe('done');
+    expect(onActed).not.toHaveBeenCalled();
+    // Once it went through, the room opens the card's thread.
     await act(async () => release());
-  });
-
-  it('tells the room once an answer went through, so it opens the card’s thread', async () => {
-    const user = userEvent.setup();
-    const onActed = vi.fn();
-    renderDm([guideWelcome], undefined, onActed);
-    const card = await cardNamed('Hi Mara, I’m Neo, your agent.');
-    await user.click(within(card).getByRole('button', { name: /^Email/ }));
     await waitFor(() => expect(onActed).toHaveBeenCalledTimes(1));
   });
 
@@ -195,15 +193,12 @@ describe('GuideCard', () => {
     expect(onActed).not.toHaveBeenCalled();
   });
 
-  it('draws the providers’ logos and keeps “Coming soon” options out of reach', async () => {
+  it('keeps “Coming soon” options out of reach', async () => {
     renderDm([guideProvider]);
     const card = await cardNamed('Which email do you use?');
-    expect(card.querySelector('[data-mark="google"]')).toBeTruthy();
-    expect(card.querySelector('[data-mark="microsoft"]')?.getAttribute('aria-hidden')).toBe('true');
     const microsoft = within(card).getByRole('button', { name: /Microsoft 365/ }) as HTMLButtonElement;
     expect(microsoft.disabled).toBe(true);
     expect(microsoft.getAttribute('aria-describedby')).toBeTruthy();
-    expect(within(card).getAllByText('Coming soon')).toHaveLength(2);
     expect((within(card).getByRole('button', { name: /^Google/ }) as HTMLButtonElement).disabled).toBe(false);
   });
 
@@ -416,7 +411,7 @@ describe('GuideCard refusals', () => {
     });
     const card = await cardNamed('Hi Mara, I’m Neo, your agent.');
     await user.click(within(card).getByRole('button', { name: /^Email/ }));
-    expect(await screen.findByText('Couldn’t reach Whombat. Nothing changed, try again.')).toBeTruthy();
+    expect(await screen.findByText(/Couldn’t reach Whombat/)).toBeTruthy();
   });
 });
 

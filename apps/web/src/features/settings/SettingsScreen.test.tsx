@@ -14,10 +14,9 @@ import { mockedServices, renderApp } from '../../test/renderApp';
 const profileCalls: unknown[] = [];
 
 function mockServer(
-  options: { githubConnected?: boolean; reposFail?: boolean; delayMs?: number; ghError?: string } = {},
+  options: { githubConnected?: boolean; reposFail?: boolean; hold?: Promise<void>; ghError?: string } = {},
 ) {
   // `reposFail` is read per request, so a test can make a later refetch fail.
-  const { delayMs = 0 } = options;
   let githubConnected = options.githubConnected ?? true;
   const status = () => ({
     mode: 'gh',
@@ -40,9 +39,9 @@ function mockServer(
     const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
     const json = (data: unknown, status = 200) =>
       new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
-    if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
-
     if (method === 'GET' && path === `/burrows/${burrow.slug}/repos`) {
+      // The list waits until the test lets it answer, so its loading rows can be seen.
+      await options.hold;
       if (options.reposFail) return json({ error: { code: 'server_error', message: 'nope' } }, 500);
       return json({ repos: githubConnected ? repos : [], githubConnected });
     }
@@ -138,16 +137,18 @@ describe('SettingsScreen', () => {
 });
 
 describe('SettingsScreen quiet states (TODO 16.4)', () => {
-  it.each([['REPOSITORIES', GITHUB, REPOS[0]?.fullName ?? '']])(
-    'shows skeleton rows while %s are loading',
-    async (label, path, first) => {
-      renderApp(path, mockedServices(mockServer({ delayMs: 60 }), OLDER_BOX));
-      const card = (await screen.findByText(label)).closest('section') as HTMLElement;
-      expect(card.querySelector('[data-state="loading"]')).not.toBeNull();
-      await within(card).findByText(first);
-      expect(card.querySelector('[data-state="loading"]')).toBeNull();
-    },
-  );
+  it('shows skeleton rows while repositories are loading', async () => {
+    let answer = () => {};
+    const hold = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    renderApp(GITHUB, mockedServices(mockServer({ hold }), OLDER_BOX));
+    const card = (await screen.findByText('REPOSITORIES')).closest('section') as HTMLElement;
+    expect(card.querySelector('[data-state="loading"]')).not.toBeNull();
+    answer();
+    await within(card).findByText(REPOS[0]?.fullName ?? '');
+    expect(card.querySelector('[data-state="loading"]')).toBeNull();
+  });
 
   it('shows a one-line error with Retry when repos fail to load', async () => {
     const user = userEvent.setup();
@@ -158,27 +159,25 @@ describe('SettingsScreen quiet states (TODO 16.4)', () => {
     expect(await screen.findByText('Couldn’t load repos. Try again in a moment.')).toBeTruthy();
   });
 
-  it.each([['repos', GITHUB, 'repos.list', REPOS[0]?.fullName ?? '']])(
-    'keeps showing loaded %s when a later refetch fails',
-    async (what, path, query, first) => {
-      const options = { reposFail: false };
-      const services = mockedServices(mockServer(options), OLDER_BOX);
-      renderApp(path, services);
-      const heading = await screen.findByRole('heading', { level: 2, name: 'GitHub' });
-      const panel = heading.closest('[data-connections-page]') as HTMLElement;
-      await within(panel).findByText(first);
+  it('keeps showing loaded repos when a later refetch fails', async () => {
+    const first = REPOS[0]?.fullName ?? '';
+    const options = { reposFail: false };
+    const services = mockedServices(mockServer(options), OLDER_BOX);
+    renderApp(GITHUB, services);
+    const heading = await screen.findByRole('heading', { level: 2, name: 'GitHub' });
+    const panel = heading.closest('[data-connections-page]') as HTMLElement;
+    await within(panel).findByText(first);
 
-      options.reposFail = true;
-      await services.queryClient.refetchQueries();
-      await waitFor(() =>
-        expect(
-          services.queryClient.getQueryCache().findAll({ queryKey: ['whombat', query] })[0]?.state.error,
-        ).toBeTruthy(),
-      );
-      expect(within(panel).getByText(first)).toBeTruthy();
-      expect(screen.queryByText(`Couldn’t load ${what}. Try again in a moment.`)).toBeNull();
-    },
-  );
+    options.reposFail = true;
+    await services.queryClient.refetchQueries();
+    await waitFor(() =>
+      expect(
+        services.queryClient.getQueryCache().findAll({ queryKey: ['whombat', 'repos.list'] })[0]?.state.error,
+      ).toBeTruthy(),
+    );
+    expect(within(panel).getByText(first)).toBeTruthy();
+    expect(screen.queryByText('Couldn’t load repos. Try again in a moment.')).toBeNull();
+  });
 });
 
 describe('SettingsScreen profile', () => {

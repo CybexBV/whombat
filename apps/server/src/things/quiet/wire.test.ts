@@ -23,18 +23,15 @@ describe('heldPage', () => {
     expect(held.fields.badgeIsHold).toBe(true);
   });
 
-  it('keeps a kept-quiet page’s own badge, and says whether it is the window’s first words', () => {
+  it('keeps a kept-quiet page’s own badge, says whether it is the window’s first words, and says no while nothing holds it', () => {
     expect(heldPage({ keptQuiet: kept }, { status: 'ok', badge: 'Running fine' }).fields.badgeIsHold).toBe(
       false,
     );
     expect(
       heldPage({ keptQuiet: kept }, { status: 'ok', badge: 'Quiet until 23:00' }).fields.badgeIsHold,
     ).toBe(true);
-  });
-
-  it('says no while nothing holds it', () => {
-    const held = heldPage({}, { status: 'ok', badge: 'Running fine' });
-    expect(held.head).toEqual({ status: 'ok', badge: 'Running fine' });
-    expect(held.fields).toEqual({ badgeIsHold: false });
+    const free = heldPage({}, { status: 'ok', badge: 'Running fine' });
+    expect(free.head).toEqual({ status: 'ok', badge: 'Running fine' });
+    expect(free.fields).toEqual({ badgeIsHold: false });
   });
 });

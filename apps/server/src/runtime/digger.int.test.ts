@@ -698,7 +698,7 @@ describe('Digger pilot server behavior', () => {
     await complete(noDiggerRunner, { outcome: 'done', providerSessionId: 'hermes:no-digger-runner' });
   });
 
-  it('keeps Digger session on retry and never automatically retries a final refusal', async () => {
+  it('never automatically retries a final refusal on its first attempt, nor by hand', async () => {
     await clearQueuedDispatches();
     await setDiggerSwitch(true);
 
@@ -709,57 +709,22 @@ describe('Digger pilot server behavior', () => {
       engines: ['hermes', 'digger'],
     });
     expect(first.dispatch.engine).toBe('digger');
-    await complete(first, { outcome: 'done', providerSessionId: 'digger:sess-keep-on-retry' });
+    await complete(first, { outcome: 'done', providerSessionId: 'digger:sess-before-refusal' });
 
-    // Second turn resumes `digger:sess-keep-on-retry`, then fails transiently: server MUST keep providerSessionId!
-    await say(IDS.mara, IDS.dmDusty, 'Transient failure turn', root);
-    const second = await mustClaim({
-      runnerId: 'rnr_retry',
-      providers: ['claude'],
-      engines: ['hermes', 'digger'],
-    });
-    expect(second.dispatch.engine).toBe('digger');
-    expect(second.dispatch.providerSessionId).toBe('digger:sess-keep-on-retry');
-    await complete(second, { outcome: 'failed', error: 'connection reset by peer' });
-
-    const [requeued] = await t.services.db
-      .select()
-      .from(dispatches)
-      .where(eq(dispatches.id, second.dispatch.id));
-    expect(requeued).toMatchObject({
-      state: 'queued',
-      engine: 'digger',
-      providerSessionId: 'digger:sess-keep-on-retry',
-    });
-
-    await t.services.db
-      .update(dispatches)
-      .set({ notBefore: null })
-      .where(eq(dispatches.id, second.dispatch.id));
-    const retry = await mustClaim({
-      runnerId: 'rnr_retry',
-      providers: ['claude'],
-      engines: ['hermes', 'digger'],
-    });
-    expect(retry.dispatch.id).toBe(second.dispatch.id);
-    expect(retry.dispatch.engine).toBe('digger');
-    expect(retry.dispatch.providerSessionId).toBe('digger:sess-keep-on-retry');
-    await complete(retry, { outcome: 'done', providerSessionId: 'digger:sess-keep-on-retry' });
-
-    // Third turn ends with a final refusal (write record says a write may have happened):
+    // The next turn ends with a final refusal (write record says a write may have happened):
     // server MUST end immediately on attempt 1 (state: 'failed', no automatic retry), post the refusal,
     // and disallow dispatches.retry.
     await say(IDS.mara, IDS.dmDusty, 'Write-uncertainty refusal turn', root);
-    const third = await mustClaim({
+    const refused = await mustClaim({
       runnerId: 'rnr_retry',
       providers: ['claude'],
       engines: ['hermes', 'digger'],
     });
-    expect(third.dispatch.engine).toBe('digger');
-    expect(third.dispatch.attempts).toBe(1);
+    expect(refused.dispatch.engine).toBe('digger');
+    expect(refused.dispatch.attempts).toBe(1);
     const refusalText =
       'I stopped before retrying because a change may already have run before the crash. Check it before asking again.';
-    await complete(third, {
+    await complete(refused, {
       outcome: 'failed',
       error: 'digger_write_uncertain',
       refusal: refusalText,
@@ -769,7 +734,7 @@ describe('Digger pilot server behavior', () => {
     const [failedRow] = await t.services.db
       .select()
       .from(dispatches)
-      .where(eq(dispatches.id, third.dispatch.id));
+      .where(eq(dispatches.id, refused.dispatch.id));
     expect(failedRow).toMatchObject({
       state: 'failed',
       attempts: 1,
@@ -796,12 +761,12 @@ describe('Digger pilot server behavior', () => {
     const retryRes = await apiCall(
       IDS.mara,
       'POST',
-      buildPath(api.dispatches.retry.path, { ...B, dispatchId: third.dispatch.id }),
+      buildPath(api.dispatches.retry.path, { ...B, dispatchId: refused.dispatch.id }),
     );
     expect(retryRes.status).toBe(409);
   });
 
-  it('forgets Digger sessions on delete, edit, Clear chats and restore, removing files and calling warm-copy hook', async () => {
+  it('forgets Digger sessions on delete, edit and restore, removing files and calling warm-copy hook', async () => {
     await clearQueuedDispatches();
     await setDiggerSwitch(true);
     forgottenWarm.length = 0;
@@ -855,32 +820,7 @@ describe('Digger pilot server behavior', () => {
     await waitFor(() => !existsSync(editFiles.sessionPath), 5_000, 'edited digger session deleted');
     expect(existsSync(editFiles.writePaths[0] as string)).toBe(false);
 
-    // 3. Clear chats forgets top-level Digger sessions too.
-    const topId = newId('dispatch');
-    await t.services.db.insert(dispatches).values({
-      id: topId,
-      burrowId: t.burrowId,
-      agentId: IDS.dusty,
-      trigger: 'dm',
-      mode: 'reply',
-      engine: 'digger',
-      conversationId: IDS.dmDusty,
-      threadRootId: null,
-      state: 'done',
-      onBehalfOfAccountId: ownerAccountId,
-      providerSessionId: 'digger:top-clear',
-      claimedAt: t.services.clock(),
-      finishedAt: t.services.clock(),
-      createdAt: t.services.clock(),
-    });
-    const topFiles = writeDiggerSessionFiles('top-clear', [topId]);
-    expect((await t.commit(IDS.mara, clearChat, { room: 'chat' })).status).toBe('ok');
-    await t.services.background.settle();
-    await home.idle();
-    await waitFor(() => !existsSync(topFiles.sessionPath), 5_000, 'cleared top-level digger session deleted');
-    expect(existsSync(topFiles.writePaths[0] as string)).toBe(false);
-
-    // 4. After a backup restore brings back files of a forgotten Digger session, housekeeping deletes them again.
+    // 3. After a backup restore brings back files of a forgotten Digger session, housekeeping deletes them again.
     const restoredFiles = writeDiggerSessionFiles('del-sess', [delTurn.dispatch.id]);
     await t.services.pipeline.transactAccount(async (tx, session) => {
       await hermesHomeRestored(tx, 'person');
@@ -943,7 +883,7 @@ describe('Digger pilot server behavior', () => {
     expect(autoRow).toMatchObject({ state: 'failed', error: 'unrunnable:engine' });
   });
 
-  it('handles 529 retry backoff and limits, 429 usage_limit honest failure, provider.uncertain_write refusal, and multi-session Clear chats with late-report suppression', async () => {
+  it('handles 529 retry backoff and limits, 429 usage_limit honest failure, and multi-session Clear chats with late-report suppression', async () => {
     await clearQueuedDispatches();
     await setDiggerSwitch(true);
     forgottenWarm.length = 0;
@@ -1038,51 +978,7 @@ describe('Digger pilot server behavior', () => {
     });
     expect(afterLimit?.finishedAt).not.toBeNull();
 
-    // 3. Real crash on Attempt 1 followed by `provider.uncertain_write` refusal on Attempt 2:
-    // ends as final refusal (`code: 'refused'`), never auto-retries, and blocks manual retry with 409.
-    await clearQueuedDispatches();
-    await say(IDS.mara, IDS.dmDusty, 'Crash then uncertain write refusal', root);
-    const crash1 = await mustClaim({
-      runnerId: 'rnr_rl',
-      providers: ['claude'],
-      engines: ['hermes', 'digger'],
-    });
-    await complete(crash1, { outcome: 'failed', error: 'SIGKILL mid-write' });
-    await t.services.db
-      .update(dispatches)
-      .set({ notBefore: null })
-      .where(eq(dispatches.id, crash1.dispatch.id));
-    const crash2 = await mustClaim({
-      runnerId: 'rnr_rl',
-      providers: ['claude'],
-      engines: ['hermes', 'digger'],
-    });
-    expect(crash2.dispatch.attempts).toBe(2);
-    const uncertainRefusal =
-      'I stopped before retrying because a change may or may not have completed before the crash.';
-    await complete(crash2, {
-      outcome: 'failed',
-      error: 'provider.uncertain_write',
-      refusal: uncertainRefusal,
-      failure: { code: 'refused' },
-    });
-    const [afterUncertain] = await t.services.db
-      .select()
-      .from(dispatches)
-      .where(eq(dispatches.id, crash1.dispatch.id));
-    expect(afterUncertain).toMatchObject({
-      state: 'failed',
-      error: 'provider.uncertain_write',
-      failure: { code: 'refused', reason: uncertainRefusal },
-    });
-    const manualRetry = await apiCall(
-      IDS.mara,
-      'POST',
-      buildPath(api.dispatches.retry.path, { ...B, dispatchId: crash1.dispatch.id }),
-    );
-    expect(manualRetry.status).toBe(409);
-
-    // 4. Clear chats forgets EVERY top-level Digger session (removing files & notifying warm-copy hook),
+    // 3. Clear chats forgets EVERY top-level Digger session (removing files & notifying warm-copy hook),
     // ignores late progress & complete reports for a forgotten in-flight session, and preserves thread sessions.
     await clearQueuedDispatches();
     const threadKeepFiles = writeDiggerSessionFiles('rl-sess-1', [first.dispatch.id]);

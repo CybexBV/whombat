@@ -3,8 +3,6 @@ import {
   automaticSeats,
   chatSeat,
   chosenAi,
-  markOf,
-  modelLabel,
   pickSeats,
   providerOptions,
   providersOf,
@@ -97,10 +95,6 @@ describe('who sits on a council', () => {
     ]);
     // A company T3 Code doesn't run: none (the council's own lead seat then).
     expect(chatSeat(providers, { provider: 'local', model: 'qwen' })).toBeNull();
-  });
-
-  it('knows only the providers T3 Code can run now', () => {
-    expect(providers.map((p) => p.instanceId)).toEqual(['codex', 'claudeAgent', 'muse']);
   });
 
   it('seats one of each provider, its best model at xhigh', () => {
@@ -240,7 +234,7 @@ describe('who sits on a council', () => {
     expect(asked.ok && asked.notes.join(' ')).toMatch(/Grok/);
   });
 
-  it('lists what T3 Code can run for Settings: models with their efforts and defaults', () => {
+  it('lists only what T3 Code can run now for Settings: models with their efforts and defaults', () => {
     const options = providerOptions(providers);
     expect(options.map((p) => p.id)).toEqual(['codex', 'claudeAgent', 'muse']);
     expect(options[0]?.models[0]).toMatchObject({
@@ -280,12 +274,5 @@ describe('who sits on a council', () => {
     expect(
       chosenAi(providers, { provider: 'codex', model: 'gpt-6.1-sol', effort: 'ultra', fast: null }),
     ).toBeNull();
-  });
-
-  it('names models and marks plainly', () => {
-    expect(modelLabel({ id: 'gpt-6.1-sol', label: null })).toBe('GPT 6.1 Sol');
-    expect(markOf('claudeAgent')).toBe('claude');
-    expect(markOf('codex')).toBe('openai');
-    expect(markOf('muse')).toBeNull();
   });
 });

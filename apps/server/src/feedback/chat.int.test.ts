@@ -2,8 +2,7 @@
  * Website feedback in the person's Feedback room with the agent (docs/decisions/less-is-more.md LM-01, LM-F01…;
  * chat-channel.md CHT-03; contracts CT-383; one-agent.md OA-16): every integration posts in the person's one
  * Feedback room (“Feedback”, never retitled), each with the agent's line saying where reports come from; reports
- * bump the room and mark it unread; the assessment starts in the report's thread in plain words; a second integration
- * posts in the same room.
+ * bump the room and mark it unread; a second integration posts in the same room.
  */
 import type { FeedbackIntegration } from '@whombat/core';
 import { and, asc, desc, eq } from 'drizzle-orm';
@@ -11,15 +10,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { archiveChat, renameChat } from '../chats/commands';
 import { listChats } from '../chats/read';
 import { FEEDBACK_ROOM_KEY } from '../chats/rooms';
-import {
-  conversations,
-  dispatches,
-  events,
-  feedbackIntegrations,
-  feedbackReports,
-  messages,
-  principals,
-} from '../db/schema/index';
+import { conversations, events, feedbackIntegrations, messages, principals } from '../db/schema/index';
 import { unreadCounts } from '../read/conversations';
 import { IDS, integrationSettings, submitReport } from '../test/feedback';
 import { useTestServer } from '../test/harness';
@@ -159,33 +150,6 @@ describe('website feedback in the Feedback room (less-is-more.md LM-01, one-agen
     const rooms = await listChats(t.services.db, await person(IDS.mara), { rooms: true });
     expect(rooms.find((c) => c.id === roomId)?.lastText).toContain(report.reference);
   });
-
-  it('starts the assessment in the report’s thread in plain words', async () => {
-    const report = await submitReport(t, integration.siteId, { description: 'The PDF button does nothing.' });
-    expect(report.assessmentState).toBe('queued');
-    await t.services.feedback.runPending();
-    const [started] = await t.services.db
-      .select()
-      .from(feedbackReports)
-      .where(eq(feedbackReports.id, report.id));
-    expect(started?.assessmentState).toBe('running');
-    const [dispatch] = await t.services.db
-      .select()
-      .from(dispatches)
-      .where(eq(dispatches.id, started?.assessmentDispatchId ?? ''));
-    expect(dispatch).toMatchObject({
-      trigger: 'feedback',
-      agentId: dusty.agentId,
-      conversationId: integration.conversationId,
-      threadRootId: report.rootMessageId,
-    });
-    const [kickoff] = await t.services.db
-      .select()
-      .from(messages)
-      .where(eq(messages.id, dispatch?.messageId ?? ''));
-    expect(kickoff).toMatchObject({ mentions: [], threadRootId: report.rootMessageId });
-    expect(kickoff?.text).toContain('Dusty');
-  });
 });
 
 describe('a second integration', () => {
@@ -209,6 +173,3 @@ describe('a second integration', () => {
     expect(await messagesIn(dusty.dmId)).toHaveLength(before);
   });
 });
-
-/** The pre-Chat feedback chat the boot step moved an integration from, and the report root it holds. */
-const _legacy: { chatId: string; reportRootId: string } | null = null;

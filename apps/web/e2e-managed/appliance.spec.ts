@@ -17,40 +17,10 @@ async function setup(page: Page) {
   return claimAndSaveKit(page);
 }
 
-test('Backups: Unprotected without a destination; provider states are on AI and model', async ({ page }) => {
+test('Backups: Unprotected without a destination, the providers’ sign-ins not here, and a failing backup says so', async ({
+  page,
+}) => {
   const c = await setup(page);
-  await fake(page, 'providers', c.device, [
-    {
-      provider: 'claude',
-      authMode: 'subscription',
-      state: 'ready',
-      explanation: null,
-    },
-    {
-      provider: 'codex',
-      authMode: 'subscription',
-      state: 'auth_revoked',
-      explanation: null,
-    },
-    {
-      provider: 'claude',
-      authMode: 'subscription',
-      state: 'quota_exhausted',
-      explanation: 'Resets at 16:00.',
-    },
-    {
-      provider: 'codex',
-      authMode: 'api_key',
-      state: 'auth_expired',
-      explanation: null,
-    },
-    {
-      provider: 'claude',
-      authMode: 'api_key',
-      state: 'outage',
-      explanation: 'Anthropic reports an incident.',
-    },
-  ]);
   await page.goto(`${B}/settings?tab=backups`);
   const panel = page.locator('[data-settings-pane="backups"]');
   await expect(panel.getByText('Unprotected', { exact: true })).toBeVisible();
@@ -97,20 +67,16 @@ test('Sign-in and security: look up a new device by its code, compare its finger
   await expect(page.getByText('Removed · cleared when it next connects')).toBeVisible();
 });
 
-test('a wrong pairing code is refused', async ({ page }) => {
-  await setup(page);
+test('a wrong pairing code is refused; a code that another device took over after the look-up lets nothing in', async ({
+  page,
+}) => {
+  const c = await setup(page);
+  const code = await fake<string>(page, 'requestPairing', c.device, 'Hugo’s phone');
   await page.goto(`${B}/settings?tab=security`);
   await page.getByRole('button', { name: 'Have a code already?' }).click();
   await page.getByLabel('Code shown on the new device').fill('1111-2222');
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page.getByText('No device is showing that code.', { exact: false })).toBeVisible();
-});
-
-test('a code that another device took over after the look-up lets nothing in', async ({ page }) => {
-  const c = await setup(page);
-  const code = await fake<string>(page, 'requestPairing', c.device, 'Hugo’s phone');
-  await page.goto(`${B}/settings?tab=security`);
-  await page.getByRole('button', { name: 'Have a code already?' }).click();
   await page.getByLabel('Code shown on the new device').fill(code);
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page.getByTestId('pairing-device')).toBeVisible();
@@ -184,19 +150,6 @@ test('revocation: the device is removed elsewhere, its cached content is cleared
     () => window.__WHOMBAT__?.services.queryClient.getQueryCache().getAll().length ?? 0,
   );
   expect(cached).toBeGreaterThan(0);
-  const peerId = await page.evaluate(async () => {
-    const db = await new Promise<IDBDatabase>((r) => {
-      const q = indexedDB.open('whombat-keys');
-      q.onsuccess = () => r(q.result);
-    });
-    const kp = await new Promise<CryptoKeyPair>((r) => {
-      const q = db.transaction('endpoint').objectStore('endpoint').get('default');
-      q.onsuccess = () => r((q.result as { keyPair: CryptoKeyPair }).keyPair);
-    });
-    const raw = new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey));
-    return Array.from(raw).join(',');
-  });
-  expect(peerId.length).toBeGreaterThan(0);
   const services = await page.evaluateHandle(() => window.__WHOMBAT__?.services);
   const state = await fake<{ appliances: Record<string, { endpoints: Record<string, unknown> }> }>(
     page,
@@ -424,9 +377,7 @@ test('Claude subscription: the guided sign-in in front of Claude Code’s own co
   const firstLink = await open.getAttribute('href');
   await field.fill('wrong');
   await panel.getByRole('button', { name: 'Sign in' }).click();
-  await expect(
-    panel.getByText('That code didn’t work. Codes work once and expire after a few minutes.'),
-  ).toBeVisible();
+  await expect(panel.getByText('That code didn’t work.', { exact: false })).toBeVisible();
   await panel.getByRole('button', { name: 'Get a new link' }).click();
   await expect(open).toBeVisible();
   expect(await open.getAttribute('href')).not.toBe(firstLink);

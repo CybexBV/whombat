@@ -1,14 +1,13 @@
 import { newId } from '@whombat/core';
 import { FinanceImportPreviewBody } from '@whombat/core/contracts';
-import { FINANCE_MINOR } from '@whombat/protocol/session';
+import { FINANCE_ADDRESS_MINOR, FINANCE_MINOR } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../http/errors';
 import {
   attemptKeys,
   FINANCE_OPEN_ITEMS_PAGES_MAX,
-  FINANCE_TABS,
+  financeAddressLookup,
   financeDossierHref,
-  financeQuestionsHref,
   financeRefusal,
   financeSettingsShown,
   financeShown,
@@ -40,6 +39,12 @@ describe('when Finance shows', () => {
     expect(financeSettingsShown({ protocol: speaks, owner: false })).toBe(false);
     expect(financeSettingsShown({ protocol: older, owner: true })).toBe(false);
   });
+
+  it('asks a business’s address as its postcode and number only of a box that looks it up', () => {
+    expect(financeAddressLookup({ major: 5, minor: FINANCE_ADDRESS_MINOR })).toBe(true);
+    expect(financeAddressLookup(speaks)).toBe(false);
+    expect(financeAddressLookup(null)).toBe(false);
+  });
 });
 
 describe('an import’s preview', () => {
@@ -66,17 +71,13 @@ describe('Finance addresses', () => {
     expect(financeTabPath('overview')).toBe('/finance');
     expect(financeTabPath('todo')).toBe('/finance/todo');
     expect(financeTabPath('import')).toBe('/finance/import');
-    expect(FINANCE_TABS).toEqual(['overview', 'todo', 'documents', 'bank', 'reports']);
     expect(isFinanceTab('import')).toBe(false);
     expect(isFinanceView('import')).toBe(true);
     expect(isFinanceTab('journal')).toBe(false);
-    expect(isFinanceTab('payroll')).toBe(false);
     expect(financeTodoHref('staging', 'choose_administration')).toBe(
       '/finance/todo?admin=staging&reason=choose_administration',
     );
     expect(financeTodoHref(null)).toBe('/finance/todo');
-    // The old name keeps working for whoever still calls it.
-    expect(financeQuestionsHref).toBe(financeTodoHref);
     expect(financeDossierHref('fds_1')).toBe('/finance/documents/fds_1');
   });
 });
@@ -121,11 +122,8 @@ describe('refusals', () => {
 });
 
 describe('a key per attempt', () => {
-  it('makes keys the contract takes', () => {
-    expect(newIdempotencyKey()).toMatch(/^[A-Za-z0-9_-]{16,64}$/);
-  });
-
   it('keeps the key while the same thing is tried again, a new one after', () => {
+    expect(newIdempotencyKey()).toMatch(/^[A-Za-z0-9_-]{16,64}$/);
     const keys = attemptKeys();
     const first = keys.for('fpp_1:2');
     expect(keys.for('fpp_1:2')).toBe(first);

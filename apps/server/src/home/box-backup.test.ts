@@ -36,9 +36,7 @@ describe('the proposal’s words (BPL-07)', () => {
     expect(backupProposal(synology).title).toContain('Synology at 192.168.1.40');
     expect(backupProposal(synology).body).toContain('connect');
     expect(backupProposal(null).body).toContain('WHOMBAT-BACKUP');
-  });
-
-  it('says when backups are only on this Whombat’s own disk', () => {
+    // Also when backups are only on this Whombat's own disk.
     const own = backupProposal(blackbox, true);
     expect(own.title).toContain('own disk');
     expect(own.title).toContain('BlackBox');

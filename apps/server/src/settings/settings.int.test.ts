@@ -57,26 +57,15 @@ async function title(): Promise<string | null> {
 }
 
 describe('the assistant’s settings tools', () => {
-  it('starts at Ask me first', async () => {
-    const [g] = await m.t.services.db
-      .select()
-      .from(grants)
-      .where(and(eq(grants.agentId, mine.agentId), eq(grants.keyId, 'settings.change')));
-    expect(g?.tier).toBe('ask');
-  });
-
-  it('finds where Wi-Fi only is, and that it always asks', async () => {
+  it('finds where Wi-Fi only is, and that it always asks; an empty query lists the pages', async () => {
     const out = await settingsFindTool(ctx(), { query: 'wifi only' });
     expect(out.status).toBe('ok');
     const hit = out.status === 'ok' ? out.settings.find((s) => s.op === 'host.cable.set') : null;
     expect(hit).toMatchObject({ access: 'ask', page: 'appliance.network' });
     expect(hit?.where).toContain('Network and access');
     expect(hit?.input).toBeTruthy();
-  });
-
-  it('lists the pages for an empty query', async () => {
-    const out = await settingsFindTool(ctx(), { query: '' });
-    expect(out.status === 'ok' && out.pages?.map((p) => p.page)).toContain('appliance.backups');
+    const all = await settingsFindTool(ctx(), { query: '' });
+    expect(all.status === 'ok' && all.pages?.map((p) => p.page)).toContain('appliance.backups');
   });
 
   it('reads a setting as the person, the Whombat filled in', async () => {
@@ -224,76 +213,24 @@ describe('the assistant’s settings tools', () => {
     expect(out.status).toBe('pending_approval');
   });
 
-  it('finds, reads and switches diggerNewChats on and off at Go ahead', async () => {
-    const found = await settingsFindTool(ctx(), { query: 'digger' });
-    expect(found.status).toBe('ok');
-    const hit =
-      found.status === 'ok' ? found.settings.find((s) => s.op === 'burrows.setDiggerNewChats') : null;
-    expect(hit).toMatchObject({ access: 'change', page: 'advanced.ai' });
-    expect(hit?.input).toBeTruthy();
+  it('finds, reads and switches each Digger switch on and off at Go ahead', async () => {
+    for (const [op, field] of [
+      ['burrows.setDiggerNewChats', 'diggerNewChats'],
+      ['burrows.setDiggerAllTurns', 'diggerAllTurns'],
+    ] as const) {
+      const found = await settingsFindTool(ctx(), { query: 'digger' });
+      const hit = found.status === 'ok' ? found.settings.find((s) => s.op === op) : null;
+      expect(hit, op).toMatchObject({ access: 'change', page: 'advanced.ai' });
+      expect(hit?.input).toBeTruthy();
 
-    const before = await settingsReadTool(ctx(), { op: 'burrows.get', input: {} });
-    expect(before).toMatchObject({
-      status: 'ok',
-      op: 'burrows.get',
-      value: { burrow: { diggerNewChats: false } },
-    });
+      const before = await settingsReadTool(ctx(), { op: 'burrows.get', input: {} });
+      expect(before).toMatchObject({ status: 'ok', value: { burrow: { [field]: false } } });
 
-    const on = await settingsChangeTool(ctx(), {
-      op: 'burrows.setDiggerNewChats',
-      input: { body: { diggerNewChats: true } },
-    });
-    expect(on).toMatchObject({
-      status: 'done',
-      op: 'burrows.setDiggerNewChats',
-      value: { burrow: { diggerNewChats: true } },
-    });
-
-    const off = await settingsChangeTool(ctx(), {
-      op: 'burrows.setDiggerNewChats',
-      input: { body: { diggerNewChats: false } },
-    });
-    expect(off).toMatchObject({
-      status: 'done',
-      op: 'burrows.setDiggerNewChats',
-      value: { burrow: { diggerNewChats: false } },
-    });
-  });
-
-  it('finds, reads and switches diggerAllTurns on and off at Go ahead', async () => {
-    const found = await settingsFindTool(ctx(), { query: 'digger' });
-    expect(found.status).toBe('ok');
-    const hit =
-      found.status === 'ok' ? found.settings.find((s) => s.op === 'burrows.setDiggerAllTurns') : null;
-    expect(hit).toMatchObject({ access: 'change', page: 'advanced.ai' });
-    expect(hit?.input).toBeTruthy();
-
-    const before = await settingsReadTool(ctx(), { op: 'burrows.get', input: {} });
-    expect(before).toMatchObject({
-      status: 'ok',
-      op: 'burrows.get',
-      value: { burrow: { diggerAllTurns: false } },
-    });
-
-    const on = await settingsChangeTool(ctx(), {
-      op: 'burrows.setDiggerAllTurns',
-      input: { body: { diggerAllTurns: true } },
-    });
-    expect(on).toMatchObject({
-      status: 'done',
-      op: 'burrows.setDiggerAllTurns',
-      value: { burrow: { diggerAllTurns: true } },
-    });
-
-    const off = await settingsChangeTool(ctx(), {
-      op: 'burrows.setDiggerAllTurns',
-      input: { body: { diggerAllTurns: false } },
-    });
-    expect(off).toMatchObject({
-      status: 'done',
-      op: 'burrows.setDiggerAllTurns',
-      value: { burrow: { diggerAllTurns: false } },
-    });
+      for (const value of [true, false]) {
+        const changed = await settingsChangeTool(ctx(), { op, input: { body: { [field]: value } } });
+        expect(changed).toMatchObject({ status: 'done', op, value: { burrow: { [field]: value } } });
+      }
+    }
   });
 
   it('keeps Digger off on a Whombat that follows Production, and still lets it be switched off', async () => {

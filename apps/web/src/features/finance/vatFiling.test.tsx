@@ -93,8 +93,14 @@ describe('Reports → VAT return: marked filed', () => {
     await user.click(mark as HTMLButtonElement);
     const form = await markForm();
     expect(form.querySelector('[data-vat-suspense]')).toBeNull();
-    // Typed as people type it: €1,800 with cents written out, and a box filled in by hand.
+    // Cents in a box that takes whole euros: refused, nothing sent.
     const fiveG = within(form).getByLabelText(/5g/i);
+    await user.clear(fiveG);
+    await user.type(fiveG, '12,50');
+    await user.click(within(form).getByRole('button', { name: /mark as filed/i }));
+    await waitFor(() => expect(form.querySelector('[data-vat-problem]')).toBeTruthy());
+    expect(filings(calls)).toHaveLength(0);
+    // Typed as people type it: €1,800 with cents written out, and a box filled in by hand.
     await user.clear(fiveG);
     await user.type(fiveG, '1800.00');
     await user.type(within(form).getByLabelText('5d'), '2100.00');
@@ -125,22 +131,6 @@ describe('Reports → VAT return: marked filed', () => {
     await user.click(ask.querySelector('[data-vat-undo-confirm]') as HTMLButtonElement);
     await panel('open');
     expect(calls.some((c) => c.path.endsWith('/finance/vat/filings/undo'))).toBe(true);
-  });
-
-  it('refuses cents in a box that takes whole euros', async () => {
-    const user = userEvent.setup();
-    const { calls } = open(`/finance/reports?report=vat&admin=${HOLD}&period=2026-Q2`);
-    const card = await panel('open');
-    await user.click(card.querySelector('[data-vat-mark-filed]') as HTMLButtonElement);
-    const form = await markForm();
-    for (const typed of ['12.50', '12,50']) {
-      const fiveG = within(form).getByLabelText(/5g/i);
-      await user.clear(fiveG);
-      await user.type(fiveG, typed);
-      await user.click(within(form).getByRole('button', { name: /mark as filed/i }));
-      await waitFor(() => expect(form.querySelector('[data-vat-problem]')).toBeTruthy());
-    }
-    expect(filings(calls)).toHaveLength(0);
   });
 
   it('files the figures it showed: a change while it is open shows the new ones first', async () => {

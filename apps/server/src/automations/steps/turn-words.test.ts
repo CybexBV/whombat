@@ -25,15 +25,13 @@ describe('why a step’s turn waits', () => {
 });
 
 describe('why a step’s turn failed', () => {
-  it('says the recorded failure’s reason after the agent’s name', () => {
+  it('says the recorded failure’s reason after the agent’s name, else the error’s', () => {
     const line = turnFailedWords('Dusty', { failure: { code: 'timeout' }, error: 'whatever' });
     expect(line.startsWith('Dusty couldn’t finish because')).toBe(true);
     expect(line).toMatch(/too long/);
     expect(turnFailedWords('Dusty', { failure: { code: 'refused' } })).toMatch(/wouldn’t answer/);
     expect(turnFailedWords('Dusty', { failure: { code: 'usage_limit' } })).toMatch(/usage limit/);
-  });
-
-  it('reads the reason from the error when no failure is recorded yet', () => {
+    // No failure recorded yet.
     expect(turnFailedWords('Dusty', { failure: null, error: 'API Error: 529 overloaded' })).toMatch(
       /AI service/,
     );
