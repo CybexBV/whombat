@@ -28,6 +28,7 @@
   "apps/web/src/app/richFixtures.ts": 1,
   "apps/web/src/app/settleFixtures.ts": 7,
   "apps/web/src/app/shareFixtures.ts": 1,
+  "apps/web/src/app/softwareFixtures.ts": 1,
   "apps/web/src/app/teamReportFixtures.ts": 5,
   "apps/web/src/app/thingPageFixtures.ts": 78,
   "apps/web/src/app/trackerFixtures.ts": 11,

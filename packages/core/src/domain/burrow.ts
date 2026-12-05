@@ -78,6 +78,11 @@ export const Burrow = z.object({
    * Absent or false = off, and then nothing of a project runs or wakes. Switched with `burrows.setProjects`.
    */
   projects: z.boolean().optional(),
+  /**
+   * Whether software development is on (Whombat software.md): every coding job takes the builder, reviewers and rules
+   * of Settings → Software development. Absent or false = off. Switched with `software.setOn`.
+   */
+  software: z.boolean().optional(),
   createdAt: Timestamp,
 });
 export type Burrow = z.infer<typeof Burrow>;

@@ -80,6 +80,7 @@ import { createResourcefulFixtures } from './resourcefulFixtures';
 import { createRichFixtures } from './richFixtures';
 import { createSettleFixtures } from './settleFixtures';
 import { createShareFixtures } from './shareFixtures';
+import { createSoftwareFixtures } from './softwareFixtures';
 import { type StatusFixture, statusFixture, statusFixtureLayer } from './statusFixtures';
 import { createTeamReportFixtures, type TeamReportFixtureKind } from './teamReportFixtures';
 import { createThingPageFixtures, HOME_ASSISTANT_THING } from './thingPageFixtures';
@@ -997,6 +998,19 @@ export function createWebFixtureFetch(options: WebFixtureOptions = {}): typeof f
       const req = input instanceof Request ? input : new Request(input, init);
       if (signedIn) {
         const own = await councils.handle(req.clone());
+        if (own) return own;
+      }
+      return inner(req);
+    };
+  }
+  {
+    // Settings → Software development (software-development.md): kept in memory, switched and saved as the server does.
+    const inner = out;
+    const software = createSoftwareFixtures();
+    out = async (input, init) => {
+      const req = input instanceof Request ? input : new Request(input, init);
+      if (signedIn) {
+        const own = await software.handle(req.clone());
         if (own) return own;
       }
       return inner(req);

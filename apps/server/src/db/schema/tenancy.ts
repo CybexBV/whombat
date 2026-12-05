@@ -10,6 +10,7 @@ import type {
   OverviewLayout,
   PlaceInput,
   Preferences,
+  SoftwareSetupSaved,
   WebSearchCheck,
   WebSearchProvider,
 } from '@whombat/core';
@@ -163,6 +164,13 @@ export const burrows = pgTable('burrows', {
    * Whether Whombat may run projects (docs/decisions/projects.md). Default false; off pauses every project at once.
    */
   projects: boolean('projects').notNull().default(false),
+  /**
+   * Whether software development is on (docs/decisions/software.md): coding jobs take Settings → Software
+   * development's builders, reviewers and rules. Default false; a Whombat that ran projects starts with it on.
+   */
+  software: boolean('software').notNull().default(false),
+  /** Settings → Software development (`SoftwareSetupSaved`); null: all Default. */
+  softwareSetup: jsonb('software_setup').$type<SoftwareSetupSaved>(),
 });
 
 /** `burrows.agent_notes` (HE-S120): the text, when it last changed and by whom (a principal id). */

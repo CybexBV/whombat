@@ -1,9 +1,8 @@
 /**
- * The projects switch in Settings → AI and model → AI on this Whombat (Whombat `docs/decisions/projects.md`): shown to
- * the owner while the Whombat follows Beta (`development`), or while projects are already on so a box that moved to
- * Production can still turn them off. Web only for now. Pure.
+ * The projects switch on Settings → Software development (Whombat `docs/decisions/projects.md`, `software.md`): shown to
+ * the owner while software development is on, or while projects are on so they can still be turned off. It can be
+ * turned on only where projects may run (a Whombat that gets Beta updates). Web only for now. Pure.
  */
-import { projectsOn } from '@whombat/core/domain';
 import { interpolate } from '@whombat/core/i18n';
 import { clientTree } from './i18n/catalog';
 import { SETTINGS_AREA_WORDS } from './i18n/messages/chatWork/settings';
@@ -11,16 +10,22 @@ import { SETTINGS_AREA_WORDS } from './i18n/messages/chatWork/settings';
 export interface ProjectsSwitchState {
   shown: boolean;
   on: boolean;
+  /** It can be switched now: projects may run here, or they are on and can be turned off. */
+  allowed: boolean;
 }
 
 export function projectsSwitch(input: {
-  burrow: { projects?: boolean | null } | null | undefined;
-  channel: 'production' | 'development' | null | undefined;
+  /** Software development is on. */
+  software: boolean;
+  /** Projects are on. */
+  projects: boolean;
+  /** Projects may be turned on here (`software.get`'s `projectsAllowed`). */
+  projectsAllowed: boolean;
   canManage?: boolean;
 }): ProjectsSwitchState {
-  const on = projectsOn(input.burrow);
-  const shown = (input.canManage ?? true) && (input.channel === 'development' || on);
-  return { shown, on };
+  const on = input.projects;
+  const shown = (input.canManage ?? true) && (input.software || on);
+  return { shown, on, allowed: input.projectsAllowed || on };
 }
 
 /** Copy for the projects switch, with the assistant's name, in the requested locale. */

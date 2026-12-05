@@ -543,7 +543,7 @@ describe('the record in turns', () => {
 
 describe('the switch', () => {
   it('starts off, switches on only on a Whombat that follows Beta, and always switches off', async () => {
-    await db().update(burrows).set({ projects: false }).where(eq(burrows.id, t.burrowId));
+    await db().update(burrows).set({ projects: false, software: true }).where(eq(burrows.id, t.burrowId));
     const follow = (channel: 'development' | 'production') =>
       useUpdateChannel(t.services, { updateChannel: async () => ({ v: 1, channel }) });
     follow('production');

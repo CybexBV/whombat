@@ -1,0 +1,1 @@
+ALTER TABLE "delegation_tasks" ADD COLUMN "work_kind" text;

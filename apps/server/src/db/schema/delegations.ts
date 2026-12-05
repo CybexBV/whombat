@@ -12,6 +12,7 @@ import type {
   DelegationTaskChecks,
   DelegationTaskMerge,
   DelegationTaskState,
+  WorkKind,
 } from '@whombat/core';
 import { sql } from 'drizzle-orm';
 import { boolean, index, integer, jsonb, pgTable, primaryKey, text } from 'drizzle-orm/pg-core';
@@ -124,6 +125,8 @@ export const delegationTasks = pgTable(
     kind: text('kind').$type<'task' | 'final'>().notNull().default('task'),
     /** The files, folders or parts it said it changes (DLG-24). */
     areas: text('areas').array().notNull().default(sql`'{}'::text[]`),
+    /** Its kind of work under Settings → Software development, whose reviewers check it; null when none was named. */
+    workKind: text('work_kind').$type<WorkKind>(),
     /**
      * T3 Code's provider instance and model the person named for it (in the chat or on the checklist), and the model's
      * name; null: the delegation's choice, else T3 Code's default.

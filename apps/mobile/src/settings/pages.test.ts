@@ -22,7 +22,8 @@ const chatgpt = { name: 'ChatGPT', tone: 'mut' as const, status: 'Not signed in'
 describe('the pages a phone shows', () => {
   it('has every shared page a screen of its own', () => {
     // Finance is the web's: the phone has only its Inbox item, which opens the web app.
-    const phone = SETTINGS_PAGE_IDS.filter((id) => id !== 'finance');
+    // Software development is the web's too.
+    const phone = SETTINGS_PAGE_IDS.filter((id) => id !== 'finance' && id !== 'software');
     expect(Object.keys(PAGE_ROUTES).sort()).toEqual([...phone].sort());
     expect(new Set(Object.values(PAGE_ROUTES)).size).toBe(phone.length);
   });

@@ -4,6 +4,7 @@
  * (`stages.ts`), a milestone at the gate or landing moves on, the next milestone starts when the one before it landed, and the milestone at work gets its lead. Only while projects
  * are on and the project runs; the daily cap, the tries and the person's yes are the record's to enforce.
  */
+import type { SoftwareModel } from '@whombat/core';
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import type { CatalogConnectionRow } from '../connections/types';
 import { leadName, placeArgs } from '../council/run';
@@ -17,6 +18,7 @@ import {
 } from '../db/schema/index';
 import { githubScope } from '../managed/providers/github-adapter';
 import type { Services } from '../services';
+import { chooseModel, modelWords, t3Caps } from '../software/choose';
 import { readLastAnswer } from '../t3code/answer';
 import { isOwnRepository } from '../t3code/finish';
 import { launchTitle, needsOf, stateArgs, threadStateOf } from '../t3code/threads';
@@ -35,6 +37,8 @@ import {
 import { councilsPending } from './councils';
 import { followLanding, landingOnMain, runGate } from './gate';
 import { launchProjectThread, projectCommit, send, stillWorking } from './launch';
+import { modelNoted } from './model-note';
+import { stageSetup } from './models';
 import { sendBundle } from './questions';
 import { leadReportOf, loadProject, milestoneOf, sensitiveOf, stageDone } from './record';
 import { roadmapApproved } from './roadmap';
@@ -258,10 +262,50 @@ async function lead(
   if (live) return;
   if (await earlierLeadWorks(services, connection, project, m)) return;
   const attempt = Math.max(1, attemptOf(m));
+  const stage = m.stage ?? m.stages[0] ?? 'backend';
+  // Who builds this stage, as the milestone's copy of Settings says and T3 Code runs now.
+  const k = stageSetup(m, stage);
+  const choice = chooseModel(
+    k.builder,
+    k.fallback,
+    k.builder ? await t3Caps(services, project.burrowId) : null,
+  );
+  if (choice.use === 'wait') {
+    await services.pipeline.commit(
+      pauseProject,
+      { projectId: project.id, why: 'model', stepId: m.stepId },
+      projectCommit(project),
+    );
+    return;
+  }
+  if (
+    (choice.use === 'model' && choice.fellBack && choice.builder) ||
+    (choice.use === 'default' && choice.why === 'gone')
+  )
+    await services.pipeline.commit(
+      modelNoted,
+      choice.use === 'model'
+        ? {
+            projectId: project.id,
+            stepId: m.stepId,
+            stage,
+            notice: 'project.model.fellBack',
+            builder: modelWords(choice.builder as SoftwareModel),
+            fallback: choice.label,
+          }
+        : {
+            projectId: project.id,
+            stepId: m.stepId,
+            stage,
+            notice: 'project.model.gone',
+            builder: modelWords(choice.saved as SoftwareModel),
+          },
+      projectCommit(project),
+    );
   const title = (await stepTitles(services, project)).get(m.stepId) ?? project.title;
   const out = await launchProjectThread(services, project, {
     milestoneId: m.stepId,
-    stage: m.stage ?? m.stages[0] ?? 'backend',
+    stage,
     attempt,
     kind: 'lead',
     call: {
@@ -275,6 +319,7 @@ async function lead(
       message: leadBrief(project, m, title, attempt),
       // Nobody is there to approve its commands: a narrower mode stalls on the first one.
       runtimeMode: 'full-access',
+      ...(choice.use === 'model' ? { modelSelection: choice.selection } : {}),
     },
   });
   // T3 Code said no: a failed try, and the next lead goes out under a new id.

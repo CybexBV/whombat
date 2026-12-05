@@ -5,6 +5,14 @@ them once they have been tried on Beta.
 
 ## 5 December 2026
 
+- The reviewers you choose in Settings → Software development now check each coding job before it lands. When they
+  must agree, the work only goes ahead once they all pass, and Whombat asks you after three rounds.
+- Coding work follows Settings → Software development: each job is built by the AI you chose for its kind of work,
+  says who builds it, and uses your fallback when that AI can’t run. Projects and councils follow it too.
+- In the phone app, Chat's list of rooms no longer stays pushed a third off the screen after you go back from a
+  room; the same fix keeps other sliding parts of the app from getting stuck halfway.
+- New in Settings: Software development. Choose which AI builds and reviews each kind of coding work, how hard it
+  thinks, and the rules every coding job follows. Projects moved here from AI and model.
 - A chat no longer stays marked as waiting for you because of an open setup card: it clears once you reply in that
   chat, and connecting Google closes the Google setup cards it finished, also when you connect from Settings.
 - With several Whombats, click the name at the top of the sidebar to switch between them. All Whombats looks just
