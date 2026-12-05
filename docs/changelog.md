@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 5 December 2026
 
+- A council's card shows each reviewer and their score as they answer, and Dusty picks up the council's answer as soon
+  as it is done, also when T3 Code's own council chooses the reviewers.
 - Finance's To do holds back its one-tap payment suggestion when there is doubt: a receipt of the same amount from that
   supplier, a payment the bank returned, or a name two suppliers share.
 - “Which business?” says money came into a business's account, rather than that it was paid from it, for a payment

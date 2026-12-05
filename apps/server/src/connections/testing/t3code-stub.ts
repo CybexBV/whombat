@@ -199,6 +199,11 @@ export interface T3CodeStub {
     failSends: number;
     /** The next this many settles are refused: the thread's run ended, but work it left running still goes on. */
     failSettles: number;
+    /**
+     * `t3_thread_list` leaves out the reviews a thread handed out, even with `includeSubagents` (the list a box got on
+     * 5 December 2026); the lead's own timeline still shows them.
+     */
+    listHidesSubagents: boolean;
     /** `t3_thread_wait` holds the call until the thread ends or `timeoutMs` passed, as T3 Code does (default: answers at once). */
     holdsWaits: boolean;
     /** The projects `t3_project_list` answers. */
@@ -290,12 +295,18 @@ export async function startT3Code(): Promise<T3CodeStub> {
       t.approval = null;
       t.items += 2;
       t.completedAt = stub.clock().toISOString();
-      for (const s of t.steps) s.status = 'completed';
+      for (const s of t.steps) if (s.type !== 'subagent') s.status = 'completed';
+      // A delegated task's result arrives in its parent's timeline, on its own item.
+      const parent = t.parentThreadId ? stub.threads.get(t.parentThreadId) : undefined;
+      const item = parent?.steps.find(
+        (s) => s.type === 'subagent' && s.subagentId === `node:${t.id.slice(7)}`,
+      );
+      if (item) Object.assign(item, { status, text: answer ?? '', updatedAt: t.completedAt });
     },
     step(threadId, item) {
       const t = stub.threads.get(threadId);
       if (!t) throw new Error(`no thread ${threadId}`);
-      for (const s of t.steps) s.status = 'completed';
+      for (const s of t.steps) if (s.type !== 'subagent') s.status = 'completed';
       t.steps.push({ itemId: `item-${t.items}`, position: t.items, status: 'running', title: null, ...item });
       t.items++;
     },
@@ -339,8 +350,45 @@ export async function startT3Code(): Promise<T3CodeStub> {
       return t;
     },
     delegate(parentId, child) {
-      if (!stub.threads.has(parentId)) throw new Error(`no thread ${parentId}`);
-      const id = `mcp:subagent-${stub.threads.size + 1}`;
+      const parent = stub.threads.get(parentId);
+      if (!parent) throw new Error(`no thread ${parentId}`);
+      // T3 Code's names for a delegated task: its thread, its node and its item in the parent's timeline.
+      const task = `delegated-task:command%3Amcp%3A${encodeURIComponent(parentId)}%3Adelegate-task%3A${stub.threads.size + 1}`;
+      const id = `thread:${task}`;
+      const provider = providerOfModel(child.model);
+      const at = child.createdAt ?? new Date().toISOString();
+      // The parent's `delegate_task` call, then the task's own item, where its result arrives once it ended.
+      parent.steps.push({
+        itemId: `item-${parent.items}`,
+        position: parent.items++,
+        type: 'dynamic_tool',
+        status: 'completed',
+        title: null,
+        text: JSON.stringify(
+          {
+            toolName: 'mcp__t3-code__delegate_task',
+            input: {
+              title: child.title,
+              role: 'review',
+              target: { providerInstanceId: provider, model: child.model },
+              task: 'Review it.',
+            },
+          },
+          null,
+          2,
+        ),
+        updatedAt: at,
+      });
+      parent.steps.push({
+        itemId: `turn-item:${task}`,
+        subagentId: `node:${task}`,
+        position: parent.items++,
+        type: 'subagent',
+        status: child.answer === null ? 'running' : 'completed',
+        title: child.title,
+        text: child.answer ?? '',
+        updatedAt: at,
+      });
       const t = blankThread(id, stub.threads.get(parentId)?.projectId ?? 'mcp:project-1', child.title);
       Object.assign(t, {
         status: child.answer === null ? 'running' : 'completed',
@@ -373,6 +421,7 @@ export async function startT3Code(): Promise<T3CodeStub> {
       holdsWaits: false,
       failSends: 0,
       failSettles: 0,
+      listHidesSubagents: false,
       projects: [{ id: 'mcp:project-1', title: 'Demo site', workspaceRoot: '/srv/demo' }],
     },
     pairingCode(kind = 'full') {
@@ -605,7 +654,14 @@ export async function startT3Code(): Promise<T3CodeStub> {
               )
             : name === 't3_project_list'
               ? { failed: false, value: { projects: stub.knobs.projects, nextCursor: null } }
-              : callTool(name, args, access, stub.threads);
+              : callTool(
+                  name,
+                  name === 't3_thread_list' && stub.knobs.listHidesSubagents
+                    ? { ...args, includeSubagents: false }
+                    : args,
+                  access,
+                  stub.threads,
+                );
         const text = JSON.stringify(answer.value);
         return send(res, 200, {
           jsonrpc: '2.0',
@@ -652,13 +708,18 @@ function activityPage(
   args: Record<string, unknown>,
 ): { items: Record<string, unknown>[]; nextPosition: number | null; hasMore: boolean } {
   const positioned = items.map((i) => (typeof i.position === 'number' ? i : { ...i, position: t.items - 1 }));
+  // One item read again by its id, from where its text was cut off.
+  if (typeof args.itemId === 'string') {
+    const one = positioned.find((i) => i.itemId === args.itemId);
+    return { items: one ? [itemPart(one, args)] : [], nextPosition: null, hasMore: false };
+  }
   const after = typeof args.afterPosition === 'number' ? args.afterPosition : -1;
   const limit = typeof args.limit === 'number' ? args.limit : 100;
   const rest = positioned.filter((i) => (i.position as number) > after);
   const page = rest.slice(0, limit);
   const last = page.at(-1)?.position;
   return {
-    items: page,
+    items: typeof args.maxCharsPerItem === 'number' ? page.map((i) => itemPart(i, args)) : page,
     nextPosition: typeof last === 'number' ? last : null,
     hasMore: rest.length > page.length,
   };
@@ -742,6 +803,16 @@ function threadRead(
   };
 }
 
+/** One item's text from `textOffset`, at most `maxCharsPerItem` of it, cut off as T3 Code cuts it. */
+function itemPart(item: Record<string, unknown>, args: Record<string, unknown>): Record<string, unknown> {
+  const text = typeof item.text === 'string' ? item.text : '';
+  const from = typeof args.textOffset === 'number' ? args.textOffset : 0;
+  const max = typeof args.maxCharsPerItem === 'number' ? args.maxCharsPerItem : 20_000;
+  const part = text.slice(from, from + max);
+  const cut = from + max < text.length;
+  return { ...item, text: part, textTruncated: cut, nextTextOffset: cut ? from + max : null };
+}
+
 /** A thread as T3 Code makes it, before its first run. */
 function blankThread(id: string, projectId: string, title: string): T3StubThread {
   return {
@@ -790,10 +861,11 @@ function newRun(t: T3StubThread): string {
   return run;
 }
 
-/** The provider a model belongs to, as T3 Code names them (`claude-…` Claude, `muse-…` Muse, else Codex). */
+/** The provider a model belongs to, as T3 Code names them (`claude-…` Claude, `muse-…` Muse, `gemini-…` Antigravity, else Codex). */
 export function providerOfModel(model: string): string {
   if (model.startsWith('claude')) return 'claudeAgent';
   if (model.startsWith('muse')) return 'muse';
+  if (model.startsWith('gemini')) return 'antigravity';
   return 'codex';
 }
 
