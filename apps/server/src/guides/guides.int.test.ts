@@ -358,7 +358,12 @@ describe('repair (AG-13)', () => {
 
 describe('suggestions (AG-11)', () => {
   const day = 24 * 3_600_000;
-  const t0 = new Date(Date.now() + 1000);
+  // Set once the test world exists: its read markers for Mara in Burrow HQ are written then, and Moss Co must stay her
+  // most recent place however long the setup took.
+  let t0 = new Date();
+  beforeAll(() => {
+    t0 = new Date(Date.now() + 1000);
+  });
   const at = (days: number) => new Date(t0.getTime() + days * day);
 
   /** Mara read her DM at `when` (her last activity). */
