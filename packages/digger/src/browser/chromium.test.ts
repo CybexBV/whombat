@@ -28,6 +28,10 @@ function findChromium(): string | null {
 }
 
 const CHROMIUM_BIN = findChromium();
+/** How long Chromium may take to say it is listening. */
+const CHROMIUM_START_MS = 45_000;
+/** Chromium's own connection, kept apart from the one a test swaps in to count the session's connections. */
+const openBrowser = CdpClient.open.bind(CdpClient);
 
 function toolByName(tools: readonly BrowserTool[], name: string): BrowserTool {
   const found = tools.find((t) => t.name === name);
@@ -83,12 +87,48 @@ describe.skipIf(!CHROMIUM_BIN)('real headless Chromium via direct CDP', () => {
     for (const waiter of checkWaiters.splice(0)) waiter();
     return ['169.254.169.254'];
   };
+  /**
+   * Resolves once Chromium has let these tabs go. Closing a tab only starts it: until its page has unloaded the tab
+   * stays listed, and a new connection can still pick it and attach to it.
+   */
+  async function closed(tabIds: Iterable<string>): Promise<void> {
+    const waiting = new Set(tabIds);
+    if (waiting.size === 0) return;
+    const watcher = await openBrowser(cdpUrl, new AbortController().signal);
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const gone = (id: unknown) => {
+          if (typeof id === 'string') waiting.delete(id);
+          if (waiting.size === 0) resolve();
+        };
+        watcher.on((event) => {
+          if (event.method === 'Target.targetDestroyed') gone(event.params.targetId);
+        });
+        timer = setTimeout(
+          () => reject(new Error(`Chromium kept these tabs: ${[...waiting].join(', ')}`)),
+          10_000,
+        );
+        // From here on every tab that goes is reported; one gone before isn't listed any more.
+        watcher
+          .send('Target.setDiscoverTargets', { discover: true })
+          .then(() => watcher.send<{ targetInfos?: { targetId: string }[] }>('Target.getTargets'))
+          .then(({ targetInfos = [] }) => {
+            const listed = new Set(targetInfos.map((t) => t.targetId));
+            for (const id of [...waiting]) if (!listed.has(id)) gone(id);
+          }, reject);
+      });
+    } finally {
+      clearTimeout(timer);
+      watcher.close();
+    }
+  }
   /** Closes the tabs a test opened, so the next test finds the browser as it was. */
   async function closeTabsOpenedSince(before: ReadonlySet<string>): Promise<void> {
     const list = (await (await fetch(`${cdpUrl}/json/list`)).json()) as { id: string; type: string }[];
-    for (const tab of list) {
-      if (tab.type === 'page' && !before.has(tab.id)) await fetch(`${cdpUrl}/json/close/${tab.id}`);
-    }
+    const opened = list.filter((tab) => tab.type === 'page' && !before.has(tab.id)).map((tab) => tab.id);
+    for (const id of opened) await fetch(`${cdpUrl}/json/close/${id}`);
+    await closed(opened);
   }
   async function openTabs(): Promise<Set<string>> {
     const list = (await (await fetch(`${cdpUrl}/json/list`)).json()) as { id: string }[];
@@ -289,9 +329,16 @@ describe.skipIf(!CHROMIUM_BIN)('real headless Chromium via direct CDP', () => {
       { stdio: ['ignore', 'pipe', 'pipe'] },
     );
 
+    // As long as the runner gives Chromium to start (45 s). On GitHub's CI runners Chromium's first start took 1 to
+    // 29 s in 25 passing runs (4 and 5 December 2026, about 11 s typically), and more than 30 s now and then; on a
+    // developer's machine it takes under a second, with every core busy too. Its "Failed to connect to the bus" lines
+    // come from a machine without a desktop session and don't slow it down.
     const port = await new Promise<number>((resolve, reject) => {
       let stderr = '';
-      const timer = setTimeout(() => reject(new Error(`Chromium did not listen in time: ${stderr}`)), 30_000);
+      const timer = setTimeout(
+        () => reject(new Error(`Chromium did not listen within ${CHROMIUM_START_MS / 1000} s: ${stderr}`)),
+        CHROMIUM_START_MS,
+      );
       chromiumProc?.stderr?.on('data', (chunk: Buffer) => {
         stderr += chunk.toString('utf8');
         const m =
@@ -309,7 +356,7 @@ describe.skipIf(!CHROMIUM_BIN)('real headless Chromium via direct CDP', () => {
       });
     });
     cdpUrl = `http://127.0.0.1:${port}`;
-  }, 45_000);
+  }, CHROMIUM_START_MS + 15_000);
 
   afterAll(async () => {
     for (const s of openLoginsSockets) s.destroy();
@@ -449,6 +496,14 @@ describe.skipIf(!CHROMIUM_BIN)('real headless Chromium via direct CDP', () => {
       expect(opened.success).toBe(true);
       return opened.snapshot;
     };
+    // The refusal is told once: by the tool that set it off when the check finished before that tool's answer, else
+    // by the next look at the page.
+    const toldOnce = (acted: BrowserToolResult, after: BrowserToolResult): string | undefined => {
+      const first = (JSON.parse(acted.text) as { blocked_page?: string }).blocked_page;
+      const next = (JSON.parse(after.text) as { blocked_page?: string }).blocked_page;
+      expect(first && next).toBeFalsy();
+      return first ?? next;
+    };
     try {
       // A link the model clicks.
       let snapshot = await open();
@@ -460,13 +515,8 @@ describe.skipIf(!CHROMIUM_BIN)('real headless Chromium via direct CDP', () => {
       expect(JSON.parse(clicked.text).success).toBe(true);
       await left;
       expect(awayRequests).toBe(0);
-      // The next look at the page says what happened.
-      const afterClick = JSON.parse(
-        (await toolByName(tools, 'browser_snapshot').run({}, makeCtx())).text,
-      ) as {
-        blocked_page?: string;
-      };
-      expect(afterClick.blocked_page).toMatch(/isn’t allowed/);
+      const afterClick = await toolByName(tools, 'browser_snapshot').run({}, makeCtx());
+      expect(toldOnce(clicked, afterClick)).toMatch(/isn’t allowed/);
 
       // A form sent with Enter.
       snapshot = await open();
@@ -479,12 +529,8 @@ describe.skipIf(!CHROMIUM_BIN)('real headless Chromium via direct CDP', () => {
       expect(pressed.isError).toBeFalsy();
       await left;
       expect(awayRequests).toBe(0);
-      const afterPress = JSON.parse(
-        (await toolByName(tools, 'browser_get_text').run({}, makeCtx())).text,
-      ) as {
-        blocked_page?: string;
-      };
-      expect(afterPress.blocked_page).toMatch(/isn’t allowed/);
+      const afterPress = await toolByName(tools, 'browser_get_text').run({}, makeCtx());
+      expect(toldOnce(pressed, afterPress)).toMatch(/isn’t allowed/);
 
       // A frame the page adds stays empty, and the page stays where it was.
       snapshot = await open();
@@ -598,8 +644,12 @@ describe.skipIf(!CHROMIUM_BIN)('real headless Chromium via direct CDP', () => {
     const tools = createBrowserTools(session);
     const tool = (name: string) => toolByName(tools, name);
     try {
-      await tool('browser_navigate').run({ url: `${baseUrl}/page2` }, makeCtx());
-      await tool('browser_navigate').run({ url: `${baseUrl}/windows` }, makeCtx());
+      expect(
+        (await tool('browser_navigate').run({ url: `${baseUrl}/page2` }, makeCtx())).isError,
+      ).toBeFalsy();
+      expect(
+        (await tool('browser_navigate').run({ url: `${baseUrl}/windows` }, makeCtx())).isError,
+      ).toBeFalsy();
       await tool('browser_console').run(
         { expression: "document.getElementById('open-window').focus()" },
         makeCtx(),
@@ -651,10 +701,12 @@ describe.skipIf(!CHROMIUM_BIN)('real headless Chromium via direct CDP', () => {
     });
     const tools = createBrowserTools(session);
     const tool = (name: string) => toolByName(tools, name);
-    const windowsOpen = async () =>
-      ((await (await fetch(`${cdpUrl}/json/list`)).json()) as { url: string }[]).filter((t) =>
-        t.url.endsWith('/login-window'),
-      ).length;
+    const pages = async () =>
+      new Set(
+        ((await (await fetch(`${cdpUrl}/json/list`)).json()) as { id: string; type: string }[])
+          .filter((t) => t.type === 'page')
+          .map((t) => t.id),
+      );
     try {
       const opened = JSON.parse(
         (await tool('browser_navigate').run({ url: `${baseUrl}/windows` }, makeCtx())).text,
@@ -663,17 +715,20 @@ describe.skipIf(!CHROMIUM_BIN)('real headless Chromium via direct CDP', () => {
         .split('\n')
         .find((l) => l.includes('button') && l.includes('Sign in window'));
       const ref = line ? /ref=(e\d+)/.exec(line)?.[1] : undefined;
+      const pagesBefore = await pages();
       const ready = beacon('login-window-ready');
       await tool('browser_click').run({ ref: `@${ref}` }, makeCtx());
       await ready;
-      expect(await windowsOpen()).toBe(1);
+      // Known by its id: the list may show a new window's address only after its page has said it loaded.
+      const windows = [...(await pages())].filter((id) => !pagesBefore.has(id));
+      expect(windows).toHaveLength(1);
 
       checksLeft = 1;
       clients.at(-1)?.close();
       const after = await tool('browser_console').run({ expression: '1 + 1' }, makeCtx());
       expect(after.isError).toBeFalsy();
       expect(clients).toHaveLength(2);
-      expect(await windowsOpen()).toBe(0);
+      await closed(windows);
     } finally {
       CdpClient.open = realOpen;
       CdpClient.prototype.send = realSend;
