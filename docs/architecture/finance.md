@@ -242,7 +242,8 @@ A stale `expectedVersion` gets the object as it is now in `details.current`.
   (`import_unfinished`, with the `part`; see Imports). A base currency, like a bank account's, must be one whose
   decimals core knows (`KnownCurrencyCode`).
   Each administration also has a nullable stop date (`endedOn`, `finance_administrations.ended_on`, gated at
-  `FINANCE_BUSINESS_STOP_MINOR` 90 and omitted below it from administration reads, status summaries and change history):
+  `FINANCE_BUSINESS_STOP_MINOR` 90 and omitted below it from administration reads, status summaries, change history and
+  a refusal's details, `minor-details.ts`):
   the last day the business trades in Whombat, never hard-deleted. It may be earlier than `startDate` when a company
   stopped before Whombat's books began, is recorded in `finance_admin_changes`, triggers re-routing (`ROUTING_FIELDS`)
   and refreshes Inbox and Overview; clearing it or moving it later reopens eligible `new` bank lines in the reopened

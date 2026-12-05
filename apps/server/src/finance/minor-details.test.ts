@@ -1,6 +1,7 @@
 import type { JsonValue } from '@whombat/core';
 import {
   FINANCE_AI_READING_MINOR,
+  FINANCE_BUSINESS_STOP_MINOR,
   FINANCE_RATES_BEFORE_START_MINOR,
   FINANCE_RECEIPTS_MINOR,
   FINANCE_REMATCH_MINOR,
@@ -40,6 +41,20 @@ describe('a refusal’s details as an older app reads them', () => {
       code: 'stale',
       current: { id: 'fds_1', aiRead: { state: 'reading' } },
     });
+  });
+
+  it('drops a business’s stop day below minor 90, keeping the day KOR ended in a reason', () => {
+    const details: JsonValue = {
+      code: 'stale',
+      current: { id: 'fad_1', legalName: 'Voorbeeld B.V.', startDate: '2025-01-01', endedOn: '2025-09-30' },
+      reason: { code: 'kor_ended_no_vat', endedOn: '2026-03-01' },
+    };
+    expect(detailsForMinor(details, FINANCE_BUSINESS_STOP_MINOR - 1)).toEqual({
+      code: 'stale',
+      current: { id: 'fad_1', legalName: 'Voorbeeld B.V.', startDate: '2025-01-01' },
+      reason: { code: 'kor_ended_no_vat', endedOn: '2026-03-01' },
+    });
+    expect(detailsForMinor(details, FINANCE_BUSINESS_STOP_MINOR)).toEqual(details);
   });
 
   it('drops what AI read below AI reading, keeping the rest', () => {
