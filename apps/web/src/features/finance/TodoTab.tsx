@@ -130,10 +130,13 @@ export const TODO_CARDS: readonly { name: string; Card: ComponentType<TodoCardPr
   { name: 'BeforeStartCards', Card: BeforeStartCards },
 ];
 
-/** Documents dated before a business's books, once per business (from the rates minor); not beside a filter. */
+/**
+ * Documents dated before a business's books, once per business (from the rates minor); not beside a filter, nor beside
+ * the one to a VAT period: they book in none of the books' returns.
+ */
 function BeforeStartCards({ burrow, admins, search, first, fmt }: TodoCardProps) {
   const on = protocolAtLeast(useSessionProtocol(), FINANCE_RATES_BEFORE_START_MINOR);
-  if (!on || search.reason || search.only) return null;
+  if (!on || search.reason || search.only || search.needs) return null;
   return (
     <BeforeStartTodo
       burrow={burrow}
@@ -145,7 +148,10 @@ function BeforeStartCards({ burrow, admins, search, first, fmt }: TodoCardProps)
   );
 }
 
-/** Suppliers waiting for one plain choice (from the supplier-choice minor); not while a filter is shown. */
+/**
+ * Suppliers waiting for one plain choice (from the supplier-choice minor); not beside an Inbox item's filter. Beside the
+ * filter to a VAT period the box sends only the cards with an invoice that books in it.
+ */
 function SupplierCardsSlot({ burrow, admins, search, first, fmt }: TodoCardProps) {
   const on = useSupplierCardsOn();
   if (!on || search.reason || search.only) return null;
@@ -291,9 +297,10 @@ export function TodoTab({
         sections.look.pages[0]?.yearEnd ??
         [])
       : [];
-  // Documents dated before a business's start date, grouped once per business with one-tap Set aside.
+  // Documents dated before a business's start date, grouped once per business with one-tap Set aside; as
+  // `BeforeStartCards` shows them, so “nothing waits” follows what is on the screen.
   const beforeStart =
-    ratesBeforeStartOn && !search.reason && !search.only
+    ratesBeforeStartOn && !search.reason && !search.only && !needs
       ? (sections.ready.pages[0]?.beforeStart ??
         sections.choice.pages[0]?.beforeStart ??
         sections.look.pages[0]?.beforeStart ??
@@ -309,7 +316,7 @@ export function TodoTab({
         sections.look.pages[0]?.bankLinks ??
         [])
       : [];
-  // Suppliers waiting for one plain choice (from the supplier-choice minor); not while a filter is shown.
+  // Suppliers waiting for one plain choice (from the supplier-choice minor), as `SupplierCardsSlot` shows them.
   const supplierCards =
     useSupplierCardsOn() && !search.reason && !search.only
       ? (sections.ready.pages[0]?.supplierCards ??

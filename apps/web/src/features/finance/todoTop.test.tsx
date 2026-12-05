@@ -1,17 +1,19 @@
 /**
  * The top of To do and the overview's bank tile against the fixture world (Whombat finance.md, “To do and the
  * overview”): what is missing from the books with one import each and a way to leave it out for good, each business's
- * next VAT return with its filter, a payment waiting under its invoice's row, the cards' slot, the bank tile without
- * statements, and an older box without any of it. Facts (which rows, which call, which address), not sentences.
+ * next VAT return with its filter (and only what books in that period beside it, or that nothing waits), a payment
+ * waiting under its invoice's row, the cards' slot, the bank tile without statements, and an older box without any of
+ * it. Facts (which rows, which call, which address), not sentences.
  */
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { FinanceTodoBeforeStart } from '@whombat/core';
 import { burrow } from '@whombat/fixtures';
 import { FINANCE_TODO_SETUP_MINOR } from '@whombat/protocol/session';
 import type { Mock } from 'vitest';
 import { describe, expect, it } from 'vitest';
 import { pinMockDate } from '../../test/clock';
-import { recordingWorld } from '../../test/recordingWorld';
+import { jsonAnswer, recordingWorld } from '../../test/recordingWorld';
 import { mockedServices, renderApp } from '../../test/renderApp';
 import { TODO_CARDS, type TodoCardProps, TodoCards } from './TodoTab';
 
@@ -120,6 +122,47 @@ describe('the next VAT return', () => {
     const notice = document.querySelector('[data-todo-only="needs"]') as HTMLElement;
     await user.click(within(notice).getByRole('button'));
     await waitFor(() => expect(app.location()).toBe(`/finance/todo?admin=${HOLD}`));
+  });
+});
+
+describe('beside the filter to a period', () => {
+  const before: FinanceTodoBeforeStart = {
+    administrationId: HOLD,
+    startDate: '2026-01-01',
+    count: 1,
+    dossiers: [],
+  };
+
+  /**
+   * The fixture world, with every To do answer carrying documents from before the books, and nothing missing from the
+   * books (which shows beside the filter too).
+   */
+  function withBeforeStart(url: string) {
+    const { fetch } = recordingWorld({ finance: 'seeded' }, async (call, res) =>
+      call.path.endsWith('/finance/todo')
+        ? jsonAnswer({ ...(await res.json()), beforeStart: [before], setup: [] })
+        : res,
+    );
+    return { app: renderApp(url, mockedServices(fetch)), fetch };
+  }
+
+  it('shows the documents from before the books and the suppliers without it', async () => {
+    withBeforeStart(`/finance/todo?admin=${HOLD}`);
+    await waitFor(() => expect(document.querySelector(`[data-before-start-group="${HOLD}"]`)).toBeTruthy());
+    expect(document.querySelector('[data-todo-group="suppliers"]')).toBeTruthy();
+  });
+
+  it('leaves them out, and says nothing waits when nothing books in that period', async () => {
+    const { fetch } = withBeforeStart(`/finance/todo?admin=${HOLD}&needs=2025-Q1`);
+    await waitFor(() => expect(todoReads(fetch).some((u) => u.includes('period=2025-Q1'))).toBe(true));
+    const body = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-finance-todo]');
+      if (!el?.querySelector('[role="status"]')) throw new Error('no empty card yet');
+      return el;
+    });
+    expect(body.querySelector('[data-before-start-group]')).toBeNull();
+    expect(body.querySelector('[data-todo-group="suppliers"]')).toBeNull();
+    expect(body.querySelector('[data-todo-row]:not([data-todo-row^="vat_return:"])')).toBeNull();
   });
 });
 

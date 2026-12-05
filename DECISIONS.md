@@ -164,6 +164,7 @@ decision gets a row in the section it belongs to.
 | FIN-2244 | Imports include other businesses' `vatTaxNumber` in `othersVatIds` alongside `vatId`, matching routing without nagging for a separate VAT id. (`finance.md`) |
 | FIN-2245 | “Which business?” in To do, its group cards and the document page leaves out a business that stopped before the invoice's day. (`finance.md`) |
 | FIN-2260…FIN-2269 | To do opens with what is missing from the books and each business's next VAT return with its filter; a payment waits under its invoice's row. (`finance.md`) |
+| FIN-2270, FIN-2271 | Beside To do's filter to a period, a supplier's card shows only with an invoice in that period, and documents from before the books not at all. (`finance.md`) |
 | FIN-2280, FIN-2281 | Foreign receipts offer a one-tap bank-line or stored ECB rate that stores as the owner's rate; waiting receipts count as ECB demand without auto-drafting. (`finance.md`) |
 | FIN-2282, FIN-2283 | Documents before start date never draft or book, group in To do for one-tap Set aside (kept in archive and Files marked before-start), and re-open if start date moves earlier. (`finance.md`) |
 | HRM-01 | Whombat House is gone: its service, screens, contracts, data and pushes; Home Assistant stays a connection like any other. (`house-removed.md`) |

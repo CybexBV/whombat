@@ -33,6 +33,7 @@ import {
   profitAndLoss,
   standardVatDueDate,
   stripRolesFor,
+  type TodoPlace,
   vatPeriodOf,
   vatReturnAppliesForPeriod,
   vatSchemeForRange,
@@ -42,7 +43,12 @@ import { type FixtureBankLinks, fixtureTodoLinks } from './financeFixtureBankLin
 import type { FixtureDeadlinesStore } from './financeFixtureDeadlines';
 import { fixtureSuggestedRate } from './financeFixtureFx';
 import { type FixtureSupplierCards, fixtureSupplierCardsAnswer } from './financeFixtureSupplierChoice';
-import { type FixtureSetupDismissals, fixtureNeeds, fixtureTodoTop } from './financeFixtureTodoTop';
+import {
+  type FixtureSetupDismissals,
+  fixtureInPeriod,
+  fixtureNeeds,
+  fixtureTodoTop,
+} from './financeFixtureTodoTop';
 import {
   comparisonRows,
   openQuestions,
@@ -191,7 +197,8 @@ function fixturePairs(world: World) {
 /**
  * Everything that waits, one item per subject, in To do's order: the box's own placing (core's `placeTodo`) over the
  * fixture world, with each item's objects filled in as the box fills them. A payment that waits only for its invoice
- * waits under that invoice's row, except in the bank lines' own list (`paymentsUnderInvoice` false).
+ * waits under that invoice's row, except in the bank lines' own list (`paymentsUnderInvoice` false) and beside a filter
+ * (`shows`) that leaves the invoice out.
  */
 export function todoItems(
   world: World,
@@ -199,6 +206,7 @@ export function todoItems(
   deadlines?: FixtureDeadlinesStore,
   paymentsUnderInvoice = true,
   excludeDossierIds?: ReadonlySet<string>,
+  shows?: (place: TodoPlace) => boolean,
 ): FinanceTodoItem[] {
   const excluded = excludeDossierIds ?? new Set<string>();
   const questions = openQuestions(world).filter((q) => !q.dossierId || !excluded.has(q.dossierId));
@@ -290,6 +298,7 @@ export function todoItems(
     deadlines: deadlineInputs,
     relatedDossierOf,
     paymentsUnderInvoice,
+    shows,
   });
   const pairs = fixturePairs(world);
   const readyDraftOf = new Map(
@@ -429,13 +438,18 @@ export function todoAnswer(
   const group = query.get('group');
   const reasonFilter = query.get('reason');
   const onlyFilter = query.get('only');
+  const period = query.get('period');
   const beforeStart = !staging && !reasonFilter ? fixtureBeforeStartGroups(world, only) : [];
   const excludedBeforeStart = new Set(
     beforeStart.flatMap((g) => fixtureBeforeStartDossiers(world, g.administrationId).map((d) => d.id)),
   );
-  const scoped = todoItems(world, today, deadlines, onlyFilter !== 'bank', excludedBeforeStart).filter(
-    (i) => (!only || i.administrationId === only) && (!staging || i.administrationId === null),
-  );
+  const itemsIn = (shows?: (place: TodoPlace) => boolean) =>
+    todoItems(world, today, deadlines, onlyFilter !== 'bank', excludedBeforeStart, shows).filter(
+      (i) => (!only || i.administrationId === only) && (!staging || i.administrationId === null),
+    );
+  const scoped = itemsIn();
+  // Beside the filter to a period, a payment waits under its invoice only when the period holds the invoice.
+  const scopedIn = (p: string) => itemsIn(fixtureInPeriod(world, p));
   const counts: FinanceTodoCounts = {
     ready: scoped.filter((i) => i.group === 'ready').length,
     choice: scoped.filter((i) => i.group === 'choice').length,
@@ -448,8 +462,8 @@ export function todoAnswer(
         (!staging || d.administrationId === null),
     ).length,
   };
-  const needs = fixtureNeeds(world, query.get('period'));
-  const rows = scoped.filter(
+  const needs = fixtureNeeds(world, period);
+  const rows = (period ? scopedIn(period) : scoped).filter(
     (i) =>
       (!group || i.group === group) &&
       needs(i) &&
@@ -502,16 +516,18 @@ export function todoAnswer(
     counts,
     strips,
     yearEnd: fixtureYearEndTodo(world, only, staging, today),
-    ...(beforeStart.length > 0 ? { beforeStart } : {}),
+    // Documents from before the books book in none of its returns: not beside the filter to one.
+    ...(beforeStart.length > 0 && !period ? { beforeStart } : {}),
     // A bank link that needs the owner, on the first page of a business's or every business's list.
     ...(links && !staging && start === 0 ? { bankLinks: fixtureTodoLinks(links, only) } : {}),
-    // Suppliers waiting for one plain choice, on the first page too.
+    // Suppliers waiting for one plain choice, on the first page too. The fixture world keeps no invoices behind a card,
+    // so none books in a period: beside the filter to one there are none.
     ...(suppliers && start === 0
-      ? { supplierCards: fixtureSupplierCardsAnswer(suppliers, only, staging) }
+      ? { supplierCards: period ? [] : fixtureSupplierCardsAnswer(suppliers, only, staging) }
       : {}),
     // What is missing from the books and the next VAT returns, on the first page too.
     ...(!staging && start === 0
-      ? fixtureTodoTop(world, scoped, only, today, dismissed, deadlines, links)
+      ? fixtureTodoTop(world, scopedIn, only, today, dismissed, deadlines, links)
       : {}),
   };
 }
