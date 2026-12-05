@@ -10,7 +10,7 @@ import { LiveEta } from './FlowsParts';
 import { whenText } from './FlowsShip';
 import f from './flows.module.css';
 import { FLOWS_STAGE, LABEL_Y, MAKER_COLOUR, SHIP_W, SHIP_X, UPPER_H, UPPER_Y } from './flowsLayout';
-import { type FlowWords, jobEtaS, type Words } from './flowsText';
+import { type FlowWords, jobEtaS, releaseName, type Words } from './flowsText';
 import { cx, Mark } from './parts';
 import type { DeskFlowChange, DeskFlowShip, DeskFlowsView, DeskFlowThread } from './types';
 import m from './way.module.css';
@@ -21,7 +21,6 @@ import {
   changesInOrder,
   onItsWay,
   releaseLook,
-  releaseName,
   WAY_STOPS,
   type WayTone,
   wayHeading,

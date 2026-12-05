@@ -89,6 +89,27 @@ export function sentence(parts: readonly string[], and: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+const dates = new Map<string, Intl.DateTimeFormat>();
+
+/**
+ * A release as people say it: “whombat-20261205.10” → “5 Dec · no. 10”. Anything else (a version, a tag of another
+ * shape) as it is.
+ */
+export function releaseName(version: string | undefined, fw: FlowWords, locale: string | undefined): string {
+  if (!version) return '–';
+  const m = /^whombat-(\d{4})(\d{2})(\d{2})\.(\d+)$/.exec(version);
+  if (!m) return version;
+  const ms = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12);
+  if (!Number.isFinite(ms)) return version;
+  const tag = screenFormatLocale(locale);
+  let format = dates.get(tag);
+  if (!format) {
+    format = new Intl.DateTimeFormat(tag, { day: 'numeric', month: 'short', timeZone: 'UTC' });
+    dates.set(tag, format);
+  }
+  return fillWords(fw.release.name, { date: format.format(ms).replace(/\.$/, ''), n: Number(m[4]) });
+}
+
 /** What goes on now, in one sentence. */
 export function nowSentence(v: DeskFlowsView, fw: FlowWords): string {
   const parts: string[] = [];
@@ -118,7 +139,7 @@ export function nowSentence(v: DeskFlowsView, fw: FlowWords): string {
 }
 
 /** The newest thing that happened, in a few words; without what it was about where the screen is locked. */
-export function newsText(n: DeskFlowNews, fw: FlowWords): string {
+export function newsText(n: DeskFlowNews, fw: FlowWords, locale?: string): string {
   const w = fw.news;
   const what = n.what;
   const app = n.platform ? fw.apps[n.platform] : '';
@@ -146,7 +167,7 @@ export function newsText(n: DeskFlowNews, fw: FlowWords): string {
     case 'landed':
       return what ? fillWords(w.landed, { what: branch(what) }) : w.landedHidden;
     case 'beta':
-      return what ? fillWords(w.beta, { what }) : w.betaHidden;
+      return what ? fillWords(w.beta, { what: releaseName(what, fw, locale) }) : w.betaHidden;
     case 'app':
       return what
         ? fillWords(n.where ? w.app : w.appOut, { platform: app, what, where: n.where ?? '' })
