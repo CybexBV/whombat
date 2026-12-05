@@ -1275,7 +1275,8 @@ export function t3Notices(input: T3Input): KindNotice[] {
       tone: ended ? 'bad' : 'warn',
       icon: 'key',
       title,
-      detail: 'Make a new pairing code in T3 Code (Settings → Sharing & access) and sign in again with it.',
+      detail:
+        'Turn on Linked environments in T3 Code (Settings → Labs), then make a new pairing code (Settings → Sharing & access) and sign in again: the new sign-in stays while Whombat uses it.',
       link: { kind: 'tab', label: 'Sign in again', tab: 'settings' },
       nature: 'you',
       check: T3_CHECKS.signin,

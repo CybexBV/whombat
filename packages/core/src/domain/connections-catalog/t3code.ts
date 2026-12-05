@@ -22,7 +22,10 @@ export const entry = {
         placeholder: 'ABCD2345EFGH',
         help: 'Or run t3 auth pairing create on that computer. A code works once, for 5 minutes.',
         steps: [
-          { text: 'In T3 Code on that computer, open Settings → Sharing & access and click Create link.' },
+          {
+            text: 'In T3 Code on that computer, turn on Settings → Labs → Linked environments, so the sign-in stays while Whombat uses it.',
+          },
+          { text: 'Open Settings → Sharing & access and click Create link.' },
           { text: 'Leave the access as it is, create it and click Copy code.' },
           { text: 'Paste the code here within 5 minutes.' },
         ],
@@ -38,7 +41,7 @@ export const entry = {
       auth: BEARER,
       secretLabel: 'Pairing code',
       secretHelp:
-        'Make a new pairing code in T3 Code: Settings → Sharing & access → Create link → Copy code.',
+        'Make a new pairing code in T3 Code: Settings → Sharing & access → Create link → Copy code. With Settings → Labs → Linked environments on, the new sign-in stays while Whombat uses it.',
       storedOnly: true,
     },
   ],
@@ -72,10 +75,11 @@ export const entry = {
       't3_thread_send_attachments',
       // Offered only to a link, for another T3 Code moving a thread here.
       't3_thread_import',
-      // T3 Code's links to the person's other computers: adding one is a card in a T3 Code thread, and removing one
-      // cuts T3 Code itself off from that computer. Listing them stays.
+      // T3 Code's links to the person's other computers: adding one or moving a thread there is a card in a T3 Code
+      // thread, and removing one cuts T3 Code itself off from that computer. Listing them stays.
       't3_environment_link',
       't3_environment_unlink',
+      't3_thread_handoff',
     ],
     // Reads T3 Code doesn't mark as reads.
     reads: [
