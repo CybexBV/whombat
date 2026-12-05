@@ -29,12 +29,6 @@ import { mockedServices, renderApp } from '../../test/renderApp';
 
 pinMockDate();
 
-vi.mock('../messaging/pdf', () => ({
-  openPdf: async () => {
-    throw new Error('No PDF drawing in tests.');
-  },
-}));
-
 const HOLD = 'fad_fxholding';
 const TRADE = 'fad_fxtrading';
 

@@ -63,9 +63,9 @@ export function currentUpdateFacts(): UpdateFacts | null {
 }
 
 /** Registers the source (idempotent; the managed runtime does at its start), reading the manager's last update facts. */
-export function registerUpdateOwnerSource(update: () => UpdateFacts | null): void {
+export function registerUpdateOwnerSource(update: () => UpdateFacts | null): () => void {
   updateSource = update;
-  registerNeedsYouSource('update-owner', async (ctx: SourceCtx): Promise<NeedsYouItem[]> => {
+  const off = registerNeedsYouSource('update-owner', async (ctx: SourceCtx): Promise<NeedsYouItem[]> => {
     if (!checkStartsOn(UPDATE_OWNER_CHECK)) return [];
     const facts = update();
     const release = ownerWaitOf(facts);
@@ -74,6 +74,10 @@ export function registerUpdateOwnerSource(update: () => UpdateFacts | null): voi
     if (person?.kind !== 'person') return [];
     return [updateReadyItem(release, new Date(facts.waiting.since).toISOString(), await sourceLocale(ctx))];
   });
+  return () => {
+    if (updateSource === update) updateSource = null;
+    off();
+  };
 }
 
 /** Home reads its Inbox again when the update waiting for the owner came, went or changed. */

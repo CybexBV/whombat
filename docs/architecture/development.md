@@ -56,9 +56,7 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
 - The apps' fakes answer through the real contract: the client checks every answer against its schema in tests, and a
   web or phone test fails when the app had to leave part of a fake's answer out
   ([fake-contracts.md](../decisions/fake-contracts.md)).
-- On a developer's machine Vitest keeps the modules it transformed between runs (`scripts/vitest-project.ts`, keyed
-  also by the packages' `exports`, the tsconfigs and the files a config loads) and starts the slowest files first
-  (`scripts/vitest-sequencer.ts`); CI (`CI=true`) does neither, so a check there depends on no earlier run.
+- Workspace Vitest configs share workers across files (`withSharedWorkers` in `scripts/vitest-project.ts`: `isolate: false` with `scripts/vitest-shared-cleanup.ts`, while files that call `vi.mock`/`vi.doMock`/`vi.unmock`/`vi.resetModules` run in an `isolated` sibling project under the same parent name). On a developer's machine and cached build-server runs, Vitest also keeps the modules it transformed between runs (`withModuleCache`, keyed by the packages' `exports`, tsconfigs and files a config loads) and runs shared projects heaviest-first with longest files first inside each project (`scripts/vitest-sequencer.ts`); pure CI (`CI=true` without `FAST_TEST_CACHE_DIR`) does neither cache nor duration sorting, so a check there depends on no earlier run.
 - The browser journeys (`pnpm e2e:managed`, `e2e:box`) use fake boxes; the managed ones run on a bundled development
   build of the page served by `vite preview`, not the dev server
   ([ci-app-journeys.md](../decisions/ci-app-journeys.md)). `pnpm e2e:runtime` uses a disposable real runtime and

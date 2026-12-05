@@ -42,8 +42,8 @@ describe('session slots', () => {
 
   it('M-4: an unenrolled session closes when it makes no enrollment request in time; a request keeps it open', async () => {
     const { c: idle } = await raw();
-    const { c: busy } = await raw();
     const started = Date.now();
+    const { c: busy } = await raw();
     // `busy` keeps asking (a pairing status poll would do the same); `idle` only pings.
     const poll = setInterval(() => {
       void busy.request('enroll.pair.status', { pairingId: 'pair_nothing_0001' });

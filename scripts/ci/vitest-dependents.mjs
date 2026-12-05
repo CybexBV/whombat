@@ -9,7 +9,7 @@
  *   are always included in the reverse-dependency graph.
  * - Always includes every non-workspace Vitest project listed in root `vitest.config.ts` (`scripts/*`, `contracts/conformance`,
  *   `apps/web/css-modules`), which are small and often import shared packages by relative path.
- * - Reads each project's real Vitest `name` from its `vitest.config.*` (e.g. `apps/mobile` -> `whombat-pictures`).
+ * - Reads each project's real Vitest `name` from its `vitest.config.*` `test` block.
  * - Falls back to unscoped `vitest related` (all projects) if any file falls outside known workspace packages or if
  *   anything cannot be read cleanly.
  */
@@ -36,7 +36,7 @@ function findVitestConfig(dirAbs) {
 function vitestProjectName(configAbs) {
   const text = readIfExists(configAbs);
   if (!text) return null;
-  const match = /\bname\s*:\s*['"]([^'"]+)['"]/.exec(text);
+  const match = /\btest\s*:\s*\{[\s\S]*?\bname\s*:\s*['"]([^'"]+)['"]/.exec(text);
   return match?.[1] ?? null;
 }
 

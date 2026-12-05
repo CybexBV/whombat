@@ -18,18 +18,27 @@ function routeScreens(route: ScreenRoute): unknown[] {
   return [route.options.component?.preload?.(), ...(route.children ?? []).flatMap(routeScreens)];
 }
 
+let screensLoaded: Promise<void> | null = null;
+
 /**
  * Every screen, pane and modal the app loads on first use. In a test run the first load of a screen means
  * transforming its whole module graph, shared with every other worker: on a cold cache with the machine busy that
  * takes longer than a `findBy` waits, and the first tests of a file failed on an empty page. Loading them before the
- * file's tests start leaves each test's waits for what the app does.
+ * file's tests start leaves each test's waits for what the app does. Memoized per worker so shared workers only load
+ * the lazy chunks once.
  */
-async function loadScreens(): Promise<void> {
-  await Promise.all([
+function loadScreens(): Promise<void> {
+  screensLoaded ??= Promise.all([
     ...routeScreens(routeTree as unknown as ScreenRoute),
     loadPaneChunks(),
     import('../features/things/tasks/HostTasks'),
-  ]);
+  ])
+    .then(() => undefined)
+    .catch((err) => {
+      screensLoaded = null;
+      throw err;
+    });
+  return screensLoaded;
 }
 
 // Every file that renders the app imports this module, so the hook is registered on each of them. Its wait is for

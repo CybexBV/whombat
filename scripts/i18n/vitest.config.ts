@@ -8,6 +8,8 @@ export default defineProject(
       globalSetup: ['../vitest-temp-root.ts'],
       name: 'i18n',
       include: ['*.test.ts'],
+      // Imports all 8 workspace catalogs at once, which can take several seconds when the full workspace runs in parallel.
+      testTimeout: 15_000,
     },
   }),
 );

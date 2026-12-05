@@ -10,11 +10,6 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AppServices } from '../../app/services';
 import { fixtureServices, renderApp } from '../../test/renderApp';
 
-// pdf.js needs a real browser; the page beside the booking isn't what these tests are about.
-vi.mock('../messaging/pdf', () => ({
-  openPdf: async () => ({ numPages: 1, destroy: async () => {} }),
-}));
-
 const booking = () => document.querySelector('[data-finance-booking]') as HTMLElement;
 
 /** A call to the fixture world, as another device would make it. */
