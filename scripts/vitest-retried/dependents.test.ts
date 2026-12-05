@@ -5,7 +5,7 @@ import { selectProjects } from '../ci/vitest-dependents.mjs';
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 
 describe('vitest-dependents project scoping', () => {
-  it('scopes packages/screen to its real dependents and non-workspace script projects, skipping runner/digger/house', () => {
+  it('scopes packages/screen to its real dependents and non-workspace script projects, skipping runner/digger', () => {
     const projects = selectProjects(ROOT, ['packages/screen/src/FlowsView.tsx']);
     expect(projects).not.toBeNull();
     // Workspace dependents, including apps/mobile's Vitest project name (`@whombat/mobile`).
@@ -20,7 +20,6 @@ describe('vitest-dependents project scoping', () => {
     expect(projects).toContain('notices');
     // Unrelated packages and apps are skipped.
     expect(projects).not.toContain('@whombat/runner');
-    expect(projects).not.toContain('@whombat/house');
     expect(projects).not.toContain('@whombat/digger');
     expect(projects).not.toContain('@whombat/agent-runtime');
     expect(projects).not.toContain('@whombat/core');

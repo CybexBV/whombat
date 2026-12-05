@@ -27,6 +27,11 @@ describe('the shell’s addresses (AP-1351)', () => {
     ['/needs-you?item=hosts.alert%3Aal_1', 'whombat://needs-you/hosts.alert%3Aal_1'],
     ['/watch', 'whombat://needs-you'],
     ['/burrow-hq/watch', 'whombat://needs-you'],
+    // Whombat House's old addresses open the Inbox.
+    ['/house', 'whombat://inbox'],
+    ['/house?room=hrm_kitchen', 'whombat://inbox'],
+    ['/house/setup', 'whombat://inbox'],
+    ['/burrow-hq/house', 'whombat://inbox'],
     // The Overview's addresses (the Dashboard and Home before it) open Connections; Chat and Feedback; a thread in a
     // room opens the thread.
     ['/connections', 'whombat://connected'],
@@ -131,10 +136,8 @@ describe('the shell’s addresses (AP-1351)', () => {
     expect(LINKING_SCREENS.Tabs.screens).toEqual({
       // The Code tab's old address opens Chat, where software work is.
       ChatRoom: { path: 'chat', alias: ['chats', 'code'] },
-      // Needs you takes Watch's address and the inbox's (NYL-05, NYL-09).
-      NeedsYou: { path: 'needs-you', alias: ['watch', 'inbox'] },
-      // The owner's House, once a house exists.
-      House: 'house',
+      // Needs you takes Watch's address and the inbox's (NYL-05, NYL-09), and Whombat House's old ones.
+      NeedsYou: { path: 'needs-you', alias: ['watch', 'inbox', 'house', 'house/setup'] },
       Automations: 'automations',
       Settings: 'settings',
     });

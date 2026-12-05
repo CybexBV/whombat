@@ -1,20 +1,10 @@
 /**
- * Whombat House Home Assistant automation migration tables: raw config snapshots read from Home
- * Assistant and brought-over Whombat house automations, sequences, helpers and scenes with HA
- * provenance and temporary both-on tracking.
+ * Whombat House's tables for bringing Home Assistant's automations over: what it read from Home Assistant, and what it
+ * brought over.
  *
- * Written only through the commit pipeline.
+ * Whombat House is gone: nothing reads or writes these tables any more. They stay, untyped, with their migrations so
+ * drizzle-kit still knows them, until a later release drops them.
  */
-import type {
-  HouseAutomationProgram,
-  HouseHaChange,
-  HouseHaItemKind,
-  HouseHaMigrationSnapshot,
-  HouseHelperDefinition,
-  HouseHelperState,
-  HouseSceneDefinition,
-  HouseSequenceDefinition,
-} from '@whombat/core';
 import { boolean, index, integer, jsonb, pgTable, primaryKey, text, uniqueIndex } from 'drizzle-orm/pg-core';
 import { ts } from './common';
 import { houseSources, houses } from './house';
@@ -32,7 +22,7 @@ export const houseHaAutomationSnapshots = pgTable(
     burrowId: text('burrow_id')
       .notNull()
       .references(() => burrows.id, { onDelete: 'cascade' }),
-    snapshot: jsonb('snapshot').$type<HouseHaMigrationSnapshot | null>(),
+    snapshot: jsonb('snapshot'),
     readAt: ts('read_at'),
     updatedAt: ts('updated_at').notNull(),
   },
@@ -52,19 +42,19 @@ export const houseHaAutomationImports = pgTable(
     burrowId: text('burrow_id')
       .notNull()
       .references(() => burrows.id, { onDelete: 'cascade' }),
-    itemKind: text('item_kind').$type<HouseHaItemKind>().notNull(),
+    itemKind: text('item_kind').notNull(),
     haEntityId: text('ha_entity_id').notNull(),
     haSourceId: text('ha_source_id'),
     name: text('name').notNull(),
     enabled: boolean('enabled').notNull().default(false),
     revision: integer('revision').notNull().default(1),
-    program: jsonb('program').$type<HouseAutomationProgram | null>(),
-    sequence: jsonb('sequence').$type<HouseSequenceDefinition | null>(),
-    helperDefinition: jsonb('helper_definition').$type<HouseHelperDefinition | null>(),
-    helperState: jsonb('helper_state').$type<HouseHelperState | null>(),
-    selectOptionMap: jsonb('select_option_map').$type<{ off: string; on: string; first?: string } | null>(),
-    scene: jsonb('scene').$type<HouseSceneDefinition | null>(),
-    changes: jsonb('changes').$type<HouseHaChange[]>().notNull().default([]),
+    program: jsonb('program'),
+    sequence: jsonb('sequence'),
+    helperDefinition: jsonb('helper_definition'),
+    helperState: jsonb('helper_state'),
+    selectOptionMap: jsonb('select_option_map'),
+    scene: jsonb('scene'),
+    changes: jsonb('changes').notNull().default([]),
     haEnabledLastSeen: boolean('ha_enabled_last_seen').notNull().default(false),
     bothOnSince: ts('both_on_since'),
     haSwitchedOffAt: ts('ha_switched_off_at'),

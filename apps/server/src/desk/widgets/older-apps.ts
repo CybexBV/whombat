@@ -9,7 +9,8 @@
  * - An app below `WEATHER_NEWS_MINOR` has no `weather` or `news` widgets and no `weather` view. Its layouts come without
  *   them, and when it saves a layout the widgets it couldn't see are put back where they were (`withHiddenWidgets`).
  * - An app below `SOFTWARE_PAGE_MINOR` has no `software` widget and no `flows` view, the same way.
- * - An app below `HOUSE_WALL_SCREENS_MINOR` can't read a `house:` ref (House's own widgets), the same way.
+ * - An app below minor 78 can't parse a `house:` ref, the same way. Whombat House is gone, but a layout saved during its
+ *   Beta may still hold one: such an app never sees it, and its save keeps it.
  */
 import type {
   DeskCatalogGroup,
@@ -20,7 +21,7 @@ import type {
   DeskWidgetView,
 } from '@whombat/core';
 import { DESK_PAGE_WIDGETS_MAX, parseDeskShapeKey } from '@whombat/core';
-import { HOUSE_WALL_SCREENS_MINOR, SOFTWARE_PAGE_MINOR, WEATHER_NEWS_MINOR } from '@whombat/protocol/session';
+import { SOFTWARE_PAGE_MINOR, WEATHER_NEWS_MINOR } from '@whombat/protocol/session';
 
 const NEW_VIEWS: ReadonlySet<string> = new Set(['photo', 'board']);
 /** The widget types and views an app below `WEATHER_NEWS_MINOR` doesn't know. */
@@ -29,13 +30,15 @@ const WEATHER_NEWS_VIEWS: ReadonlySet<string> = new Set(['weather']);
 /** The widget types and views an app below `SOFTWARE_PAGE_MINOR` doesn't know. */
 const SOFTWARE_TYPES: ReadonlySet<string> = new Set(['software']);
 const SOFTWARE_VIEWS: ReadonlySet<string> = new Set(['flows']);
+/** The first session minor whose apps parse a `house:` ref (the minor Whombat House's own widgets came with). */
+const HOUSE_REF_MINOR = 78;
 
 /** The widget types, views and kinds of ref an app at `minor` doesn't know. */
 function unknownTo(minor: number | undefined): { types: Set<string>; views: Set<string>; refs: Set<string> } {
   const types = new Set<string>();
   const views = new Set<string>();
   const refs = new Set<string>();
-  if (!readsHouseWidgets(minor)) refs.add('house');
+  if (!readsHouseRefs(minor)) refs.add('house');
   if (!readsWeatherNews(minor)) {
     for (const t of WEATHER_NEWS_TYPES) types.add(t);
     for (const v of WEATHER_NEWS_VIEWS) views.add(v);
@@ -47,7 +50,7 @@ function unknownTo(minor: number | undefined): { types: Set<string>; views: Set<
   return { types, views, refs };
 }
 
-/** The kind of a widget's ref (`house` of `house:home`); empty without one. */
+/** The kind of a widget's ref (`connection` of `connection:con_…`); empty without one. */
 const refKind = (ref: string | undefined) => (ref ? ref.slice(0, ref.indexOf(':')) : '');
 
 /** Whether an app that doesn't know `unknown` can't read a widget: its type or the kind of its ref. */
@@ -70,13 +73,12 @@ export const readsWeatherNews = (minor: number | undefined) =>
 export const readsSoftware = (minor: number | undefined) =>
   minor === undefined || minor >= SOFTWARE_PAGE_MINOR;
 
-/** Whether a session at `minor` reads House's own widgets (`house:` refs); outside a session (`undefined`), it does. */
-export const readsHouseWidgets = (minor: number | undefined) =>
-  minor === undefined || minor >= HOUSE_WALL_SCREENS_MINOR;
+/** Whether a session at `minor` parses a `house:` ref; outside a session (`undefined`), it does. */
+export const readsHouseRefs = (minor: number | undefined) => minor === undefined || minor >= HOUSE_REF_MINOR;
 
 /** Whether a session at `minor` reads every widget type, view and ref there is. */
 const readsAll = (minor: number | undefined) =>
-  readsWeatherNews(minor) && readsSoftware(minor) && readsHouseWidgets(minor);
+  readsWeatherNews(minor) && readsSoftware(minor) && readsHouseRefs(minor);
 
 /** A screen's views as an app at `minor` reads them. */
 export function viewsFor<V extends Pick<DeskWidgetView, 'kind'>>(
@@ -158,7 +160,7 @@ const overlaps = (a: DeskWidget, b: DeskWidget) =>
   a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
 /**
- * A layout an app at `minor` saves, with the widgets it couldn't see (`stored`'s weather, news, Software and House) put back: on the same
+ * A layout an app at `minor` saves, with the widgets it couldn't see (`stored`'s weather, news, Software, `house:` refs) put back: on the same
  * page and shape, at the same place and size, while that place is free, inside the shape and the page has room. One
  * whose page or shape the app removed, or whose place it filled, is left out.
  */

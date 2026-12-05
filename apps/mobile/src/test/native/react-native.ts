@@ -69,7 +69,7 @@ export const Platform = {
     options.android ?? options.native ?? options.default,
 };
 
-/** A 390-point-wide phone, the width the House screens are checked at. */
+/** A 390-point-wide phone, the width the phone's screens are checked at. */
 export const useWindowDimensions = () => ({ width: 390, height: 844, scale: 3, fontScale: 1 });
 export const useColorScheme = () => 'light' as const;
 

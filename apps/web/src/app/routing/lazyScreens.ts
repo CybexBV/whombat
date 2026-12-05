@@ -78,14 +78,6 @@ export const FinanceScreen = lazyRouteComponent(
   () => import('../../features/finance/FinanceScreen'),
   'FinanceScreen',
 );
-export const HousePageScreen = lazyRouteComponent(
-  () => import('../../features/house/HousePageScreen'),
-  'HousePageScreen',
-);
-export const HouseSetupScreen = lazyRouteComponent(
-  () => import('../../features/house/HouseSetupScreen'),
-  'HouseSetupScreen',
-);
 export const AutomationsScreen = lazyRouteComponent(
   () => import('../../features/automations/AutomationsScreen'),
   'AutomationsScreen',

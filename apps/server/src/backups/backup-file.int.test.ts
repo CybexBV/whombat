@@ -22,6 +22,8 @@ import {
   type BackupRestoreView,
   type BackupUploadView,
   buildPath,
+  isRetiredBackupCategory,
+  newId,
 } from '@whombat/core';
 import { HermesHomeService } from '@whombat/runner';
 import { and, eq, inArray } from 'drizzle-orm';
@@ -68,6 +70,7 @@ import { agentTokenFor, sessionFor } from '../test/tokens';
 import { createVaultEntry } from '../vault/commands';
 import { vaultSecretAad } from '../vault/store';
 import { readBackupBody } from './body';
+import { COLLECTORS } from './make';
 import { backupsFor } from './service';
 
 /**
@@ -97,8 +100,12 @@ const PASSWORD = 'correct horse battery';
 const SECRET = 'zebra-ledger';
 /** The words of a Finance answer in Mara's Chat (`messages.finance`). */
 const BOOKS = 'Acme Supplies B.V. is owed 4.321,00 for the heat pump.';
-// Servers need the hosts service and house needs a house set up.
-const ALL = BACKUP_CATEGORY_IDS.filter((id) => id !== 'servers' && id !== 'house') as BackupCategoryId[];
+// Servers need the hosts service (stream V's tests, BF-13).
+/** The categories there are: the retired one (Whombat House's) still parses, and is never offered or shown. */
+const LIVE = BACKUP_CATEGORY_IDS.filter((id) => !isRetiredBackupCategory(id));
+const ALL = LIVE.filter((id) => id !== 'servers') as BackupCategoryId[];
+/** What an app from Whombat House's Beta ticks: every category, the retired one among them. */
+const WITH_HOUSE = [...ALL, 'house'] as BackupCategoryId[];
 let maraCookie = '';
 let target = { burrowId: '', principalId: '', slug: '' };
 let fileBytes: Buffer = Buffer.alloc(0);
@@ -340,16 +347,17 @@ describe('making a file', () => {
     const res = await call('GET', url(api.backups.estimate.path, { burrow: 'burrow-hq' }), maraCookie);
     expect(res.status).toBe(200);
     const cats = res.body.categories as { id: string; count: number }[];
-    expect(cats.map((c) => c.id)).toEqual([...BACKUP_CATEGORY_IDS]);
+    expect(cats.map((c) => c.id)).toEqual(LIVE);
     expect(cats.find((c) => c.id === 'vault')).toMatchObject({ count: 1 });
   });
 
   it('makes, signs and offers a file of every category', async () => {
     const res = await call('POST', url(api.backups.create.path, { burrow: 'burrow-hq' }), maraCookie, {
-      categories: ALL,
+      categories: WITH_HOUSE,
       password: PASSWORD,
     });
     expect(res.status, JSON.stringify(res.body)).toBe(201);
+    expect((res.body.file as BackupFileView).categories).toEqual(ALL);
     expect(res.body.file).toMatchObject({ status: 'making', includesSecrets: true });
     await backupsFor(t.services).settle();
     const got = await call(
@@ -463,10 +471,13 @@ describe('restoring it', () => {
   });
 
   it('brings every category back into a fresh burrow', async () => {
-    const r = await restore(target.slug, uploadId, ALL);
+    // An older app may still choose the retired House category: nothing of it is restored or shown.
+    const r = await restore(target.slug, uploadId, WITH_HOUSE);
     expect(r, JSON.stringify(r)).toMatchObject({ status: 'done', error: null, upload: null });
+    expect(r.categories).toEqual(ALL);
     const summary = r.summary;
     expect(summary).not.toBeNull();
+    expect(summary?.categories.map((c) => c.id)).not.toContain('house');
     const byId = new Map(summary?.categories.map((c) => [c.id, c]));
     for (const id of ALL.filter((id) => !['agents', 'memories', 'skills', 'settings'].includes(id)))
       expect(byId.get(id)?.added, id).toBeGreaterThan(0);
@@ -758,6 +769,191 @@ describe('one restore at a time (backup-options.md)', () => {
       .from(backupRestores)
       .where(and(eq(backupRestores.burrowId, target.burrowId), eq(backupRestores.status, 'restoring')));
     expect(running).toEqual([]);
+  });
+});
+
+describe('the retired House category in the defaults', () => {
+  const defaultsPath = url(api.backups.setDefaults.path, { burrow: 'burrow-hq' });
+  const stored = async () =>
+    (await t.services.db.select().from(burrows).where(eq(burrows.id, TEST_BURROW_ID)))[0]?.backupDefaults;
+
+  it('is left out of what an older app makes the default; with nothing else, none is saved', async () => {
+    const some = await call('PUT', defaultsPath, maraCookie, { categories: ['house', 'vault'] });
+    expect(some.status, JSON.stringify(some.body)).toBe(200);
+    expect(await stored()).toEqual(['vault']);
+    expect(some.body.categories).toEqual(['vault']);
+    const only = await call('PUT', defaultsPath, maraCookie, { categories: ['house'] });
+    expect(only.status, JSON.stringify(only.body)).toBe(200);
+    expect(await stored()).toBeNull();
+    expect(only.body).toMatchObject({ custom: false });
+    expect(only.body.categories).not.toContain('house');
+  });
+
+  it('never comes back from a file an older box made with it among its defaults', async () => {
+    // As a box of House's Beta wrote it: its defaults ticked House too.
+    const collect = COLLECTORS.settings;
+    COLLECTORS.settings = async (scope, out, all) => {
+      const record = out.record.bind(out);
+      out.record = (v) =>
+        record(
+          (v as { type?: string }).type === 'settings' ? { ...v, backupDefaults: ['vault', 'house'] } : v,
+        );
+      await collect(scope, out, all);
+    };
+    let fileId = '';
+    try {
+      const res = await call('POST', url(api.backups.create.path, { burrow: 'burrow-hq' }), maraCookie, {
+        categories: ['settings'],
+        password: PASSWORD,
+      });
+      expect(res.status, JSON.stringify(res.body)).toBe(201);
+      fileId = (res.body.file as BackupFileView).id;
+      await backupsFor(t.services).settle();
+    } finally {
+      COLLECTORS.settings = collect;
+    }
+    const bytes = await downloadBackup(t.services, 'burrow-hq', maraCookie, fileId);
+    const up = await uploadFile(target.slug, maraCookie, bytes);
+    const inspected = await call(
+      'POST',
+      url(api.backups.inspect.path, { burrow: target.slug, stagedBackupId: up.id }),
+      maraCookie,
+      { password: PASSWORD },
+    );
+    expect(inspected.status, JSON.stringify(inspected.body)).toBe(200);
+    await t.services.db
+      .update(burrows)
+      .set({ backupDefaults: null, backupDefaultsAt: null })
+      .where(eq(burrows.id, target.burrowId));
+    const r = await restore(target.slug, up.id, ['settings'], 'replace');
+    expect(r, JSON.stringify(r)).toMatchObject({ status: 'done', error: null });
+    const [row] = await t.services.db.select().from(burrows).where(eq(burrows.id, target.burrowId));
+    expect(row?.backupDefaults).toEqual(['vault']);
+    await t.services.db
+      .update(burrows)
+      .set({ backupDefaults: null, backupDefaultsAt: null })
+      .where(eq(burrows.id, target.burrowId));
+    await call(
+      'DELETE',
+      url(api.backups.remove.path, { burrow: 'burrow-hq', backupFileId: fileId }),
+      maraCookie,
+    );
+  });
+});
+
+describe('what Whombat House left in saved ticks, files and restores', () => {
+  const defaultsPath = url(api.backups.setDefaults.path, { burrow: 'burrow-hq' });
+  const setDefaults = (burrowId: string, categories: BackupCategoryId[] | null) =>
+    t.services.db
+      .update(burrows)
+      .set({ backupDefaults: categories, backupDefaultsAt: categories ? new Date() : null })
+      .where(eq(burrows.id, burrowId));
+
+  it('counts saved ticks of only House as none saved', async () => {
+    await setDefaults(TEST_BURROW_ID, ['house'] as BackupCategoryId[]);
+    try {
+      const res = await call('GET', defaultsPath, maraCookie);
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      expect(res.body).toMatchObject({ custom: false });
+      expect((res.body.categories as string[]).length).toBeGreaterThan(0);
+      expect(res.body.categories).not.toContain('house');
+    } finally {
+      await setDefaults(TEST_BURROW_ID, null);
+    }
+  });
+
+  it('shows no file or restore of only House, and finds neither by id', async () => {
+    const now = new Date();
+    const fileId = newId('backupFile');
+    const restoreId = newId('backupRestore');
+    await t.services.db.insert(backupFiles).values({
+      id: fileId,
+      burrowId: TEST_BURROW_ID,
+      madeById: IDS.mara,
+      name: 'house-only.whombat-backup',
+      status: 'failed',
+      categories: ['house'] as BackupCategoryId[],
+      includesSecrets: false,
+      createdAt: now,
+      expiresAt: new Date(now.getTime() + 3600_000),
+    });
+    await t.services.db.insert(backupRestores).values({
+      id: restoreId,
+      burrowId: TEST_BURROW_ID,
+      restoredById: IDS.mara,
+      fileName: 'house-only.whombat-backup',
+      madeAt: now,
+      sourceName: 'Old box',
+      sourceBurrowId: TEST_BURROW_ID,
+      categories: ['house'] as BackupCategoryId[],
+      onDifferent: 'keep',
+      status: 'done',
+      startedAt: now,
+      finishedAt: now,
+    });
+    try {
+      const list = await call('GET', url(api.backups.list.path, { burrow: 'burrow-hq' }), maraCookie);
+      expect(list.status, JSON.stringify(list.body)).toBe(200);
+      expect((list.body.files as BackupFileView[]).map((f) => f.id)).not.toContain(fileId);
+      expect((list.body.restores as BackupRestoreView[]).map((r) => r.id)).not.toContain(restoreId);
+      const file = await call(
+        'GET',
+        url(api.backups.get.path, { burrow: 'burrow-hq', backupFileId: fileId }),
+        maraCookie,
+      );
+      expect(file.status).toBe(404);
+      const restored = await call(
+        'GET',
+        url(api.backups.getRestore.path, { burrow: 'burrow-hq', restoreId }),
+        maraCookie,
+      );
+      expect(restored.status).toBe(404);
+    } finally {
+      await t.services.db.delete(backupRestores).where(eq(backupRestores.id, restoreId));
+      await t.services.db.delete(backupFiles).where(eq(backupFiles.id, fileId));
+    }
+  });
+
+  it('leaves the defaults as they are when a file saved only House among them', async () => {
+    const collect = COLLECTORS.settings;
+    COLLECTORS.settings = async (scope, out, all) => {
+      const record = out.record.bind(out);
+      out.record = (v) =>
+        record((v as { type?: string }).type === 'settings' ? { ...v, backupDefaults: ['house'] } : v);
+      await collect(scope, out, all);
+    };
+    let fileId = '';
+    try {
+      const res = await call('POST', url(api.backups.create.path, { burrow: 'burrow-hq' }), maraCookie, {
+        categories: ['settings'],
+        password: PASSWORD,
+      });
+      expect(res.status, JSON.stringify(res.body)).toBe(201);
+      fileId = (res.body.file as BackupFileView).id;
+      await backupsFor(t.services).settle();
+    } finally {
+      COLLECTORS.settings = collect;
+    }
+    const bytes = await downloadBackup(t.services, 'burrow-hq', maraCookie, fileId);
+    await setDefaults(target.burrowId, ['vault']);
+    try {
+      const done = await restore(
+        target.slug,
+        (await uploadFile(target.slug, maraCookie, bytes)).id,
+        ['settings'],
+        'replace',
+      );
+      expect(done, JSON.stringify(done)).toMatchObject({ status: 'done', error: null });
+      const [row] = await t.services.db.select().from(burrows).where(eq(burrows.id, target.burrowId));
+      expect(row?.backupDefaults).toEqual(['vault']);
+    } finally {
+      await setDefaults(target.burrowId, null);
+      await call(
+        'DELETE',
+        url(api.backups.remove.path, { burrow: 'burrow-hq', backupFileId: fileId }),
+        maraCookie,
+      );
+    }
   });
 });
 

@@ -29,8 +29,8 @@ import { appPlaceWords, SEARCH_WORDS } from '../../i18n/shared';
 
 export type CatalogGroup = 'things' | 'settings' | 'places';
 
-/** The app's places and the sidebar's House, Servers and Connections, which Search lists right after Inbox. */
-export type SearchPlace = AppPlace | ThingPlace | 'house';
+/** The app's places and the sidebar's Servers and Connections, which Search lists right after Inbox. */
+export type SearchPlace = AppPlace | ThingPlace;
 
 export type CatalogIcon =
   | { kind: 'mark'; mark: MarkLike }
@@ -65,8 +65,6 @@ export interface CatalogInput {
     services?: boolean;
     screens?: boolean;
     finance?: boolean;
-    house?: boolean;
-    houseSettings?: boolean;
   };
   /** The Whombat answers where it is and the news it reads (`placeNewsShown`): News and weather is found too. */
   news?: boolean;
@@ -118,7 +116,6 @@ export function searchCatalog({ things, agent, here, news = false }: CatalogInpu
     managed: here.managed,
     news,
     screens: here.screens !== false,
-    house: here.houseSettings === true,
     finance: here.finance === true,
   });
   for (const page of pages) {
@@ -169,19 +166,6 @@ export function searchCatalog({ things, agent, here, news = false }: CatalogInpu
   entries.splice(
     inbox + 1,
     0,
-    ...(here.house
-      ? [
-          {
-            key: 'place:house',
-            group: 'places' as const,
-            title: webTranslator(currentLocale()).t('house.place'),
-            line: webTranslator(currentLocale()).t('house.placeLine'),
-            href: '/house',
-            icon: { kind: 'place' as const, place: 'house' as const },
-            terms: SEARCH_WORDS.groups.places,
-          },
-        ]
-      : []),
     ...(['servers', 'connections'] as const)
       .filter((place) => held[place])
       .map(

@@ -60,33 +60,6 @@ import {
   FIND_MY_MINOR,
   FIND_MY_TIMELINE_MINOR,
   HELPDESK_MINOR,
-  HOUSE_ALARM_AUTOMATIONS_MINOR,
-  HOUSE_ALARM_MINOR,
-  HOUSE_ALARM_MOVE_MINOR,
-  HOUSE_APPLE_HOME_MINOR,
-  HOUSE_AUTOMATIONS_EXTENDED_MINOR,
-  HOUSE_AUTOMATIONS_MINOR,
-  HOUSE_ENERGY_PICKS_MINOR,
-  HOUSE_HA_AUTOMATIONS_MINOR,
-  HOUSE_HEATING_MOVES_MINOR,
-  HOUSE_HISTORY_MINOR,
-  HOUSE_IMPORT_LEFTOVERS_MINOR,
-  HOUSE_INVENTORY_MINOR,
-  HOUSE_MEMBER_SCENES_MINOR,
-  HOUSE_MEMBERS_MINOR,
-  HOUSE_MINOR,
-  HOUSE_MOVING_MINOR,
-  HOUSE_NATIVE_MINOR,
-  HOUSE_PHONE_PRESENCE_MINOR,
-  HOUSE_PRESENCE_ALERTS_MINOR,
-  HOUSE_PROTECT_MINOR,
-  HOUSE_ROOM_SCREENS_MINOR,
-  HOUSE_SCENES_MINOR,
-  HOUSE_SETUP_FIRST_MINOR,
-  HOUSE_SETUP_PREVIEW_MINOR,
-  HOUSE_SWITCH_OFF_MINOR,
-  HOUSE_WALL_SCREENS_MINOR,
-  HOUSE_WIRING_MINOR,
   IGNORE_QUESTION_MINOR,
   LOCALE_MINOR,
   MEMBERS_MINOR,
@@ -169,51 +142,25 @@ describe('session codec', () => {
 describe('version negotiation', () => {
   it('speaks one major: the box’s, at the lower minor, or nothing (CT-1260, CT-1432, CT-1540, report trackers)', () => {
     expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: FINANCE_PAYMENT_PAIRS_MINOR });
-    expect(FINANCE_PAYMENT_PAIRS_MINOR).toBeGreaterThan(HOUSE_SETUP_FIRST_MINOR);
-    expect(HOUSE_SETUP_FIRST_MINOR).toBeGreaterThan(HOUSE_IMPORT_LEFTOVERS_MINOR);
-    expect(HOUSE_IMPORT_LEFTOVERS_MINOR).toBeGreaterThan(HOUSE_PHONE_PRESENCE_MINOR);
-    expect(HOUSE_PHONE_PRESENCE_MINOR).toBeGreaterThan(HOUSE_ALARM_MOVE_MINOR);
-    expect(HOUSE_ALARM_MOVE_MINOR).toBeGreaterThan(HOUSE_PROTECT_MINOR);
-    expect(HOUSE_PROTECT_MINOR).toBeGreaterThan(HOUSE_HEATING_MOVES_MINOR);
-    expect(HOUSE_HEATING_MOVES_MINOR).toBeGreaterThan(HOUSE_ENERGY_PICKS_MINOR);
-    expect(HOUSE_ENERGY_PICKS_MINOR).toBeGreaterThan(HOUSE_WALL_SCREENS_MINOR);
-    expect(HOUSE_WALL_SCREENS_MINOR).toBeGreaterThan(HOUSE_WIRING_MINOR);
-    expect(HOUSE_WIRING_MINOR).toBeGreaterThan(HOUSE_SWITCH_OFF_MINOR);
-    expect(HOUSE_SWITCH_OFF_MINOR).toBeGreaterThan(FINANCE_NO_DRAFT_REASON_MINOR);
+    // 76 to 85 were Whombat House's, retired with it.
+    expect(FINANCE_PAYMENT_PAIRS_MINOR).toBe(86);
     expect(FINANCE_NO_DRAFT_REASON_MINOR).toBe(75);
     expect(FINANCE_SAME_SUPPLIER_MINOR).toBe(74);
     expect(FINANCE_ICP_MINOR).toBe(73);
     expect(FINANCE_VAT_FILED_MINOR).toBe(72);
     expect(FINANCE_AI_READING_MINOR).toBe(71);
     expect(SOFTWARE_PAGE_MINOR).toBe(70);
-    expect(HOUSE_AUTOMATIONS_EXTENDED_MINOR).toBe(69);
     expect(FINANCE_COST_ANSWERS_MINOR).toBe(68);
     expect(FINANCE_REMATCH_MINOR).toBe(67);
     expect(FINANCE_NAME_MATCH_MINOR).toBe(66);
     expect(FINANCE_BANK_LINK_MINOR).toBe(65);
-    expect(HOUSE_ALARM_AUTOMATIONS_MINOR).toBe(64);
-    expect(HOUSE_MEMBER_SCENES_MINOR).toBe(63);
     expect(FINANCE_RECEIPTS_MINOR).toBe(62);
     expect(FINANCE_VAT_SCHEME_MINOR).toBe(61);
-    expect(HOUSE_AUTOMATIONS_MINOR).toBe(60);
-    expect(HOUSE_HISTORY_MINOR).toBe(59);
-    expect(HOUSE_APPLE_HOME_MINOR).toBe(58);
-    expect(HOUSE_MOVING_MINOR).toBe(57);
-    expect(HOUSE_HA_AUTOMATIONS_MINOR).toBe(56);
-    expect(HOUSE_ALARM_MINOR).toBe(55);
     expect(FINANCE_PERIOD_PACKAGE_MINOR).toBe(54);
-    expect(HOUSE_NATIVE_MINOR).toBe(53);
     expect(FINANCE_DEADLINES_MINOR).toBe(52);
-    expect(HOUSE_SETUP_PREVIEW_MINOR).toBe(51);
-    expect(HOUSE_ROOM_SCREENS_MINOR).toBe(50);
-    expect(HOUSE_PRESENCE_ALERTS_MINOR).toBe(49);
-    expect(HOUSE_SCENES_MINOR).toBe(48);
-    expect(HOUSE_INVENTORY_MINOR).toBe(47);
-    expect(HOUSE_MEMBERS_MINOR).toBe(46);
     expect(FINANCE_ECB_RATES_MINOR).toBe(45);
     expect(FINANCE_YEAR_END_MINOR).toBe(44);
     expect(FINANCE_EENMANSZAAK_MINOR).toBe(43);
-    expect(HOUSE_MINOR).toBe(42);
     expect(FINANCE_ANSWERS_MINOR).toBe(40);
     expect(FINANCE_ADDRESS_MATCH_MINOR).toBe(41);
     expect(FINANCE_FORMS_MINOR).toBe(39);
@@ -391,16 +338,7 @@ describe('operation allowlist', () => {
     const screenOnly = [...SESSION_OPERATIONS.values()]
       .filter((s) => s.channel === 'screen')
       .map((s) => s.op);
-    expect(screenOnly.sort()).toEqual([
-      'screen.house.act',
-      'screen.house.door',
-      'screen.house.image',
-      'screen.house.state',
-      'screen.image',
-      'screen.lock',
-      'screen.state',
-      'screen.unlock',
-    ]);
+    expect(screenOnly.sort()).toEqual(['screen.image', 'screen.lock', 'screen.state', 'screen.unlock']);
   });
 
   it('narrows with only/exclude and refuses unknown names', () => {

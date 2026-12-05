@@ -13,7 +13,7 @@ import { coreWords, isEnglishLocale, tCore, tpCore } from '../i18n/catalog.js';
 import { formatLocaleNumber } from '../i18n/format.js';
 import { ConnectionId } from '../ids.js';
 import { formatDate } from '../text/time.js';
-import { BACKUP_CATEGORY_IDS, BackupCategoryId } from './categories.js';
+import { BACKUP_CATEGORY_IDS, BackupCategoryId, isRetiredBackupCategory } from './categories.js';
 import { BackupFileManifest } from './manifest.js';
 import { BackupNote, backupNoteText, joinAnd } from './notes.js';
 
@@ -267,6 +267,8 @@ export type BackupRestoreSummaryInput = z.input<typeof BackupRestoreSummary>;
 
 /** “9 automations”, “1 Vault entry”. English by default: the signed restore event uses it too. */
 export function backupCountText(id: BackupCategoryId, n: number, locale?: string | null): string {
+  // A retired category is never counted aloud.
+  if (isRetiredBackupCategory(id)) return '';
   const tag = tagOf(locale);
   return tpCore(tag, `restore.count.${id}`, n, { count: num(n, tag) });
 }
@@ -274,7 +276,7 @@ export function backupCountText(id: BackupCategoryId, n: number, locale?: string
 function cameBack(summary: Pick<BackupRestoreSummaryInput, 'categories'>) {
   return summary.categories
     .map((c) => ({ id: c.id, n: c.added + c.updated }))
-    .filter((c) => c.n > 0)
+    .filter((c) => c.n > 0 && !isRetiredBackupCategory(c.id))
     .sort((a, b) => BACKUP_CATEGORY_IDS.indexOf(a.id) - BACKUP_CATEGORY_IDS.indexOf(b.id));
 }
 

@@ -4,9 +4,6 @@
  * reads the words a screen shows and presses its buttons by their labels.
  */
 import { QueryClient } from '@tanstack/react-query';
-import type { HouseFixtureKind } from '@whombat/client/house/fixtures';
-import type { HouseMovingFixtureKind } from '@whombat/client/house-moving/fixtures';
-import type { HouseNativeFixtureKind } from '@whombat/client/house-native/fixtures';
 import { I18nProvider } from '@whombat/client/i18n/react';
 import { WhombatClientProvider } from '@whombat/client/react';
 import type { ReactNode } from 'react';
@@ -34,18 +31,13 @@ function ownText(node: ReactTestInstance): string {
 }
 
 /**
- * The phone's fixture world (`house: 'later'`: the alarm, scenes, people and alerts) and a renderer drawing on it.
- * `reply` changes what the world answers, for a case it doesn't hold.
+ * The phone's fixture world and a renderer drawing on it. `reply` changes what the world answers, for a case it doesn't
+ * hold.
  */
 export async function renderOnPhone(
   element: ReactNode = null,
   options: {
     reply?: (url: string, answer: Response, init?: RequestInit) => Response | Promise<Response>;
-    /** The fixture house: none yet (`later`, the default), Sam's seeded one, or a fresh one to set up. */
-    house?: HouseFixtureKind;
-    houseNative?: HouseNativeFixtureKind;
-    houseNativeWaitMs?: number;
-    houseMoving?: HouseMovingFixtureKind;
     locale?: string;
     onRequest?: (url: string, init?: RequestInit) => void;
     /** Opens the session before the first render, for a page that waits for the box's protocol. */
@@ -55,10 +47,6 @@ export async function renderOnPhone(
   const server = createFixtureServer({
     inner: async () => new Response(null, { status: 404 }),
     now: () => new Date(),
-    house: options.house ?? 'later',
-    ...(options.houseNative !== undefined ? { houseNative: options.houseNative } : {}),
-    ...(options.houseNativeWaitMs !== undefined ? { houseNativeWaitMs: options.houseNativeWaitMs } : {}),
-    ...(options.houseMoving !== undefined ? { houseMoving: options.houseMoving } : {}),
     replyDelayMs: 0,
   });
   const fetch = async (url: string, init?: RequestInit) => {
@@ -66,7 +54,7 @@ export async function renderOnPhone(
     const answer = await server.fetch(url, init);
     return options.reply ? options.reply(url, answer, init) : answer;
   };
-  const client = demoClient(fetch, { session: server.session });
+  const client = demoClient(fetch);
   if (options.open) client.session.connect();
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const wrap = (inner: ReactNode) => (

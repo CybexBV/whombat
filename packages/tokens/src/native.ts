@@ -11,8 +11,6 @@ import {
   codeColors,
   councilRoomColors,
   fixedColors,
-  type HouseColors,
-  houseColors,
   humanTones,
   type StatusTextColors,
   statusColors,
@@ -77,8 +75,6 @@ export interface NativeTheme {
   chart: ChartColors;
   /** The council's room: its burrow, table and plaques. */
   room: CouncilRoomColors;
-  /** Whombat House warm lit-state accents and sheet scrim. */
-  house: HouseColors;
   code: typeof codeColors;
   status: Record<AgentStatus, string>;
   tones: readonly string[];
@@ -117,7 +113,6 @@ export function createNativeTheme(name: ThemeName): NativeTheme {
     colors: { ...themeColors[name], ...fixedColors, ...statusTextColors[name] },
     chart: chartColors[name],
     room: councilRoomColors[name],
-    house: houseColors[name],
     code: codeColors,
     status: statusColors,
     tones: humanTones,

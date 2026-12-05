@@ -354,8 +354,6 @@ export function auditLinkLabel(
       return tr.t('audit.link.automation_run');
     case 'work':
       return tr.t('audit.link.work');
-    case 'house':
-      return tr.t('audit.link.house');
   }
 }
 

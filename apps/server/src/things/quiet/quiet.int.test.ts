@@ -19,6 +19,8 @@ import {
   noticeQuiets,
   noticeStates,
   principals,
+  quietWindows,
+  thingCauses,
   vaultNetworks,
   watchOffs,
   watchOns,
@@ -398,6 +400,59 @@ describe('Things that are gone (QN-S02)', () => {
     expect(await t.services.db.select().from(noticeStates).where(eq(noticeStates.thingId, thing()))).toEqual(
       [],
     );
+  });
+
+  it('lose every row a house had: Whombat House is gone', async () => {
+    const house = 'house:hse_home';
+    const server = 'server:pve-01';
+    const at = new Date();
+    const owner = t.burrowId;
+    const db = t.services.db;
+    await db.insert(noticeQuiets).values({
+      ownerId: owner,
+      thingId: house,
+      checkId: 'house.leak',
+      state: 'ignored',
+      tone: 'bad',
+      title: 'Leak',
+      at,
+    });
+    await db.insert(watchOffs).values([
+      { ownerId: owner, thingId: house, checkId: 'house.door_open', at },
+      { ownerId: owner, thingId: server, checkId: 'server.down', at },
+    ]);
+    await db.insert(watchOns).values({ ownerId: owner, thingId: house, checkId: 'house.low_battery', at });
+    await db.insert(noticeStates).values({
+      thingId: house,
+      checkId: 'house.leak',
+      firstSeen: at,
+      lastSeen: at,
+      seenPasses: 1,
+      tone: 'bad',
+    });
+    await db.insert(quietWindows).values({
+      id: 'qwn_house_gone',
+      ownerId: owner,
+      thingId: house,
+      startsAt: at,
+      endsAt: new Date(at.getTime() + 3600_000),
+      createdAt: at,
+    });
+    await db.insert(thingCauses).values({
+      ownerId: owner,
+      thingId: house,
+      causeThing: 'box:network',
+      causeName: 'the internet',
+      words: 'while the internet is down',
+      since: at,
+      checkedAt: at,
+    });
+    await pruneGoneThings(db);
+    for (const table of [noticeQuiets, watchOffs, watchOns, noticeStates, quietWindows, thingCauses])
+      expect(await db.select().from(table).where(eq(table.thingId, house))).toEqual([]);
+    // Servers are the servers' part's: the sweep leaves them.
+    expect(await db.select().from(watchOffs).where(eq(watchOffs.thingId, server))).toHaveLength(1);
+    await db.delete(watchOffs).where(eq(watchOffs.thingId, server));
   });
 });
 

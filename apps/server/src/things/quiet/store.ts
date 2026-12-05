@@ -23,7 +23,7 @@ import {
   watchOns,
 } from '../../db/schema/index';
 import { dbWrite } from '../../db/writes';
-import type { StateRow } from './apply';
+import type { ApplyLine, ApplyResult, StateRow } from './apply';
 
 /** One thing's quiet rows, offs, and the checks that start off someone turned on. */
 export interface ThingQuiet {
@@ -295,12 +295,7 @@ export async function writePass(
   tx: Tx,
   owner: string,
   thingId: string,
-  result: {
-    lift: readonly { checkId: string; subject: string }[];
-    cleared: readonly { checkId: string; subject: string; clearPasses: number }[];
-    states: readonly StateRow[];
-    gone: readonly { checkId: string; subject: string }[];
-  },
+  result: Pick<ApplyResult<ApplyLine, NoticeQuietRow>, 'lift' | 'cleared' | 'states' | 'gone'>,
 ): Promise<void> {
   for (const r of result.lift) await tx.delete(noticeQuiets).where(rowKey(owner, thingId, r));
   for (const r of result.cleared)
@@ -336,7 +331,7 @@ export async function writePass(
  * Rows of connections and devices that are gone (removed, or gone with their account or burrow: the rows have no foreign
  * key, a thing id names several kinds of row). Servers are the servers' part's. GitHub and Website feedback have no
  * connection row: theirs stay while that Whombat is connected to GitHub or has a feedback site (the health states,
- * which have no owner, while any Whombat does).
+ * which have no owner, while any Whombat does). Whombat House is gone, so every row of a house (`house:…`) goes too.
  */
 export async function pruneGoneThings(db: Database): Promise<void> {
   const gone = (table: string, owned = true) => {
@@ -349,8 +344,7 @@ export async function pruneGoneThings(db: Database): Promise<void> {
           and exists (select 1 from github_connections o where ${mine}))
         and not (t.thing_id = '${FEEDBACK_THING_ID}'
           and exists (select 1 from feedback_integrations o where ${mine})))
-      or (t.thing_id like 'house:%'
-        and not exists (select 1 from houses h where h.id = split_part(t.thing_id, ':', 2)))`);
+        or t.thing_id like 'house:%'`);
   };
   // A sweep on the pool, outside the commit pipeline: it waits at the write barrier like every other write.
   await dbWrite(db, async (w) => {

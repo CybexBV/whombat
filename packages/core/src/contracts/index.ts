@@ -42,7 +42,6 @@ import {
 } from './home.js';
 import { hostEndpoints } from './host.js';
 import { hostsEndpoints } from './hosts.js';
-import { houseEndpoints } from './house.js';
 import { keptSiteEndpoints, keptSiteRunnerEndpoints } from './kept-sites.js';
 import { looksAheadEndpoints } from './looks-ahead.js';
 import { meEndpoints } from './me.js';
@@ -125,13 +124,6 @@ export * from './hermes-home.js';
 export * from './home.js';
 export * from './host.js';
 export * from './hosts.js';
-export * from './house.js';
-export * from './house-alarm.js';
-export * from './house-apple-home.js';
-export * from './house-ha-automations.js';
-export * from './house-history.js';
-export * from './house-moving.js';
-export * from './house-switch-off.js';
 export * from './kept-sites.js';
 export * from './live-activity.js';
 export * from './looks-ahead.js';
@@ -148,8 +140,6 @@ export * from './mcp-deploy.js';
 export * from './mcp-feedback.js';
 export * from './mcp-finance.js';
 export * from './mcp-guides.js';
-export * from './mcp-house.js';
-export * from './mcp-house-alarm.js';
 export * from './mcp-news.js';
 export * from './mcp-one.js';
 export * from './mcp-pages.js';
@@ -264,7 +254,6 @@ export interface Api {
   things: typeof thingEndpoints;
   hosts: typeof hostsEndpoints;
   finance: typeof financeEndpoints;
-  house: typeof houseEndpoints;
 }
 
 /** Every REST endpoint, grouped by area. */
@@ -400,8 +389,6 @@ export const api: Api = {
   hosts: hostsEndpoints,
   /** Whombat Finance: the owner's books, owner only (Whombat finance.md, session minor 30). */
   finance: financeEndpoints,
-  /** Whombat House: rooms, controls, doors, Technical and setup (session minor 42). */
-  house: houseEndpoints,
 };
 
 /** Runner-only endpoints (`/internal/runner`), with the kept sites' (Whombat kept-sites.md). */

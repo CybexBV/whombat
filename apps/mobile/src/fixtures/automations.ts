@@ -2,31 +2,19 @@
  * The demo world's automations (automations-tab.md AP-6312; automation-page.md AP-6337): what the Automations tab lists
  * in fixture mode, so the tab and an automation's page are seen and screenshotted with something in them — a report
  * flow on the made-up Acme Desk tracker that fixes and merges, a GitHub one with a run waiting for a yes, and a weekday check; each with a real
- * definition (core recipes), so its page says what happens step by step. Two house automations: the hall lights at
- * sunset run in the house itself, the garden watering at sunrise is moving there from Whombat; What Whombat watches for
- * house automations answers with its three switches. The switches change in memory; an automation's runs are its
- * recent runs.
+ * definition (core recipes), so its page says what happens step by step. The switches change in memory; an
+ * automation's runs are its recent runs.
  */
-
-import {
-  fixtureHouseAutomationSettled,
-  fixtureHouseAutomationSwitched,
-} from '@whombat/client/house/fixtures';
 import {
   type Automation,
   AutomationDefinition,
-  type AutomationHouseState,
   type AutomationRun,
-  type AutomationRunStep,
   type AutomationRunSummary,
-  automationGlance,
   definitionGrants,
   type RecipeFix,
   recipeDefinition,
 } from '@whombat/core';
-import type { HouseAutomationsSetWatchBody, HouseAutomationWatchCheckView } from '@whombat/core/contracts';
 import { AGENT, BURROW_ID, mara } from '@whombat/fixtures';
-import { deviceLocale } from '../i18n/locale';
 import { DEFAULT_CHAT_ID } from './assistant';
 
 const json = (body: unknown, status = 200) =>
@@ -68,98 +56,6 @@ const FIX: Pick<RecipeFix, 'mode' | 'minImportance' | 'maxPerDay' | 'merge'> = {
   maxPerDay: 5,
   merge: 'checks',
 };
-
-/** A house automation's definition: its triggers and steps live in the house program. */
-const houseDefinitionOf = (house: NonNullable<AutomationDefinition['house']>) =>
-  AutomationDefinition.parse({ version: 1, conversationId: DEFAULT_CHAT_ID, triggers: [], steps: [], house });
-
-const houseGlance = (definition: AutomationDefinition, locale?: string) =>
-  automationGlance(
-    definition,
-    { conversationTitle: (id) => (id === DEFAULT_CHAT_ID ? 'Chat' : undefined) },
-    locale,
-  );
-
-const HALL_LIGHTS = houseDefinitionOf({
-  revision: 2,
-  triggers: [{ kind: 'sun', event: 'sunset', offsetMinutes: -15 }],
-  conditions: [],
-  steps: [
-    {
-      kind: 'capability',
-      id: 'lights',
-      deviceId: 'hdv_hall-lights',
-      capabilityId: 'hcp_hall-lights-power',
-      command: { kind: 'turn_on', brightness: 70 },
-      onError: 'continue',
-    },
-  ],
-  mode: 'restart',
-  maxRunsPerHour: 4,
-});
-
-const GARDEN = houseDefinitionOf({
-  revision: 5,
-  triggers: [{ kind: 'sun', event: 'sunrise', offsetMinutes: 0 }],
-  conditions: [],
-  steps: [
-    {
-      kind: 'capability',
-      id: 'valve',
-      deviceId: 'hdv_garden-valve',
-      capabilityId: 'hcp_garden-valve-open',
-      command: { kind: 'turn_on' },
-      durationSeconds: 900,
-      onError: 'stop',
-    },
-  ],
-  mode: 'restart',
-  maxRunsPerHour: 1,
-});
-
-const HALL_LIGHTS_HOUSE: AutomationHouseState = {
-  owner: 'house',
-  targetRunner: 'house',
-  placementReasons: ['all_native'],
-  state: 'running_in_house',
-  revision: 2,
-  houseAckRevision: 2,
-  pendingSince: null,
-};
-
-/** It used a Home Assistant valve; the valve is the house's own now, so it moves from Whombat to the house. */
-const GARDEN_HOUSE: AutomationHouseState = {
-  owner: 'server',
-  targetRunner: 'house',
-  placementReasons: ['all_native'],
-  state: 'moving_to_house',
-  revision: 5,
-  houseAckRevision: 4,
-  pendingSince: ago(0.3),
-};
-
-/** What Whombat watches for house automations, as the server words its three checks in the box's language. */
-const HOUSE_WATCH_TITLES: Record<'en' | 'nl', Record<HouseAutomationWatchCheckView['id'], string>> = {
-  en: {
-    'house.automation_failed': 'A house automation didn’t work',
-    'house.automation_refused': 'A house automation was stopped',
-    'house.automation_deadline_failed': 'A watering valve or siren is still on',
-  },
-  nl: {
-    'house.automation_failed': 'Een huisautomatisering werkte niet',
-    'house.automation_refused': 'Een huisautomatisering werd tegengehouden',
-    'house.automation_deadline_failed': 'Een sproeiklep of sirene staat nog aan',
-  },
-};
-
-function houseWatch(): HouseAutomationWatchCheckView[] {
-  return (
-    ['house.automation_failed', 'house.automation_refused', 'house.automation_deadline_failed'] as const
-  ).map((id) => {
-    const startsOn = id !== 'house.automation_refused';
-    return { id, title: HOUSE_WATCH_TITLES.en[id], on: startsOn, startsOn };
-  });
-}
 
 function automation(
   id: string,
@@ -285,28 +181,6 @@ function automations(): Automation[] {
       },
       runs('morning', ['succeeded', 'succeeded', 'succeeded', 'succeeded', 'succeeded', 'succeeded']),
     ),
-    {
-      ...automation(
-        'hall-lights',
-        'Hall lights at sunset',
-        'A quarter of an hour before sunset the hall lights go on at 70%, every day.',
-        HALL_LIGHTS,
-        houseGlance(HALL_LIGHTS),
-        runs('hall-lights', ['succeeded', 'succeeded', 'succeeded']),
-      ),
-      house: HALL_LIGHTS_HOUSE,
-    },
-    {
-      ...automation(
-        'garden',
-        'Water the garden at sunrise',
-        'At sunrise the garden valve opens for 15 minutes.',
-        GARDEN,
-        houseGlance(GARDEN),
-        runs('garden', ['succeeded', 'succeeded']),
-      ),
-      house: GARDEN_HOUSE,
-    },
   ];
 }
 
@@ -319,79 +193,30 @@ export interface AutomationFixtures {
   ): Response | null;
 }
 
-export function createAutomationFixtures(
-  options: {
-    /** The box's language. The demo box has none of its own, so it speaks the phone's, as the app does. */
-    locale?: () => string;
-  } = {},
-): AutomationFixtures {
-  const locale = options.locale ?? (() => deviceLocale());
+export function createAutomationFixtures(): AutomationFixtures {
   let list = automations();
-  let watch = houseWatch();
-  // The server words a house automation's trigger and its checks in the box's language, so the demo world does too.
-  const worded = (a: Automation): Automation => {
-    if (!a.house || !a.definition) return a;
-    const glance = houseGlance(a.definition, locale());
-    return { ...a, glance, triggerSummary: glance.trigger };
-  };
-  const wordedWatch = () => {
-    const titles = locale().startsWith('nl') ? HOUSE_WATCH_TITLES.nl : HOUSE_WATCH_TITLES.en;
-    return watch.map((c) => ({ ...c, title: titles[c.id] }));
-  };
-  // House automations switched on or off, and when: the demo world's house answers a few seconds later.
-  const houseChangedAt = new Map<string, number>();
-  const settleHouse = () => {
-    list = list.map((a) => {
-      const changedAt = houseChangedAt.get(a.id);
-      if (changedAt === undefined || !a.house) return a;
-      const house = fixtureHouseAutomationSettled(a.house, changedAt, Date.now());
-      if (house === a.house) return a;
-      houseChangedAt.delete(a.id);
-      return { ...a, house };
-    });
-  };
   return {
     handle(id, params, init, url) {
-      settleHouse();
       switch (id) {
-        case 'house.automations.watch':
-          return json({ checks: wordedWatch() });
-        case 'house.automations.setWatch': {
-          const b = JSON.parse(String(init?.body ?? '{}')) as HouseAutomationsSetWatchBody;
-          watch = watch.map((c) => (c.id === b.checkId ? { ...c, on: b.on } : c));
-          return json({ checkId: b.checkId, on: b.on });
-        }
         case 'automations.list':
-          return json({ automations: list.map(worded) });
+          return json({ automations: list });
         case 'automations.get': {
           const found = list.find((a) => a.id === params.id);
           return found
-            ? json({ automation: worded(found), versions: [], webhookUrl: null })
+            ? json({ automation: found, versions: [], webhookUrl: null })
             : json({ error: { code: 'not_found', message: 'No such automation' } }, 404);
         }
         case 'automations.runs': {
           const of = new URL(url ?? 'http://x/').searchParams.get('automation');
-          return json({
-            runs: list
-              .filter((a) => !of || a.id === of)
-              .map(worded)
-              .flatMap(runsOf),
-          });
+          return json({ runs: list.filter((a) => !of || a.id === of).flatMap(runsOf) });
         }
         case 'automations.setEnabled': {
           const { enabled } = JSON.parse(String(init?.body ?? '{}')) as { enabled?: boolean };
           const found = list.find((a) => a.id === params.id);
           if (!found) return json({ error: { code: 'not_found', message: 'No such automation' } }, 404);
-          if (found.house) houseChangedAt.set(found.id, Date.now());
-          const next: Automation = {
-            ...found,
-            status: enabled ? 'published' : 'disabled',
-            ...(found.house
-              ? { house: fixtureHouseAutomationSwitched(found.house, !!enabled, new Date()) }
-              : {}),
-          };
+          const next: Automation = { ...found, status: enabled ? 'published' : 'disabled' };
           list = list.map((a) => (a.id === next.id ? next : a));
-          return json({ automation: worded(next), versions: [], webhookUrl: null });
+          return json({ automation: next, versions: [], webhookUrl: null });
         }
         default:
           return null;
@@ -423,17 +248,13 @@ function runsOf(a: Automation): AutomationRun[] {
             ? 'tracker'
             : a.glance?.source === 'schedule'
               ? 'schedule'
-              : a.glance?.source === 'house'
-                ? 'house'
-                : 'github',
+              : 'github',
         summary:
           a.glance?.source === 'tracker'
             ? (REPORTS[i % REPORTS.length] ?? '')
             : a.glance?.source === 'schedule'
               ? 'Every weekday at 08:00'
-              : a.glance?.source === 'house'
-                ? (a.glance.trigger ?? '')
-                : `Pull request #${40 + r.number}`,
+              : `Pull request #${40 + r.number}`,
         actorId: null,
         eventId: null,
         messageId: null,
@@ -449,32 +270,7 @@ function runsOf(a: Automation): AutomationRun[] {
       finishedAt: r.finishedAt,
       error: r.status === 'failed' ? 'Acme Desk didn’t answer.' : null,
       tokens: null,
-      steps: a.glance?.source === 'house' ? [houseStep(a, r)] : [],
+      steps: [],
     }),
   );
-}
-
-/** A house automation's run has one house step: what it switched. */
-function houseStep(a: Automation, r: AutomationRunSummary): AutomationRunStep {
-  const garden = a.id === 'aut_garden';
-  return {
-    stepId: garden ? 'valve' : 'lights',
-    index: 0,
-    kind: 'house',
-    name: 'Turn on a house device',
-    state: r.status === 'succeeded' ? 'succeeded' : 'failed',
-    attempt: 0,
-    startedAt: r.startedAt,
-    finishedAt: r.finishedAt,
-    wakeAt: null,
-    inputSummary: garden ? 'Garden valve for 15 minutes' : 'Hall lights to 70%',
-    output: {},
-    error: null,
-    dispatchId: null,
-    approvalId: null,
-    approvalNumber: null,
-    messageIds: [],
-    prNumber: null,
-    runNumbers: [],
-  };
 }

@@ -48,16 +48,9 @@
 import { randomInt } from 'node:crypto';
 import type { MemberAccess } from '@whombat/core/domain';
 import { claimSecretHash, type DirectRoute, normalizeClaimSecret } from '@whombat/protocol/session';
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import type { Tx } from '../db/client';
-import {
-  accounts,
-  applianceEndpoints,
-  housePresenceKeys,
-  houseRoomScreens,
-  principals,
-  screens,
-} from '../db/schema/index';
+import { accounts, applianceEndpoints, screens } from '../db/schema/index';
 import { ApiError } from '../lib/errors';
 import type { Services } from '../services';
 import { appendApplianceEvent } from './audit';
@@ -94,38 +87,10 @@ export interface SessionPrincipal {
    */
   member?: MemberSession | null;
   /**
-   * Which screen binding a `display` endpoint has, resolved from the database (`house_room_screens` or `screens`):
-   * `'room'` for a House room screen, `'desk'` for a personal desk screen, or `null` when neither row exists
-   * (fails closed). Absent for non-display sessions.
+   * A screen's endpoint: `'desk'` while its desk screen (`screens`) is there, `null` when it has none, so its session
+   * fails closed. Absent for every other session.
    */
-  screenKind?: 'desk' | 'room' | null;
-  /**
-   * The session's own key (its presence key), for what lasts only as long as the session: a native House setup left
-   * open is cancelled when it closes. Absent outside a session.
-   */
-  sessionKey?: string;
-  /**
-   * A phone's presence-only key for one house (`house_presence_keys`): the session acts for nobody (`endpoint` and
-   * `account` are null, so every way in that reads them refuses it) and may only report its person's Home or Away in
-   * that house. Absent for every other session.
-   */
-  presenceReporter?: PresenceReporter;
-}
-
-/** What a presence-only key is bound to: one person in one house, through the device that registered it. */
-export interface PresenceReporter {
-  houseId: string;
-  burrowId: string;
-  principalId: string;
-  /** The device whose session registered the key: revoking it takes the key with it. */
-  parentEndpointId: string;
-}
-
-/** A session of a phone's presence-only key. */
-export function isPresenceSession(
-  p: Pick<SessionPrincipal, 'presenceReporter'>,
-): p is { presenceReporter: PresenceReporter } {
-  return p.presenceReporter !== undefined;
+  screenKind?: 'desk' | null;
 }
 
 /**
@@ -165,27 +130,22 @@ export interface Identity {
 /** How a development enrolment is recorded (`enroll.dev`, HE-S187). */
 export const DEVELOPMENT_ENROLLED_VIA: EndpointRow['enrolledVia'] = 'dev';
 
-/** How a tablet or computer that became a screen (desk screen or House room screen) is enrolled. */
+/** How a tablet or computer that became a screen is enrolled (desk-display.md DK-146). */
 export const SCREEN_ENROLLED_VIA: EndpointRow['enrolledVia'] = 'display';
 
-/** Any display endpoint (desk screen or House room screen): acts for no account and is never a person's device. */
+/** A screen's endpoint: it sees only its own screen, and is never one of the person's devices. */
 export function isScreenEndpoint(row: Pick<EndpointRow, 'enrolledVia'> | null | undefined): boolean {
   return row?.enrolledVia === SCREEN_ENROLLED_VIA;
 }
 
-/** A session of any display endpoint (desk screen, House room screen, or an orphaned display key). */
+/** A session of a screen's endpoint. */
 export function isScreenSession(p: Pick<SessionPrincipal, 'endpoint'>): boolean {
   return isScreenEndpoint(p.endpoint);
 }
 
-/** A session of a personal desk screen (a `display` endpoint backed by a `screens` row). */
+/** A session of a screen's endpoint that has its desk screen (`screens`). */
 export function isDeskScreenSession(p: Pick<SessionPrincipal, 'endpoint' | 'screenKind'>): boolean {
   return isScreenEndpoint(p.endpoint) && p.screenKind === 'desk';
-}
-
-/** A session of a Whombat House room screen (a `display` endpoint backed by a `house_room_screens` row). */
-export function isRoomScreenSession(p: Pick<SessionPrincipal, 'endpoint' | 'screenKind'>): boolean {
-  return isScreenEndpoint(p.endpoint) && p.screenKind === 'room';
 }
 
 export const PAIRING_TTL_MS = 10 * 60_000;
@@ -264,19 +224,6 @@ export async function revokeEndpointIn(
     .where(eq(applianceEndpoints.id, row.id))
     .returning();
   await tx.delete(screens).where(eq(screens.endpointId, row.id));
-  // The presence-only keys the device registered go with it.
-  await tx.delete(housePresenceKeys).where(eq(housePresenceKeys.parentEndpointId, row.id));
-  const [roomScreen] = await tx
-    .select({ id: houseRoomScreens.id, principalId: houseRoomScreens.principalId })
-    .from(houseRoomScreens)
-    .where(eq(houseRoomScreens.endpointId, row.id));
-  if (roomScreen) {
-    await tx
-      .update(principals)
-      .set({ revokedAt: now })
-      .where(and(eq(principals.id, roomScreen.principalId), isNull(principals.revokedAt)));
-    await tx.delete(houseRoomScreens).where(eq(houseRoomScreens.id, roomScreen.id));
-  }
   const [bumped] = await tx
     .update(accounts)
     .set({ authzGeneration: nextGeneration })

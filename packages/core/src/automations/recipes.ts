@@ -29,7 +29,6 @@ import {
 import { T3_HANDOFFS_HEADING } from '../domain/handoff.js';
 import { type TrackerItemKind, type TrackerRecipeWords, UNKNOWN_TRACKER_WORDS } from '../domain/tracker.js';
 import { type CoreTranslator, coreTranslator } from '../i18n/catalog.js';
-import { houseTriggerSummary } from './house-program.js';
 import { mailRecipeName, mailTriggerProblems, mailWhenText } from './mail.js';
 import { cutLike } from './recipe-cut.js';
 import { describeSchedule } from './schedule.js';
@@ -964,10 +963,6 @@ export function describeAutomation(
           ? { connection: names.connectionLabel?.(when.connectionId) }
           : {}),
     });
-  }
-  if (definition.house) {
-    const n = definition.house.steps.length;
-    return `${houseTriggerSummary(definition.house)} · then ${n} step${n === 1 ? '' : 's'}`;
   }
   const n = definition.steps.length;
   return `${triggerSummary(definition.triggers, names.conversationTitle, names.connectionLabel)} · then ${n} step${n === 1 ? '' : 's'}`;

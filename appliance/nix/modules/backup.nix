@@ -28,9 +28,6 @@
 #   hosts                      where the hosts service runs: its own backup, made as its user before each checkpoint
 #                              (hosts.nix' socket), is the source `hosts`; the hub's live data stays hidden (BK-31,
 #                              NX-408)
-#   house                      the house service's export (/persist/house-backup, which the server has it write while
-#                              the backup's drain holds) is the source `house`; a restore hands its store back to it
-#                              as /persist/house/restore-staged.db; its live store stays hidden (Whombat House)
 #
 # /persist is btrfs with home, workspaces, credentials, hermes and secrets as subvolumes (NX-07, NX-431), so the driver is
 # "btrfs": writes pause for milliseconds. "copy" remains for other layouts (writes and new turns stay paused
@@ -46,7 +43,6 @@ let
   cfg = config.whombat.backup;
   p = config.whombat.persistDir;
   hosts = config.whombat.hosts;
-  house = config.whombat.house;
   pg = config.services.postgresql.package;
   secrets = "${p}/backup/secrets"; # the backup user's: values it wrote since the last seal
   # Root only (BK-26): the sealed credentials and the pinned disk. Not under /persist/backup, where the backup
@@ -145,13 +141,6 @@ let
           gid = config.users.groups.whombat-hosts.gid;
         };
       }
-      # The house service's export as the source `house`; its user owns what a restore stages.
-      // lib.optionalAttrs house.enable {
-        house = {
-          uid = config.users.users.whombat-house.uid;
-          gid = config.users.groups.whombat-house.gid;
-        };
-      }
     )
   );
   common = {
@@ -179,11 +168,10 @@ let
     "-${hosts.dataDir}"
     "-${hosts.backupDir}"
   ]
-  # The house service's store, socket and export likewise: only the snapshot of its export is read.
-  ++ lib.optionals house.enable [
-    "-${house.stateDir}"
-    "-${house.backupDir}"
-    "-/run/whombat-house"
+  # What Whombat House's Beta trial left (its store and its export) stays hidden until a release deletes the folders.
+  ++ [
+    "-${p}/house"
+    "-${p}/house-backup"
   ];
   # The checkpoint asks the hosts service for its backup before each snapshot (BK-32).
   hostsSocket = lib.optionals hosts.enable [ "whombat-hosts-backup.socket" ];
@@ -511,14 +499,14 @@ in
           "${p}/whombat"
           "${p}/secrets"
         ];
-        # It snapshots the hub's backup (the source `hosts`), never its live data (NX-408); the house service's export
-        # (the source `house`), never its store or socket.
+        # It snapshots the hub's backup (the source `hosts`), never its live data (NX-408). What Whombat House's Beta
+        # trial left stays hidden until a release deletes its folders.
         InaccessiblePaths =
           leastPrivilege.InaccessiblePaths
           ++ lib.optional hosts.enable "-${hosts.dataDir}"
-          ++ lib.optionals house.enable [
-            "-${house.stateDir}"
-            "-/run/whombat-house"
+          ++ [
+            "-${p}/house"
+            "-${p}/house-backup"
           ];
         # btrfs snapshot/delete and zfs+bind mounts need CAP_SYS_ADMIN; the copy driver needs
         # CAP_DAC_READ_SEARCH + CAP_CHOWN/FOWNER to preserve ownership.
@@ -759,10 +747,6 @@ in
           echo "the restored backup can't run on this release ($failed, $detail): putting this Whombat back as it was" >&2
           $backup restore-end -lock-held -snapshot "$ck" -failed "$failed" -detail "$detail" || true
           systemctl start whombat-runtime.target || true
-          ${lib.optionalString house.enable ''
-            # The restore stopped the house service, which isn't part of the runtime: back as it was, it runs again.
-            systemctl start --no-block whombat-house.service || true
-          ''}
           exit 1
         fi
         $backup restore-end -lock-held -snapshot "$ck" || rc=$?
@@ -783,8 +767,7 @@ in
         "whombat-server.service"
         "whombat-runner.service"
       ]
-      ++ lib.optional hosts.enable "whombat-hosts.service"
-      ++ lib.optional house.enable "whombat-house.service";
+      ++ lib.optional hosts.enable "whombat-hosts.service";
       after = [
         "whombat-persist.target"
         "postgresql.service"

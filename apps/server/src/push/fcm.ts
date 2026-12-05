@@ -51,7 +51,6 @@ export function buildFcmMessage(handed: PushPayload, token: string) {
         notificationId: payload.notificationId ?? '',
         // FCM data is strings only; present only when previews are off.
         ...(payload.preview === false ? { preview: 'false' } : {}),
-        ...(payload.urgent ? { urgent: 'true' } : {}),
         payload: JSON.stringify(payload),
       },
       android: {

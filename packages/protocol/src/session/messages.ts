@@ -16,7 +16,7 @@
  * producer ends with `stream_done{stream, size, sha256}` before its END frame.
  */
 
-import { FinanceUploadId, HouseSetupId, ThingParam, Topic } from '@whombat/core/contracts';
+import { FinanceUploadId, ThingParam, Topic } from '@whombat/core/contracts';
 import { FinanceDocumentId, JsonValue, PersonRole, ThingImageRef } from '@whombat/core/domain';
 import {
   AccountId,
@@ -134,11 +134,8 @@ export const Welcome = z.object({
   capabilities: Capabilities,
   /** The appliance's content PeerId (already pinned by the client during the handshake). */
   appliance: PeerIdString,
-  /**
-   * `app`: enrolled endpoint; `enroll`: unenrolled, only enrollment/recovery operations; `presence` (minor 83): a
-   * presence-only key, which may only report Home or Away (`house.presence.set`).
-   */
-  channel: z.enum(['app', 'enroll', 'presence']),
+  /** `app`: enrolled endpoint; `enroll`: unenrolled, only enrollment/recovery operations. */
+  channel: z.enum(['app', 'enroll']),
   principal: PrincipalSummary.nullable(),
   endpointId: EndpointId.nullable(),
   authzGeneration: AuthzGeneration,
@@ -166,10 +163,10 @@ export const Welcome = z.object({
    */
   edition: Edition.optional(),
   /**
-   * Present on `app` sessions belonging to a display endpoint at minor 50+: `desk` for a personal desk screen,
-   * `room` for a Whombat House room screen. Absent for normal person endpoints and older boxes.
+   * Present on `app` sessions belonging to a display endpoint: `desk` for a personal desk screen. Absent for normal
+   * person endpoints and older boxes.
    */
-  screenKind: z.enum(['desk', 'room']).optional(),
+  screenKind: z.enum(['desk']).optional(),
 });
 export type Welcome = z.infer<typeof Welcome>;
 
@@ -394,14 +391,17 @@ export const UploadTarget = z.discriminatedUnion('type', [
    */
   z.object({ type: z.literal('finance-document'), burrow: Burrow, uploadId: FinanceUploadId }),
   /**
-   * A file answer for a native House integration setup step (e.g. a KNX project file or Nibe register export;
-   * session minor `HOUSE_NATIVE_MINOR`), reserved by `house.native.setupBegin`'s `setupId`. Resumable, optional whole-file
-   * sha256; `stream_done.output` is core's `HouseSetupTurn`. Owner only.
+   * Retired: a file for Whombat House's setup, from its Beta trial. It still decodes, so an older app that sends one
+   * keeps its session, and the box refuses the stream.
    */
   z.object({
     type: z.literal('house-setup-file'),
     burrow: Burrow,
-    setupId: HouseSetupId,
+    setupId: z
+      .string()
+      .min(1)
+      .max(64)
+      .regex(/^[A-Za-z0-9_-]+$/),
     name: z.string().min(1).max(255),
   }),
 ]);

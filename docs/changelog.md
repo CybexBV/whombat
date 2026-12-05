@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 5 December 2026
 
+- The Beta trial of Whombat House, a Home Assistant replacement, has ended; Home Assistant stays one of your
+  connections.
 - Finance's To do also pairs bills of the same amount that come every month, such as a subscription, with their
   payments in date order, so each can be booked in one tap.
 - Suppliers in Finance now show the name their invoices give, so an invoice no longer shows its supplier's bank or
@@ -20,22 +22,6 @@ them once they have been tried on Beta.
   sync automatically.
 - Whombat's operating system moves to NixOS 26.11, with a newer Linux kernel, newer graphics drivers and a newer browser
   for the screen. This update is a bigger download than usual.
-- Backups made since 4 December can be restored again.
-- House's own widgets also show on the screen plugged into your Whombat, not only on tablets and other screens.
-- Whombat House can run your home without Home Assistant: it shows what still needs Home Assistant, lets you pause it
-  to try life without it, and removes it once nothing needs it, keeping the devices that never moved.
-- A new house starts on Whombat's own integrations, and House offers to take over what Home Assistant still runs.
-- Move KNX thermostats and a Nibe heat pump from Home Assistant to Whombat, or move every matched device at once.
-- UniFi Protect cameras, doorbells and sensors work live inside House, and can move over from Home Assistant.
-- Your Home Assistant alarm panel can become Whombat's alarm: your automations arm and watch it, a trial run makes no
-  sound, and a fired alarm arrives as an urgent notification with the camera's picture after it.
-- Scenes, scripts and helpers brought over from Home Assistant run in Whombat itself, and more of your automations come
-  over, including buttons on Hue, Shelly and other switches.
-- Home or Away comes from each person's own phone, also while it's locked.
-- Room screens can show doors you pick, whole-house scenes and today's calendar, and House has its own widgets for your
-  screens.
-- Energy keeps the meters you picked, also when Home Assistant is paused or gone.
-- A backup file brings back a house that runs on Whombat's own integrations; it waits until you start it.
 
 ## 4 December 2026
 
@@ -77,8 +63,6 @@ them once they have been tried on Beta.
 - Finance reads more from your invoices by itself: totals like “Factuurtotaal”, fees without VAT, the supplier's name
   and invoice number in more layouts, and a bill that pays out as a credit. Invoices already in Finance that you
   haven't touched are read again, including ones with a draft Finance made.
-- Switches, buttons and covers now start as everyday, so setting up a house no longer asks about each one; you can
-  change any of them later in House settings.
 - A screen set to turn its pages when touched now stays on the page you chose, instead of going back to the first
   page by itself.
 - The Software page shows where your AI tokens go: into each coding thread, the council, your Whombat and other
@@ -100,9 +84,6 @@ them once they have been tried on Beta.
 - Finance can read receipt photos and scanned PDFs with AI when you turn it on per business in Settings → Finance:
   you pick the model and see where your documents go, only that one document is sent, and nothing it read counts until
   you confirm it. Add receipt on a bank line fills in the receipt for you while you type.
-- House automations read more clearly: the alarm says “on (any mode)” and its modes in words, “none of these on” names
-  its sensors, branch steps are indented, checks show on the automation page and plan card, and a house plan no longer
-  offers Try. Moving KNX now says Home Assistant keeps running it for the parts that stay.
 - A Software page for your screens: watch your AI models, coding threads in T3 Code, the council and your builds flow
   live, one page of its own.
 - Finance reads better whom an invoice is addressed to, also when it names your business without “B.V.” above its
@@ -111,24 +92,6 @@ them once they have been tried on Beta.
   in the same building.
 - Invoices Finance read before and that you haven't touched are read again with the better reading, and move to their
   business by themselves when it's now clear.
-- More Home Assistant automations can move to House: ones that set a colour light’s white channel, check which trigger
-  started them or which month it is, switch a media player’s input or volume, move Motion Blinds, switch helpers through
-  generic calls, or put a live sensor reading into an alert.
-- Colour lights on Z-Wave now switch fully off.
-- KNX lights, blinds and thermostats set up in Home Assistant's YAML can now move to Whombat, and the move names any
-  that stay in Home Assistant and why.
-- In House settings, Back asks before it drops changes you haven't saved, and on long pages Save stays in reach at
-  the top.
-- A sounding alarm, or one waiting to be disarmed, always shows first on the House page, and the line at the top says
-  so.
-- A house automation that can turn the alarm off says so in a warning you can't miss.
-- Technical in House settings no longer offers doors and gates, and What Home Assistant has shows each maker's logo.
-- With a screen reader, House's buttons say which row or device they act on, and Back says which page it goes to.
-- More Home Assistant automations can move to House: ones with whole-number checks, checks for an alarm armed in any
-  mode or none of a list of sensors on, Motion Blinds with tilt, and Android TV apps launched by package name.
-- When Home Assistant turns automations you brought over back on by itself, after a restart for example, Whombat
-  switches them off there again and tells you in one message. When someone turned one on there, or Whombat can't tell
-  who did, both keep running and Whombat asks you to switch one off.
 - Finance drafts a payment that names its invoice as soon as you book that invoice, and asks before a payment is booked
   as a cost when a receipt or invoice of the same shop has exactly its amount.
 - Book a payment as a cost when you lost the receipt or never get one (like a parking meter), on the account you pick.
@@ -139,92 +102,21 @@ them once they have been tried on Beta.
 - On Whombats in the bank link pilot, Finance can bring your bank lines in by itself: link your bank through Ponto in
   Settings → Finance, and each day's lines arrive a few days later, checked against your bank's balance. Whombat can
   only read them, never pay.
-- In House settings, Move to Whombat shows which devices Whombat can run itself instead of through Home Assistant,
-  what changes before you start, and lets you switch, check that everything answers, say it works, or move it back.
-- In House settings, Home Assistant automations shows which can come over, which come over with changes and which
-  stay, and lets you bring one over, turn it on and switch Home Assistant’s own one off.
-- When an automation stays in Home Assistant because a device isn’t placed or marked yet, you can place or mark it
-  right there and Whombat looks at the automation again.
-- The House page tells you when a move waits for you: a device to check, a move to say works, or a Home Assistant
-  automation to switch off.
 - An automation that runs Monday to Friday now reads “Every weekday”, also when its days were written one by one.
-- In House settings, People lists each member with what they may do in House, and you choose their rights and the
-  tiles their For you starts with.
-- Members see House in their own app and on the web, with their own row and only what you let them see.
-- What Home Assistant has, under its source in House settings, shows every integration and device grouped by what
-  Whombat can run, what uses a device, and lets you decide what stays in Home Assistant and what to leave behind.
-- House settings → Apple Home shows the devices you pick in the Home app on your iPhone, with its setup code when you
-  ask for it, doors that only show unless you let one be opened, and a start from what Home Assistant showed.
-- House has an alarm card under Doors and gates: arm it away, at home or at night, see the time left to leave or
-  to disarm, what set it off, and disarm it after a check. While it goes off or counts down it moves to the top.
-- In House settings, Alarm lets you choose its sensors for each mode, the delays, sirens, who is told, and the smoke,
-  carbon monoxide and leak sensors it always watches.
-- Scenes: run one from For you or a room, and make, change or delete your own in House settings → Scenes. People you
-  share House with can run the scenes they may use.
-- House shows the people who live there under People. Phones don’t tell Whombat yet whether someone is home.
-- In House settings, Where the house is sets the circle Whombat will use to tell Home from Away.
-- House tells you when something needs a look, such as a warm freezer, with a Show button that opens its room.
-- In House settings, Alerts lets you choose what Whombat watches in the house and which freezers and fridges it keeps
-  an eye on.
-- A room with a camera shows a recent still from it, with a button for a new one.
-- In House settings, Room screens adds a tablet or wall screen for one room with the six letters it shows; you can
-  change its room and camera still, or remove it.
-- A tablet added as a room screen shows that room's lights, blinds and scenes for anyone to use, and the camera still
-  you picked; never doors, people or messages.
-- In a room or under More detail, you can change a device's settings that are a choice or a number, like a
-  ventilation level or a hot water temperature, within the range the device allows.
-- When House can't do something, it now says why in plain words instead of “That didn’t work”.
-- In House, tap a reading like a temperature or a power figure to see how it went over the last day, week, month or
-  year, and bring its older history over from Home Assistant.
-- Technical in House shows how much energy the house took from the grid, used from the sun and from the battery, by
-  day, week, month or year, and which devices used the most.
-- House settings shows how much history came over from Home Assistant, or why it couldn't.
-- In House settings you choose which devices show under Doors and gates and in Technical, and put Technical in your
-  own order.
-- A house automation says Turning off… or Waiting for the house… next to its switch until the house has taken your
-  change.
-- Home Assistant automations you bring over now run on your Whombat once you turn them on, with the helpers and
-  scripts they use, and they show up in your Automations list. When one needs a device Whombat can’t switch, it tells
-  you which one and what to do.
-- Automations can start on Whombat’s own alarm, check whether it is armed, arm it and turn it off. One that turns it off
-  says so plainly, also when a script it runs does, and the alarm’s log names it.
 - On iPhone, sheets no longer run past the right edge, and forms in a sheet scroll clear of the keyboard, so the first
   tap on Continue works.
 - An automation's plan is shown in your own language.
-- House writes numbers the way your language does, like 21,5° in Dutch, and its temperature limits take a comma too.
 - Finance takes your till receipts: add a photo to a bank payment or from your phone, type what it says, and Whombat
   books it with the right VAT; when the bank shows no payment, it asks whether you paid with your own money or cash.
 - Finance handles KOR and VAT-exempt businesses: give the dates in Settings and their purchases are booked at the
   full amount.
-- House shows a Home Assistant light at its dimmest as on, and dimming a light very low no longer switches it off.
-- In House settings, Add a source now sets up Philips Hue, Shelly, Matter, KNX and more right on your Whombat: it
-  shows what it found on your network, walks you through each step, and lets you add, remove or set up devices again
-  later.
-- House no longer takes a camera’s settings, or a switch named for an alarm, for a door control.
-- More Home Assistant automations can move to House: ones that choose between paths, wait for something, repeat steps
-  or check something halfway, and ones with Telegram messages, the sun above or below the horizon, arming the alarm
-  for the night, or lights in several rooms when one has none.
-- Dusty can make automations for your house’s devices, like the hall light at sunset. One that uses only the house’s
-  own devices runs in the house itself and keeps working while Whombat restarts; the Automations list shows where each
-  one runs.
 - Finance gets the ECB’s exchange rates also when the ECB answers slowly, so invoices in another currency are booked
   at its rate.
 - Finance's Reports can download one package for your accountant per quarter or year, with the reports, your
   explanations and the original documents.
-- House knows more doors and gates by their name, also in Dutch, German and French (“Garagentor”, “Toegangshek”,
-  “Portail”), and treats them as doors.
 - Finance now reminds you in your Inbox and To do when a sales invoice goes past its payment term, and tracks each
   business’s tax, KVK and accountant handover dates (with standard Dutch VAT dates that warn before a weekend and space
   for dates from the tax office’s notice or your accountant) in Settings and on the Overview.
-- Run your house from Whombat on the web and your phone: see rooms, switch lights, adjust blinds and thermostats,
-  operate doors with a confirmation step, pin favourites to For you, and check heating and energy in one place.
-- Ask Dusty about your house or to switch something: lights and a room’s All off happen straight away when you ask,
-  and doors wait for your OK.
-- House warns you on your phone and in the browser about a water leak, smoke, carbon monoxide, gas or high heat, and
-  when Home Assistant stops answering.
-- Home Assistant widgets on your desk screen follow your House: its rooms and names, and the lights and doors you
-  switch there go through House.
-- Backups can include your House: its rooms, devices and settings.
 - Finance books an invoice or credit note in another currency at the ECB’s rate by itself (a credit note at its
   invoice’s rate), shows which rate and day it used, and lets you change the rate on the draft.
 - A connection page you made yourself now warns you when a list it counts, such as open alerts, goes over your limit,

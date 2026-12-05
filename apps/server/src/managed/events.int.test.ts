@@ -94,6 +94,33 @@ describe('session events', () => {
     expect(subscribed.denied).toEqual([{ topic: 'conv:cnv_nope', reason: 'not_found' }]);
   });
 
+  it('denies an older app’s House topic as not there, and the session goes on', async () => {
+    const reader = await m.client(mara);
+    reader.send({
+      t: 'subscribe',
+      sub: 'old-house',
+      topics: [`house:${m.t.burrowId}`, `conv:${IDS.general}`],
+    });
+    const subscribed = (await reader.waitFor((x) => x.t === 'subscribed')) as {
+      denied: { topic: string; reason: string }[];
+    };
+    expect(subscribed.denied).toEqual([{ topic: `house:${m.t.burrowId}`, reason: 'not_found' }]);
+    const writer = await m.client(phone);
+    await writer.request('messages.send', send('after the house topic'));
+    await reader.waitFor(
+      (x) => x.t === 'event' && (x as unknown as EventMsg).event.message?.text === 'after the house topic',
+    );
+  });
+
+  it('refuses an older app’s House request as an op it doesn’t know, and the session goes on', async () => {
+    const c = await m.client(mara);
+    expect(await c.request('house.status', { params: { burrow: 'burrow-hq' } })).toMatchObject({
+      t: 'error',
+      code: 'unknown_op',
+    });
+    expect((await c.request('conversations.list', { params: { burrow: 'burrow-hq' } })).t).toBe('result');
+  });
+
   it('lets the person follow the burrow’s servers and refuses another burrow’s', async () => {
     const reader = await m.client(mara);
     reader.send({ t: 'subscribe', sub: 'servers', topics: [`hosts:${m.t.burrowId}`, 'hosts:brw_nope'] });

@@ -6,7 +6,6 @@ import {
   definitionGrants,
   recipeDefinition,
 } from '@whombat/core';
-import { coreTranslator } from '@whombat/core/i18n';
 import { describe, expect, it } from 'vitest';
 import {
   automationListRow,
@@ -15,7 +14,6 @@ import {
   automationPage,
   automationRunLabel,
   automationRunRows,
-  automationRunsInHouse,
   runBars,
   runBarsLabel,
 } from './automationView';
@@ -321,95 +319,6 @@ describe('an automation’s page (automation-page.md AP-6331…AP-6335)', () => 
     );
     expect(notOn.switch).toBeNull();
     expect(notOn.flow).not.toBeNull();
-  });
-
-  it('offers no Try it for a house automation: it would switch real devices', () => {
-    const program = {
-      revision: 1,
-      triggers: [],
-      conditions: [],
-      steps: [],
-      mode: 'restart',
-      maxRunsPerHour: 60,
-    };
-    const house = { ...tracker, house: program } as unknown as AutomationDefinition;
-    const page = automationPage(automation({ definition: house }), {
-      now,
-      timeZone: zone,
-      names,
-      viewer: you,
-    });
-    expect(page.run).toBeNull();
-    const draft = automationPage(automation({ definition: null, draft: house, currentVersion: null }), {
-      now,
-      timeZone: zone,
-      names,
-    });
-    expect(draft.run).toBeNull();
-    // The plan card asks the same question, so a house plan's card offers no Try either.
-    expect(automationRunsInHouse(automation({ definition: house }))).toBe(true);
-    expect(automationRunsInHouse(automation({ definition: null, draft: house, currentVersion: null }))).toBe(
-      true,
-    );
-    expect(automationRunsInHouse(automation({ definition: tracker }))).toBe(false);
-  });
-
-  it('says a house automation can turn the alarm off when the server says a sequence it runs does', () => {
-    const program = {
-      revision: 1,
-      triggers: [],
-      conditions: [],
-      steps: [{ kind: 'sequence', sequenceId: 'hsq_leave_home' }],
-      mode: 'restart',
-      maxRunsPerHour: 60,
-    };
-    const house = { ...tracker, house: program } as unknown as AutomationDefinition;
-    const said = coreTranslator('en').t('houseAuto.canDisarm');
-    const pageOf = (canDisarm: boolean) =>
-      automationPage(
-        automation({ definition: house, house: { canDisarm } as unknown as Automation['house'] }),
-        { now, timeZone: zone, names },
-      );
-    const warning = (canDisarm: boolean) => {
-      const first = pageOf(canDisarm).flow?.[0];
-      return first?.kind === 'when' ? first.warning : undefined;
-    };
-    expect(warning(false)).toBeUndefined();
-    expect(warning(true)).toBe(said);
-  });
-
-  it('offers no Try it when a house device starts it: a try would switch real devices too', () => {
-    const doorOpens = AutomationDefinition.parse({
-      version: 1,
-      conversationId: 'cnv_chat',
-      triggers: [
-        {
-          kind: 'house',
-          deviceName: 'Voordeur',
-          trigger: { kind: 'state', deviceId: 'hdv_door', capabilityId: 'hcp_door-lock', to: 'unlocked' },
-        },
-      ],
-      steps: [
-        {
-          id: 'hall',
-          kind: 'house',
-          deviceName: 'Hal lamp',
-          step: {
-            kind: 'capability',
-            deviceId: 'hdv_hall',
-            capabilityId: 'hcp_hall-power',
-            command: { kind: 'turn_on' },
-          },
-        },
-      ],
-    });
-    const page = automationPage(automation({ definition: doorOpens, grants: [] }), {
-      now,
-      timeZone: zone,
-      names,
-      viewer: you,
-    });
-    expect(page.run).toBeNull();
   });
 
   it('says its plan in the person’s language', () => {

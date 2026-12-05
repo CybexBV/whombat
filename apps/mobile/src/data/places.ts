@@ -33,7 +33,6 @@ export type PlaceId =
   | 'chat'
   | 'feedback'
   | 'inbox'
-  | 'house'
   | 'servers'
   | 'connections'
   | 'automations'
@@ -46,7 +45,6 @@ export const PLACES: readonly PlaceId[] = [
   'chat',
   'feedback',
   'inbox',
-  'house',
   'servers',
   'connections',
   'automations',
@@ -62,7 +60,6 @@ export function placeWords(locale?: string): Record<PlaceId, string> {
     chat: t('places.chat'),
     feedback: t('places.feedback'),
     inbox: t('places.inbox'),
-    house: t('places.house'),
     servers: t('places.servers'),
     connections: t('places.connections'),
     automations: t('places.automations'),
@@ -90,7 +87,6 @@ export function placeLine(place: PlaceId, assistant: string, locale?: string): s
 export const PLACE_TABS: Partial<Record<PlaceId, Tab>> = {
   chat: 'ChatRoom',
   inbox: 'NeedsYou',
-  house: 'House',
   automations: 'Automations',
   settings: 'Settings',
 };
@@ -146,8 +142,6 @@ export function placeOfScreen(name: string | undefined): PlaceId | null {
       return 'feedback';
     case 'NeedsYou':
       return 'inbox';
-    case 'House':
-      return 'house';
     case 'Automations':
       return 'automations';
     case 'Settings':
@@ -306,16 +300,11 @@ export function placeLists(input: {
   };
 }
 
-/** The places the sheet lists: Servers when present, Feedback when its room exists, House once set up. */
-export function sheetPlaces(
-  shown: Record<ThingPlace, boolean> & { feedback?: boolean; house?: boolean },
-): PlaceId[] {
-  return PLACES.filter((p) => {
-    if (p === 'servers' || p === 'connections') return shown[p];
-    if (p === 'feedback') return !!shown.feedback;
-    if (p === 'house') return !!shown.house;
-    return true;
-  });
+/** The places the sheet lists: every place, Servers only when there is a server or the hosts service runs. */
+export function sheetPlaces(shown: Record<ThingPlace, boolean> & { feedback?: boolean }): PlaceId[] {
+  return PLACES.filter((p) =>
+    p === 'servers' || p === 'connections' ? shown[p] : p === 'feedback' ? !!shown.feedback : true,
+  );
 }
 
 /** With two pages, the right page while nothing from the list is open there. */

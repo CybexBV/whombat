@@ -2,43 +2,25 @@
  * One automation's page (docs/app/decisions/automation-page.md AP-6331…AP-6335): its tile and whole name, On or Off with
  * the switch, the agent's sentence of what it is for, Try it (or Run now) and Talk about it, then what happens step by
  * step (core `automationFlow`: what starts it, each step with what it reaches outside Whombat, the checks between them),
- * what it asks first, its limits, its recent runs, what the agent is asked word for word (folded) and Delete. A house
- * automation also says where it runs and why (in the house, or in Whombat) and, to its owner, What Whombat watches for
- * every house automation. Opened from the Automations list, beside it with two pages. Switching, running and deleting
- * never ask the agent.
+ * what it asks first, its limits, its recent runs, what the agent is asked word for word (folded) and Delete. Opened
+ * from the Automations list, beside it with two pages. Switching, running and deleting never ask the agent.
  */
 
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { useQueryClient } from '@tanstack/react-query';
-import { automationPage, automationRunRows, runBars, talkAboutText } from '@whombat/client';
-import { queryKeys } from '@whombat/client/query';
 import {
-  queryHook,
-  useApiMutation,
-  useAutomation,
-  useAutomationRuns,
-  useAutomations,
-} from '@whombat/client/react';
-import {
-  type AutomationFlowItem,
-  type AutomationPlanLine,
-  houseAutomationWhere,
-  houseAutomationWords,
-} from '@whombat/core';
-import {
-  api,
-  type HouseAutomationsWatchResponse,
-  type HouseAutomationWatchCheckId,
-} from '@whombat/core/contracts';
+  type AutomationState,
+  automationPage,
+  automationRunRows,
+  runBars,
+  talkAboutText,
+} from '@whombat/client';
+import { useApiMutation, useAutomation, useAutomationRuns, useAutomations } from '@whombat/client/react';
+import type { AutomationFlowItem, AutomationPlanLine } from '@whombat/core';
+import { api } from '@whombat/core/contracts';
 import { type ReactNode, useState } from 'react';
 import { Alert, Platform, RefreshControl, ScrollView, Switch, View } from 'react-native';
 import { PrincipalAvatar } from '../avatars/Avatars';
-import {
-  automationDeleteText,
-  automationGone,
-  automationListText,
-  automationStateCardLines,
-} from '../data/automations';
+import { automationDeleteText, automationGone, automationListText } from '../data/automations';
 import { useBurrowBase, useViewContext } from '../data/BurrowProvider';
 import { useAgentWords } from '../data/useAgent';
 import { useAutomationNames } from '../data/useAutomationNames';
@@ -64,7 +46,6 @@ import {
   MessageSquare,
   Power,
   Reply,
-  ShieldAlert,
   Zap,
 } from '../ui/icons';
 import { Button, ErrorState, SectionLabel, SkeletonRows } from '../ui/primitives';
@@ -93,9 +74,6 @@ const ICONS: Record<Exclude<Extract<AutomationFlowItem, { kind: 'step' }>['icon'
 };
 
 const MARK_TONES = { plain: 'plain', changes: 'warn', merges: 'bad' } as const;
-
-/** What Whombat watches for all house automations (`house.automations.watch`); refused to anyone but the owner. */
-const useHouseAutomationsWatch = queryHook(api.house['automations.watch']);
 
 export function AutomationScreen({ navigation, route }: Props) {
   const { rawLocale, tClient } = useI18n();
@@ -160,8 +138,6 @@ export function AutomationScreen({ navigation, route }: Props) {
     locale: rawLocale,
   });
   const runRows = automationRunRows(runs.data?.runs ?? [], view.now, view.timeZone, rawLocale);
-  // A house automation says where it runs: in the house, or in Whombat when it needs something only Whombat has.
-  const where = automation.house ? houseAutomationWhere(automation.house, rawLocale, names.agent) : null;
 
   const toggle = (enabled: boolean) => {
     setSwitching(true);
@@ -293,7 +269,7 @@ export function AutomationScreen({ navigation, route }: Props) {
                   {page.state.label}
                 </Text>
               </View>
-              {automationStateCardLines(page.state, waiting, where?.state ?? null).map((l) => (
+              {stateLines(page.state, waiting).map((l) => (
                 <Text key={l} size={13} lh={1.35} color={theme.colors.ink2}>
                   {l}
                 </Text>
@@ -370,12 +346,6 @@ export function AutomationScreen({ navigation, route }: Props) {
           )}
         </View>
 
-        {where ? (
-          <Lines
-            title={houseAutomationWords(rawLocale).whereTitle}
-            lines={[{ text: where.place, detail: where.reason }]}
-          />
-        ) : null}
         {page.asks.length ? <Lines title={tClient('automations.asks')} lines={page.asks} /> : null}
         {page.limits.length ? <Lines title={tClient('automations.limits')} lines={page.limits} /> : null}
 
@@ -419,8 +389,6 @@ export function AutomationScreen({ navigation, route }: Props) {
             </Card>
           </View>
         ) : null}
-
-        {automation.house ? <HouseWatch burrow={slug} /> : null}
 
         {page.prompts.length ? (
           <View style={{ paddingHorizontal: 16, paddingTop: 14 }}>
@@ -522,79 +490,6 @@ function Card({ children }: { children: ReactNode }) {
       }}
     >
       {children}
-    </View>
-  );
-}
-
-/**
- * What Whombat watches for house automations: one switch per check (an automation failed, an action was refused, a
- * watering valve or siren didn't switch off), the same for every house automation. Only the owner may read them, so for
- * anyone else, or on a Whombat without them, it isn't there. A switch saves at once; a refusal says why.
- */
-function HouseWatch({ burrow }: { burrow: string }) {
-  const { rawLocale } = useI18n();
-  const { t: tMobile } = useMobileT();
-  const words = houseAutomationWords(rawLocale);
-  const theme = useTheme();
-  const qc = useQueryClient();
-  const input = { params: { burrow } };
-  const watch = useHouseAutomationsWatch(input, { retry: false });
-  const set = useApiMutation(api.house['automations.setWatch']);
-  const [busy, setBusy] = useState<HouseAutomationWatchCheckId | null>(null);
-  // Refused (not the owner), not on this Whombat yet, or still on its way: nothing to show.
-  const checks = watch.data?.checks ?? [];
-  if (!checks.length) return null;
-
-  const change = (checkId: HouseAutomationWatchCheckId, on: boolean) => {
-    setBusy(checkId);
-    set.mutate(
-      { params: { burrow }, body: { checkId, on } },
-      {
-        onSuccess: (res) => {
-          const text = outcomeText(res, rawLocale);
-          if (text) return Alert.alert(text.title, text.body);
-          if (res.status !== 'ok') return;
-          qc.setQueryData(
-            queryKeys.endpoint(api.house['automations.watch'], input),
-            (old: HouseAutomationsWatchResponse | undefined) =>
-              old && {
-                checks: old.checks.map((c) => (c.id === res.data.checkId ? { ...c, on: res.data.on } : c)),
-              },
-          );
-        },
-        onError: (err) => Alert.alert(tMobile('screens.didnt-switch'), errorText(err, rawLocale)),
-        onSettled: () => setBusy(null),
-      },
-    );
-  };
-
-  return (
-    <View style={{ paddingHorizontal: 16, paddingTop: 12 }}>
-      <SectionLabel>{words.watchTitle}</SectionLabel>
-      <Card>
-        <Text size={12.5} lh={1.4} color={theme.colors.mut} style={{ paddingHorizontal: 14, paddingTop: 11 }}>
-          {words.watchNote}
-        </Text>
-        {checks.map((c, i) => (
-          <View key={c.id} style={[rowStyle(theme, i === checks.length - 1), { gap: 12 }]}>
-            <Text size={14} lh={1.35} color={theme.colors.ink2} style={{ flex: 1 }}>
-              {c.title}
-            </Text>
-            <View style={{ minHeight: 44, justifyContent: 'center' }}>
-              <Switch
-                value={c.on}
-                disabled={busy !== null}
-                onValueChange={(on) => change(c.id, on)}
-                accessibilityLabel={c.title}
-                accessibilityRole="switch"
-                {...switchColors(theme, c.on)}
-                // iOS draws its switch at the top of a taller frame: the 44dp box around it centres it there.
-                style={Platform.OS === 'android' ? { minHeight: 44 } : undefined}
-              />
-            </View>
-          </View>
-        ))}
-      </Card>
     </View>
   );
 }
@@ -711,7 +606,6 @@ function Flow({ items, agentId }: { items: readonly AutomationFlowItem[]; agentI
                   {d}
                 </Text>
               ))}
-              {when && item.warning ? <FlowWarning text={item.warning} /> : null}
               {!when && item.marks.length ? (
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
                   {item.marks.map((m) => {
@@ -748,35 +642,12 @@ function Flow({ items, agentId }: { items: readonly AutomationFlowItem[]; agentI
   );
 }
 
-/** What the page wants seen before anything else it says (it can switch the alarm off): in the warning colour. */
-function FlowWarning({ text }: { text: string }) {
-  const theme = useTheme();
-  const c = tagColors(theme.colors, 'warn');
-  return (
-    <View
-      style={{
-        flexDirection: 'row',
-        alignItems: 'flex-start',
-        gap: 8,
-        marginTop: 6,
-        paddingHorizontal: 10,
-        paddingVertical: 7,
-        borderRadius: 10,
-        borderWidth: 1,
-        borderColor: c.border,
-        backgroundColor: c.background,
-      }}
-    >
-      <View
-        style={{ marginTop: 1 }}
-        accessibilityElementsHidden
-        importantForAccessibility="no-hide-descendants"
-      >
-        <ShieldAlert size={16} color={theme.colors.warnText} strokeWidth={1.9} />
-      </View>
-      <Text size={13.5} weight={500} lh={1.4} color={theme.colors.warnText} style={{ flex: 1 }}>
-        {text}
-      </Text>
-    </View>
-  );
+/**
+ * The lines under On, Off or Not on yet: its last run and its next while it is on, its last run (or that it doesn't run)
+ * while off, and what waits shows on its own line with Open.
+ */
+function stateLines(state: AutomationState, waiting: boolean): string[] {
+  if (state.runs === 'on') return [state.last, state.next].filter((l): l is string => !!l);
+  if (state.runs === 'off') return [state.line === state.last ? state.last : state.line];
+  return waiting ? [] : [state.line];
 }

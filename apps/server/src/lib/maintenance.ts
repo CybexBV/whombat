@@ -28,7 +28,11 @@ export const UPDATE_WAITS_MS = 2 * 60_000;
 
 export class MaintenanceGate {
   #hold: DrainHold | null = null;
-  #quarantined = false;
+  /**
+   * Quarantine (a restored replacement, appliance BK-13; `WHOMBAT_QUARANTINE_FILE` exists): no schedules,
+   * automations, runner turns, approved executions, poller or outbound effects until the person releases it.
+   */
+  quarantined = false;
   #leaseTimer: NodeJS.Timeout | null = null;
   #barrierWaiters: (() => void)[] = [];
   /** Writes in flight (`dbWrite` counts them, the commit pipeline's among them). */
@@ -39,21 +43,6 @@ export class MaintenanceGate {
    */
   settleMs = 5_000;
   readonly #listeners = new Set<(draining: boolean) => void>();
-  readonly #quarantineListeners = new Set<(quarantined: boolean) => void>();
-
-  /**
-   * Quarantine (a restored replacement; `WHOMBAT_QUARANTINE_FILE` exists): no schedules, automations, runner turns,
-   * approved executions, poller or outbound effects until the person releases it.
-   */
-  get quarantined(): boolean {
-    return this.#quarantined;
-  }
-
-  set quarantined(value: boolean) {
-    if (this.#quarantined === value) return;
-    this.#quarantined = value;
-    for (const l of this.#quarantineListeners) l(value);
-  }
   /** When an update last asked what still runs and found work it waits for (`noteUpdateWaits`). */
   #updateWaitsAt: number | null = null;
 
@@ -172,10 +161,5 @@ export class MaintenanceGate {
   onChange(listener: (draining: boolean) => void): () => void {
     this.#listeners.add(listener);
     return () => this.#listeners.delete(listener);
-  }
-
-  onQuarantineChange(listener: (quarantined: boolean) => void): () => void {
-    this.#quarantineListeners.add(listener);
-    return () => this.#quarantineListeners.delete(listener);
   }
 }

@@ -16,7 +16,7 @@ import { outboundConnectOptions } from '../../lib/outbound';
 import type { Services } from '../../services';
 import { KIND_MAX_BYTES, problemOf, ReadProblem } from './read';
 
-/** Maximum WebSocket reply payload for Home Assistant registries on the shared house socket (32 MiB). */
+/** Maximum WebSocket reply payload for Home Assistant registries on a read socket of their own (32 MiB). */
 export const HA_REGISTRY_MAX_BYTES = 32 * 1024 * 1024;
 
 /** A command's answer: its result, or Home Assistant's error code (`unauthorized`, `unknown_command`, `timeout`). */
@@ -46,7 +46,7 @@ export interface HaCommands {
 }
 
 /**
- * A socket kept open (shared by smart-home triggers and Whombat House): independent subscriptions with
+ * A socket kept open (shared through the live pool): independent subscriptions with
  * unsubscribe handles, commands (including `call_service` and registry reads), pings, and close notification.
  */
 export interface HaLive extends HaCommands {
@@ -403,11 +403,6 @@ async function tokenOf(services: Services, row: CatalogConnectionRow, force: boo
 export interface OpenHomeAssistantOptions {
   /** Maximum WebSocket frame payload in bytes (default `KIND_MAX_BYTES`; registries use up to `HA_REGISTRY_MAX_BYTES`). */
   maxPayload?: number;
-  /**
-   * Optional one-off bearer token override (used by the House inventory admin token step). Never cached,
-   * never triggers OAuth refresh on the connection, and throws `HaAuthInvalid` directly when refused.
-   */
-  accessToken?: string;
 }
 
 /** Opens a socket to `<base>/api/websocket` under the connection's policy (not signed in yet). */
@@ -472,9 +467,8 @@ export async function openHomeAssistant(
     HA_REGISTRY_MAX_BYTES,
     Math.max(KIND_MAX_BYTES, options.maxPayload ?? KIND_MAX_BYTES),
   );
-  const overrideToken = options.accessToken;
   const attempt = async (force: boolean) => {
-    const token = overrideToken ?? (await tokenOf(services, row, force));
+    const token = await tokenOf(services, row, force);
     let buffer: MessageBuffer & { clockAheadMs: number | null };
     try {
       buffer = await openSocket(services, row, deadlineMs, maxPayload);
@@ -492,7 +486,6 @@ export async function openHomeAssistant(
   try {
     return await attempt(false);
   } catch (err) {
-    if (err instanceof HaAuthInvalid && overrideToken !== undefined) throw err;
     if (!(err instanceof HaAuthInvalid)) throw problemOf(err, 'Home Assistant');
     if (!RENEWED.has(row.signIn)) throw new ReadProblem('Home Assistant refused Whombat’s sign-in.', true);
   }

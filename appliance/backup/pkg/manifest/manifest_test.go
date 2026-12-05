@@ -15,14 +15,15 @@ import (
 // Every source a box can take is one a checkpoint may carry: a source missing from SourceNames makes every checkpoint
 // with it fail verification, so nothing taken that way can be restored.
 func TestEverySourceIsKnown(t *testing.T) {
-	for _, s := range (coverage.Layout{Persist: "/persist", Hosts: true, House: true}).Sources() {
+	for _, s := range (coverage.Layout{Persist: "/persist", Hosts: true}).Sources() {
 		if !slices.Contains(SourceNames, s.Name) {
 			t.Errorf("the source %q is taken but not in SourceNames", s.Name)
 		}
 	}
 }
 
-// The house's export only with the house source; checkpoints without the house still verify.
+// The house service's export only with the house source: checkpoints a release with the house service took still
+// verify, those without it too.
 func TestHousePaths(t *testing.T) {
 	m := &Manifest{Kind: Kind, Sources: []Source{{Name: "home", SnapshotPath: "files/home"}}}
 	if err := m.ValidatePaths(); err != nil {

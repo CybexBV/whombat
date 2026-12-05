@@ -1,14 +1,19 @@
 /**
  * The leftovers of `appliance_state`, `t3_watches` and `delegations` (docs/decisions/tidy-dead-code.md) are never named in SQL: the
  * runtime reads and returns those rows through their column sets and inserts leave the leftovers out, so a later
- * release can drop them and a box rolled back to this one still works. Pure: it builds the SQL without a database and
- * reads the sources.
+ * release can drop them and a box rolled back to this one still works. Whombat House's tables are left the same way:
+ * nothing outside the schema names them. Pure: it builds the SQL without a database and reads the sources.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { eq } from 'drizzle-orm';
+import { eq, getTableName, is } from 'drizzle-orm';
+import { PgTable } from 'drizzle-orm/pg-core';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { describe, expect, it } from 'vitest';
+import * as house from './house';
+import * as houseAutomations from './house-automations';
+import * as houseHaAutomations from './house-ha-automations';
+import * as houseHistory from './house-history';
 import * as schema from './index';
 import {
   applianceState,
@@ -21,7 +26,8 @@ import {
 
 const db = drizzle.mock({ schema });
 const SRC = join(__dirname, '..', '..');
-const LEFTOVERS = /"(licence_token|licence_high_water|licence_clock_mark|branch|project_id)"/;
+const LEFTOVERS =
+  /"(licence_token|licence_high_water|licence_clock_mark|house_service_token_enc|branch|project_id)"/;
 // `delegations` has a `branch` and a `project_id` of its own.
 const DELEGATION_LEFTOVERS = /"delivery"/;
 
@@ -104,11 +110,41 @@ describe('leftover columns', () => {
   });
 });
 
-function sources(dir: string, out: string[] = []): string[] {
+describe('Whombat House’s tables', () => {
+  const tables = [house, houseAutomations, houseHaAutomations, houseHistory]
+    .flatMap((m) => Object.entries(m))
+    .filter((e): e is [string, PgTable] => is(e[1], PgTable));
+
+  it('stay in the schema for drizzle-kit, until a later release drops them', () => {
+    expect(tables.map(([, t]) => getTableName(t))).toContain('houses');
+    const exported = new Map<string, unknown>(Object.entries(schema));
+    for (const [name, table] of tables) expect(exported.get(name)).toBe(table);
+  });
+
+  it('are named nowhere else, by their symbols or in raw SQL, tests included', () => {
+    const names = [...new Set(tables.flatMap(([name, t]) => [name, getTableName(t)]))];
+    const named = new RegExp(`\\b(${names.join('|')})\\b`, 'g');
+    const schemaDir = join(SRC, 'db', 'schema');
+    const migrations = join(SRC, 'db', 'migrations');
+    const found: string[] = [];
+    for (const path of sources(SRC, [], true)) {
+      if (path.startsWith(schemaDir) || path.startsWith(migrations)) continue;
+      const text = readFileSync(path, 'utf8');
+      for (const m of text.matchAll(named))
+        found.push(`${relative(SRC, path)}:${text.slice(0, m.index).split('\n').length} ${m[0]}`);
+    }
+    expect(found).toEqual([]);
+  });
+});
+
+function sources(dir: string, out: string[] = [], tests = false): string[] {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const path = join(dir, entry.name);
-    if (entry.isDirectory()) sources(path, out);
-    else if (/\.ts$/.test(entry.name) && !/\.test\.ts$/.test(entry.name) && !path.includes('/testing'))
+    if (entry.isDirectory()) sources(path, out, tests);
+    else if (
+      /\.ts$/.test(entry.name) &&
+      (tests || (!/\.test\.ts$/.test(entry.name) && !path.includes('/testing')))
+    )
       out.push(path);
   }
   return out;

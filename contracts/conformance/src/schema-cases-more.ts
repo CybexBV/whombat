@@ -21,7 +21,7 @@ const PERSONAL_PASSKEY_CASES: Case[] = [
   ]),
 ];
 
-/** A fired house alarm's push says it is urgent (control sends it time-sensitive); only `true`, or nothing. */
+/** A push may say it is urgent (control sends it time-sensitive); only `true`, or nothing. */
 const pushRequest = {
   kind: 'approval',
   ref: 'q3Vx9LpA0dZkT7mW2bNcYe',
@@ -31,7 +31,7 @@ const pushRequest = {
 const URGENT_PUSH_CASES: Case[] = [
   {
     schema: 'PushSendRequest',
-    name: 'urgent (a fired house alarm)',
+    name: 'urgent',
     valid: true,
     value: { ...pushRequest, urgent: true },
   },

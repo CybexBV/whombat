@@ -2233,6 +2233,27 @@ describe('screens of widgets (DK-126…DK-149)', () => {
     expect(cleared.layout.pages.every((p) => p.show === undefined)).toBe(true);
   });
 
+  it('keeps a `house:` widget from Whombat House’s Beta; an app below minor 78 never sees it and its save keeps it', async () => {
+    const withHouse = structuredClone(layout);
+    const media = withHouse.pages[1];
+    if (!media) throw new Error('no page');
+    media.layouts['8x5'] = [
+      { id: 'w_house', type: 'panel', ref: 'house:home', opts: { panel: 'rooms' }, x: 0, y: 0, w: 4, h: 2 },
+    ];
+    const saved = await desk.screenUpdate(mara, { screen: 'box', layout: withHouse });
+    expect(saved.layout.pages[1]?.layouts['8x5']?.map((w) => w.ref)).toEqual(['house:home']);
+    const older = { ...mara, protocolMinor: 77 } as SessionPrincipal;
+    const seen = await desk.screenGet(older, { screen: 'box' });
+    expect(seen.layout.pages[1]?.layouts['8x5']).toEqual([]);
+    const renamed = structuredClone(seen.layout);
+    if (renamed.pages[0]) renamed.pages[0].name = 'Home';
+    await desk.screenUpdate(older, { screen: 'box', layout: renamed });
+    const now = await desk.screenGet(mara, { screen: 'box' });
+    expect(now.layout.pages.map((p) => p.name)).toEqual(['Home', 'Media']);
+    expect(now.layout.pages[1]?.layouts['8x5']?.map((w) => w.ref)).toEqual(['house:home']);
+    await desk.screenUpdate(mara, { screen: 'box', layout });
+  });
+
   it('opens the doorbell big for a minute on the screens that show it, and on none that don’t', async () => {
     const services = m.t.services;
     expect(DeskScreensList.parse(await desk.screensList(mara)).doorbell).toBeUndefined();

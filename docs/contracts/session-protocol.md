@@ -22,10 +22,7 @@ only `wss://` routes). A browser reaches the box directly from the page the box 
 secure context says it isn't available there), `https://` on the Tailscale name.
 
 Admission (MA-04), on every way: an enrolled endpoint's key gets the `app` channel; an unknown key the `enroll`
-channel only (enrollment and recovery operations, the unenrolled budget); a revoked one `revoked` and the end. A
-phone's presence-only key (minor 83, `house.presence.reporter.set`) gets the `presence` channel, only on a direct way
-and from an app at minor 83: no principal, no subscribe or streams, and only `house.presence.set` with Home or Away for
-its person and house (`docs/decisions/house-presence-alerts.md`).
+channel only (enrollment and recovery operations, the unenrolled budget); a revoked one `revoked` and the end.
 
 Before any session, a plain `GET` of `/v1/direct` answers `DirectIdentity {v, appliance, edition?, claimed?}` (1.1): the
 PeerId the box's page pins, and its edition (`commercial` when absent). A community box (1.1, HE-58) has only the direct
@@ -43,7 +40,7 @@ announced length above the limit before buffering it. Any framing error closes t
 1. After Noise XX, where the client has pinned the appliance PeerId, the client sends `hello` with the major it
    speaks (`SESSION_PROTOCOL`), its capabilities, its build and `cachedAuthzGeneration`.
 2. The appliance answers `welcome`: the version (`negotiateVersion`: its own major, the lower minor), the common
-   capabilities, `channel` (`app`, `enroll` or `presence`), the principal, `authzGeneration`, `clearCache`, limits and `direct`.
+   capabilities, `channel` (`app` or `enroll`), the principal, `authzGeneration`, `clearCache`, limits and `direct`.
    When the client doesn't speak its major it sends `error{unsupported_version}` with `UnsupportedVersionDetails` and
    closes; `whoMustUpdate` says who is behind: “Update the app to use this Whombat.” or “This Whombat needs an update to
    work with this app.” (`VERSION_REFUSAL_COPY`). An app from before contracts 1.0 (major 1) meets this refusal.
@@ -77,7 +74,8 @@ with the same id; see 0.29.0). Clients track `CommandState` with `nextCommandSta
 ## Events
 
 `subscribe{sub, topics, after?}` returns `subscribed{sub, cursor, denied: [{topic, reason}]}`. `reason` is
-`not_member`, `forbidden` or `not_found`, and the other topics stay subscribed. Then come events:
+`not_member`, `forbidden` or `not_found`, and the other topics stay subscribed (`house:<burrow>`, which an older app
+may still ask for, decodes and is denied `not_found`). Then come events:
 `event{ephemeral: false, sub, cursor, topic, event}` for durable events, and
 `event{ephemeral: true, sub, topic, event}` for typing and presence, which have no cursor. `event` is a core
 `RealtimeEvent`; `parseRealtimeEvent` decodes it tolerantly (CT-136) and returns null for unknown types. Instead of events the appliance may send
@@ -96,7 +94,8 @@ Download resources: `attachment {burrow, attachmentId, variant}`, since 0.79 `ba
 backupFileId}` and, since 0.121, `thing-image {burrow, thing, ref}` (a picture on a thing's page: the page's
 `ThingImage.ref` as it came; anything wrong is `stream_refused` without saying why, as the HTTP route's 404). Upload targets, each reserved first by an op: `attachment {burrow, attachmentId}` (`uploads.create`),
 since 0.79 `backup-file {burrow, stagedBackupId}` (`backups.stage`); `skill-archive {burrow, stagedArchiveId}`
-(`skills.stage`, 0.113 until 2.0; `pack-archive` and `packs.stage` from 0.5.4 until 0.113) is gone.
+(`skills.stage`, 0.113 until 2.0; `pack-archive` and `packs.stage` from 0.5.4 until 0.113) is gone. The target
+`house-setup-file` still decodes, so an older app's retry doesn't close the session, and its stream is refused.
 
 - **Credit**: each side may send `SESSION_INITIAL_STREAM_CREDIT` bytes of DATA per stream, then only as much as
   the peer grants with CREDIT frames (window ≤ 16 MiB). Overrunning the credit is `RESET flowControl`.

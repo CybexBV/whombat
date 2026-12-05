@@ -35,7 +35,7 @@ import {
   readReach,
 } from '@whombat/client/managed';
 import { useOnePasskeySetup } from '@whombat/client/managed/react';
-import { queryKeys, refetchOwedReads } from '@whombat/client/query';
+import { refetchOwedReads } from '@whombat/client/query';
 import { useMe, useWhombat, WhombatClientProvider } from '@whombat/client/react';
 import {
   type ApplianceSession,
@@ -85,15 +85,6 @@ import { LiveActivityBridge } from '../live/LiveActivityBridge';
 import { StatusWidgetBridge } from '../live/StatusWidgetBridge';
 import { RootNavigator } from '../navigation/RootNavigator';
 import { prefetchNavigation } from '../navigation/useNavigationPersistence';
-import { PresencePhoneContext } from '../presence/context';
-import { presenceTargetKey } from '../presence/model';
-import {
-  forgetPresence,
-  managedPresencePhone,
-  presenceEngine,
-  startPresenceUpkeep,
-} from '../presence/runtime';
-import { offerLivePresenceLink, presenceRegister } from '../presence/send';
 import { phoneNotifications } from '../push/phoneNotifications';
 import { AccountThemeProvider } from '../settings/accountTheme';
 import { Text } from '../theme/Text';
@@ -318,11 +309,6 @@ export interface ApplianceRootProps {
    * registration, licence strip, passkey nudge or app-update check through control.
    */
   community?: boolean;
-  /**
-   * The phone's list of Whombats this one is in (the cloud account, or the community list): Home or Away reports reach
-   * the box through it when the app isn't open on it. Absent: this Whombat's sharing switch isn't offered.
-   */
-  presenceRegistry?: string;
 }
 
 export function ApplianceRoot(props: ApplianceRootProps) {
@@ -501,11 +487,7 @@ export function ApplianceRoot(props: ApplianceRootProps) {
   useEffect(() => {
     if (state.status !== 'closed') return;
     if (state.reason === 'not_enrolled') callbacks.current.onNotEnrolled();
-    if (state.reason === 'revoked') {
-      void forgetAppliance(pushStore, device).catch(() => {});
-      // A removed device reports nothing there any more: its watch and presence-only key go too.
-      void forgetPresence(device).catch(() => {});
-    }
+    if (state.reason === 'revoked') void forgetAppliance(pushStore, device).catch(() => {});
     // Retired, or not this organization's any more (AP-696): back to the list, which says so.
     const gone = goneOf(state);
     if (gone) callbacks.current.onGone(gone);
@@ -532,61 +514,6 @@ export function ApplianceRoot(props: ApplianceRootProps) {
     };
   }, [setup, opened, keepOwnAddress]);
 
-  // Home or Away from this phone (presence/): the switch's phone for this Whombat, the open connection for its reports,
-  // and the circles watched again as the app starts. Signing out stops every house's watch on this phone.
-  const presenceRegistry = props.presenceRegistry;
-  const community = props.community === true;
-  const presencePhone = useMemo(
-    () =>
-      presenceRegistry
-        ? managedPresencePhone({
-            key: presenceTargetKey(orgId, device),
-            orgId,
-            device,
-            peerId,
-            registry: presenceRegistry,
-            community,
-          })
-        : null,
-    [presenceRegistry, orgId, device, peerId, community],
-  );
-  useEffect(() => (presencePhone ? startPresenceUpkeep() : undefined), [presencePhone]);
-  useEffect(
-    () =>
-      presenceRegistry
-        ? callbacks.current.addSignOutTask(async () => {
-            await presenceEngine().stopAll();
-          })
-        : undefined,
-    [presenceRegistry],
-  );
-  useEffect(() => {
-    if (!setup || !presenceRegistry) return;
-    const offLink = offerLivePresenceLink(presenceTargetKey(orgId, device), {
-      open: () => setup.raw.state().status === 'open',
-      client: setup.client,
-      register: presenceRegister(setup.raw),
-      // A report that went over this connection shows in “Your sharing” at once.
-      sent: (burrow) =>
-        void setup.queryClient.invalidateQueries({ queryKey: queryKeys.scope('house.presence', { burrow }) }),
-    });
-    // What waits goes once this connection is open (each time it opens again), not before it can carry it.
-    let wasOpen = false;
-    const offOpen = setup.raw.onState((next) => {
-      const open = next.status === 'open';
-      if (open && !wasOpen) void presenceEngine().flush();
-      wasOpen = open;
-    });
-    if (setup.raw.state().status === 'open') {
-      wasOpen = true;
-      void presenceEngine().flush();
-    }
-    return () => {
-      offOpen();
-      offLink();
-    };
-  }, [setup, presenceRegistry, orgId, device]);
-
   if (!setup && state.status === 'closed')
     return (
       <MobileI18nProvider {...(cachedLocale && { locale: cachedLocale })}>
@@ -611,13 +538,11 @@ export function ApplianceRoot(props: ApplianceRootProps) {
           initialLocale={cachedLocale}
           persister={setup.persister}
         >
-          <PresencePhoneContext.Provider value={presencePhone}>
-            {state.status === 'closed' ? (
-              <Gate state={state} {...props} />
-            ) : (
-              <Shell setup={setup} state={state} keepOwnAddress={keepOwnAddress} {...props} />
-            )}
-          </PresencePhoneContext.Provider>
+          {state.status === 'closed' ? (
+            <Gate state={state} {...props} />
+          ) : (
+            <Shell setup={setup} state={state} keepOwnAddress={keepOwnAddress} {...props} />
+          )}
         </BoxI18nProvider>
       </WhombatClientProvider>
     </QueryClientProvider>

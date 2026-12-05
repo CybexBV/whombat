@@ -36,7 +36,6 @@ describe('the pages a phone shows', () => {
     expect(managed).not.toContain('news');
     expect(managed).not.toContain('screens');
     expect(phonePagesHere({ managed: true, news: true, screens: true })).toHaveLength(18);
-    expect(phonePagesHere({ managed: true, news: true, screens: true, house: true })).toHaveLength(19);
   });
 });
 

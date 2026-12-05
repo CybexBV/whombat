@@ -44,7 +44,6 @@ import { executeConnectionActions } from './steps/connection-actions';
 import { executeCondition, executeRequestApproval, executeWait } from './steps/control';
 import { executeDispatchAgent, resumeDispatchAgent } from './steps/dispatch-agent';
 import { executeGitHubComment } from './steps/github-comment';
-import { executeHouseStep } from './steps/house';
 import { executeHttpCallback } from './steps/http-callback';
 import { executeMergePullRequest } from './steps/merge-pull-request';
 import {
@@ -606,8 +605,6 @@ export async function executeStep(
       return executeConnectionActions({ ...execution, step, ...(names ? { names } : {}) });
     case 'run_action':
       return executeRunAction({ ...execution, step });
-    case 'house':
-      return executeHouseStep({ ...execution, step });
   }
 }
 

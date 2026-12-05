@@ -33,7 +33,6 @@ import {
 import { and, eq, inArray } from 'drizzle-orm';
 import { catalogConnections, connectionTools } from '../db/schema/index';
 import { DEVICE_CATALOG_ID } from '../devices/store';
-import { isPausedHa } from '../house/ha-paused';
 import type { Services } from '../services';
 import { VaultCallError } from '../vault/net';
 import { CALLABLE_BUILTINS } from './callable';
@@ -334,9 +333,7 @@ async function doSync(services: Services, connectionId: string): Promise<ToolSyn
   if (!entry || (entry.transport === 'builtin' && !CALLABLE_BUILTINS.has(entry.id)))
     throw new Error(`${row.catalogId} has no tools here.`);
   const own = ownDefinitions(entry, row);
-  // A Home Assistant paused in House isn't listed (nor set up): its stored tools stay until it is resumed.
-  const paused = await isPausedHa(services.db, row);
-  const mcp: McpFound = paused ? { tools: null, checks: [] } : await listMcp(services, row, entry);
+  const mcp = await listMcp(services, row, entry);
   const stored = await services.db
     .select()
     .from(connectionTools)
@@ -404,8 +401,7 @@ async function doSync(services: Services, connectionId: string): Promise<ToolSyn
     }
     await tx
       .update(catalogConnections)
-      // Not listed while paused: the first use after resuming lists it again.
-      .set({ toolCount: change.upsert.length, toolsSyncedAt: paused ? row.toolsSyncedAt : now })
+      .set({ toolCount: change.upsert.length, toolsSyncedAt: now })
       .where(eq(catalogConnections.id, connectionId));
   });
   const checks: CatalogCheckResult[] = [...mcp.checks];
@@ -445,9 +441,7 @@ export async function ensureTools(
     (bundledChanged ||
       row.toolsSyncedAt === null ||
       services.clock().getTime() - row.toolsSyncedAt.getTime() > TOOLS_STALE_MS);
-  // Paused in House, only Whombat's own definitions are refreshed (that asks Home Assistant nothing).
-  const waitForResume = stale && !bundledChanged && (await isPausedHa(services.db, row));
-  if (stale && !waitForResume) {
+  if (stale) {
     try {
       checks = (await syncTools(services, row.id)).checks;
       tools = await read();
