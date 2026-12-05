@@ -2444,7 +2444,7 @@ money is exactly what it comes to (once booked, what is still open on it after p
 dated from 14 days before to 60 days after the invoice's date, and the double check on costs calls the two the same
 party (`pairParties`: the line's account is the party's, it names the invoice's number or payment reference in full,
 else the names match; an account another party is known by is another party; a line whose name is another known
-party's fits only by the invoice party's own account). A line held by a receipt, one whose reference hits only a bill
+party's fits only by the invoice party's own account). A credit note read below zero fits nothing. A line held by a receipt, one whose reference hits only a bill
 paid already (its `settled_reference` note, read on both sides, so a second refund of a credit note counts), or one a
 line of the opposite amount from the same account undoes within two weeks (a reversed direct debit) is no waiting
 payment. Invoices are the dossiers not booked yet (`needs_review`, `ready`, `proposed`, not set aside) and the open
@@ -2461,9 +2461,9 @@ business's To do adds the dossiers in staging, and staging's To do reads every b
 dossiers, open items with their reservations, own accounts and posting bounds. When any of these reads stops at its
 limit (`PAIR_SCAN`, To do's own), nothing pairs: what was left out could make a pair two-way. Then:
 
-- a `ready` invoice draft whose booking leaves one open item the payment settles exactly (`draftSettledBy`), and none
-  open on that item in the books already, and its payment's row, carry `pair` with the line, the dossier and the draft
-  (`proposal`: id and version);
+- a `ready` invoice draft whose booking leaves one open item the payment settles exactly (`draftSettledBy`), with none
+  open on that item in the books already and no other draft taking from it (a credit note's, a payment's), and its
+  payment's row, carry `pair` with the line, the dossier and the draft (`proposal`: id and version);
 - a payment of a booked invoice carries `pair` with the item (`itemRef`, `side`, `open`);
 - “Which business?” carries `paidFrom` (the paying business and its line) and suggests that business, unless the
   routing's candidates leave it out.
@@ -2474,7 +2474,8 @@ weighs it (`pairOfLine`) and refuses unless it is still the row's. With the draf
 *Book all* checks (`approveDraft` with `checkAsBookAll`: the draft's problems and live `look` reasons;
 `booking/approve-draft.ts`, which `finance_approve_proposal` uses too), then the payment of the item that booking made
 (its document as the books now name it) is drafted as *Pays an invoice* drafts it (`payBankLineItem`) and booked with
-the same checks; with an item, only the payment. The payment
+the same checks but one: another open item of the same amount (`same_amount_other_item`, which `look` counts over every
+party) was weighed already by the pair, among the party's own (`weighed`); with an item, only the payment. The payment
 must take exactly what is open. The tap's key books the invoice under `<key>-inv` and the payment under `<key>-pay`, so
 the same tap again answers the first one (`replay`). The web offers *Book invoice and payment* (or *Book payment*) as
 the row's first, highlighted button; *Book all* books the draft alone, and the payment then pairs with its item.

@@ -264,10 +264,9 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
         item: pair.item,
       }
     : null;
-  // The invoice a pair's payment pays, as its row names it: its number, else its party, else the number it was booked on.
-  const pairNumber = pair
-    ? (pair.dossier?.invoiceNumber ?? pair.dossier?.counterpartyName ?? itemNumber(pair.item?.itemRef))
-    : '';
+  // The invoice a pair's payment pays, as its row names it: its number, else the number it was booked on, else none (the
+  // row says so in words; its party is on the row already).
+  const pairNumber = pair ? (pair.dossier?.invoiceNumber ?? itemNumber(pair.item?.itemRef)) : '';
   const open = target(item);
   const openAction: TodoAction[] = open ? [{ kind: 'open', target: open }] : [];
   const p = item.proposal;

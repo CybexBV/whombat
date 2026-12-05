@@ -321,7 +321,8 @@ interface PairPlan {
 /**
  * The pair a row offers: on a ready invoice draft, its one waiting payment; on a payment, its one invoice, booked
  * already or with a ready draft that leaves exactly what the payment settles. A draft whose item has money open in the
- * books already (a credit note on an invoice, a second copy) leaves more or less than its own amount: no pair.
+ * books already (a credit note on an invoice, a second copy), or that another draft takes from too (a credit note's or
+ * a payment's draft waiting on the same invoice), leaves more or less than its own amount: no pair.
  */
 function planPair(
   place: TodoPlace,
@@ -332,14 +333,16 @@ function planPair(
   },
   dossierOf: ReadonlyMap<string, DossierFacts>,
   draftOf: ReadonlyMap<string, FinanceProposal>,
+  draftsOnItem: ReadonlyMap<string, number>,
 ): PairPlan | null {
   const openInBooks = (draft: FinanceProposal) =>
     draft.lines.some(
       (l) =>
         l.itemRef !== null &&
-        ctx.allOpenItems.some(
-          (i) => i.administrationId === draft.administrationId && i.itemRef === l.itemRef && i.open !== 0,
-        ),
+        ((draftsOnItem.get(`${draft.administrationId}:${l.itemRef}`) ?? 0) > 1 ||
+          ctx.allOpenItems.some(
+            (i) => i.administrationId === draft.administrationId && i.itemRef === l.itemRef && i.open !== 0,
+          )),
     );
   const withDraft = (dossierId: string, proposalId: string | undefined): PairPlan | null => {
     const pay = ctx.pairs.paymentOfDossier.get(dossierId);
@@ -890,6 +893,14 @@ async function fill(
   const dossierOf = new Map(gathered.dossiers.map((d) => [d.id, d]));
   const questionOf = new Map(gathered.questions.map((q) => [q.id, q]));
   const draftOf = new Map(drafts.map((p) => [p.id, p]));
+  // How many drafts take from each item, by business and item: an invoice's draft shares its item with a credit note's.
+  const draftsOnItem = new Map<string, number>();
+  for (const d of drafts) {
+    for (const ref of new Set(d.lines.flatMap((l) => (l.itemRef ? [l.itemRef] : [])))) {
+      const k = `${d.administrationId}:${ref}`;
+      draftsOnItem.set(k, (draftsOnItem.get(k) ?? 0) + 1);
+    }
+  }
   const differenceOf = new Map(gathered.differences.map((d) => [d.id, d]));
   const linesByAmount = byAmount(toBookViews, (l) => amountKey(l.administrationId, l.amount, l.currency));
   // A dossier's payment that waits, for a dossier and a question about one; a line's invoice was found while placing.
@@ -914,7 +925,7 @@ async function fill(
   const pairPlans = new Map<string, PairPlan>();
   const paidFrom = new Map<string, { administrationId: string; bankLineId: string }>();
   for (const place of places) {
-    const plan = planPair(place, ctx, dossierOf, draftOf);
+    const plan = planPair(place, ctx, dossierOf, draftOf, draftsOnItem);
     if (plan) pairPlans.set(place.key, plan);
     const question = place.questionId ? questionOf.get(place.questionId) : undefined;
     const pay =

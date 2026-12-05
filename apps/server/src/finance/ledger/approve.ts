@@ -70,6 +70,11 @@ export interface ApproveInput {
    * one tap that books an invoice with its payment books only what *Book all* would.
    */
   checkAsBookAll?: boolean | undefined;
+  /**
+   * With `checkAsBookAll`: live `look` reasons the caller weighed already, more closely than `look` can, so they don't
+   * refuse (the tap's own payment, which the pair weighed against its supplier's other bills, not every supplier's).
+   */
+  weighed?: readonly DraftLookReason['code'][] | undefined;
   /** Server-internal override for the live `look` check time budget (defaults to `LOOK_CHECK_BUDGET_MS`). */
   lookBudgetMs?: number | undefined;
   /** The approving app's session minor (absent for the assistant or tests): what its `needs_look` reasons may hold. */
@@ -191,7 +196,9 @@ export async function approveAndPost(
       }
       throw error;
     }
-    if (look.reasons.length > 0) refuseForLook(look.reasons, input.protocolMinor);
+    const weighed = new Set<string>(input.weighed ?? []);
+    const left = look.reasons.filter((r) => !weighed.has(r.code));
+    if (left.length > 0) refuseForLook(left, input.protocolMinor);
   } else {
     // *Book* (and the assistant's card) never posts a sale without VAT from the KOR crossing on or after KOR ended.
     const held = await korReasonsHoldingBook(tx, row, admin);
