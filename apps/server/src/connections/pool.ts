@@ -31,12 +31,14 @@ const ANSWER_MAX = 1024 * 1024;
 
 /**
  * T3 Code answers a link's call with when its sign-in now ends, moved back out to 30 days by that call
- * (docs/decisions/t3code.md T3-73). Only T3 Code's own header is read, and only for a T3 Code connection.
+ * (docs/decisions/t3code.md). Only T3 Code's own header is read, and only for a T3 Code connection.
  */
 const RENEWED_UNTIL_HEADER = 't3-link-expires-at';
 const RENEWS_ON_USE = new Set(['t3code']);
 /** A stored end is moved only when the answer is this much later: T3 Code itself moves it at most once a day. */
 const RENEWED_STEP_MS = 60 * 60_000;
+/** T3 Code moves a link's end to 30 days from the call: an answer further out than this is not believed. */
+const RENEWED_MAX_MS = 31 * 24 * 60 * 60_000;
 
 /** The latest end answered per connection and credential, for a page read before it is stored. */
 const answeredUntil = new WeakMap<Services, Map<string, number>>();
@@ -70,7 +72,8 @@ function keepRenewedEnd(
   if (!RENEWS_ON_USE.has(row.catalogId) || typeof header !== 'string') return;
   const until = new Date(header);
   const at = until.getTime();
-  if (Number.isNaN(at) || at <= services.clock().getTime()) return;
+  const now = services.clock().getTime();
+  if (Number.isNaN(at) || at <= now || at > now + RENEWED_MAX_MS) return;
   let seen = answeredUntil.get(services);
   if (!seen) {
     seen = new Map();

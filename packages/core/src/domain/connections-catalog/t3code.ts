@@ -29,7 +29,7 @@ export const entry = {
       },
       secondFactor: 'never',
       creates:
-        'A sign-in named Whombat in T3 Code: Read only to look, Full access to manage. It stays while Whombat uses it, when Linked environments is on in T3 Code (Settings → Labs); you can end it there in Sharing & access.',
+        'A sign-in named Whombat in T3 Code: Read only to look, Full access to manage. It stays while Whombat uses it, when Linked environments is on in T3 Code (Settings → Labs). You can end it any time in T3 Code’s Sharing & access.',
       serviceLimits: true,
     },
     {
@@ -72,6 +72,10 @@ export const entry = {
       't3_thread_send_attachments',
       // Offered only to a link, for another T3 Code moving a thread here.
       't3_thread_import',
+      // T3 Code's links to the person's other computers: adding one is a card in a T3 Code thread, and removing one
+      // cuts T3 Code itself off from that computer. Listing them stays.
+      't3_environment_link',
+      't3_environment_unlink',
     ],
     // Reads T3 Code doesn't mark as reads.
     reads: [

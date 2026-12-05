@@ -5,7 +5,7 @@ import type { CatalogConnectionRow } from './types';
 
 /**
  * Ends a T3 Code sign-in at T3 Code (`/oauth/mcp/revoke`, RFC 7009; best effort, never throws): the one a connection
- * replaces or loses. A link's sign-in stays while anyone uses it (docs/decisions/t3code.md T3-73), so a copy of an old
+ * replaces or loses. A link's sign-in stays while anyone uses it (docs/decisions/t3code.md), so a copy of an old
  * token must not keep it going.
  */
 export async function revokeT3CodeSignIn(services: Services, row: CatalogConnectionRow): Promise<void> {

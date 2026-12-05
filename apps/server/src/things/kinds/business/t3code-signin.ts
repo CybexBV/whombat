@@ -1,5 +1,5 @@
 /**
- * How T3 Code refuses Whombat's sign-in (docs/decisions/t3code.md T3-05, T3-73), in the page's and buttons' words.
+ * How T3 Code refuses Whombat's sign-in (docs/decisions/t3code.md), in the page's and buttons' words.
  */
 import { LINKS_OFF_TEXT } from '../../../connections/checks';
 import { VaultCallError } from '../../../vault/net';

@@ -86,7 +86,7 @@ export interface Provisioned {
   note?: string | null;
   /**
    * When the key itself ends, where the service gives it one Whombat can't renew (T3 Code's sign-in, 30 days, moved
-   * out by T3 Code itself when it is a link's, docs/decisions/t3code.md T3-05, T3-73); null or absent: it lasts until someone removes it.
+   * out by T3 Code itself when it is a link's, docs/decisions/t3code.md); null or absent: it lasts until someone removes it.
    */
   expiresAt?: Date | null;
 }

@@ -389,7 +389,7 @@ export interface NewConnectionInput {
   remembered?: string | null;
   /**
    * When a token itself ends, for a service that gives one Whombat can't renew (T3 Code's sign-in, 30 days, moved
-   * out by T3 Code itself when it is a link's, docs/decisions/t3code.md T3-05, T3-73): kept as `accessExpiresAt`, with no access token beside it. Null for every other.
+   * out by T3 Code itself when it is a link's, docs/decisions/t3code.md): kept as `accessExpiresAt`, with no access token beside it. Null for every other.
    */
   expiresAt?: Date | null;
   /** Lock matching open `add_connection` cards and wake the assistant (default true; false when caller locks the card). */
