@@ -349,7 +349,10 @@ describe('the assistant’s tools (AG-18)', () => {
       // What the assistant found out about a look (Whombat look-research.md LR-05).
       'look_report',
       'pin_widget',
+      'project_answer',
+      'project_ask',
       'project_brief',
+      'project_decide',
       'project_read',
       'project_roadmap',
       'project_start',

@@ -5,7 +5,10 @@
  */
 import type {
   McpToolName,
+  ProjectAnswerOutput,
+  ProjectAskOutput,
   ProjectBriefOutput,
+  ProjectDecideOutput,
   ProjectReadOutput,
   ProjectRoadmapOutput,
   ProjectStartOutput,
@@ -17,7 +20,7 @@ import { isThePerson } from '../domain/the-person';
 import { ApiError } from '../lib/errors';
 import type { ToolContext, ToolHandler } from '../mcp/tools';
 import { ownTurn } from '../vault/self-serve';
-import { createProject, draftRoadmap, writeBrief } from './commands';
+import { answerQuestion, askPerson, createProject, draftRoadmap, logDecision, writeBrief } from './commands';
 import { projectContext, projectOfChatThread } from './context';
 import { loadProject } from './record';
 import { missingOf } from './roadmap';
@@ -148,9 +151,66 @@ const projectRead: ToolHandler<'project_read'> = async (ctx, input): Promise<Pro
   return { status: 'ok', project: await projectContext(ctx.services.db, project) };
 };
 
+/** The person's own turn, or the project's own wake (Whombat woke its agent for it). */
+async function projectsTurn(ctx: ToolContext, projectId: string) {
+  const project = await loadProject(ctx.services.db, ctx.burrowId, projectId);
+  if (!project || project.endedAt) return null;
+  if (ctx.dispatch.trigger === 'project') {
+    const ours =
+      ctx.dispatch.conversationId === project.conversationId &&
+      ctx.dispatch.threadRootId === project.threadRootId;
+    return ours ? project : null;
+  }
+  return (await personsTurn(ctx)) ? project : null;
+}
+
+const projectDecide: ToolHandler<'project_decide'> = async (ctx, input): Promise<ProjectDecideOutput> => {
+  const project = await projectsTurn(ctx, input.projectId);
+  if (!project) return refuse('not_now', 'A project’s decisions are logged in its own turns.');
+  const res = await ctx.services.pipeline.commit(logDecision, input, opts(ctx));
+  if (res.status !== 'ok') return refuse('not_now', 'The decision couldn’t be logged.');
+  return {
+    status: 'logged',
+    decisionId: res.result.decisionId,
+    message: 'Logged. No need to tell the person about a small one.',
+  };
+};
+
+const projectAsk: ToolHandler<'project_ask'> = async (ctx, input): Promise<ProjectAskOutput> => {
+  const project = await projectsTurn(ctx, input.projectId);
+  if (!project) return refuse('not_now', 'Questions for the person are queued in the project’s own turns.');
+  const res = await ctx.services.pipeline.commit(askPerson, input, opts(ctx));
+  if (res.status !== 'ok') return refuse('not_now', 'The question couldn’t be queued.');
+  return {
+    status: 'queued',
+    questionId: res.result.questionId,
+    message:
+      'Queued. Whombat sends the waiting questions together, at most once a day: don’t ask it in the chat.',
+  };
+};
+
+const projectAnswer: ToolHandler<'project_answer'> = async (ctx, input): Promise<ProjectAnswerOutput> => {
+  if (!(await personsTurn(ctx)))
+    return refuse('not_now', 'Only the person’s own words answer their questions.');
+  const project = await loadProject(ctx.services.db, ctx.burrowId, input.projectId);
+  if (!project || project.endedAt) return refuse('not_found', 'That project isn’t here.');
+  try {
+    const res = await ctx.services.pipeline.commit(answerQuestion, input, opts(ctx));
+    if (res.status !== 'ok') return refuse('not_now', 'The answer couldn’t be kept.');
+    return { status: 'ok', open: res.result.open, message: 'Kept as the person’s decision.' };
+  } catch (err) {
+    if (err instanceof ApiError && err.code === 'not_found')
+      return refuse('not_found', 'No question by that id was sent to the person.');
+    throw err;
+  }
+};
+
 export const PROJECT_TOOL_HANDLERS = {
   project_start: projectStart,
   project_brief: projectBrief,
   project_roadmap: projectRoadmap,
   project_read: projectRead,
+  project_decide: projectDecide,
+  project_ask: projectAsk,
+  project_answer: projectAnswer,
 } as const satisfies { [K in McpToolName & `project_${string}`]: ToolHandler<K> };

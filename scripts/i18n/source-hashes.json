@@ -14938,6 +14938,8 @@
   "server:phrase.yourAssistant": "b08d90e9a0cba088",
   "server:phrase.yourStorage": "e661ff2f575eb8eb",
   "server:project.ask.sensitive": "2ea99ce77b1eeeb3",
+  "server:project.bundle.intro": "2017b1b948c82eda",
+  "server:project.bundle.item": "49a535c365b547bf",
   "server:project.paused.landedDiffers": "9db4de2bad8cd16c",
   "server:project.paused.launchLost": "3d7b9a17611700f1",
   "server:project.paused.signin": "2a3ce1e035d95359",

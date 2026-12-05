@@ -90,6 +90,13 @@ told to land exactly it. Its “landed” commit is checked by walking first par
 come along (`project.landed_check`). Failed tries, the day's caps (`ProjectDay`) and an ended sign-in pause the project,
 and `projects/tell.ts` says why in its thread.
 
+The agent keeps the project's decisions with their level and queues product choices for the person (`project_decide`,
+`project_ask`, `project_answer`); the pass sends queued questions together, at most once a day (`project.bundle`).
+It wakes the agent with a turn of its own (trigger `project`, `projects/wake.ts`) when a milestone landed, a try
+failed or it stalled; the event's key on the milestone holds the turn it started, so the same event wakes once, and
+the turn reads the event in `DispatchContext.project.event`. A person's message in a running project's thread that
+Whombat didn't wait for counts as a nudge (`projects/nudges.ts`).
+
 Projects are switched on per Whombat (`burrows.projects`, Beta only); off, nothing below runs. The interview happens in
 the person's own turns through the agent's project tools (`projects/tools.ts`): `project_start` opens the record in the
 thread, `project_brief` fills the brief and picks the T3 Code project and its repository, and `project_roadmap`

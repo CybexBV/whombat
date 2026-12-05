@@ -44,6 +44,8 @@ export const ProjectTurnContext = z.object({
   state: z.string(),
   /** Where it stands in a few lines, made by Whombat and cut at `PROJECT_SUMMARY_MAX`. */
   summary: z.string().max(PROJECT_SUMMARY_MAX),
+  /** In the project's own wake: what woke the agent (a step landed or failed, a stall), in a line. */
+  event: z.string().max(300).nullable().optional(),
 });
 export type ProjectTurnContext = z.infer<typeof ProjectTurnContext>;
 
@@ -124,6 +126,45 @@ export const ProjectReadOutput = z.discriminatedUnion('status', [
 ]);
 export type ProjectReadOutput = z.infer<typeof ProjectReadOutput>;
 
+export const ProjectDecideInput = z.object({
+  projectId: ProjectId,
+  /** `small`: yours to take, logged with its reason. `council`: the outcome of a council the roadmap named. */
+  level: z.enum(['small', 'council']),
+  title: z.string().trim().min(1).max(160),
+  choice: Text,
+  why: Text,
+});
+export const ProjectDecideOutput = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('logged'), decisionId: z.string(), message: z.string() }),
+  Refused,
+]);
+export type ProjectDecideOutput = z.infer<typeof ProjectDecideOutput>;
+
+export const ProjectAskInput = z.object({
+  projectId: ProjectId,
+  /** A product choice only the person makes, in one plain sentence. */
+  question: z.string().trim().min(1).max(500),
+  /** What you recommend, and why, in a line. */
+  recommendation: z.string().trim().min(1).max(500),
+});
+export const ProjectAskOutput = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('queued'), questionId: z.string(), message: z.string() }),
+  Refused,
+]);
+export type ProjectAskOutput = z.infer<typeof ProjectAskOutput>;
+
+export const ProjectAnswerInput = z.object({
+  projectId: ProjectId,
+  questionId: z.string().min(1).max(64),
+  /** The person's answer, in their words or as the choice they took. */
+  answer: z.string().trim().min(1).max(1000),
+});
+export const ProjectAnswerOutput = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('ok'), open: z.number().int(), message: z.string() }),
+  Refused,
+]);
+export type ProjectAnswerOutput = z.infer<typeof ProjectAnswerOutput>;
+
 export const PROJECT_MCP_TOOLS = {
   project_start: {
     name: 'project_start',
@@ -158,6 +199,39 @@ export const PROJECT_MCP_TOOLS = {
     readOnly: false,
     personal: true,
   } satisfies McpTool<typeof ProjectRoadmapInput, typeof ProjectRoadmapOutput> & { personal: true },
+  project_decide: {
+    name: 'project_decide',
+    title: 'Log a project decision',
+    description:
+      'Logs a decision the project took, with its reason: a small one that is yours to take, or the outcome of a council the roadmap named. A product choice is the person’s: queue it with project_ask instead.',
+    input: ProjectDecideInput,
+    output: ProjectDecideOutput,
+    requiredKey: null,
+    readOnly: false,
+    personal: true,
+  } satisfies McpTool<typeof ProjectDecideInput, typeof ProjectDecideOutput> & { personal: true },
+  project_ask: {
+    name: 'project_ask',
+    title: 'Ask the person a product choice',
+    description:
+      'Queues a product choice for the person with your recommendation. Whombat sends the waiting ones together, at most once a day; don’t ask them in the chat yourself.',
+    input: ProjectAskInput,
+    output: ProjectAskOutput,
+    requiredKey: null,
+    readOnly: false,
+    personal: true,
+  } satisfies McpTool<typeof ProjectAskInput, typeof ProjectAskOutput> & { personal: true },
+  project_answer: {
+    name: 'project_answer',
+    title: 'Keep the person’s answer',
+    description:
+      'Keeps the person’s answer to a question Whombat sent them, as a decision of theirs. Only in their own turn, from what they said.',
+    input: ProjectAnswerInput,
+    output: ProjectAnswerOutput,
+    requiredKey: null,
+    readOnly: false,
+    personal: true,
+  } satisfies McpTool<typeof ProjectAnswerInput, typeof ProjectAnswerOutput> & { personal: true },
   project_read: {
     name: 'project_read',
     title: 'Read a project',

@@ -20,8 +20,10 @@ import {
 } from '../db/schema/index';
 import { lockPlanRow, type StoredStep } from '../domain/plans';
 import { thePerson } from '../domain/the-person';
+import { wakeQuietly } from '../domain/wake';
 import { ApiError, conflict, forbidden, notFound } from '../lib/errors';
 import { loadConversationRow } from '../read/conversations';
+import { loadPrincipalRow } from '../read/principals';
 import {
   MAX_TRIES,
   milestoneOf,
@@ -39,7 +41,7 @@ import {
   roadmapStep,
   syncPlan,
 } from './roadmap';
-import { PAUSE_NOTICE, tellProject } from './tell';
+import { PAUSE_NOTICE, tellBundle, tellProject } from './tell';
 
 const Id = z.string().min(1).max(64);
 const ThreadId = z.string().min(1).max(300);
@@ -465,9 +467,14 @@ async function saveMilestones(
   tx: Tx,
   ctx: ApplyContext,
   project: ProjectRow,
-  milestones: ProjectMilestone[],
+  given: ProjectMilestone[],
   more: Partial<typeof projects.$inferInsert> = {},
 ): Promise<ProjectRow> {
+  // A milestone that changed had a job event now: what a stall is measured from.
+  const before = new Map(project.milestones.map((m) => [m.stepId, JSON.stringify(m)]));
+  const milestones = given.map((m) =>
+    before.get(m.stepId) === JSON.stringify(m) ? m : { ...m, handoffs: { ...m.handoffs, eventAt: ctx.at } },
+  );
   const next = { ...project, ...more, milestones } as ProjectRow;
   await tx
     .update(projects)
@@ -745,5 +752,185 @@ export const landedChecked = defineCommand({
       project.milestones.map((x) => (x.stepId === m.stepId ? next : x)),
     );
     return { next: 'landed' };
+  },
+});
+
+/* Decisions, questions for the person, wakes and nudges ------------------------------------------ */
+
+/** A bundle's id: the day it went out (at most one a day). Pure. */
+export const bundleOf = (at: string) => `b-${at.slice(0, 10)}`;
+
+/** Logs a decision of the project's: a small one with its reason, or a council's outcome. */
+export const logDecision = defineCommand({
+  name: 'project.decide',
+  schema: z.object({
+    projectId: Id,
+    level: z.enum(['small', 'council']),
+    title: z.string().trim().min(1).max(160),
+    choice: z.string().trim().min(1).max(PROJECT_FIELD_MAX),
+    why: z.string().trim().min(1).max(PROJECT_FIELD_MAX),
+  }),
+  async apply(tx, ctx, input): Promise<{ decisionId: string }> {
+    asWhombat(ctx);
+    const project = await lockProject(tx, ctx, input.projectId);
+    if (isEnded(project)) throw conflict('This project has ended.');
+    const id = `dec-${project.decisions.length + 1}`;
+    const decisions = [
+      ...project.decisions,
+      { id, level: input.level, title: input.title, choice: input.choice, why: input.why, at: ctx.at },
+    ];
+    await tx.update(projects).set({ decisions, updatedAt: ctx.now }).where(eq(projects.id, project.id));
+    return { decisionId: id };
+  },
+});
+
+/** Queues a product choice for the person, with the agent's recommendation, for the next bundle. */
+export const askPerson = defineCommand({
+  name: 'project.ask',
+  schema: z.object({
+    projectId: Id,
+    question: z.string().trim().min(1).max(500),
+    recommendation: z.string().trim().min(1).max(500),
+  }),
+  async apply(tx, ctx, input): Promise<{ questionId: string }> {
+    asWhombat(ctx);
+    const project = await lockProject(tx, ctx, input.projectId);
+    if (isEnded(project)) throw conflict('This project has ended.');
+    const id = `q-${project.questions.length + 1}`;
+    const questions = [
+      ...project.questions,
+      {
+        id,
+        question: input.question,
+        recommendation: input.recommendation,
+        bundle: null,
+        answer: null,
+        askedAt: ctx.at,
+        answeredAt: null,
+      },
+    ];
+    await tx.update(projects).set({ questions, updatedAt: ctx.now }).where(eq(projects.id, project.id));
+    return { questionId: id };
+  },
+});
+
+/** Keeps the person's answer to a question they were sent: a decision of theirs. */
+export const answerQuestion = defineCommand({
+  name: 'project.answer',
+  schema: z.object({
+    projectId: Id,
+    questionId: z.string().min(1).max(64),
+    answer: z.string().trim().min(1).max(1000),
+  }),
+  async apply(tx, ctx, input): Promise<{ open: number }> {
+    asWhombat(ctx);
+    const project = await lockProject(tx, ctx, input.projectId);
+    const q = project.questions.find((x) => x.id === input.questionId);
+    if (!q?.bundle) throw notFound('Question');
+    const questions = project.questions.map((x) =>
+      x.id === q.id ? { ...x, answer: input.answer, answeredAt: ctx.at } : x,
+    );
+    const decisions = q.answer
+      ? project.decisions
+      : [
+          ...project.decisions,
+          {
+            id: `dec-${project.decisions.length + 1}`,
+            level: 'person' as const,
+            title: q.question,
+            choice: input.answer,
+            why: null,
+            at: ctx.at,
+            bundle: q.bundle,
+          },
+        ];
+    await tx
+      .update(projects)
+      .set({ questions, decisions, updatedAt: ctx.now })
+      .where(eq(projects.id, project.id));
+    return { open: questions.filter((x) => x.answer === null).length };
+  },
+});
+
+/**
+ * Sends the questions waiting for the person together, in the project's thread, with Whombat's recommendations: at
+ * most one bundle a day, and none while the project is paused.
+ */
+export const sendBundle = defineCommand({
+  name: 'project.bundle',
+  schema: z.object({ projectId: Id }),
+  async apply(tx, ctx, input): Promise<{ sent: number }> {
+    asWhombat(ctx);
+    const project = await lockProject(tx, ctx, input.projectId);
+    if (project.state === 'paused' || isEnded(project) || !projectsOn(ctx.burrow)) return { sent: 0 };
+    const bundle = bundleOf(ctx.at);
+    if (project.questions.some((q) => q.bundle === bundle)) return { sent: 0 };
+    const waiting = project.questions.filter((q) => q.bundle === null && q.answer === null);
+    if (!waiting.length) return { sent: 0 };
+    const questions = project.questions.map((q) => (waiting.includes(q) ? { ...q, bundle } : q));
+    await tx.update(projects).set({ questions, updatedAt: ctx.now }).where(eq(projects.id, project.id));
+    await tellBundle(ctx, project, waiting);
+    return { sent: waiting.length };
+  },
+});
+
+/**
+ * Wakes the project's agent for one event of a milestone (keyed, so the same event wakes it once): only while the
+ * project runs and projects are on, and within the day's wakes.
+ */
+export const wakeProject = defineCommand({
+  name: 'project.wake',
+  schema: z.object({ projectId: Id, stepId: Id, key: z.string().min(1).max(200) }),
+  async apply(
+    tx,
+    ctx,
+    input,
+  ): Promise<{ status: 'woken' | 'seen' | 'not_now' | 'capped'; dispatchId?: string }> {
+    asWhombat(ctx);
+    const project = await lockProject(tx, ctx, input.projectId);
+    const m = milestoneOf(project, input.stepId);
+    if (!m) return { status: 'not_now' };
+    if (m.handoffs[input.key]) return { status: 'seen' };
+    if (project.state !== 'running' || !projectsOn(ctx.burrow)) return { status: 'not_now' };
+    const day = spendDay(project, ctx.at, 'wakes');
+    if (!day) return { status: 'capped' };
+    const person = await loadPrincipalRow(tx, project.personId);
+    if (!person?.accountId) return { status: 'not_now' };
+    const woken = await wakeQuietly(ctx, {
+      agentId: project.agentId,
+      conversationId: project.conversationId,
+      threadRootId: project.threadRootId,
+      person: person.accountId,
+      trigger: 'project',
+      coalesce: false,
+      own: true,
+    });
+    if (!woken) return { status: 'not_now' };
+    const milestones = project.milestones.map((x) =>
+      x.stepId === m.stepId ? { ...x, handoffs: { ...x.handoffs, [input.key]: woken.dispatchId } } : x,
+    );
+    await tx.update(projects).set({ milestones, day, updatedAt: ctx.now }).where(eq(projects.id, project.id));
+    return { status: 'woken', dispatchId: woken.dispatchId };
+  },
+});
+
+/** The lead's thread moved (new items): a job event, so a long run isn't taken for a stall. */
+export const leadActive = defineCommand({
+  name: 'project.lead_active',
+  schema: z.object({ projectId: Id, stepId: Id, items: z.number().int().min(0) }),
+  async apply(tx, ctx, input): Promise<{ noted: boolean }> {
+    asWhombat(ctx);
+    const project = await lockProject(tx, ctx, input.projectId);
+    const m = milestoneOf(project, input.stepId);
+    if (!m || m.handoffs.items === input.items) return { noted: false };
+    const next = { ...m, handoffs: { ...m.handoffs, items: input.items, eventAt: ctx.at } };
+    await tx
+      .update(projects)
+      .set({
+        milestones: project.milestones.map((x) => (x.stepId === m.stepId ? next : x)),
+        updatedAt: ctx.now,
+      })
+      .where(eq(projects.id, project.id));
+    return { noted: true };
   },
 });
