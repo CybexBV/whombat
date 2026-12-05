@@ -89,6 +89,9 @@ export const BURROW_ROUTES = [
   '/finance',
   '/finance/$tab',
   '/finance/documents/$dossierId',
+  // The Whombat's screens drawn live in the app, once Settings → Screens turns it on (Whombat desk-display.md).
+  '/screens',
+  '/screens/$id',
   // Whombat House's old addresses: its Beta trial ended, but old links and bookmarks still open (the Inbox), and no
   // burrow may take the name.
   '/house',
