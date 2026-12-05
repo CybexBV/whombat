@@ -29,16 +29,23 @@ function stepOf<P extends { step: BackupCategoryId | null }>(progress: P | null)
   return progress?.step && isRetiredBackupCategory(progress.step) ? { ...progress, step: null } : progress;
 }
 
-/** A backup file's view as every app reads it: nothing of a retired category. */
-export function fileViewWithoutRetired(view: BackupFileView): BackupFileView {
-  return { ...view, categories: withoutRetired(view.categories), progress: stepOf(view.progress) };
+/**
+ * A backup file's view as every app reads it: nothing of a retired category. A file that held only retired categories
+ * isn't shown at all (null): a view names at least one.
+ */
+export function fileViewWithoutRetired(view: BackupFileView): BackupFileView | null {
+  const categories = withoutRetired(view.categories);
+  if (categories.length === 0) return null;
+  return { ...view, categories, progress: stepOf(view.progress) };
 }
 
-/** A restore's view as every app reads it: nothing of a retired category, its summary included. */
-export function restoreViewWithoutRetired(view: BackupRestoreView): BackupRestoreView {
+/** A restore's view as every app reads it: nothing of a retired category, its summary included; none left, not shown. */
+export function restoreViewWithoutRetired(view: BackupRestoreView): BackupRestoreView | null {
+  const categories = withoutRetired(view.categories);
+  if (categories.length === 0) return null;
   return {
     ...view,
-    categories: withoutRetired(view.categories),
+    categories,
     progress: stepOf(view.progress),
     summary: view.summary
       ? {

@@ -112,6 +112,15 @@ describe('session events', () => {
     );
   });
 
+  it('refuses an older app’s House request as an op it doesn’t know, and the session goes on', async () => {
+    const c = await m.client(mara);
+    expect(await c.request('house.status', { params: { burrow: 'burrow-hq' } })).toMatchObject({
+      t: 'error',
+      code: 'unknown_op',
+    });
+    expect((await c.request('conversations.list', { params: { burrow: 'burrow-hq' } })).t).toBe('result');
+  });
+
   it('lets the person follow the burrow’s servers and refuses another burrow’s', async () => {
     const reader = await m.client(mara);
     reader.send({ t: 'subscribe', sub: 'servers', topics: [`hosts:${m.t.burrowId}`, 'hosts:brw_nope'] });

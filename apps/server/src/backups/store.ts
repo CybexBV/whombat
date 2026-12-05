@@ -26,7 +26,7 @@ import { notFound } from '../lib/errors';
 import { iso } from '../lib/time';
 import type { PrincipalRow } from '../read/principals';
 import { backupError } from './errors';
-import { fileViewWithoutRetired, restoreViewWithoutRetired } from './retired';
+import { defaultsWithoutRetired, fileViewWithoutRetired, restoreViewWithoutRetired } from './retired';
 
 /** A look's restore row names the look in place of an upload (`bkl_…`, backup-look.md). */
 export const LOOK_PREFIX = `${ID_PREFIXES.backupLook}_`;
@@ -50,18 +50,17 @@ export function toDefaults(
   burrow: Pick<BurrowRow, 'backupDefaults' | 'backupDefaultsAt'>,
   offered: readonly BackupCategoryId[],
 ): BackupDefaults {
-  const custom = Array.isArray(burrow.backupDefaults);
+  // Saved ticks of only a retired category count as none saved, as saving them does now.
+  const saved = defaultsWithoutRetired(burrow.backupDefaults);
   return {
-    categories: backupOfferedDefaults(
-      custom ? (burrow.backupDefaults ?? []) : BACKUP_DEFAULT_CATEGORIES,
-      offered,
-    ),
-    custom,
+    categories: backupOfferedDefaults(saved ?? BACKUP_DEFAULT_CATEGORIES, offered),
+    custom: saved !== null,
     updatedAt: burrow.backupDefaultsAt ? iso(burrow.backupDefaultsAt) : null,
   };
 }
 
-export function toFileView(row: BackupFileRow, burrowSlug: string): BackupFileView {
+/** A file as every app reads it; one that held only retired categories isn't shown (null). */
+export function toFileView(row: BackupFileRow, burrowSlug: string): BackupFileView | null {
   const ready = row.status === 'ready';
   return fileViewWithoutRetired({
     id: row.id,
@@ -96,7 +95,8 @@ export function toUploadView(row: BackupUploadRow, burrowSlug: string): BackupUp
   };
 }
 
-export function toRestoreView(row: BackupRestoreRow): BackupRestoreView {
+/** A restore as every app reads it; one of only retired categories isn't shown (null). */
+export function toRestoreView(row: BackupRestoreRow): BackupRestoreView | null {
   return restoreViewWithoutRetired({
     id: row.id,
     upload: row.uploadId,
@@ -112,6 +112,20 @@ export function toRestoreView(row: BackupRestoreRow): BackupRestoreView {
     summary: row.summary ?? null,
     error: row.status === 'failed' ? (row.error ?? null) : null,
   });
+}
+
+/** One file asked for by id: a file that isn't shown is not found. */
+export function oneFileView(row: BackupFileRow, burrowSlug: string): BackupFileView {
+  const view = toFileView(row, burrowSlug);
+  if (!view) throw notFound('Backup file');
+  return view;
+}
+
+/** One restore asked for by id: a restore that isn't shown is not found. */
+export function oneRestoreView(row: BackupRestoreRow): BackupRestoreView {
+  const view = toRestoreView(row);
+  if (!view) throw notFound('Restore');
+  return view;
 }
 
 /** One of the caller's files in this burrow (anything else: not found). */

@@ -62,6 +62,8 @@ import {
   type BackupRestoreRow,
   type BackupUploadRow,
   listOwn,
+  oneFileView,
+  oneRestoreView,
   ownFile,
   ownRestore,
   ownUpload,
@@ -287,9 +289,9 @@ export class BackupService {
     const person = requirePerson(access);
     const own = await listOwn(this.services.db, access.burrow.id, person.id, this.services.clock());
     return {
-      files: own.files.map((f) => toFileView(f, access.burrow.slug)),
+      files: own.files.flatMap((f) => toFileView(f, access.burrow.slug) ?? []),
       uploads: own.uploads.map((u) => toUploadView(u, access.burrow.slug)),
-      restores: own.restores.map(toRestoreView),
+      restores: own.restores.flatMap((r) => toRestoreView(r) ?? []),
     };
   }
 
@@ -358,7 +360,7 @@ export class BackupService {
       this.#jobs.delete(id);
       this.#progressAt.delete(id);
     });
-    return toFileView(row, burrow.slug);
+    return oneFileView(row, burrow.slug);
   }
 
   private async make(
@@ -440,7 +442,7 @@ export class BackupService {
     const person = requirePerson(access);
     const row = await ownFile(this.services.db, access.burrow.id, person.id, id);
     if (row.expiresAt && row.expiresAt <= this.services.clock()) throw backupError('expired');
-    return toFileView(row, access.burrow.slug);
+    return oneFileView(row, access.burrow.slug);
   }
 
   async remove(access: BurrowAccess, id: string): Promise<{ ok: true }> {
@@ -859,12 +861,12 @@ export class BackupService {
       this.#jobs.delete(restoreId);
       this.#progressAt.delete(restoreId);
     });
-    return toRestoreView(restoreRow);
+    return oneRestoreView(restoreRow);
   }
 
   async getRestore(access: BurrowAccess, id: string): Promise<BackupRestoreView> {
     const person = requirePerson(access);
-    return toRestoreView(await ownRestore(this.services.db, access.burrow.id, person.id, id));
+    return oneRestoreView(await ownRestore(this.services.db, access.burrow.id, person.id, id));
   }
 }
 
