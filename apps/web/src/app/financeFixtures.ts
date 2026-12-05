@@ -26,7 +26,7 @@ import type {
   VatCode,
   VatRubricRow,
 } from '@whombat/core';
-import { api, matchPath } from '@whombat/core/contracts';
+import { api, type FinanceSupplierChoiceBody, matchPath } from '@whombat/core/contracts';
 import {
   addDays,
   addMonths,
@@ -67,6 +67,7 @@ import {
   fixtureSameSupplier,
   fixtureWaitsForBusiness,
 } from './financeFixtureSameSupplier';
+import { fixtureSupplierChoice, seedSupplierCards } from './financeFixtureSupplierChoice';
 import { businessFigures, fixtureCanPaysItem, todoAnswer } from './financeFixtureTodo';
 import { createVatFilingFixture } from './financeFixtureVatFiling';
 import {
@@ -146,6 +147,7 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
   const world = seedWorld(startedAt, kind);
   const deadlines = createFixtureDeadlines(world, startedAt);
   const links = seedBankLinks(world, startedAt, kind === 'seeded');
+  const suppliers = seedSupplierCards(world.accounts, kind === 'seeded');
   const today = () => new Date().toISOString().slice(0, 10);
 
   async function body<T>(req: Request): Promise<T> {
@@ -621,7 +623,14 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
       }
       // To do and the overview's figures, from the stand-in in financeFixtureTodo.ts.
       case f.todo.id:
-        return json(todoAnswer(world, query, today(), deadlines, links));
+        return json(todoAnswer(world, query, today(), deadlines, links, suppliers));
+      case f.supplierChoice.id: {
+        const b = await body<FinanceSupplierChoiceBody>(req);
+        const done = fixtureSupplierChoice(suppliers, world.accounts, params.counterpartyId ?? '', b);
+        if (done === 'stale') return refuse(409, 'conflict', 'stale');
+        if (done === 'bad_account') return refuse(400, 'bad_request', 'invalid');
+        return json(done);
+      }
       case f.overview.id: {
         const only = q('administrationId');
         const day = today();
