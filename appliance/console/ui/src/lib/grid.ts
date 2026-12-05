@@ -77,7 +77,7 @@ export const DESK_GRID_MAX = 39;
 export const DESK_OUTPUTS_MAX = 4;
 export const DESK_SCREEN_ID_RE = /^(box|out_[a-z0-9-]{1,40}|scr_[A-Za-z0-9_-]{8,40})$/;
 export const DESK_WIDGET_REF_RE =
-  /^(server|connection|device|widget|account):[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/;
+  /^(server|connection|device|widget|account|house):[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/;
 export const DESK_SHAPE_RE = /^([1-9]|[1-3][0-9])x([1-9]|[1-3][0-9])$/;
 export const DESK_OUTPUT_KEY_RE = /^[a-z0-9-]{1,40}$/;
 /** The forecast's bounds (core weather.ts): hours from now on, and today and the days after it. */
