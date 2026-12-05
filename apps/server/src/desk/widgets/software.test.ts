@@ -789,6 +789,51 @@ describe('where the tokens go now', () => {
     });
   });
 
+  it('routes non-Whombat machine-key tokens into active thinking council seats instead of Elsewhere', () => {
+    // Reproduces ChatGPT/Codex arriving through a machine key without client_app while its council seat is thinking.
+    const { inflow, sinks, answering } = attribute(
+      [share('council', 'openai', 5)],
+      models({ openai: split(0, 0, 49.5) }),
+      t,
+    );
+    expect(inflow.get('council')).toEqual([{ from: 'openai', rate: 49.5 }]);
+    expect(sinks).toEqual({ whombat: [], elsewhere: [] });
+    expect(answering.openai).toBe(1);
+
+    // Even when a thinking council seat has been silent for >60 s during a reasoning turn, softwareView still routes
+    // its maker's tokens into the council instead of Elsewhere.
+    const read = code([
+      { threadId: 'lead', title: 'Remove Home Feature', status: 'running', updatedAt: at(120) },
+      { ...reviewer('r1', 'Sol', 'gpt-6.2-sol', 'codex', 'running'), updatedAt: at(120) },
+    ]);
+    const view = softwareView('w_soft', {
+      title: 'Software',
+      models: {
+        rate: { claude: 0, openai: 49.5, gemini: 0 },
+        to: { claude: [], openai: [{ to: 'other', name: 'thetitan', rate: 49.5 }], gemini: [] },
+        split: { claude: split(0), openai: split(0, 0, 49.5), gemini: split(0) },
+        lagged: { claude: false, openai: false, gemini: false },
+        minutes: { claude: [], openai: [], gemini: [] },
+        limits: new Map(),
+        week: new Map(),
+      },
+      modelsMissing: false,
+      modelsDown: false,
+      code: read,
+      codeMissing: false,
+      codeDown: false,
+      whombatCouncil: null,
+      ship: null,
+      buildsMissing: true,
+      buildsDown: false,
+      now: NOW,
+      timeZone: 'Europe/Amsterdam',
+    });
+    expect(view.view.kind === 'flows' && view.view.council?.inflow).toEqual([{ from: 'openai', rate: 49.5 }]);
+    expect(view.view.kind === 'flows' && view.view.sinks).toEqual({ whombat: [], elsewhere: [] });
+    expect(view.view.kind === 'flows' && view.view.makers.find((m) => m.id === 'openai')?.busy).toBe(1);
+  });
+
   it('knows a thread moved from T3 Code’s time, or from its steps between reads', () => {
     const first = movesOf(undefined, [{ id: 'a', items: 10, updatedAt: at(600) }], t);
     expect(first.get('a')?.at).toBe(t - 600_000);
