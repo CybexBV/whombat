@@ -29,6 +29,7 @@ import { connectionsFor, signedInUntil } from '../../../connections/pool';
 import type { CatalogConnectionRow } from '../../../connections/types';
 import { ApiError, conflict, forbidden } from '../../../lib/errors';
 import type { Services } from '../../../services';
+import { listPages } from '../../../t3code/list-pages';
 import { AT_WORK, FINISHED, T3_STATUSES, type T3Status } from '../../../t3code/status';
 import { VaultCallError } from '../../../vault/net';
 import type { KindCheck } from '../../quiet/types';
@@ -668,6 +669,7 @@ const settle = <T>(p: Promise<T>): Promise<{ body: T } | { error: unknown }> =>
 
 async function readT3(services: Services, row: CatalogConnectionRow, now: Date): Promise<T3Snapshot> {
   const call = (tool: string, args: Record<string, unknown> = {}) => callT3(services, row, tool, args);
+  const threadList = (args: Record<string, unknown>) => call('t3_thread_list', args);
   const generation = generationOf(row.id);
   try {
     const [environment, capabilities, projects, tasks, acrossActive, acrossRecent] = await Promise.all([
@@ -683,8 +685,8 @@ async function readT3(services: Services, row: CatalogConnectionRow, now: Date):
       ),
       call('t3_project_list', { limit: 100 }),
       optional(call('list_scheduled_tasks')),
-      optional(call('t3_thread_list', { allProjects: true, statuses: AT_WORK, limit: ACROSS_ACTIVE })),
-      optional(call('t3_thread_list', { allProjects: true, limit: ACROSS_RECENT })),
+      listPages(threadList, { allProjects: true, statuses: AT_WORK }, ACROSS_ACTIVE, { partial: true }),
+      listPages(threadList, { allProjects: true }, ACROSS_RECENT, { partial: true }),
     ]);
     const chosen = projectsToRead(projectsOf(projects), [
       ...threadsOf(acrossActive),

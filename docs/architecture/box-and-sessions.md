@@ -288,7 +288,8 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   being made as live flows, one page on its own: the makers' output from Fusebox's request log and from its usage
   ledger's collected records (Antigravity, Claude Code and Codex transcripts, read a few pages at a time and said a
   minute late), counted per minute in the runtime's memory; T3 Code's threads at work and one council (Whombat's own, or
-  a T3 lead thread whose helpers name their round, or say “council”); and a build feed (`DeskBuildFeed`) read through an API connection
+  a T3 lead thread whose helpers name their round, or say “council”), from its threads at work and its 60 latest, each
+  list read 20 threads a page (`t3code/list-pages.ts`) so a reviewer that answered keeps its seat; and a build feed (`DeskBuildFeed`) read through an API connection
   the widget names. The feed says where each change is on its way (`changes`: checked, joining main, in a release, out),
   the day's numbers (`today`) and last night's full check (`night`); the runtime names each change after the T3 Code
   thread on its branch, reading the branch of each listed thread and keeping it half an hour, and calls the tests, the

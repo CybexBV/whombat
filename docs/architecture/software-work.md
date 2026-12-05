@@ -57,6 +57,20 @@ Whombat with a T3 Code connection does this for its own jobs, over its own sign-
   `t3_watches.finish`, and wakes the agent once per new state (event `finish`); the `finished` wake already carries the
   state it found at the end (`finishAtEnd`).
 
+## Projects (`apps/server/src/projects/`)
+
+A project is Whombat running a large piece of work from interview to Beta ([projects.md](../decisions/projects.md)).
+Its record is a `projects` row tied to one plan, whose steps are the milestones; only the project's own code changes
+that plan (`savePlan` refuses anything else and the code that follows a step's linked work skips it). Whombat starts
+the project's T3 Code threads itself (`projects/launch.ts`): `project.launch_sent` writes the launch with a request id
+made from the record (project, milestone, stage, attempt, kind) and the exact call before it goes out, refusing a second
+lead while one works; `project.launch_answered` keeps the thread. Every watcher pass (`projects/sweep.ts`) sends a
+launch still without an answer again with the same call, unless its sign-in was renewed since: then the launch is lost
+and the project pauses (`project.pause`). The threads have no `t3_watches` row, so no ordinary wake, settle or time
+limit touches them, and the agent's own sends to them are refused (`projects/guards.ts`). Once Whombat let a milestone
+land, the pass follows it (`projects/follow.ts`) until the approved commit is on the default branch and then in this
+box's build, with no time limit.
+
 ## GitHub (`apps/server/src/github/`)
 
 GitHub is the person's own GitHub sign-in: `ManagedGitHub` calls REST as the person with their token (read through
@@ -109,7 +123,7 @@ Setup and operation: `docs/github.md`.
   the lead: while a round runs, a seat whose reviewer hasn't started yet is on it as `waiting` (“Getting ready”). On every
   watcher pass the sweep finds the lead's reviewers in the lead thread's own timeline (its `subagent` items, with the AI
   each `delegate_task` call asked for, read from just before the first reviewer still open) and in T3 Code's thread list
-  (`t3_thread_list` with `includeSubagents`), either one enough, places each on
+  (`t3_thread_list` with `includeSubagents`, 20 threads a page, `t3code/list-pages.ts`), either one enough, places each on
   its seat and round (by its title “Council · <seat> · <look|plan|check> <n>”, else by its model and its order,
   `council/lead.ts`), reads an ended one's answer up to 12,000 characters with its `Score: n/10` and `Verdict:` lines,
   and keeps the rows, the stage, the rounds used and the history in one commit (`council.sync`), which wakes nobody. A

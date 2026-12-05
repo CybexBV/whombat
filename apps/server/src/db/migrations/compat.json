@@ -639,6 +639,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Screens in the app (docs/decisions/desk-display.md DK-217): burrows.screens_in_app (boolean, not null, default false), whether the apps' menu has Screens. The release before it reads and writes past it, and its burrow inserts take the default (off). Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0105_projects": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Projects (docs/decisions/projects.md): new tables projects (a project Whombat runs through T3 Code: its brief, roadmap fingerprint and approval, milestones, decisions, questions, nudges and daily counts, tied to the plan whose steps are its milestones) and project_launches (each T3 Code thread a project starts, written before the call goes out). The release before it never reads or writes them. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

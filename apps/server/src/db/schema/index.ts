@@ -55,6 +55,7 @@ export * from './managed';
 export * from './merges';
 export * from './onepassword';
 export * from './principals';
+export * from './projects';
 export * from './prompts';
 export * from './quiet';
 export * from './quiet-windows';
