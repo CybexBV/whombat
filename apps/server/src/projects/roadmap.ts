@@ -6,7 +6,13 @@
 import { createHash } from 'node:crypto';
 import { PROJECT_BRIEF_FIELDS, type ProjectMilestoneInput } from '@whombat/core';
 import type { ApplyContext } from '../commit/types';
-import type { MilestoneState, ProjectMilestone, ProjectRow, ProjectStage } from '../db/schema/index';
+import type {
+  MilestoneCheck,
+  MilestoneState,
+  ProjectMilestone,
+  ProjectRow,
+  ProjectStage,
+} from '../db/schema/index';
 import { commandWriter, newStep, type PlanRow, type StoredStep, savePlan } from '../domain/plans';
 import { type ServerMessageKey, tServer } from '../i18n/catalog';
 import { burrowLocale } from '../i18n/locale';
@@ -37,13 +43,20 @@ export function roadmapFingerprint(
       doneCheck: m.doneCheck,
       uses: m.uses,
       sensitive: [...m.sensitive].sort(),
-      check: m.check,
+      check: checkKey(m.check),
       councils: m.councils.map((c) => ({ title: c.title, question: c.question })),
     })),
     sensitive: [...sensitive].sort(),
   });
   return createHash('sha256').update(body).digest('hex').slice(0, 32);
 }
+
+/**
+ * A milestone's named check in one fixed order: the database keeps an object's keys in an order of its own, so the
+ * same check read back must still compare equal. Pure.
+ */
+export const checkKey = (c: MilestoneCheck | null | undefined) =>
+  c ? JSON.stringify([c.name, c.target, c.better]) : null;
 
 /** Whether the person's approval covers the roadmap as it is now. Pure. */
 export function roadmapApproved(project: Pick<ProjectRow, 'approval' | 'fingerprint'>): boolean {

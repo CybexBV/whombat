@@ -157,15 +157,40 @@ export async function followLanding(
     const onMain =
       sameSha(landed, head.sha) || contains(await gh.adapter.compareStatus(gh.repo, landed, head.sha));
     const mainSeen = typeof m.handoffs.mainSeen === 'string' ? m.handoffs.mainSeen : null;
-    const before = onMain ? await landedAsApproved(gh.adapter, gh.repo, landed, approved, mainSeen) : null;
-    // The person let a landing that differed go on: it counts, but only once it is on the default branch.
-    const accepted = onMain && m.handoffs.landingOk === landed;
-    // What the milestone changed decides whether it must reach Beta: only Whombat's own runtime files do.
-    const own = before ? await gh.adapter.compareFiles(gh.repo, before, approved) : null;
+    // The person let a landing that differed go on: it counts, but only once it is on the default branch; until then it
+    // is followed, not checked again.
+    const accepted = m.handoffs.landingOk === landed;
+    if (accepted && !onMain) return;
+    // What landed is read from the default branch, not taken from the lead's line: a line naming the approved commit
+    // itself would otherwise skip whatever the landing added on top of it.
+    const checked =
+      onMain && sameSha(landed, approved)
+        ? ((await landingOnMain(gh.adapter, gh.repo, approved, head.sha, mainSeen)) ?? landed)
+        : landed;
+    const before = onMain ? await landedAsApproved(gh.adapter, gh.repo, checked, approved, mainSeen) : null;
+    // Work the person let go on after it reached the default branch early: it was there before the gate already, so
+    // there is no landing of its own to check, and what it changed is unknown (it must reach Beta).
+    const earlyAccepted =
+      onMain &&
+      typeof m.handoffs.earlyOk === 'string' &&
+      sameSha(m.handoffs.earlyOk, approved) &&
+      mainSeen !== null &&
+      contains(await gh.adapter.compareStatus(gh.repo, approved, mainSeen));
+    // What the milestone changed decides whether it must reach Beta: only Whombat's own runtime files do. When the
+    // default branch held the approved commit before the landing (it got there early), what it changed is unknown.
+    const early = before !== null && contains(await gh.adapter.compareStatus(gh.repo, approved, before));
+    const own = before && !early ? await gh.adapter.compareFiles(gh.repo, before, approved) : null;
     const runtime = isOwnRepository(gh.repo) && affectsRuntime(own?.files ?? null, own?.truncated ?? true);
     await services.pipeline.commit(
       landedChecked,
-      { projectId: project.id, stepId: m.stepId, landed, ok: before !== null || accepted, runtime },
+      {
+        projectId: project.id,
+        stepId: m.stepId,
+        landed,
+        checked,
+        ok: before !== null || accepted || earlyAccepted,
+        runtime,
+      },
       projectCommit(project),
     );
   });
@@ -173,6 +198,32 @@ export async function followLanding(
 
 /** Most commits between the approved one and what landed that the check reads: more means it isn't a landing. */
 const LANDING_DEPTH = 50;
+
+/**
+ * The commit that brought `approved` to the default branch: from its newest commit back along first parents, the
+ * oldest that holds both it and what Whombat last saw there (the landing merge, or the pushed branch's tip). Null when
+ * the default branch doesn't hold it, or it is further back than a landing goes.
+ */
+export async function landingOnMain(
+  adapter: GitHubAdapter,
+  repo: string,
+  approved: string,
+  head: string,
+  mainSeen: string | null,
+): Promise<string | null> {
+  const holds = async (base: string, sha: string) =>
+    sameSha(base, sha) || contains(await adapter.compareStatus(repo, base, sha));
+  const both = async (sha: string) =>
+    (await holds(approved, sha)) && (!mainSeen || (await holds(mainSeen, sha)));
+  if (!(await both(head))) return null;
+  let at = head;
+  for (let n = 0; n < LANDING_DEPTH; n++) {
+    const first = (await adapter.commitParents(repo, at))?.[0];
+    if (!first || !(await both(first))) return at;
+    at = first;
+  }
+  return null;
+}
 
 /**
  * Whether `landed` holds `approved` with nothing else of its own; then the default branch as it was just before the
@@ -240,5 +291,8 @@ export async function landedAsApproved(
   const own = new Set(branch?.files);
   const fits = (files: readonly string[] | undefined, ok: Set<string>) =>
     (files ?? []).every((f) => ok.has(f) || onlyLandingFiles([f]));
-  return fits(added?.files, merged) && fits(brought?.files, own) ? before : null;
+  // Every file the branch changed must reach the default branch changed: a merge that kept the default branch's copy
+  // of one dropped the reviewed work.
+  const reached = fits(branch?.files, new Set(brought?.files));
+  return fits(added?.files, merged) && fits(brought?.files, own) && reached ? before : null;
 }

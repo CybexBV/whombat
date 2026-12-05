@@ -4,7 +4,7 @@
  * (`stages.ts`), a milestone at the gate or landing moves on, the next milestone starts when the one before it landed, and the milestone at work gets its lead. Only while projects
  * are on and the project runs; the daily cap, the tries and the person's yes are the record's to enforce.
  */
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import type { CatalogConnectionRow } from '../connections/types';
 import { leadName, placeArgs } from '../council/run';
 import {
@@ -22,6 +22,7 @@ import { isOwnRepository } from '../t3code/finish';
 import { launchTitle, needsOf, stateArgs, threadStateOf } from '../t3code/threads';
 import { callT3 } from '../things/kinds/business/t3code';
 import { signedOut } from '../things/kinds/business/t3code-signin';
+import { stopThreads } from './approvals';
 import {
   attemptOf,
   launchRefused,
@@ -33,7 +34,7 @@ import {
   startMilestone,
 } from './commands';
 import { councilsPending } from './councils';
-import { followLanding, runGate } from './gate';
+import { followLanding, landingOnMain, runGate } from './gate';
 import { launchProjectThread, projectCommit, stillWorking } from './launch';
 import { leadReportOf, loadProject, milestoneOf, sensitiveOf, stageDone } from './record';
 import { roadmapApproved } from './roadmap';
@@ -100,17 +101,31 @@ export function leadBrief(
   ].join('\n');
 }
 
-/** The default branch's newest commit when it holds `commit`, else null. */
-async function landedHead(services: Services, project: ProjectRow, commit: string): Promise<string | null> {
+/** The commit that brought `commit` to the default branch, else null. */
+async function landedHead(
+  services: Services,
+  project: ProjectRow,
+  commit: string,
+  mainSeen: string | null,
+): Promise<string | null> {
   const adapter = services.github.adapter;
   const repo = project.repo;
   if (!adapter || !repo) return null;
   return githubScope.run({ burrowId: project.burrowId }, async () => {
     const [head] = await adapter.listCommits(repo, { limit: 1 });
-    if (!head) return null;
-    const status = await adapter.compareStatus(repo, commit, head.sha);
-    return status === 'ahead' || status === 'identical' ? head.sha : null;
+    return head ? landingOnMain(adapter, repo, commit, head.sha, mainSeen) : null;
   });
+}
+
+/** The full id of a commit a lead named by a short one, as GitHub has it; the id as named when GitHub doesn't say. */
+async function fullSha(services: Services, project: ProjectRow, commit: string): Promise<string> {
+  const adapter = services.github.adapter;
+  const repo = project.repo;
+  if (!adapter || !repo || commit.length >= 40) return commit;
+  const [c] = await githubScope
+    .run({ burrowId: project.burrowId }, () => adapter.listCommits(repo, { sha: commit, limit: 1 }))
+    .catch(() => []);
+  return c?.sha.toLowerCase().startsWith(commit) ? c.sha.toLowerCase() : commit;
 }
 
 /** Reads a lead's thread; once a run ended, its report goes to the record (each run once). */
@@ -147,9 +162,12 @@ async function readLead(
   // Told to land, it didn't say what landed: when the default branch holds the approved commit, it landed all the
   // same, and what landed is checked rather than the work done again.
   if (report.kind === 'none' && m.state === 'landing' && m.approvedCommit) {
-    const head = await landedHead(services, project, m.approvedCommit);
+    const seen = typeof m.handoffs.mainSeen === 'string' ? m.handoffs.mainSeen : null;
+    const head = await landedHead(services, project, m.approvedCommit, seen);
     if (head) report = { kind: 'landed', commit: head };
   }
+  // GitHub answers some reads only for the full id, so a short one is kept as GitHub has it.
+  if (report.kind !== 'none') report = { ...report, commit: await fullSha(services, project, report.commit) };
   await services.pipeline.commit(
     leadReported,
     { projectId: project.id, stepId: m.stepId, runId, report },
@@ -168,8 +186,42 @@ async function stepTitles(services: Services, project: ProjectRow): Promise<Map<
   return titles;
 }
 
+/**
+ * Whether an earlier lead of the milestone still works (Cancel told it to stop, but the word may not have reached it):
+ * it is told again, under the same request id, and the next lead waits for it to settle.
+ */
+async function earlierLeadWorks(
+  services: Services,
+  connection: CatalogConnectionRow,
+  project: ProjectRow,
+  m: ProjectMilestone,
+): Promise<boolean> {
+  const [prev] = await services.db
+    .select()
+    .from(projectLaunches)
+    .where(
+      and(
+        eq(projectLaunches.projectId, project.id),
+        eq(projectLaunches.milestoneId, m.stepId),
+        eq(projectLaunches.kind, 'lead'),
+        eq(projectLaunches.state, 'ended'),
+      ),
+    )
+    .orderBy(desc(projectLaunches.sentAt))
+    .limit(1);
+  if (!prev?.threadId) return false;
+  if (!(await stillWorking(services, connection, prev.threadId).catch(() => false))) return false;
+  await stopThreads(services, project, [prev]);
+  return true;
+}
+
 /** Starts the lead of the milestone at work when it has none. */
-async function lead(services: Services, project: ProjectRow, m: ProjectMilestone): Promise<void> {
+async function lead(
+  services: Services,
+  connection: CatalogConnectionRow,
+  project: ProjectRow,
+  m: ProjectMilestone,
+): Promise<void> {
   if (!project.t3ProjectId) return;
   const [live] = await services.db
     .select({ requestId: projectLaunches.requestId })
@@ -183,6 +235,7 @@ async function lead(services: Services, project: ProjectRow, m: ProjectMilestone
     )
     .limit(1);
   if (live) return;
+  if (await earlierLeadWorks(services, connection, project, m)) return;
   const attempt = Math.max(1, attemptOf(m));
   const title = (await stepTitles(services, project)).get(m.stepId) ?? project.title;
   const out = await launchProjectThread(services, project, {
@@ -266,7 +319,7 @@ async function driveOne(services: Services, start: ProjectRow): Promise<void> {
       if (project?.state !== 'running') return;
     }
     const atWork = project.milestones.find((m) => m.state === 'running');
-    if (atWork) await lead(services, project, atWork);
+    if (atWork) await lead(services, connection, project, atWork);
     // Questions for the person go out together, at most once a day; then the agent hears of what happened.
     if (project.questions.some((q) => q.bundle === null && q.answer === null))
       await services.pipeline.commit(sendBundle, { projectId: project.id }, projectCommit(project));

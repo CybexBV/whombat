@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 5 December 2026
 
+- Projects (Beta): a step waits for the checks your repository requires, a new lead never starts while the cancelled
+  one still works, a landing that dropped reviewed work is caught, and a roadmap with a speed target can be redrafted.
 - Projects (Beta): a paused project no longer moves on behind your back, Go ahead after Cancel starts the stopped work
   again, and a landing is checked more carefully before it counts.
 - Open all of your Whombat Link Whombats in one place at app.whombat.com, with an All Whombats Inbox and Chat across every Whombat and an editable purpose and colour for each one (Home, Homelab, Helpdesk, Software development, Finance, or General).

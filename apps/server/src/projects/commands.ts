@@ -41,6 +41,7 @@ import {
   triesOf,
 } from './record';
 import {
+  checkKey,
   missingOf,
   orderedStages,
   roadmapApproved,
@@ -398,6 +399,8 @@ export const launchRefused = defineCommand({
     kind: z.enum(['lead', 'review']),
     /** For a review: the round whose launch ended or was refused; an older one was seen already. */
     round: z.number().int().optional(),
+    /** For a review: T3 Code refused it (a failed try), rather than Cancel ending it. */
+    refused: z.boolean().optional(),
   }),
   async apply(tx, ctx, input): Promise<{ next: 'seen' | 'retry' | 'stopped' | 'again' }> {
     asWhombat(ctx);
@@ -408,10 +411,29 @@ export const launchRefused = defineCommand({
     if (!m.stage) return { next: 'seen' };
     const round = stageKey(m.stage, 'Round');
     if (input.round !== undefined && Number(m.handoffs[round] ?? 1) !== input.round) return { next: 'seen' };
-    await saveOne(tx, ctx, project, {
-      ...m,
-      handoffs: { ...m.handoffs, [round]: Number(m.handoffs[round] ?? 1) + 1 },
-    });
+    const handoffs = { ...m.handoffs, [round]: Number(m.handoffs[round] ?? 1) + 1 };
+    if (!input.refused) {
+      await saveOne(tx, ctx, project, { ...m, handoffs });
+      return { next: 'again' };
+    }
+    // A review T3 Code keeps refusing counts toward the brake like any failed try; the commit waits for its review.
+    const fails = { ...m.fails, [m.stage]: (m.fails[m.stage] ?? 0) + 1 };
+    const stopped = triesOf({ fails }) >= MAX_TRIES;
+    const saved = await saveMilestones(
+      tx,
+      ctx,
+      project,
+      project.milestones.map((x) =>
+        x.stepId === m.stepId
+          ? { ...m, fails, handoffs, ...(stopped ? { state: 'failed' as const } : {}) }
+          : x,
+      ),
+    );
+    if (stopped) {
+      await endLeads(tx, ctx, project.id, m.stepId);
+      await pause(tx, ctx, saved, 'tries', m.stepId);
+      return { next: 'stopped' };
+    }
     return { next: 'again' };
   },
 });
@@ -430,6 +452,8 @@ export const milestoneFollowed = defineCommand({
   async apply(tx, ctx, input): Promise<{ milestone: ProjectMilestone | null }> {
     asWhombat(ctx);
     const project = await lockProject(tx, ctx, input.projectId);
+    // Paused in the same pass (another milestone's brake): nothing moves until the person lets it go on.
+    if (project.state === 'paused') return { milestone: null };
     let result: ProjectMilestone | null = null;
     const milestones = withMilestone(project, input.stepId, (m) => {
       const next: ProjectMilestone = { ...m, checkedAt: ctx.at };
@@ -604,7 +628,7 @@ export const draftRoadmap = defineCommand({
         KEPT_STATES.has(kept.state) &&
         (kept.doneCheck !== m.doneCheck ||
           (kept.uses ?? null) !== (m.uses ?? null) ||
-          JSON.stringify(kept.check) !== JSON.stringify(m.check ?? null))
+          checkKey(kept.check) !== checkKey(m.check))
       )
         throw new ApiError('conflict', 'started', {
           details: { message: 'A milestone that has started keeps what done means for it.' },
@@ -725,6 +749,7 @@ async function failTry(
       ready: null,
       landTold: null,
       landedReport: null,
+      landingOk: null,
       tell: null,
       told: null,
     },
@@ -809,6 +834,7 @@ export function restarted(m: ProjectMilestone): ProjectMilestone {
       ready: null,
       landTold: null,
       landedReport: null,
+      landingOk: null,
       tell: null,
       told: null,
       earlyOk: null,
@@ -1217,6 +1243,8 @@ export const landedChecked = defineCommand({
     projectId: Id,
     stepId: Id,
     landed: Commit,
+    /** The commit that brought the work to the default branch, as read there (the lead's line may name another). */
+    checked: Commit.optional(),
     ok: z.boolean(),
     /** Whether it changes what the box runs; only then must it reach Beta to be finished. */
     runtime: z.boolean().default(true),
@@ -1237,7 +1265,7 @@ export const landedChecked = defineCommand({
       ...m,
       state: input.runtime ? 'landed' : 'done',
       runtime: input.runtime,
-      landedCommit: landed,
+      landedCommit: input.checked?.toLowerCase() ?? landed,
       landedAt: ctx.at,
     };
     await finishIfDone(tx, ctx, await saveOne(tx, ctx, project, next));

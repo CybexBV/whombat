@@ -443,6 +443,53 @@ describe('redrafts', () => {
   });
 });
 
+describe('a redraft with a named check', () => {
+  it('keeps a started optimisation milestone that didn’t change, read back from the database', async () => {
+    const [root] = await db().select().from(messages).where(eq(messages.id, ROOT));
+    if (!root) throw new Error('no root');
+    const { ord: _ord, ...copy } = root;
+    await db()
+      .insert(messages)
+      .values({ ...copy, id: 'msg_dm-mara-redraft-check' });
+    const x = await turn({ threadRootId: 'msg_dm-mara-redraft-check' });
+    let id = '';
+    try {
+      const fast = {
+        title: 'Make the export fast',
+        stages: ['optimisation'],
+        doneCheck: 'Exports in under a second',
+        check: { name: 'export-p95', target: 1000, better: 'lower' },
+      };
+      id = (await x.call('project_start', { title: 'Fast export' })).projectId;
+      await x.call('project_brief', { projectId: id, ...BRIEF, project: 'Whombat' });
+      const drafted = await x.call('project_roadmap', { projectId: id, milestones: [fast] });
+      expect(drafted).toMatchObject({ status: 'drafted' });
+      const first = (await projectRow(id)).milestones[0]?.stepId as string;
+      expect(
+        (await t.commit(IDS.mara, startPlanStep, { planId: drafted.planId, stepId: first })).status,
+      ).toBe('ok');
+      const approved = await projectRow(id);
+      await db()
+        .update(projects)
+        .set({ milestones: approved.milestones.map((m) => ({ ...m, state: 'running' as const })) })
+        .where(eq(projects.id, id));
+      // The same milestone, with one more after it: kept as it is.
+      const more = { title: 'Show the time', stages: ['frontend'], doneCheck: 'The time shows' };
+      expect(await x.call('project_roadmap', { projectId: id, milestones: [fast, more] })).toMatchObject({
+        status: 'drafted',
+      });
+      expect((await projectRow(id)).milestones[0]).toMatchObject({ stepId: first, state: 'running' });
+    } finally {
+      await x.close();
+      if (id)
+        await db()
+          .update(projects)
+          .set({ endedAt: t.services.clock(), state: 'withdrawn' })
+          .where(eq(projects.id, id));
+    }
+  });
+});
+
 describe('the record in turns', () => {
   for (const trigger of ['mention', 't3_thread', 'council'] as const)
     it(`gives a ${trigger} turn in the project's thread its summary`, async () => {

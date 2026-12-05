@@ -16,7 +16,7 @@ import { messages } from '../db/schema/index';
 import { ApiError } from '../lib/errors';
 import type { ToolContext, ToolHandler } from '../mcp/tools';
 import { projectOfChatThread } from '../projects/context';
-import { councilLinked, projectCouncilFor } from '../projects/councils';
+import { projectCouncilFor } from '../projects/councils';
 import { loadPrincipalRow } from '../read/principals';
 import { turnRuntime } from '../runtime/turn-runtime';
 import { PERSONS_TURN } from '../t3code/brief';
@@ -181,22 +181,14 @@ const councilStart: ToolHandler<'council_start'> = async (ctx, input) => {
       target: made.target,
       roundsMax: made.roundsMax,
       goAllTheWay: input.goAllTheWay ?? false,
+      forProject: forProject
+        ? { projectId: forProject.projectId, stepId: forProject.stepId, title: input.title }
+        : null,
     },
     opts(ctx),
   );
   if (res.status !== 'ok') return refuse('unavailable', res.message);
   const { council, lead } = res.result;
-  if (forProject)
-    await services.pipeline.commit(
-      councilLinked,
-      {
-        projectId: forProject.projectId,
-        stepId: forProject.stepId,
-        title: input.title,
-        councilId: council.id,
-      },
-      { burrowId: ctx.burrowId, actorId: ctx.agentId },
-    );
   // The tool's answer tells the agent how the start went: no wake for a lead that couldn't start.
   const started = await launchLead(services, council, lead, await personWords(ctx));
   const names = council.seats.map((seat) => seat.label);

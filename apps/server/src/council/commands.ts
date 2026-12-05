@@ -48,6 +48,7 @@ import { postUnderCard } from '../domain/under-card';
 import { askedFrom, wakeQuietly } from '../domain/wake';
 import { putOnMessage } from '../files/commands';
 import { conflict, forbidden, notFound } from '../lib/errors';
+import { linkCouncil } from '../projects/councils';
 import { loadConversationRow } from '../read/conversations';
 import { loadMessageRow } from '../read/messages';
 import { loadPrincipalRow } from '../read/principals';
@@ -170,6 +171,11 @@ export const startCouncil = defineCommand({
     target: z.number().min(0).max(10).nullable(),
     roundsMax: z.number().int().min(1).max(COUNCIL_ROUNDS_MOST),
     goAllTheWay: z.boolean(),
+    /** A council a project's roadmap names: linked to its milestone in the same commit, or not started. */
+    forProject: z
+      .object({ projectId: Id, stepId: Id, title: z.string().min(1).max(200) })
+      .nullable()
+      .optional(),
   }),
   async apply(tx, ctx, input): Promise<{ council: CouncilRow; lead: CouncilMemberRow }> {
     if (ctx.actor.kind !== 'agent') throw forbidden('Only the agent starts a council.');
@@ -208,6 +214,10 @@ export const startCouncil = defineCommand({
       })
       .returning();
     if (!council) throw new Error('council not kept');
+    if (input.forProject && !(await linkCouncil(tx, ctx, { ...input.forProject, councilId: council.id })))
+      throw conflict(
+        'The project’s council can’t start now: its project isn’t running or sat its councils today.',
+      );
     const lead = await addLead(ctx, council, (input.lead as CouncilSeat | null) ?? null);
     const card = councilCard(council, [lead], [], input.seatNotes.join(' ') || null);
     // The person just asked for it: its start isn't news to them (the end and a go-ahead are, `notifyCouncil`).

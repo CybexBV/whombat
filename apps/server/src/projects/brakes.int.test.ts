@@ -644,6 +644,79 @@ describe('landing', () => {
     expect((await notices(since)).length).toBe(1);
   });
 
+  it('follows a landing the person let go on until it reaches the default branch, without pausing again', async () => {
+    const { projectId } = await approvedProject();
+    await projectsPass(t.services);
+    const thread = await liveLead(projectId);
+    const commit = await fake().simulateCommitOn({
+      repo: REPO,
+      branch: 'project-branch-7',
+      parent: await mainHead(),
+      files: ['apps/web/src/report.tsx'],
+    });
+    await handOn(projectId, thread, commit);
+    await projectsPass(t.services);
+    // It says it landed a commit that is only on its branch so far.
+    const later = await fake().simulateCommitOn({
+      repo: REPO,
+      branch: 'project-branch-7',
+      parent: commit,
+      files: ['apps/web/src/report.test.tsx'],
+    });
+    t3.finish(thread, `${LANDED_MARK} ${later}]`);
+    await projectsPass(t.services);
+    expect(await row(projectId)).toMatchObject({ state: 'paused', pausedWhy: 'landed_differs' });
+    expect((await t.commit(IDS.mara, resumeProject, { projectId })).status).toBe('ok');
+    await projectsPass(t.services);
+    let r = await row(projectId);
+    expect(r.state).toBe('running');
+    expect(r.milestones[0]).toMatchObject({ state: 'landing' });
+    await fake().simulateCommitOn({
+      repo: REPO,
+      branch: 'main',
+      message: 'Merge the project branch',
+      parent: await mainHead(),
+      merge: later,
+      files: [],
+    });
+    await projectsPass(t.services);
+    r = await row(projectId);
+    expect(r.state).toBe('running');
+    expect(r.milestones[0]).toMatchObject({ state: 'landed', landedCommit: later });
+  });
+
+  it('checks what the landing merged, also when the lead names the approved commit as what landed', async () => {
+    const { projectId } = await approvedProject();
+    await projectsPass(t.services);
+    const thread = await liveLead(projectId);
+    const commit = await fake().simulateCommitOn({
+      repo: REPO,
+      branch: 'project-branch-8',
+      parent: await mainHead(),
+      files: ['apps/web/src/report.tsx'],
+    });
+    await handOn(projectId, thread, commit);
+    await projectsPass(t.services);
+    // The landing's tests failed, so a fix nobody checked went on top before it merged.
+    const fix = await fake().simulateCommitOn({
+      repo: REPO,
+      branch: 'project-branch-8',
+      parent: commit,
+      files: ['apps/server/src/keys/extra.ts'],
+    });
+    await fake().simulateCommitOn({
+      repo: REPO,
+      branch: 'main',
+      message: 'Merge the project branch',
+      parent: await mainHead(),
+      merge: fix,
+      files: [],
+    });
+    t3.finish(thread, `${LANDED_MARK} ${commit}]`);
+    await projectsPass(t.services);
+    expect(await row(projectId)).toMatchObject({ state: 'paused', pausedWhy: 'landed_differs' });
+  });
+
   it('counts a commit GitHub doesn’t have as a failed try, and tells the same lead to push it', async () => {
     const { projectId } = await approvedProject();
     await projectsPass(t.services);
@@ -683,6 +756,42 @@ describe('outside the prompt', () => {
     await projectsPass(t.services);
     expect((await row(projectId)).state).toBe('running');
     expect(await reviewThread(projectId)).toBeTruthy();
+  });
+
+  it('lands work merged onto the default branch early once the person let it go on, without pausing again', async () => {
+    const { projectId } = await approvedProject();
+    await projectsPass(t.services);
+    const thread = await liveLead(projectId);
+    const commit = await fake().simulateCommitOn({
+      repo: REPO,
+      branch: 'project-branch-early',
+      parent: await mainHead(),
+      files: ['apps/web/src/export.tsx'],
+    });
+    const merged = await fake().simulateCommitOn({
+      repo: REPO,
+      branch: 'main',
+      message: 'Merged early',
+      parent: await mainHead(),
+      merge: commit,
+      files: [],
+    });
+    t3.finish(thread, `Done.\n[whombat: stage backend done ${commit}]`);
+    await projectsPass(t.services);
+    expect(await row(projectId)).toMatchObject({ state: 'paused', pausedWhy: 'landed_early' });
+    expect((await t.commit(IDS.mara, resumeProject, { projectId })).status).toBe('ok');
+    await projectsPass(t.services);
+    t3.finish(await reviewThread(projectId), 'Fine.\n[whombat: review passed]');
+    await fake().simulateCheckRun({ repo: REPO, sha: commit, name: 'ci', conclusion: 'success' });
+    await projectsPass(t.services);
+    await projectsPass(t.services);
+    expect((await row(projectId)).milestones[0]).toMatchObject({ state: 'landing', approvedCommit: commit });
+    t3.finish(thread, `${LANDED_MARK} ${merged}]`);
+    await projectsPass(t.services);
+    const r = await row(projectId);
+    expect(r.state).toBe('running');
+    // What it changed can't be read any more, so it must reach Beta.
+    expect(r.milestones[0]).toMatchObject({ state: 'landed', runtime: true });
   });
 
   it('waits for a lead whose run ended while its own tests or helpers still run', async () => {
