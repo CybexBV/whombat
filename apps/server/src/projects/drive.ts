@@ -30,12 +30,12 @@ import {
   leadReported,
   nextMilestone,
   pauseProject,
-  sendBundle,
   startMilestone,
 } from './commands';
 import { councilsPending } from './councils';
 import { followLanding, landingOnMain, runGate } from './gate';
 import { launchProjectThread, projectCommit, send, stillWorking } from './launch';
+import { sendBundle } from './questions';
 import { leadReportOf, loadProject, milestoneOf, sensitiveOf, stageDone } from './record';
 import { roadmapApproved } from './roadmap';
 import { driveStage, previousDone, stageLine, stageWork } from './stages';
@@ -230,7 +230,8 @@ async function earlierLeadWorks(
     const out = await send(services, project, project.connectionId, prev.requestId, prev.call);
     return out.status !== 'refused';
   }
-  if (!(await stillWorking(services, connection, prev.threadId).catch(() => false))) return false;
+  // T3 Code not reachable now: wait rather than start a lead beside one that may still work.
+  if (!(await stillWorking(services, connection, prev.threadId).catch(() => true))) return false;
   await stopThreads(services, project, [prev]);
   return true;
 }

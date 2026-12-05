@@ -502,6 +502,21 @@ describe('paused before Go ahead', () => {
     await projectsPass(t.services);
     expect(await thread(projectId, 'lead')).toBeTruthy();
   });
+  it('stops the milestone at the third refusal and starts the stage over, without the stopped lead’s commit', async () => {
+    const { projectId } = await aProject({ stages: ['backend'], fails: { backend: 2 } });
+    await projectsPass(t.services);
+    const b1 = await push();
+    t3.knobs.missingBases = [b1];
+    try {
+      await hand(projectId, 'backend', b1);
+    } finally {
+      t3.knobs.missingBases = [];
+    }
+    const { project, m } = await milestone(projectId);
+    expect(project).toMatchObject({ state: 'paused', pausedWhy: 'tries' });
+    expect(m).toMatchObject({ state: 'failed', fails: { backend: 3 } });
+    expect(m.handoffs.backendCommit ?? null).toBeNull();
+  });
 });
 
 describe('cancel and go ahead', () => {

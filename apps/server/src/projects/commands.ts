@@ -49,18 +49,18 @@ import {
   roadmapStep,
   syncPlan,
 } from './roadmap';
-import { PAUSE_NOTICE, tellBundle, tellProject } from './tell';
+import { PAUSE_NOTICE, tellProject } from './tell';
 
 const Id = z.string().min(1).max(64);
 const ThreadId = z.string().min(1).max(300);
 const Stage = z.enum(PROJECT_STAGES);
 
 /** Only Whombat (the agent's signature) runs a project's own bookkeeping. */
-function asWhombat(ctx: ApplyContext): void {
+export function asWhombat(ctx: ApplyContext): void {
   if (ctx.actor.kind !== 'agent') throw forbidden('Only Whombat runs a project.');
 }
 
-async function lockProject(tx: Tx, ctx: ApplyContext, id: string): Promise<ProjectRow> {
+export async function lockProject(tx: Tx, ctx: ApplyContext, id: string): Promise<ProjectRow> {
   const [row] = await tx
     .select()
     .from(projects)
@@ -440,7 +440,8 @@ export const launchRefused = defineCommand({
     if (m?.state !== 'running' || project.state !== 'running') return { next: 'seen' };
     if (input.kind === 'lead') return { next: await failTry(tx, ctx, project, m) };
     if (!m.stage) return { next: 'seen' };
-    const round = stageKey(m.stage, 'Round');
+    const stage = m.stage;
+    const round = stageKey(stage, 'Round');
     if (input.round !== undefined && Number(m.handoffs[round] ?? 1) !== input.round) return { next: 'seen' };
     const handoffs = { ...m.handoffs, [round]: Number(m.handoffs[round] ?? 1) + 1 };
     if (!input.refused) {
@@ -456,7 +457,21 @@ export const launchRefused = defineCommand({
       project,
       project.milestones.map((x) =>
         x.stepId === m.stepId
-          ? { ...m, fails, handoffs, ...(stopped ? { state: 'failed' as const } : {}) }
+          ? stopped
+            ? // Stopped as a failed try is: its lead ends, so the stage starts over with a new one, from what passed.
+              {
+                ...m,
+                fails,
+                state: 'failed' as const,
+                handoffs: {
+                  ...clearStage({ ...m, handoffs }, stage),
+                  attempt: attemptOf(m) + 1,
+                  ready: null,
+                  tell: null,
+                  told: null,
+                },
+              }
+            : { ...m, fails, handoffs }
           : x,
       ),
     );
@@ -592,10 +607,15 @@ async function settleRoadmap(
       : { kind: 'roadmap', stepId: first.stepId, fingerprint, commit: null, at: ctx.at };
   const state: ProjectState =
     project.state === 'paused' ? 'paused' : approved && project.state === 'running' ? 'running' : 'roadmap';
-  const next = { ...base, ask, fingerprint, state };
+  // Drafted while paused in the interview: once it goes on, it waits for the roadmap's Go ahead.
+  const pausedFrom =
+    project.state === 'paused' && project.pausedFrom === 'interview' && base.milestones.length > 0
+      ? { pausedFrom: 'roadmap' as const }
+      : {};
+  const next = { ...base, ask, fingerprint, state, ...pausedFrom };
   await tx
     .update(projects)
-    .set({ ...change, ask, fingerprint, state, updatedAt: ctx.now })
+    .set({ ...change, ask, fingerprint, state, ...pausedFrom, updatedAt: ctx.now })
     .where(eq(projects.id, project.id));
   return next;
 }
@@ -1312,124 +1332,7 @@ export const landedChecked = defineCommand({
   },
 });
 
-/* Decisions, questions for the person, wakes and nudges ------------------------------------------ */
-
-/** A bundle's id: the day it went out (at most one a day). Pure. */
-export const bundleOf = (at: string) => `b-${at.slice(0, 10)}`;
-
-/** Logs a decision of the project's: a small one with its reason, or a council's outcome. */
-export const logDecision = defineCommand({
-  name: 'project.decide',
-  schema: z.object({
-    projectId: Id,
-    level: z.enum(['small', 'council']),
-    title: z.string().trim().min(1).max(160),
-    choice: z.string().trim().min(1).max(PROJECT_FIELD_MAX),
-    why: z.string().trim().min(1).max(PROJECT_FIELD_MAX),
-  }),
-  async apply(tx, ctx, input): Promise<{ decisionId: string }> {
-    asWhombat(ctx);
-    const project = await lockProject(tx, ctx, input.projectId);
-    if (isEnded(project)) throw conflict('This project has ended.');
-    const id = `dec-${project.decisions.length + 1}`;
-    const decisions = [
-      ...project.decisions,
-      { id, level: input.level, title: input.title, choice: input.choice, why: input.why, at: ctx.at },
-    ];
-    await tx.update(projects).set({ decisions, updatedAt: ctx.now }).where(eq(projects.id, project.id));
-    return { decisionId: id };
-  },
-});
-
-/** Queues a product choice for the person, with the agent's recommendation, for the next bundle. */
-export const askPerson = defineCommand({
-  name: 'project.ask',
-  schema: z.object({
-    projectId: Id,
-    question: z.string().trim().min(1).max(500),
-    recommendation: z.string().trim().min(1).max(500),
-  }),
-  async apply(tx, ctx, input): Promise<{ questionId: string }> {
-    asWhombat(ctx);
-    const project = await lockProject(tx, ctx, input.projectId);
-    if (isEnded(project)) throw conflict('This project has ended.');
-    const id = `q-${project.questions.length + 1}`;
-    const questions = [
-      ...project.questions,
-      {
-        id,
-        question: input.question,
-        recommendation: input.recommendation,
-        bundle: null,
-        answer: null,
-        askedAt: ctx.at,
-        answeredAt: null,
-      },
-    ];
-    await tx.update(projects).set({ questions, updatedAt: ctx.now }).where(eq(projects.id, project.id));
-    return { questionId: id };
-  },
-});
-
-/** Keeps the person's answer to a question they were sent: a decision of theirs. */
-export const answerQuestion = defineCommand({
-  name: 'project.answer',
-  schema: z.object({
-    projectId: Id,
-    questionId: z.string().min(1).max(64),
-    answer: z.string().trim().min(1).max(1000),
-  }),
-  async apply(tx, ctx, input): Promise<{ open: number }> {
-    asWhombat(ctx);
-    const project = await lockProject(tx, ctx, input.projectId);
-    const q = project.questions.find((x) => x.id === input.questionId);
-    if (!q?.bundle) throw notFound('Question');
-    const questions = project.questions.map((x) =>
-      x.id === q.id ? { ...x, answer: input.answer, answeredAt: ctx.at } : x,
-    );
-    const decisions = q.answer
-      ? project.decisions
-      : [
-          ...project.decisions,
-          {
-            id: `dec-${project.decisions.length + 1}`,
-            level: 'person' as const,
-            title: q.question,
-            choice: input.answer,
-            why: null,
-            at: ctx.at,
-            bundle: q.bundle,
-          },
-        ];
-    await tx
-      .update(projects)
-      .set({ questions, decisions, updatedAt: ctx.now })
-      .where(eq(projects.id, project.id));
-    return { open: questions.filter((x) => x.answer === null).length };
-  },
-});
-
-/**
- * Sends the questions waiting for the person together, in the project's thread, with Whombat's recommendations: at
- * most one bundle a day, and none while the project is paused.
- */
-export const sendBundle = defineCommand({
-  name: 'project.bundle',
-  schema: z.object({ projectId: Id }),
-  async apply(tx, ctx, input): Promise<{ sent: number }> {
-    asWhombat(ctx);
-    const project = await lockProject(tx, ctx, input.projectId);
-    if (project.state === 'paused' || isEnded(project) || !projectsOn(ctx.burrow)) return { sent: 0 };
-    const bundle = bundleOf(ctx.at);
-    if (project.questions.some((q) => q.bundle === bundle)) return { sent: 0 };
-    const waiting = project.questions.filter((q) => q.bundle === null && q.answer === null);
-    if (!waiting.length) return { sent: 0 };
-    const questions = project.questions.map((q) => (waiting.includes(q) ? { ...q, bundle } : q));
-    await tx.update(projects).set({ questions, updatedAt: ctx.now }).where(eq(projects.id, project.id));
-    await tellBundle(ctx, project, waiting);
-    return { sent: waiting.length };
-  },
-});
+/* Wakes and nudges ------------------------------------------------------------------------------- */
 
 /**
  * Wakes the project's agent for one event of a milestone (keyed, so the same event wakes it once): only while the

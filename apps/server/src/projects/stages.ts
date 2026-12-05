@@ -351,7 +351,11 @@ async function checks(
       const res = await adapter.checkRuns(repo, sha, null).catch(() => null);
       return res?.modified ? res.data : null;
     };
-    const runs = await runsOf(commit);
+    // A check run again on the same commit counts by its newest run.
+    const all = await runsOf(commit);
+    const runs = all
+      ? [...new Map([...all].sort((a, b) => a.id - b.id).map((r) => [r.name, r] as const)).values()]
+      : null;
     // Statuses are the older way a CI reports on a commit: they count as much as check runs.
     const statuses = await adapter.commitStatuses(repo, commit).catch(() => null);
     if (!runs || !statuses) return;
@@ -415,7 +419,9 @@ async function checks(
         (typeof kept === 'string' ? kept : null) ??
         previousDone(m, s) ??
         (head ? await adapter.mergeBase(repo, head, commit) : null);
-      const beforeRun = base ? (await runsOf(base))?.find((r) => r.name === named) : undefined;
+      const beforeRun = base
+        ? (await runsOf(base))?.filter((r) => r.name === named).sort((a, b) => b.id - a.id)[0]
+        : undefined;
       const before =
         beforeRun?.status === 'completed'
           ? (checkNumber(beforeRun.outputSummary) ?? checkNumber(beforeRun.outputTitle))
