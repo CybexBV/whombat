@@ -52130,7 +52130,7 @@
     },
     {
       "schema": "PushSendRequest",
-      "name": "urgent (a fired house alarm)",
+      "name": "urgent",
       "valid": true,
       "value": {
         "kind": "approval",

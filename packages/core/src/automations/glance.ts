@@ -18,7 +18,6 @@ import type {
   RecipeJob,
 } from '../domain/automation.js';
 import { type CoreTranslator, coreTranslator, coreWords } from '../i18n/catalog.js';
-import { houseAutomationGlance } from './house-program.js';
 import { mailWhenText } from './mail.js';
 import { mergesFix, recipeOf, repliesToCustomer, writesBack } from './recipes.js';
 import { describeSchedule } from './schedule.js';
@@ -97,10 +96,9 @@ const SOURCES: Record<AutomationTrigger['kind'], AutomationSource> = {
   mail: 'mail',
   findmy: 'findmy',
   thing: 'thing',
-  // Home Assistant, UniFi Protect and Whombat House are things too: the tile's mark is a thing's.
+  // Home Assistant and UniFi Protect are things too: the tile's mark is a thing's.
   home_state: 'thing',
   protect: 'thing',
-  house: 'thing',
   // A help desk is a ticket system: its tile is a tracker's, labelled with the connection.
   helpdesk: 'tracker',
   schedule: 'schedule',
@@ -233,7 +231,6 @@ function stepDoes(step: AutomationStep): AutomationDoes | null {
     case 'http_callback':
       return 'callback';
     case 'run_action':
-    case 'house':
       return 'act';
     case 'open_pull_request':
       return 'open_pr';
@@ -256,7 +253,6 @@ export function automationGlance(
   locale?: string | null,
 ): AutomationGlance {
   const tr = coreTranslator(locale ?? names.locale);
-  if (definition.house) return houseAutomationGlance(definition, names, tr);
   const recipe = recipeOf(definition);
   if (recipe) return recipeGlance(recipe, names, tr);
   const [first, ...others] = definition.triggers;

@@ -23,7 +23,10 @@ export const BACKUP_CATEGORY_IDS = [
   'messages',
   /** 0.117 (CT-900, BF-13): the hosts service's own backup and Whombat's choices per server. */
   'servers',
-  /** Whombat House: rooms, groups, devices' rooms/classes/limits, For you, user mapping and members' permissions. */
+  /**
+   * Retired: Whombat House's category from its Beta trial. Older boxes' stored defaults, estimates and files still name
+   * it, so it parses, but nothing offers, writes or shows it (`isRetiredBackupCategory`).
+   */
   'house',
   'files',
   'repositories',
@@ -46,7 +49,6 @@ export const BACKUP_DEFAULT_CATEGORIES: readonly BackupCategoryId[] = Object.fre
   'vault',
   'messages',
   'servers',
-  'house',
 ]);
 
 export const BACKUP_CATEGORY_LABELS: Readonly<Record<BackupCategoryId, string>> = {
@@ -82,10 +84,19 @@ export const BACKUP_SECRET_CATEGORIES: readonly BackupCategoryId[] = Object.free
   'servers',
 ]);
 
-/** Categories in `BACKUP_CATEGORY_IDS` order, each once. */
+/** Category ids that still parse but are never offered, written or shown. */
+export type RetiredBackupCategoryId = Extract<BackupCategoryId, 'house'>;
+export const RETIRED_BACKUP_CATEGORIES: readonly RetiredBackupCategoryId[] = Object.freeze(['house']);
+
+/** Whether a category is retired: parsed from what older boxes and apps send, then left out. */
+export function isRetiredBackupCategory(id: BackupCategoryId): id is RetiredBackupCategoryId {
+  return (RETIRED_BACKUP_CATEGORIES as readonly BackupCategoryId[]).includes(id);
+}
+
+/** Categories in `BACKUP_CATEGORY_IDS` order, each once, without the retired ones. */
 export function sortBackupCategories(ids: Iterable<BackupCategoryId>): BackupCategoryId[] {
   const set = new Set(ids);
-  return BACKUP_CATEGORY_IDS.filter((id) => set.has(id));
+  return BACKUP_CATEGORY_IDS.filter((id) => set.has(id) && !isRetiredBackupCategory(id));
 }
 
 /** A list of categories as requests carry it: at least one, each once (sorted into order by `sortBackupCategories`). */
@@ -137,12 +148,14 @@ const count = (v: number, one: string, many: string) => `${n(v)} ${v === 1 ? one
  * come back switched off”, “Your 8 entries”.
  */
 export function backupCategoryMeta(facts: BackupCategoryFacts, locale?: string | null): string {
+  // A retired category is never shown.
+  if (isRetiredBackupCategory(facts.id)) return '';
   const tr = coreTranslator(locale);
   if (tr.language !== 'en') {
     const id = facts.id;
     if (id === 'settings') return tr.t('backup.meta.settings');
     if (facts.count === 0) return tr.t(`backup.meta.${id}.none`);
-    if (id === 'agents' || id === 'memories' || id === 'house') return tr.t(`backup.meta.${id}`);
+    if (id === 'agents' || id === 'memories') return tr.t(`backup.meta.${id}`);
     return tr.tp(`backup.meta.${id}`, facts.count, { count: facts.count.toLocaleString('nl-NL') });
   }
   const c = facts.count;
@@ -174,8 +187,6 @@ export function backupCategoryMeta(facts: BackupCategoryFacts, locale?: string |
       return c === 1
         ? '1 server, what Whombat may do on it and its history'
         : `${n(c)} servers, what Whombat may do on them and their history`;
-    case 'house':
-      return c === 0 ? 'No house set up yet' : 'Your rooms, devices, For you and who sees what';
     case 'files':
       if (c === 0) return 'No files yet';
       return c === 1 ? '1 file you or the agent saved' : `${n(c)} files you and the agent saved`;
