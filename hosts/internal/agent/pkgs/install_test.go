@@ -369,9 +369,13 @@ func TestRunnerLimitAndStop(t *testing.T) {
 			return -1, ctx.Err()
 		}
 	}
-	// Past its limit (the task started long ago): timeout.
+	// Past its limit (the task started long ago): timeout. The runner's clock stays at the moment the task was handed
+	// over, however long a busy machine takes to start it: a task whose limit had already passed by then would get the
+	// whole limit again, and the test would wait ten minutes.
+	handed := time.Now()
 	f := &fakeHost{}
-	r := f.runner(t, &TaskSpec{Op: OpCheck, Manager: APT, Started: time.Now().Add(-CheckLimit + 50*time.Millisecond)})
+	r := f.runner(t, &TaskSpec{Op: OpCheck, Manager: APT, Started: handed.Add(-CheckLimit + 50*time.Millisecond)})
+	r.Now = func() time.Time { return handed }
 	block(f, r)
 	res := runTask(t, r)
 	if res.Code != proto.TaskCodeTimeout || !strings.Contains(res.Message, "10 minutes") {
