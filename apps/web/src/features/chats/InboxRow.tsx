@@ -48,6 +48,10 @@ export interface InboxRowProps {
   nowMs: number;
   /** What stands at the row's start instead of the thread's icon (a channel's: who started it). */
   icon?: ReactNode;
+  /** The Whombat it is on, after its title (All Whombats). */
+  whombat?: ReactNode;
+  /** That Whombat's device, on the row (All Whombats). */
+  box?: string;
 }
 
 /**
@@ -69,6 +73,8 @@ export const InboxRow = memo(function InboxRow({
   onMarkRead,
   nowMs,
   icon,
+  whombat,
+  box,
 }: InboxRowProps) {
   const unread = row.unread > 0;
   const lineId = `inbox-line-${row.rootId}`;
@@ -82,6 +88,7 @@ export const InboxRow = memo(function InboxRow({
       className={cx(styles.row, unread && styles.unread, selected && styles.selected)}
       data-root-id={row.rootId}
       data-unread={unread || undefined}
+      data-box={box}
     >
       <a
         href={row.href}
@@ -111,6 +118,7 @@ export const InboxRow = memo(function InboxRow({
               {row.titleHead}
               {row.titleTail ? <span className={styles.tail}>{row.titleTail}</span> : null}
             </span>
+            {whombat}
             <span className={styles.time}>{row.when}</span>
           </span>
           {status || line || unread ? (

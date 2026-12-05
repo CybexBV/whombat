@@ -101,6 +101,8 @@ export interface ThreadPaneProps {
   header?: ReactNode;
   /** The reply box's words (default: “Reply in thread”, or “Reply to {assistant}…” in a room). */
   replyPlaceholder?: string;
+  /** The Whombat a Chat thread is on, first in its head (All Whombats). */
+  whombat?: ReactNode;
   /** A room thread's one way out (“← Chat”, “← Inbox”): its head is then the room thread's (`ThreadView` `back`). */
   back?: ThreadBack | null;
   /**
@@ -136,6 +138,7 @@ export function ThreadPane({
   renderSubject,
   header,
   replyPlaceholder,
+  whombat = null,
   back = null,
   channel = null,
 }: ThreadPaneProps) {
@@ -437,11 +440,12 @@ export function ThreadPane({
             replyFocusKey={replyFocusKey}
             header={header}
             headExtra={
-              chatRoom
-                ? data?.root.subject && renderSubject
-                  ? renderSubject(data.root.subject)
-                  : null
-                : undefined
+              chatRoom ? (
+                <>
+                  {whombat}
+                  {data?.root.subject && renderSubject ? renderSubject(data.root.subject) : null}
+                </>
+              ) : undefined
             }
             repliesLine={threaded}
             stageWord={

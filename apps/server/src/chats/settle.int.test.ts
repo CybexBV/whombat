@@ -427,6 +427,28 @@ describe('a thread that waits for the person', () => {
     expect((await settle(stands, true)).statusCode).toBe(200);
     expect((await root(stands))?.settledHow).toBe('person');
   });
+
+  it('stops waiting on a guide card once the person wrote in its thread since, as for a question', async () => {
+    const first = await send(IDS.mara, 'Can you read my mail?');
+    await finishTurns();
+    const [card] = await t.services.guides.postTo(
+      t.burrowId,
+      IDS.mara,
+      async () => ({ steps: [suggestionStep('email')], threadRootId: first }),
+      { notify: false },
+    );
+    if (!card) throw new Error('no guide card');
+    // Her message before the card doesn't answer it.
+    expect((await threads('?state=open')).threads.find((th) => th.rootId === first)?.waiting).toBe(true);
+    expect((await settle(first, true)).statusCode).toBe(409);
+
+    await send(IDS.mara, 'It works now, thanks.', { threadRootId: first });
+    await finishTurns();
+    expect((await threads('?state=open')).threads.find((th) => th.rootId === first)?.waiting).toBe(false);
+    // The card itself stays open: its buttons still work.
+    expect((await root(card))?.card).toMatchObject({ kind: 'guide', state: 'open' });
+    expect((await settle(first, true)).statusCode).toBe(200);
+  });
 });
 
 describe('settling by themselves', () => {

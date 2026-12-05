@@ -57,6 +57,7 @@ import { Button } from '../components/Button';
 import { clearSvgCache } from '../features/messaging/attachmentSource';
 import { clearDrafts } from '../features/messaging/ConversationRoom';
 import { resetUploads } from '../features/messaging/useUploads';
+import type { UnifiedSwitch } from '../features/unified/unifiedSwitch';
 import { COPY } from '../i18n/managed';
 import { useWebI18n } from '../i18n/provider';
 import type { ManagedEnvironment } from './connect';
@@ -122,8 +123,8 @@ export interface ApplianceAppProps {
    */
   connectReturn?: GoogleReturn | null;
   onConnectReturned?: () => void;
-  /** True when mounted inside UnifiedApp's outer Whombat rail (hides the redundant inner switcher). */
-  unifiedRail?: boolean;
+  /** The app holds several Whombats (app.whombat.com): the name's menu switches between them. */
+  unified?: UnifiedSwitch;
   /** Optional callback when the owner updates this Whombat's purpose/accent colour. */
   onPurposeChanged?: (update: { purpose: string | null; accent: string | null }) => void;
   /** Optional callback syncing live focused-session status & summary counts back to the outer UnifiedApp pool. */
@@ -155,7 +156,7 @@ export function ApplianceApp({
   edition,
   connectReturn,
   onConnectReturned,
-  unifiedRail,
+  unified,
   onPurposeChanged,
   onPoolSync,
   onSession,
@@ -204,7 +205,7 @@ export function ApplianceApp({
       hasOthers,
       page,
       edition,
-      unifiedRail,
+      unified,
       ...(onPurposeChanged && { onPurposeChanged: (u) => callbacks.current.onPurposeChanged?.(u) }),
       whombats: whombats && {
         list: () => callbacks.current.whombats?.list() ?? Promise.resolve([]),
@@ -380,7 +381,7 @@ export function ApplianceApp({
       if (saved?.address) {
         const matched = resolvePushFromDevice(saved.address, tap.from, [appliance.device]);
         if (matched !== appliance.device) return;
-      } else if (unifiedRail && hasOthers) {
+      } else if (unified && hasOthers) {
         return;
       }
     }
@@ -390,7 +391,7 @@ export function ApplianceApp({
       window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
       if (note) setPushNote(note);
     });
-  }, [opened, setup, appliance.device, unifiedRail, hasOthers]);
+  }, [opened, setup, appliance.device, unified, hasOthers]);
   useEffect(() => {
     if (!pushNote) return;
     const t = setTimeout(() => setPushNote(null), 8000);
@@ -576,7 +577,7 @@ function createSetup(input: {
   hasOthers: boolean;
   page: ManagedContext['page'];
   edition: Edition | undefined;
-  unifiedRail?: boolean | undefined;
+  unified?: UnifiedSwitch | undefined;
   onPurposeChanged?: ((update: { purpose: string | null; accent: string | null }) => void) | undefined;
 }): Setup {
   const { env, orgId, appliance, keyPair } = input;
@@ -597,7 +598,7 @@ function createSetup(input: {
       signOut: input.onSignOut,
       switchAppliance: input.onSwitch,
       ...(input.whombats && { whombats: input.whombats }),
-      ...(input.unifiedRail && { unifiedRail: true }),
+      ...(input.unified && { unified: input.unified }),
       ...(input.onPurposeChanged && { onPurposeChanged: input.onPurposeChanged }),
       ...(env.control
         ? {

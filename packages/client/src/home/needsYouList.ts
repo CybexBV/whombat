@@ -566,7 +566,12 @@ const sentence = (s: string) => (/[.?!…:]$/.test(s) ? s : `${s}.`);
 const ORDER: readonly InboxGroup[] = ['you', 'assistant', 'fyi', 'later', 'settled'];
 
 /** The folded groups' rows. */
-function foldOf(key: InboxGroup, count: number, locale?: string | null): NeedsYouListGroupView['fold'] {
+/** A folded group's words for its number of rows (Heads-ups, Settled); null for a group that doesn't fold. */
+export function foldOf(
+  key: InboxGroup,
+  count: number,
+  locale?: string | null,
+): NeedsYouListGroupView['fold'] {
   const words = needsYouWords(locale);
   if (key === 'fyi') return { show: words.showHeadsUps(count), hide: words.hideHeadsUps };
   if (key === 'settled') return { show: words.showSettled(count), hide: words.hideSettled };

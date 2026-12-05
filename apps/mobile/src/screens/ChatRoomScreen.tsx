@@ -33,9 +33,12 @@ import {
   useChatRooms,
   useHandoffs,
 } from '@whombat/client/react';
+import { unifiedWords } from '@whombat/client/unified';
 import type { Channel, ChatRoom } from '@whombat/core';
-import { type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { BackHandler, View } from 'react-native';
+import { useAllWhombats } from '../all/host';
+import { WhoAnswers } from '../all/WhoAnswers';
 import { WhombatAvatar } from '../avatars/Avatars';
 import { DustyFigure } from '../avatars/DustyFigure';
 import { useBurrowBase } from '../data/BurrowProvider';
@@ -59,6 +62,7 @@ import { useAgentWords, useTheAgentHere } from '../data/useAgent';
 import { useMarkRoomRead } from '../data/useMarkRoomRead';
 import { useWebUrl } from '../data/useWebUrl';
 import { useI18n, useMobileT } from '../i18n';
+import { useManaged } from '../managed/context';
 import { useAppNavigation } from '../navigation/hooks';
 import { ListToggleContext, RestingPageContext, useBeside, usePaneRole } from '../navigation/panes';
 import type { RootStackParamList, TabParamList } from '../navigation/routes';
@@ -622,6 +626,11 @@ export function NewChatPage({ room = 'chat', pushed = false }: { room?: ChatRoom
   const words = useAgentWords();
   const agent = useTheAgentHere();
   const qc = useQueryClient();
+  // All Whombats: the person chooses who answers over the box; words typed for another Whombat's assistant came along.
+  const all = useAllWhombats();
+  const device = useManaged()?.applianceId ?? null;
+  const allChat = all?.on === true && room === 'chat';
+  const [carried] = useState(() => (allChat && device ? (all?.takeDraft(device) ?? null) : null));
   const resting = useContext(RestingPageContext);
   // The button that hides Chat's list starts the header (it is there whenever this page is beside Chat).
   const toggles = useContext(ListToggleContext) !== null;
@@ -691,17 +700,34 @@ export function NewChatPage({ room = 'chat', pushed = false }: { room?: ChatRoom
           chatRoom={room}
           fresh
           focusKey={focusKey}
-          renderEmpty={() =>
-            agent ? (
-              <DustyGreeting text={words.chatEmpty} />
-            ) : (
-              <RoomEmpty avatar={<WhombatAvatar size={44} silhouette />} text={words.chatEmpty} />
-            )
-          }
+          composerTop={allChat ? (typed) => <WhoAnswers typed={typed} /> : null}
+          renderEmpty={(fill) => (
+            <>
+              {carried ? <FillOnce text={carried} fill={fill} /> : null}
+              {agent ? (
+                <DustyGreeting
+                  text={allChat ? unifiedWords(rawLocale).switcher.newChatHint : words.chatEmpty}
+                />
+              ) : (
+                <RoomEmpty avatar={<WhombatAvatar size={44} silhouette />} text={words.chatEmpty} />
+              )}
+            </>
+          )}
         />
       )}
     </Screen>
   );
+}
+
+/** Puts words carried from another Whombat's new chat into the box, once. */
+function FillOnce({ text, fill }: { text: string; fill: (text: string) => void }) {
+  const done = useRef(false);
+  useEffect(() => {
+    if (done.current) return;
+    done.current = true;
+    fill(text);
+  }, [text, fill]);
+  return null;
 }
 
 /** Dusty's height in an empty chat where there is room, the least he is drawn at, and what the line under him needs. */

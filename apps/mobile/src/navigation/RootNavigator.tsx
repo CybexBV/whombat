@@ -35,6 +35,10 @@ import {
   useRef,
 } from 'react';
 import { Linking, Platform, View } from 'react-native';
+import { ChatTab } from '../all/AllChat';
+import { AllDataProvider } from '../all/data';
+import { AllHops, useAllOn } from '../all/host';
+import { tabIn, tabsIn } from '../all/model';
 import { useBurrowBase } from '../data/BurrowProvider';
 import { tabFor, tabsFor } from '../data/memberApp';
 import { useIsOwner, useRole } from '../data/role';
@@ -51,7 +55,6 @@ import { PushAskSheet } from '../push/PushAskSheet';
 import { NotificationShadeBridge } from '../push/ShadeBridge';
 import { initialNotificationUrl, onNotificationTap } from '../push/taps';
 import { codeFor, ElsewhereBridge, pushAddress } from '../push/useElsewhere';
-import { ChatRoomScreen } from '../screens/ChatRoomScreen';
 import { HostTasksBridge } from '../screens/HostTasksBridge';
 import { useTheme } from '../theme/theme';
 import { TabRootContext } from '../ui/headers';
@@ -134,14 +137,13 @@ const pageLayout = ({
 /** Every tab's screen, by name; a member's Settings are their own few pages (members-channels.md). */
 function tabScreens(member: boolean): Record<TabName, ReactElement> {
   return {
-    ChatRoom: <Tab.Screen key="ChatRoom" name="ChatRoom" component={ChatRoomScreen} />,
+    // Chat and the Inbox show every Whombat's with All Whombats on, the open Whombat's own otherwise.
+    ChatRoom: <Tab.Screen key="ChatRoom" name="ChatRoom" component={ChatTab} />,
     NeedsYou: (
       <Tab.Screen
         key="NeedsYou"
         name="NeedsYou"
-        getComponent={() =>
-          (require('../screens/NeedsYouScreen') as typeof import('../screens/NeedsYouScreen')).NeedsYouScreen
-        }
+        getComponent={() => (require('../all/AllInbox') as typeof import('../all/AllInbox')).InboxTab}
       />
     ),
     Automations: (
@@ -192,22 +194,28 @@ function Tabs() {
   // A member has Chat and Settings only (members-channels.md).
   const { role } = useRole();
   const screens = tabScreens(role === 'member');
-  const tabs = tabsFor(role);
+  // All Whombats keeps Chat and the Inbox, the two lists every Whombat has; the others are one Whombat's.
+  const all = useAllOn();
+  const tabs = tabsIn(all, tabsFor(role));
   const lastTab = useLastTab();
   // Drawn anew when the window goes from one page to two or back, or to the other bar: on the tab it showed.
-  const initialRouteName = tabFor(role, knownTab(lastTab));
+  const initialRouteName = tabIn(all, tabs, tabFor(role, knownTab(lastTab)));
   // On an iPhone the tabs are iOS's own tab bar (native-feel.md); down the side and on Android, ours.
   const system = tabBarKind(useScreenShape().tabs, Platform.OS) === 'system';
   return (
     <>
       {role === 'owner' ? <AssistantLive /> : null}
       {system ? (
-        <GlassTab.Navigator key="system" initialRouteName={initialRouteName} screenLayout={tabLayout}>
+        <GlassTab.Navigator
+          key={all ? 'system-all' : 'system'}
+          initialRouteName={initialRouteName}
+          screenLayout={tabLayout}
+        >
           {tabs.map((name) => screens[name])}
         </GlassTab.Navigator>
       ) : (
         <Tab.Navigator
-          key="ours"
+          key={all ? 'ours-all' : 'ours'}
           initialRouteName={initialRouteName}
           tabBar={(props) => <TabBar {...props} />}
           screenLayout={tabLayout}
@@ -534,6 +542,8 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
       onStateChange={onStateChange}
     >
       <AppLinks />
+      {/* A tap on another Whombat's row in All Whombats, going where it was meant to once that Whombat opened. */}
+      <AllHops />
       {/* The one question about notifications, where the phone must ask before Whombat notifies. */}
       <PushAskSheet />
       {/* The owner's: a member has no connections, shares into Chat, Inbox, servers or Chat of their own. */}
@@ -549,625 +559,634 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
           <ChatSettledBridge />
         </>
       ) : null}
-      <Stack.Navigator
-        screenLayout={pageLayout}
-        screenOptions={{
-          headerShown: false,
-          contentStyle: { backgroundColor: theme.colors.bg },
-          animation: 'slide_from_right',
-          // Screens under the top one don't re-render for every message, typing or presence event (AP-904); their
-          // effects stay, and they catch up when they show again (nothing here needs to render while covered).
-          freezeOnBlur: true,
-        }}
-      >
-        <Stack.Screen name="Tabs" component={Tabs} />
-        <Stack.Screen
-          name="Approval"
-          getId={SCREEN_IDS.Approval}
-          getComponent={() =>
-            (require('../screens/ApprovalScreen') as typeof import('../screens/ApprovalScreen'))
-              .ApprovalScreen
-          }
-        />
-        <Stack.Screen
-          name="Conversation"
-          getId={SCREEN_IDS.Conversation}
-          getComponent={() =>
-            (require('../screens/ConversationScreen') as typeof import('../screens/ConversationScreen'))
-              .ConversationScreen
-          }
-        />
-        <Stack.Screen
-          name="Run"
-          getComponent={() =>
-            (require('../screens/RunScreen') as typeof import('../screens/RunScreen')).RunScreen
-          }
-        />
-        <Stack.Screen
-          name="Memory"
-          getComponent={() =>
-            (require('../screens/MemoryScreen') as typeof import('../screens/MemoryScreen')).MemoryScreen
-          }
-        />
-        <Stack.Screen
-          name="Automation"
-          getComponent={() =>
-            (require('../screens/AutomationScreen') as typeof import('../screens/AutomationScreen'))
-              .AutomationScreen
-          }
-        />
-        <Stack.Screen
-          name="AutomationRun"
-          getComponent={() =>
-            (require('../screens/AutomationRunScreen') as typeof import('../screens/AutomationRunScreen'))
-              .AutomationRunScreen
-          }
-        />
-        <Stack.Screen
-          name="Skills"
-          getComponent={() =>
-            (require('../screens/SkillsScreen') as typeof import('../screens/SkillsScreen')).SkillsScreen
-          }
-        />
-        <Stack.Screen
-          name="Skill"
-          getComponent={() =>
-            (require('../screens/SkillScreen') as typeof import('../screens/SkillScreen')).SkillScreen
-          }
-        />
-        <Stack.Screen
-          name="Vault"
-          getComponent={() =>
-            (require('../screens/VaultScreen') as typeof import('../screens/VaultScreen')).VaultScreen
-          }
-        />
-        <Stack.Screen
-          name="VaultEntry"
-          getComponent={() =>
-            (require('../screens/VaultEntryScreen') as typeof import('../screens/VaultEntryScreen'))
-              .VaultEntryScreen
-          }
-        />
-        <Stack.Screen
-          name="Connections"
-          getComponent={() =>
-            (require('../screens/ConnectionsScreen') as typeof import('../screens/ConnectionsScreen'))
-              .ConnectionsScreen
-          }
-        />
-        <Stack.Screen
-          name="AddConnection"
-          getComponent={() =>
-            (require('../screens/AddConnectionScreen') as typeof import('../screens/AddConnectionScreen'))
-              .AddConnectionScreen
-          }
-        />
-        <Stack.Screen
-          name="Connection"
-          getComponent={() =>
-            (require('../screens/ConnectionScreen') as typeof import('../screens/ConnectionScreen'))
-              .ConnectionScreen
-          }
-        />
-        {/* Connecting from the phone (phone-connect.md PC-01…PC-11, AP-2900…): Connect {Name} and a builtin's screen. */}
-        <Stack.Screen
-          name="Connect"
-          getComponent={() =>
-            (require('../screens/ConnectScreen') as typeof import('../screens/ConnectScreen')).ConnectScreen
-          }
-        />
-        <Stack.Screen
-          name="ConnectAccount"
-          getComponent={() =>
-            (require('../screens/ConnectAccountScreen') as typeof import('../screens/ConnectAccountScreen'))
-              .ConnectAccountScreen
-          }
-        />
-        {/* Files (files-space.md FS-07, AP-772…): the conversations with files, and one conversation's Files. */}
-        <Stack.Screen
-          name="Files"
-          getComponent={() =>
-            (require('../screens/FilesScreen') as typeof import('../screens/FilesScreen')).FilesScreen
-          }
-        />
-        <Stack.Screen
-          name="ConversationFiles"
-          getComponent={() =>
-            (
-              require('../screens/ConversationFilesScreen') as typeof import('../screens/ConversationFilesScreen')
-            ).ConversationFilesScreen
-          }
-        />
-        {/* Files → Finance: the owner's Finance archive by business, year and folder, a level per screen. */}
-        <Stack.Screen
-          name="FinanceFiles"
-          getComponent={() =>
-            (require('../screens/FinanceFilesScreen') as typeof import('../screens/FinanceFilesScreen'))
-              .FinanceFilesScreen
-          }
-        />
-        {/* Servers and Connections as places (servers-connections-places.md): one list screen for both. */}
-        <Stack.Screen
-          name="ServersPlace"
-          getComponent={() =>
-            (require('../screens/PlaceScreen') as typeof import('../screens/PlaceScreen')).PlaceScreen
-          }
-        />
-        <Stack.Screen
-          name="ConnectionsPlace"
-          getComponent={() =>
-            (require('../screens/PlaceScreen') as typeof import('../screens/PlaceScreen')).PlaceScreen
-          }
-        />
-        <Stack.Screen
-          name="Internet"
-          getComponent={() =>
-            (require('../screens/ExposureScreen') as typeof import('../screens/ExposureScreen'))
-              .ExposureScreen
-          }
-        />
-        {/* Search: chats, things, settings and places (phone-shell-final.md). */}
-        <Stack.Screen
-          name="Search"
-          getComponent={() =>
-            (require('../screens/SearchScreen') as typeof import('../screens/SearchScreen')).SearchScreen
-          }
-        />
-        <Stack.Screen
-          name="Plan"
-          getComponent={() =>
-            (require('../screens/PlanScreen') as typeof import('../screens/PlanScreen')).PlanScreen
-          }
-        />
-        <Stack.Screen
-          name="Plans"
-          getComponent={() =>
-            (require('../screens/PlansScreen') as typeof import('../screens/PlansScreen')).PlansScreen
-          }
-        />
-        {/* What is live where and every recorded deploy (MQ-07; work-removal-android.md AP-858). */}
-        <Stack.Screen
-          name="Deploys"
-          getComponent={() =>
-            (require('../screens/DeploysScreen') as typeof import('../screens/DeploysScreen')).DeploysScreen
-          }
-        />
-        <Stack.Screen
-          name="Thread"
-          getId={SCREEN_IDS.Thread}
-          getComponent={() =>
-            (require('../screens/ThreadScreen') as typeof import('../screens/ThreadScreen')).ThreadScreen
-          }
-        />
-        <Stack.Screen
-          name="Pins"
-          getComponent={() =>
-            (require('../screens/PinsScreen') as typeof import('../screens/PinsScreen')).PinsScreen
-          }
-        />
-        <Stack.Screen
-          name="Share"
-          getComponent={() =>
-            (require('../screens/ShareScreen') as typeof import('../screens/ShareScreen')).ShareScreen
-          }
-        />
-        {/* The Overview's old address: How it's doing. */}
-        {managed ? (
+      <AllDataProvider>
+        <Stack.Navigator
+          screenLayout={pageLayout}
+          screenOptions={{
+            headerShown: false,
+            contentStyle: { backgroundColor: theme.colors.bg },
+            animation: 'slide_from_right',
+            // Screens under the top one don't re-render for every message, typing or presence event (AP-904); their
+            // effects stay, and they catch up when they show again (nothing here needs to render while covered).
+            freezeOnBlur: true,
+          }}
+        >
+          <Stack.Screen name="Tabs" component={Tabs} />
           <Stack.Screen
-            name="Whombat"
+            name="Approval"
+            getId={SCREEN_IDS.Approval}
+            getComponent={() =>
+              (require('../screens/ApprovalScreen') as typeof import('../screens/ApprovalScreen'))
+                .ApprovalScreen
+            }
+          />
+          <Stack.Screen
+            name="Conversation"
+            getId={SCREEN_IDS.Conversation}
+            getComponent={() =>
+              (require('../screens/ConversationScreen') as typeof import('../screens/ConversationScreen'))
+                .ConversationScreen
+            }
+          />
+          <Stack.Screen
+            name="Run"
+            getComponent={() =>
+              (require('../screens/RunScreen') as typeof import('../screens/RunScreen')).RunScreen
+            }
+          />
+          <Stack.Screen
+            name="Memory"
+            getComponent={() =>
+              (require('../screens/MemoryScreen') as typeof import('../screens/MemoryScreen')).MemoryScreen
+            }
+          />
+          <Stack.Screen
+            name="Automation"
+            getComponent={() =>
+              (require('../screens/AutomationScreen') as typeof import('../screens/AutomationScreen'))
+                .AutomationScreen
+            }
+          />
+          <Stack.Screen
+            name="AutomationRun"
+            getComponent={() =>
+              (require('../screens/AutomationRunScreen') as typeof import('../screens/AutomationRunScreen'))
+                .AutomationRunScreen
+            }
+          />
+          <Stack.Screen
+            name="Skills"
+            getComponent={() =>
+              (require('../screens/SkillsScreen') as typeof import('../screens/SkillsScreen')).SkillsScreen
+            }
+          />
+          <Stack.Screen
+            name="Skill"
+            getComponent={() =>
+              (require('../screens/SkillScreen') as typeof import('../screens/SkillScreen')).SkillScreen
+            }
+          />
+          <Stack.Screen
+            name="Vault"
+            getComponent={() =>
+              (require('../screens/VaultScreen') as typeof import('../screens/VaultScreen')).VaultScreen
+            }
+          />
+          <Stack.Screen
+            name="VaultEntry"
+            getComponent={() =>
+              (require('../screens/VaultEntryScreen') as typeof import('../screens/VaultEntryScreen'))
+                .VaultEntryScreen
+            }
+          />
+          <Stack.Screen
+            name="Connections"
+            getComponent={() =>
+              (require('../screens/ConnectionsScreen') as typeof import('../screens/ConnectionsScreen'))
+                .ConnectionsScreen
+            }
+          />
+          <Stack.Screen
+            name="AddConnection"
+            getComponent={() =>
+              (require('../screens/AddConnectionScreen') as typeof import('../screens/AddConnectionScreen'))
+                .AddConnectionScreen
+            }
+          />
+          <Stack.Screen
+            name="Connection"
+            getComponent={() =>
+              (require('../screens/ConnectionScreen') as typeof import('../screens/ConnectionScreen'))
+                .ConnectionScreen
+            }
+          />
+          {/* Connecting from the phone (phone-connect.md PC-01…PC-11, AP-2900…): Connect {Name} and a builtin's screen. */}
+          <Stack.Screen
+            name="Connect"
+            getComponent={() =>
+              (require('../screens/ConnectScreen') as typeof import('../screens/ConnectScreen')).ConnectScreen
+            }
+          />
+          <Stack.Screen
+            name="ConnectAccount"
+            getComponent={() =>
+              (require('../screens/ConnectAccountScreen') as typeof import('../screens/ConnectAccountScreen'))
+                .ConnectAccountScreen
+            }
+          />
+          {/* Files (files-space.md FS-07, AP-772…): the conversations with files, and one conversation's Files. */}
+          <Stack.Screen
+            name="Files"
+            getComponent={() =>
+              (require('../screens/FilesScreen') as typeof import('../screens/FilesScreen')).FilesScreen
+            }
+          />
+          <Stack.Screen
+            name="ConversationFiles"
+            getComponent={() =>
+              (
+                require('../screens/ConversationFilesScreen') as typeof import('../screens/ConversationFilesScreen')
+              ).ConversationFilesScreen
+            }
+          />
+          {/* Files → Finance: the owner's Finance archive by business, year and folder, a level per screen. */}
+          <Stack.Screen
+            name="FinanceFiles"
+            getComponent={() =>
+              (require('../screens/FinanceFilesScreen') as typeof import('../screens/FinanceFilesScreen'))
+                .FinanceFilesScreen
+            }
+          />
+          {/* Servers and Connections as places (servers-connections-places.md): one list screen for both. */}
+          <Stack.Screen
+            name="ServersPlace"
+            getComponent={() =>
+              (require('../screens/PlaceScreen') as typeof import('../screens/PlaceScreen')).PlaceScreen
+            }
+          />
+          <Stack.Screen
+            name="ConnectionsPlace"
+            getComponent={() =>
+              (require('../screens/PlaceScreen') as typeof import('../screens/PlaceScreen')).PlaceScreen
+            }
+          />
+          <Stack.Screen
+            name="Internet"
+            getComponent={() =>
+              (require('../screens/ExposureScreen') as typeof import('../screens/ExposureScreen'))
+                .ExposureScreen
+            }
+          />
+          {/* Search: chats, things, settings and places (phone-shell-final.md). */}
+          <Stack.Screen
+            name="Search"
+            getComponent={() =>
+              (require('../screens/SearchScreen') as typeof import('../screens/SearchScreen')).SearchScreen
+            }
+          />
+          <Stack.Screen
+            name="Plan"
+            getComponent={() =>
+              (require('../screens/PlanScreen') as typeof import('../screens/PlanScreen')).PlanScreen
+            }
+          />
+          <Stack.Screen
+            name="Plans"
+            getComponent={() =>
+              (require('../screens/PlansScreen') as typeof import('../screens/PlansScreen')).PlansScreen
+            }
+          />
+          {/* What is live where and every recorded deploy (MQ-07; work-removal-android.md AP-858). */}
+          <Stack.Screen
+            name="Deploys"
+            getComponent={() =>
+              (require('../screens/DeploysScreen') as typeof import('../screens/DeploysScreen')).DeploysScreen
+            }
+          />
+          <Stack.Screen
+            name="Thread"
+            getId={SCREEN_IDS.Thread}
+            getComponent={() =>
+              (require('../screens/ThreadScreen') as typeof import('../screens/ThreadScreen')).ThreadScreen
+            }
+          />
+          <Stack.Screen
+            name="Pins"
+            getComponent={() =>
+              (require('../screens/PinsScreen') as typeof import('../screens/PinsScreen')).PinsScreen
+            }
+          />
+          <Stack.Screen
+            name="Share"
+            getComponent={() =>
+              (require('../screens/ShareScreen') as typeof import('../screens/ShareScreen')).ShareScreen
+            }
+          />
+          {/* The Overview's old address: How it's doing. */}
+          {managed ? (
+            <Stack.Screen
+              name="Whombat"
+              getComponent={() =>
+                (require('../settings/WhombatPages') as typeof import('../settings/WhombatPages'))
+                  .SettingsStatusScreen
+              }
+            />
+          ) : null}
+          {/* Backups: a Whombat's, or the demo box's in the demo world (backup-options-android.md AP-6864). */}
+          <Stack.Screen
+            name="WhombatBackups"
+            getComponent={() =>
+              (require('../managed/WhombatBackupsScreen') as typeof import('../managed/WhombatBackupsScreen'))
+                .WhombatBackupsScreen
+            }
+          />
+          <Stack.Screen
+            name="BackupOptions"
+            getComponent={() =>
+              (require('../managed/BackupOptionsScreen') as typeof import('../managed/BackupOptionsScreen'))
+                .BackupOptionsScreen
+            }
+          />
+          <Stack.Screen
+            name="BackupDetail"
+            getComponent={() =>
+              (require('../managed/BackupDetailScreen') as typeof import('../managed/BackupDetailScreen'))
+                .BackupDetailScreen
+            }
+          />
+          <Stack.Screen
+            name="BackupBringBack"
+            getComponent={() =>
+              (
+                require('../managed/BackupBringBackScreen') as typeof import('../managed/BackupBringBackScreen')
+              ).BackupBringBackScreen
+            }
+          />
+          {managed ? (
+            <Stack.Screen
+              name="Devices"
+              getComponent={() =>
+                (require('../managed/DevicesScreen') as typeof import('../managed/DevicesScreen'))
+                  .DevicesScreen
+              }
+            />
+          ) : null}
+          {managed ? (
+            <Stack.Screen
+              name="ShareLink"
+              getComponent={() =>
+                (require('../screens/ShareLinkScreen') as typeof import('../screens/ShareLinkScreen'))
+                  .ShareLinkScreen
+              }
+            />
+          ) : null}
+          {managed ? (
+            <Stack.Screen
+              name="SharedLinks"
+              getComponent={() =>
+                (require('../settings/SharedLinksScreen') as typeof import('../settings/SharedLinksScreen'))
+                  .SharedLinksScreen
+              }
+            />
+          ) : null}
+          {/* Reports to the Whombat Team (team-reports.md): the list, a new one and one report, where its push leads. */}
+          <Stack.Screen
+            name="TeamReports"
+            getComponent={() =>
+              (require('../screens/TeamReportsScreen') as typeof import('../screens/TeamReportsScreen'))
+                .TeamReportsScreen
+            }
+          />
+          <Stack.Screen
+            name="TeamReportNew"
+            getComponent={() =>
+              (require('../screens/TeamReportNewScreen') as typeof import('../screens/TeamReportNewScreen'))
+                .TeamReportNewScreen
+            }
+          />
+          <Stack.Screen
+            name="TeamReport"
+            getId={SCREEN_IDS.TeamReport}
+            getComponent={() =>
+              (require('../screens/TeamReportScreen') as typeof import('../screens/TeamReportScreen'))
+                .TeamReportScreen
+            }
+          />
+          {managed ? (
+            <Stack.Screen
+              name="WhombatAbout"
+              getComponent={() =>
+                (require('../settings/WhombatPages') as typeof import('../settings/WhombatPages'))
+                  .WhombatAboutAlias
+              }
+            />
+          ) : null}
+          {managed ? (
+            <Stack.Screen
+              name="WhombatHardware"
+              getComponent={() =>
+                (
+                  require('../managed/WhombatHardwareScreen') as typeof import('../managed/WhombatHardwareScreen')
+                ).WhombatHardwareScreen
+              }
+            />
+          ) : null}
+          {managed ? (
+            <Stack.Screen
+              name="WhombatRemoteHelp"
+              getComponent={() =>
+                (
+                  require('../managed/WhombatRemoteHelpScreen') as typeof import('../managed/WhombatRemoteHelpScreen')
+                ).WhombatRemoteHelpScreen
+              }
+            />
+          ) : null}
+          {managed ? (
+            <Stack.Screen
+              name="BackupFile"
+              getComponent={() =>
+                (require('../managed/BackupFileScreen') as typeof import('../managed/BackupFileScreen'))
+                  .BackupFileScreen
+              }
+            />
+          ) : null}
+          {/* Stream C (android-work): the agent's settings, a pull request and its files (AP-712, AP-713). */}
+          <Stack.Screen
+            name="SettingsAgent"
+            getComponent={() =>
+              (require('../screens/AgentSettingsScreen') as typeof import('../screens/AgentSettingsScreen'))
+                .AgentSettingsScreen
+            }
+          />
+          <Stack.Screen
+            name="PullRequest"
+            getComponent={() =>
+              (require('../screens/PullRequestScreen') as typeof import('../screens/PullRequestScreen'))
+                .PullRequestScreen
+            }
+          />
+          <Stack.Screen
+            name="PullRequestFile"
+            getComponent={() =>
+              (
+                require('../screens/PullRequestFileScreen') as typeof import('../screens/PullRequestFileScreen')
+              ).PullRequestFileScreen
+            }
+          />
+          {/* Parity screens (mobile-parity.md MQ-01…MQ-06), and a canvas read-only (MQ-05). */}
+          <Stack.Screen
+            name="Spend"
+            getComponent={() =>
+              (require('../screens/SpendScreen') as typeof import('../screens/SpendScreen')).SpendScreen
+            }
+          />
+          <Stack.Screen
+            name="AuditLog"
+            getComponent={() =>
+              (require('../screens/AuditLogScreen') as typeof import('../screens/AuditLogScreen'))
+                .AuditLogScreen
+            }
+          />
+          {/* The Settings tab's pages (settings-tab-android.md AP-2625). */}
+          <Stack.Screen
+            name="SettingsProfile"
+            getComponent={() =>
+              (require('../settings/SettingsPages') as typeof import('../settings/SettingsPages'))
+                .SettingsProfileScreen
+            }
+          />
+          {/* Settings → You → Prompts and a prompt being kept or changed (prompts-phone.md). */}
+          <Stack.Screen
+            name="SettingsPrompts"
+            getComponent={() =>
+              (require('../settings/PromptsScreen') as typeof import('../settings/PromptsScreen'))
+                .PromptsScreen
+            }
+          />
+          <Stack.Screen
+            name="PromptEdit"
+            getComponent={() =>
+              (require('../settings/PromptEditScreen') as typeof import('../settings/PromptEditScreen'))
+                .PromptEditScreen
+            }
+          />
+          <Stack.Screen
+            name="SettingsNotifications"
+            getComponent={() =>
+              (require('../settings/SettingsPages') as typeof import('../settings/SettingsPages'))
+                .SettingsNotificationsScreen
+            }
+          />
+          <Stack.Screen
+            name="SettingsLook"
+            getComponent={() =>
+              (require('../settings/SettingsPages') as typeof import('../settings/SettingsPages'))
+                .SettingsLookScreen
+            }
+          />
+          {/* Settings → People, the owner's and admins': invitations and members (members-channels.md). */}
+          <Stack.Screen
+            name="SettingsPeople"
+            getComponent={() =>
+              (require('../settings/PeopleScreen') as typeof import('../settings/PeopleScreen')).PeopleScreen
+            }
+          />
+          <Stack.Screen
+            name="SettingsSecurity"
+            getComponent={() =>
+              (require('../settings/WhombatPages') as typeof import('../settings/WhombatPages'))
+                .SettingsSecurityScreen
+            }
+          />
+          <Stack.Screen
+            name="SettingsAi"
+            getComponent={() =>
+              (require('../settings/AssistantPages') as typeof import('../settings/AssistantPages'))
+                .SettingsAiScreen
+            }
+          />
+          <Stack.Screen
+            name="SettingsMay"
+            getComponent={() =>
+              (require('../settings/AssistantPages') as typeof import('../settings/AssistantPages'))
+                .SettingsMayScreen
+            }
+          />
+          <Stack.Screen
+            name="SettingsSkills"
+            getComponent={() =>
+              (require('../settings/SettingsPages') as typeof import('../settings/SettingsPages'))
+                .SettingsSkillsScreen
+            }
+          />
+          {/* This Whombat's pages; its older address opens How it's doing. */}
+          <Stack.Screen
+            name="SettingsStatus"
             getComponent={() =>
               (require('../settings/WhombatPages') as typeof import('../settings/WhombatPages'))
                 .SettingsStatusScreen
             }
           />
-        ) : null}
-        {/* Backups: a Whombat's, or the demo box's in the demo world (backup-options-android.md AP-6864). */}
-        <Stack.Screen
-          name="WhombatBackups"
-          getComponent={() =>
-            (require('../managed/WhombatBackupsScreen') as typeof import('../managed/WhombatBackupsScreen'))
-              .WhombatBackupsScreen
-          }
-        />
-        <Stack.Screen
-          name="BackupOptions"
-          getComponent={() =>
-            (require('../managed/BackupOptionsScreen') as typeof import('../managed/BackupOptionsScreen'))
-              .BackupOptionsScreen
-          }
-        />
-        <Stack.Screen
-          name="BackupDetail"
-          getComponent={() =>
-            (require('../managed/BackupDetailScreen') as typeof import('../managed/BackupDetailScreen'))
-              .BackupDetailScreen
-          }
-        />
-        <Stack.Screen
-          name="BackupBringBack"
-          getComponent={() =>
-            (require('../managed/BackupBringBackScreen') as typeof import('../managed/BackupBringBackScreen'))
-              .BackupBringBackScreen
-          }
-        />
-        {managed ? (
           <Stack.Screen
-            name="Devices"
-            getComponent={() =>
-              (require('../managed/DevicesScreen') as typeof import('../managed/DevicesScreen')).DevicesScreen
-            }
-          />
-        ) : null}
-        {managed ? (
-          <Stack.Screen
-            name="ShareLink"
-            getComponent={() =>
-              (require('../screens/ShareLinkScreen') as typeof import('../screens/ShareLinkScreen'))
-                .ShareLinkScreen
-            }
-          />
-        ) : null}
-        {managed ? (
-          <Stack.Screen
-            name="SharedLinks"
-            getComponent={() =>
-              (require('../settings/SharedLinksScreen') as typeof import('../settings/SharedLinksScreen'))
-                .SharedLinksScreen
-            }
-          />
-        ) : null}
-        {/* Reports to the Whombat Team (team-reports.md): the list, a new one and one report, where its push leads. */}
-        <Stack.Screen
-          name="TeamReports"
-          getComponent={() =>
-            (require('../screens/TeamReportsScreen') as typeof import('../screens/TeamReportsScreen'))
-              .TeamReportsScreen
-          }
-        />
-        <Stack.Screen
-          name="TeamReportNew"
-          getComponent={() =>
-            (require('../screens/TeamReportNewScreen') as typeof import('../screens/TeamReportNewScreen'))
-              .TeamReportNewScreen
-          }
-        />
-        <Stack.Screen
-          name="TeamReport"
-          getId={SCREEN_IDS.TeamReport}
-          getComponent={() =>
-            (require('../screens/TeamReportScreen') as typeof import('../screens/TeamReportScreen'))
-              .TeamReportScreen
-          }
-        />
-        {managed ? (
-          <Stack.Screen
-            name="WhombatAbout"
+            name="SettingsWhombat"
             getComponent={() =>
               (require('../settings/WhombatPages') as typeof import('../settings/WhombatPages'))
-                .WhombatAboutAlias
+                .SettingsStatusScreen
             }
           />
-        ) : null}
-        {managed ? (
           <Stack.Screen
-            name="WhombatHardware"
+            name="SettingsNetwork"
+            getComponent={() =>
+              (require('../settings/WhombatPages') as typeof import('../settings/WhombatPages'))
+                .SettingsNetworkScreen
+            }
+          />
+          <Stack.Screen
+            name="SettingsUpdates"
+            getComponent={() =>
+              (require('../settings/WhombatPages') as typeof import('../settings/WhombatPages'))
+                .SettingsUpdatesScreen
+            }
+          />
+          <Stack.Screen
+            name="SettingsHardware"
+            getComponent={() =>
+              (require('../settings/WhombatPages') as typeof import('../settings/WhombatPages'))
+                .SettingsHardwareScreen
+            }
+          />
+          <Stack.Screen
+            name="SettingsHelp"
+            getComponent={() =>
+              (require('../settings/WhombatPages') as typeof import('../settings/WhombatPages'))
+                .SettingsHelpScreen
+            }
+          />
+          {/* Advanced's old address opens the Settings list; its detail pages keep their addresses. */}
+          <Stack.Screen
+            name="SettingsAdvanced"
+            getComponent={() =>
+              (require('../settings/SettingsPages') as typeof import('../settings/SettingsPages'))
+                .SettingsAdvancedScreen
+            }
+          />
+          <Stack.Screen
+            name="SettingsAdvancedPart"
+            getComponent={() =>
+              (require('../settings/AssistantPages') as typeof import('../settings/AssistantPages'))
+                .SettingsAdvancedPartScreen
+            }
+          />
+          {/* Settings → Screen (desk-display-android.md AP-5860). */}
+          <Stack.Screen
+            name="SettingsDesk"
+            getComponent={() =>
+              (require('../settings/DeskScreenPage') as typeof import('../settings/DeskScreenPage'))
+                .SettingsDeskScreen
+            }
+          />
+          {/* Settings → News and weather: the place and the news sources. */}
+          <Stack.Screen
+            name="SettingsNews"
+            getComponent={() =>
+              (require('../settings/NewsScreen') as typeof import('../settings/NewsScreen'))
+                .SettingsNewsScreen
+            }
+          />
+          {/* Settings → Screens: a screen's page and its layout (desk-display-android.md AP-6004, AP-6010). */}
+          <Stack.Screen
+            name="SettingsScreen"
+            getComponent={() =>
+              (require('../settings/screens/ScreenPage') as typeof import('../settings/screens/ScreenPage'))
+                .SettingsScreenPage
+            }
+          />
+          <Stack.Screen
+            name="SettingsScreenLayout"
             getComponent={() =>
               (
-                require('../managed/WhombatHardwareScreen') as typeof import('../managed/WhombatHardwareScreen')
-              ).WhombatHardwareScreen
+                require('../settings/screens/LayoutEditor') as typeof import('../settings/screens/LayoutEditor')
+              ).SettingsScreenLayout
             }
           />
-        ) : null}
-        {managed ? (
           <Stack.Screen
-            name="WhombatRemoteHelp"
+            name="Canvas"
             getComponent={() =>
-              (
-                require('../managed/WhombatRemoteHelpScreen') as typeof import('../managed/WhombatRemoteHelpScreen')
-              ).WhombatRemoteHelpScreen
+              (require('../screens/CanvasScreen') as typeof import('../screens/CanvasScreen')).CanvasScreen
             }
           />
-        ) : null}
-        {managed ? (
+          {/* One Whombat (one-whombat-mobile.md AP-1357, AP-1363): a task chat, and a thing (a server's page). */}
           <Stack.Screen
-            name="BackupFile"
+            name="Chat"
             getComponent={() =>
-              (require('../managed/BackupFileScreen') as typeof import('../managed/BackupFileScreen'))
-                .BackupFileScreen
+              (require('../screens/ChatScreen') as typeof import('../screens/ChatScreen')).ChatScreen
             }
           />
-        ) : null}
-        {/* Stream C (android-work): the agent's settings, a pull request and its files (AP-712, AP-713). */}
-        <Stack.Screen
-          name="SettingsAgent"
-          getComponent={() =>
-            (require('../screens/AgentSettingsScreen') as typeof import('../screens/AgentSettingsScreen'))
-              .AgentSettingsScreen
-          }
-        />
-        <Stack.Screen
-          name="PullRequest"
-          getComponent={() =>
-            (require('../screens/PullRequestScreen') as typeof import('../screens/PullRequestScreen'))
-              .PullRequestScreen
-          }
-        />
-        <Stack.Screen
-          name="PullRequestFile"
-          getComponent={() =>
-            (require('../screens/PullRequestFileScreen') as typeof import('../screens/PullRequestFileScreen'))
-              .PullRequestFileScreen
-          }
-        />
-        {/* Parity screens (mobile-parity.md MQ-01…MQ-06), and a canvas read-only (MQ-05). */}
-        <Stack.Screen
-          name="Spend"
-          getComponent={() =>
-            (require('../screens/SpendScreen') as typeof import('../screens/SpendScreen')).SpendScreen
-          }
-        />
-        <Stack.Screen
-          name="AuditLog"
-          getComponent={() =>
-            (require('../screens/AuditLogScreen') as typeof import('../screens/AuditLogScreen'))
-              .AuditLogScreen
-          }
-        />
-        {/* The Settings tab's pages (settings-tab-android.md AP-2625). */}
-        <Stack.Screen
-          name="SettingsProfile"
-          getComponent={() =>
-            (require('../settings/SettingsPages') as typeof import('../settings/SettingsPages'))
-              .SettingsProfileScreen
-          }
-        />
-        {/* Settings → You → Prompts and a prompt being kept or changed (prompts-phone.md). */}
-        <Stack.Screen
-          name="SettingsPrompts"
-          getComponent={() =>
-            (require('../settings/PromptsScreen') as typeof import('../settings/PromptsScreen')).PromptsScreen
-          }
-        />
-        <Stack.Screen
-          name="PromptEdit"
-          getComponent={() =>
-            (require('../settings/PromptEditScreen') as typeof import('../settings/PromptEditScreen'))
-              .PromptEditScreen
-          }
-        />
-        <Stack.Screen
-          name="SettingsNotifications"
-          getComponent={() =>
-            (require('../settings/SettingsPages') as typeof import('../settings/SettingsPages'))
-              .SettingsNotificationsScreen
-          }
-        />
-        <Stack.Screen
-          name="SettingsLook"
-          getComponent={() =>
-            (require('../settings/SettingsPages') as typeof import('../settings/SettingsPages'))
-              .SettingsLookScreen
-          }
-        />
-        {/* Settings → People, the owner's and admins': invitations and members (members-channels.md). */}
-        <Stack.Screen
-          name="SettingsPeople"
-          getComponent={() =>
-            (require('../settings/PeopleScreen') as typeof import('../settings/PeopleScreen')).PeopleScreen
-          }
-        />
-        <Stack.Screen
-          name="SettingsSecurity"
-          getComponent={() =>
-            (require('../settings/WhombatPages') as typeof import('../settings/WhombatPages'))
-              .SettingsSecurityScreen
-          }
-        />
-        <Stack.Screen
-          name="SettingsAi"
-          getComponent={() =>
-            (require('../settings/AssistantPages') as typeof import('../settings/AssistantPages'))
-              .SettingsAiScreen
-          }
-        />
-        <Stack.Screen
-          name="SettingsMay"
-          getComponent={() =>
-            (require('../settings/AssistantPages') as typeof import('../settings/AssistantPages'))
-              .SettingsMayScreen
-          }
-        />
-        <Stack.Screen
-          name="SettingsSkills"
-          getComponent={() =>
-            (require('../settings/SettingsPages') as typeof import('../settings/SettingsPages'))
-              .SettingsSkillsScreen
-          }
-        />
-        {/* This Whombat's pages; its older address opens How it's doing. */}
-        <Stack.Screen
-          name="SettingsStatus"
-          getComponent={() =>
-            (require('../settings/WhombatPages') as typeof import('../settings/WhombatPages'))
-              .SettingsStatusScreen
-          }
-        />
-        <Stack.Screen
-          name="SettingsWhombat"
-          getComponent={() =>
-            (require('../settings/WhombatPages') as typeof import('../settings/WhombatPages'))
-              .SettingsStatusScreen
-          }
-        />
-        <Stack.Screen
-          name="SettingsNetwork"
-          getComponent={() =>
-            (require('../settings/WhombatPages') as typeof import('../settings/WhombatPages'))
-              .SettingsNetworkScreen
-          }
-        />
-        <Stack.Screen
-          name="SettingsUpdates"
-          getComponent={() =>
-            (require('../settings/WhombatPages') as typeof import('../settings/WhombatPages'))
-              .SettingsUpdatesScreen
-          }
-        />
-        <Stack.Screen
-          name="SettingsHardware"
-          getComponent={() =>
-            (require('../settings/WhombatPages') as typeof import('../settings/WhombatPages'))
-              .SettingsHardwareScreen
-          }
-        />
-        <Stack.Screen
-          name="SettingsHelp"
-          getComponent={() =>
-            (require('../settings/WhombatPages') as typeof import('../settings/WhombatPages'))
-              .SettingsHelpScreen
-          }
-        />
-        {/* Advanced's old address opens the Settings list; its detail pages keep their addresses. */}
-        <Stack.Screen
-          name="SettingsAdvanced"
-          getComponent={() =>
-            (require('../settings/SettingsPages') as typeof import('../settings/SettingsPages'))
-              .SettingsAdvancedScreen
-          }
-        />
-        <Stack.Screen
-          name="SettingsAdvancedPart"
-          getComponent={() =>
-            (require('../settings/AssistantPages') as typeof import('../settings/AssistantPages'))
-              .SettingsAdvancedPartScreen
-          }
-        />
-        {/* Settings → Screen (desk-display-android.md AP-5860). */}
-        <Stack.Screen
-          name="SettingsDesk"
-          getComponent={() =>
-            (require('../settings/DeskScreenPage') as typeof import('../settings/DeskScreenPage'))
-              .SettingsDeskScreen
-          }
-        />
-        {/* Settings → News and weather: the place and the news sources. */}
-        <Stack.Screen
-          name="SettingsNews"
-          getComponent={() =>
-            (require('../settings/NewsScreen') as typeof import('../settings/NewsScreen')).SettingsNewsScreen
-          }
-        />
-        {/* Settings → Screens: a screen's page and its layout (desk-display-android.md AP-6004, AP-6010). */}
-        <Stack.Screen
-          name="SettingsScreen"
-          getComponent={() =>
-            (require('../settings/screens/ScreenPage') as typeof import('../settings/screens/ScreenPage'))
-              .SettingsScreenPage
-          }
-        />
-        <Stack.Screen
-          name="SettingsScreenLayout"
-          getComponent={() =>
-            (require('../settings/screens/LayoutEditor') as typeof import('../settings/screens/LayoutEditor'))
-              .SettingsScreenLayout
-          }
-        />
-        <Stack.Screen
-          name="Canvas"
-          getComponent={() =>
-            (require('../screens/CanvasScreen') as typeof import('../screens/CanvasScreen')).CanvasScreen
-          }
-        />
-        {/* One Whombat (one-whombat-mobile.md AP-1357, AP-1363): a task chat, and a thing (a server's page). */}
-        <Stack.Screen
-          name="Chat"
-          getComponent={() =>
-            (require('../screens/ChatScreen') as typeof import('../screens/ChatScreen')).ChatScreen
-          }
-        />
-        {/* Chat's Feedback room and a room's threads (chat-channel.md AP-2453, AP-2454). */}
-        <Stack.Screen
-          name="Feedback"
-          getComponent={() =>
-            (require('../screens/ChatRoomScreen') as typeof import('../screens/ChatRoomScreen'))
-              .FeedbackScreen
-          }
-        />
-        <Stack.Screen
-          name="NewChat"
-          getComponent={() =>
-            (require('../screens/ChatRoomScreen') as typeof import('../screens/ChatRoomScreen')).NewChatScreen
-          }
-        />
-        <Stack.Screen
-          name="Settled"
-          getComponent={() =>
-            (require('../screens/SettledScreen') as typeof import('../screens/SettledScreen')).SettledScreen
-          }
-        />
-        {/* A Needs you item beside the list with two pages (iphone-duo.md), and where a push about it lands. */}
-        <Stack.Screen
-          name="NeedsYouItem"
-          getComponent={() =>
-            (require('../screens/NeedsYouSheet') as typeof import('../screens/NeedsYouSheet'))
-              .NeedsYouItemScreen
-          }
-        />
-        {/* Everything I did (home-redesign-mobile.md AP-2261). */}
-        <Stack.Screen
-          name="Done"
-          getComponent={() =>
-            (require('../screens/DoneScreen') as typeof import('../screens/DoneScreen')).DoneScreen
-          }
-        />
-        {/* What's protected and restore tests (backup-trust.md). */}
-        <Stack.Screen
-          name="Protected"
-          getComponent={() =>
-            (require('../screens/ProtectedScreen') as typeof import('../screens/ProtectedScreen'))
-              .ProtectedScreen
-          }
-        />
-        {/* One screen per thing: a page's “Runs on” or “Also connected” opens another thing on top (AP-1964). */}
-        <Stack.Screen
-          name="Thing"
-          getId={({ params }) => params?.thingId}
-          getComponent={() =>
-            (require('../screens/ThingScreen') as typeof import('../screens/ThingScreen')).ThingScreen
-          }
-        />
-        {/* Add a server (server-signin-mobile.md AP-1697). */}
-        <Stack.Screen
-          name="AddServer"
-          getComponent={() =>
-            (require('../screens/AddServerScreen') as typeof import('../screens/AddServerScreen'))
-              .AddServerScreen
-          }
-        />
-        {/* Point them here (backup-file.md AP-4421). */}
-        <Stack.Screen
-          name="RepointServers"
-          getComponent={() =>
-            (require('../screens/RepointServersScreen') as typeof import('../screens/RepointServersScreen'))
-              .RepointServersScreen
-          }
-        />
-        {/* A guest on a server (proxmox-mobile.md AP-1485). */}
-        <Stack.Screen
-          name="Guest"
-          getComponent={() =>
-            (require('../screens/GuestScreen') as typeof import('../screens/GuestScreen')).GuestScreen
-          }
-        />
-        {/* A server's updates (server-updates-app.md AP-2880). */}
-        <Stack.Screen
-          name="ServerUpdates"
-          getComponent={() =>
-            (require('../screens/ServerUpdatesScreen') as typeof import('../screens/ServerUpdatesScreen'))
-              .ServerUpdatesScreen
-          }
-        />
-      </Stack.Navigator>
+          {/* Chat's Feedback room and a room's threads (chat-channel.md AP-2453, AP-2454). */}
+          <Stack.Screen
+            name="Feedback"
+            getComponent={() =>
+              (require('../screens/ChatRoomScreen') as typeof import('../screens/ChatRoomScreen'))
+                .FeedbackScreen
+            }
+          />
+          <Stack.Screen
+            name="NewChat"
+            getComponent={() =>
+              (require('../screens/ChatRoomScreen') as typeof import('../screens/ChatRoomScreen'))
+                .NewChatScreen
+            }
+          />
+          <Stack.Screen
+            name="Settled"
+            getComponent={() =>
+              (require('../screens/SettledScreen') as typeof import('../screens/SettledScreen')).SettledScreen
+            }
+          />
+          {/* A Needs you item beside the list with two pages (iphone-duo.md), and where a push about it lands. */}
+          <Stack.Screen
+            name="NeedsYouItem"
+            getComponent={() =>
+              (require('../screens/NeedsYouSheet') as typeof import('../screens/NeedsYouSheet'))
+                .NeedsYouItemScreen
+            }
+          />
+          {/* Everything I did (home-redesign-mobile.md AP-2261). */}
+          <Stack.Screen
+            name="Done"
+            getComponent={() =>
+              (require('../screens/DoneScreen') as typeof import('../screens/DoneScreen')).DoneScreen
+            }
+          />
+          {/* What's protected and restore tests (backup-trust.md). */}
+          <Stack.Screen
+            name="Protected"
+            getComponent={() =>
+              (require('../screens/ProtectedScreen') as typeof import('../screens/ProtectedScreen'))
+                .ProtectedScreen
+            }
+          />
+          {/* One screen per thing: a page's “Runs on” or “Also connected” opens another thing on top (AP-1964). */}
+          <Stack.Screen
+            name="Thing"
+            getId={({ params }) => params?.thingId}
+            getComponent={() =>
+              (require('../screens/ThingScreen') as typeof import('../screens/ThingScreen')).ThingScreen
+            }
+          />
+          {/* Add a server (server-signin-mobile.md AP-1697). */}
+          <Stack.Screen
+            name="AddServer"
+            getComponent={() =>
+              (require('../screens/AddServerScreen') as typeof import('../screens/AddServerScreen'))
+                .AddServerScreen
+            }
+          />
+          {/* Point them here (backup-file.md AP-4421). */}
+          <Stack.Screen
+            name="RepointServers"
+            getComponent={() =>
+              (require('../screens/RepointServersScreen') as typeof import('../screens/RepointServersScreen'))
+                .RepointServersScreen
+            }
+          />
+          {/* A guest on a server (proxmox-mobile.md AP-1485). */}
+          <Stack.Screen
+            name="Guest"
+            getComponent={() =>
+              (require('../screens/GuestScreen') as typeof import('../screens/GuestScreen')).GuestScreen
+            }
+          />
+          {/* A server's updates (server-updates-app.md AP-2880). */}
+          <Stack.Screen
+            name="ServerUpdates"
+            getComponent={() =>
+              (require('../screens/ServerUpdatesScreen') as typeof import('../screens/ServerUpdatesScreen'))
+                .ServerUpdatesScreen
+            }
+          />
+        </Stack.Navigator>
+      </AllDataProvider>
       {/* The toast with Undo, over every screen (quiet-notices-mobile.md AP-4864). */}
       <ToastHost />
     </NavigationContainer>

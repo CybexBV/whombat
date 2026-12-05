@@ -1,0 +1,328 @@
+/** All Whombats on the phone: the sheet, the tabs, one Chat list, who answers and how a tap reaches another Whombat. */
+import type { ApplianceSummary, KnownAppliance, SwitcherRow } from '@whombat/client/managed';
+import type { WhombatPoolSnapshot } from '@whombat/client/unified';
+import { DEFAULT_AGENT_NAME } from '@whombat/core';
+import { describe, expect, it } from 'vitest';
+import {
+  ALL_TABS,
+  answerers,
+  createHops,
+  hopOf,
+  mergeChatRows,
+  newChatHop,
+  readableOthers,
+  routeOfAction,
+  routeOfCall,
+  rowKey,
+  sheetView,
+  tabIn,
+  tabsIn,
+  threadHop,
+  unreachableLine,
+} from './model';
+
+const TABS = ['ChatRoom', 'NeedsYou', 'Automations', 'Settings'] as const;
+
+function summary(device: string, name: string): ApplianceSummary {
+  return {
+    device,
+    orgId: 'org_1',
+    name,
+    state: 'claimed',
+    contentPeerId: `peer_${device}`,
+    lastSeenAt: null,
+    revocationsPending: 0,
+  };
+}
+
+function row(device: string, name: string, over: Partial<SwitcherRow> = {}): SwitcherRow {
+  return {
+    device,
+    name,
+    here: false,
+    online: true,
+    setUp: false,
+    meta: `meta of ${name}`,
+    appliance: summary(device, name),
+    ...over,
+  };
+}
+
+function box(device: string, name: string, over: Partial<WhombatPoolSnapshot> = {}): WhombatPoolSnapshot {
+  return {
+    device,
+    name,
+    burrowSlug: `slug-${device}`,
+    purpose: null,
+    accent: 'slate',
+    isolationRisk: 'low',
+    host: null,
+    assistantName: null,
+    status: 'open',
+    waitingCount: 0,
+    unreadChatCount: 0,
+    needsYou: [],
+    conversations: [],
+    homeChats: [],
+    updatedAt: null,
+    error: null,
+    focused: false,
+    viewerRole: 'owner',
+    ...over,
+  } as WhombatPoolSnapshot;
+}
+
+const known = (): Pick<KnownAppliance, 'purpose' | 'accent' | 'enrolled'> => ({
+  purpose: null,
+  accent: null,
+  enrolled: true,
+});
+
+describe('the tabs in All Whombats', () => {
+  it('keeps Chat and the Inbox only', () => {
+    expect(tabsIn(true, TABS)).toEqual(ALL_TABS);
+    expect(tabsIn(false, TABS)).toEqual(TABS);
+  });
+
+  it('opens Chat for a tab the mode doesn’t have, and keeps one it has', () => {
+    expect(tabIn(true, TABS, 'Settings')).toBe('ChatRoom');
+    expect(tabIn(true, TABS, 'NeedsYou')).toBe('NeedsYou');
+    expect(tabIn(false, TABS, 'Settings')).toBe('Settings');
+  });
+});
+
+describe('sheetView', () => {
+  const rows = [
+    row('home', 'Home', { here: true }),
+    row('support', 'Support', { online: true }),
+    row('lab', 'Lab', { online: false }),
+  ];
+  const input = {
+    rows,
+    all: false,
+    pool: null,
+    waitingHere: 1,
+    waitingOther: (d: string) => (d === 'support' ? 2 : 0),
+    known: () => known(),
+  };
+
+  it('puts All Whombats first with what waits on every Whombat', () => {
+    const view = sheetView(input);
+    expect(view.all?.waiting).toBe(3);
+    expect(view.all?.here).toBe(false);
+    expect(view.all?.line).toContain('3');
+    expect(view.all?.spoken).toContain('3');
+  });
+
+  it('ticks the open Whombat and counts what waits from its Inbox and the shade', () => {
+    const view = sheetView(input);
+    expect(view.rows.map((r) => [r.device, r.here, r.waiting])).toEqual([
+      ['home', true, 1],
+      ['support', false, 2],
+      ['lab', false, 0],
+    ]);
+    // Without a live session each says where it stands in the directory's own words.
+    expect(view.rows[2]?.line).toBe('meta of Lab');
+    expect(view.rows[1]?.line).toContain('meta of Support');
+    expect(view.rows.map((r) => r.online)).toEqual([true, true, false]);
+  });
+
+  it('ticks All Whombats instead while it is open, and reads the pool then', () => {
+    const view = sheetView({
+      ...input,
+      all: true,
+      pool: [box('support', 'Support', { waitingCount: 4 }), box('lab', 'Lab', { status: 'offline' })],
+    });
+    expect(view.all?.here).toBe(true);
+    expect(view.rows.some((r) => r.here)).toBe(false);
+    expect(view.rows.find((r) => r.device === 'support')?.waiting).toBe(4);
+    expect(view.rows.find((r) => r.device === 'lab')?.online).toBe(false);
+    // The open Whombat isn't in the pool: its own Inbox counts it.
+    expect(view.rows.find((r) => r.device === 'home')?.waiting).toBe(1);
+  });
+
+  it('has no All Whombats with one Whombat this phone is let in on', () => {
+    const view = sheetView({
+      ...input,
+      rows: [row('home', 'Home', { here: true }), row('lab', 'Lab', { setUp: true })],
+    });
+    expect(view.all).toBeNull();
+    expect(view.rows).toHaveLength(2);
+  });
+
+  it('says each row once for a screen reader, with its name', () => {
+    const view = sheetView(input);
+    for (const r of view.rows) expect(r.label.startsWith(r.name)).toBe(true);
+  });
+});
+
+describe('mergeChatRows', () => {
+  it('lists every Whombat’s threads newest first, each keeping its Whombat', () => {
+    const merged = mergeChatRows([
+      {
+        device: 'home',
+        rows: [
+          { row: { rootId: 'm1' }, at: '2026-12-05T13:55:00Z' },
+          { row: { rootId: 'm2' }, at: '2026-12-04T09:00:00Z' },
+        ],
+      },
+      { device: 'support', rows: [{ row: { rootId: 'm1' }, at: '2026-12-05T14:02:00Z' }] },
+    ]);
+    expect(merged.map((m) => [m.device, m.row.rootId])).toEqual([
+      ['support', 'm1'],
+      ['home', 'm1'],
+      ['home', 'm2'],
+    ]);
+  });
+
+  it('keys rows apart when two Whombats use the same thread id', () => {
+    const merged = mergeChatRows([
+      { device: 'home', rows: [{ row: { rootId: 'm1' }, at: '2026-12-05T10:00:00Z' }] },
+      { device: 'lab', rows: [{ row: { rootId: 'm1' }, at: '2026-12-05T11:00:00Z' }] },
+    ]);
+    expect(new Set(merged.map((m) => m.key)).size).toBe(2);
+    expect(merged[0]?.key).toBe(rowKey('lab', 'm1'));
+  });
+});
+
+describe('readableOthers', () => {
+  it('reads the other Whombats the person owns that answer or are on their way', () => {
+    const boxes = [
+      box('home', 'Home'),
+      box('support', 'Support'),
+      box('lab', 'Lab', { status: 'connecting' }),
+      box('old', 'Old', { status: 'offline' }),
+      box('club', 'Club', { viewerRole: 'member' }),
+      box('new', 'New', { burrowSlug: null }),
+    ];
+    expect(readableOthers(boxes, 'home').map((b) => b.device)).toEqual(['support', 'lab']);
+  });
+});
+
+describe('unreachableLine', () => {
+  it('says nothing when every Whombat can be read', () => {
+    expect(unreachableLine({ boxes: [box('home', 'Home'), box('lab', 'Lab')], mounted: 'home' })).toBeNull();
+  });
+
+  it('names a Whombat out of reach, and one whose list didn’t answer', () => {
+    const line = unreachableLine({
+      boxes: [box('home', 'Home'), box('lab', 'Lab', { status: 'offline' }), box('support', 'Support')],
+      mounted: 'home',
+      failed: ['support'],
+    });
+    expect(line).toContain('Lab');
+    expect(line).toContain('Support');
+    expect(line).not.toContain('Home');
+  });
+
+  it('never names the open Whombat, whose own screens say how it is', () => {
+    expect(
+      unreachableLine({ boxes: [box('home', 'Home', { status: 'offline' })], mounted: 'home' }),
+    ).toBeNull();
+  });
+});
+
+describe('answerers', () => {
+  const mounted = { device: 'home', agent: 'Dusty', name: 'Home', tint: null };
+
+  it('offers each Whombat’s assistant, the open one’s as its own bootstrap names it, and that one picked', () => {
+    const list = answerers({
+      boxes: [
+        box('home', 'Home', { assistantName: 'Old name' }),
+        box('support', 'Support', { assistantName: 'Neo' }),
+        box('lab', 'Lab', { assistantName: 'Banjo', status: 'offline' }),
+      ],
+      mounted,
+    });
+    expect(list.map((a) => [a.device, a.agent, a.here, a.online])).toEqual([
+      ['home', 'Dusty', true, true],
+      ['support', 'Neo', false, true],
+      ['lab', 'Banjo', false, false],
+    ]);
+    expect(list[1]?.label).toContain('Neo');
+    expect(list[1]?.label).toContain('Support');
+    expect(list[2]?.line).toContain('Lab');
+  });
+
+  it('leaves out Whombats where the person has no Chat of their own', () => {
+    const list = answerers({
+      boxes: [
+        box('home', 'Home'),
+        box('club', 'Club', { viewerRole: 'member' }),
+        box('gone', 'Gone', { status: 'revoked' }),
+        box('new', 'New', { status: 'unenrolled' }),
+      ],
+      mounted,
+    });
+    expect(list.map((a) => a.device)).toEqual(['home']);
+  });
+
+  it('puts the open Whombat first when the pool hasn’t listed it, and names an unnamed assistant', () => {
+    const list = answerers({ boxes: [box('lab', 'Lab')], mounted });
+    expect(list.map((a) => a.device)).toEqual(['home', 'lab']);
+    expect(list[1]?.agent).toBe(DEFAULT_AGENT_NAME);
+  });
+});
+
+describe('reaching another Whombat', () => {
+  it('opens a thread over its Chat tab, and a new chat there', () => {
+    expect(threadHop('m1', 'Chat')).toEqual({
+      routes: [
+        { name: 'Tabs', params: { screen: 'ChatRoom' } },
+        { name: 'Thread', params: { messageId: 'm1', back: 'Chat' } },
+      ],
+    });
+    const fresh = newChatHop();
+    expect('routes' in fresh && fresh.routes.at(-1)?.name).toBe('NewChat');
+  });
+
+  it('puts a thread a row goes to over that Whombat’s Chat, any other page as it is', () => {
+    expect(hopOf({ name: 'Thread', params: { messageId: 'm1' } })).toEqual({
+      routes: [
+        { name: 'Tabs', params: { screen: 'ChatRoom' } },
+        { name: 'Thread', params: { messageId: 'm1' } },
+      ],
+    });
+    expect(hopOf({ name: 'Approval', params: { number: 3 } })).toEqual({
+      routes: [{ name: 'Approval', params: { number: 3 } }],
+    });
+  });
+
+  it('reads where a navigation call or action goes', () => {
+    expect(routeOfCall('Thread', { messageId: 'm1' })).toEqual({
+      name: 'Thread',
+      params: { messageId: 'm1' },
+    });
+    expect(routeOfCall({ name: 'Approval' })).toEqual({ name: 'Approval' });
+    expect(routeOfCall(42)).toBeNull();
+    expect(
+      routeOfAction({ type: 'REPLACE', payload: { name: 'Thread', params: { messageId: 'm2' } } }),
+    ).toEqual({
+      name: 'Thread',
+      params: { messageId: 'm2' },
+    });
+    // Going back, params and resets stay with the screen the row is on.
+    expect(routeOfAction({ type: 'GO_BACK' })).toBeNull();
+    expect(routeOfAction({ type: 'SET_PARAMS', payload: { params: {} } })).toBeNull();
+    expect(routeOfAction(null)).toBeNull();
+  });
+
+  it('gives a tap to that Whombat’s navigator once, and its draft to its new chat once', () => {
+    const hops = createHops();
+    hops.put({ device: 'lab', target: newChatHop(), draft: 'Is the backup done?' });
+    expect(hops.take('home')).toBeNull();
+    expect(hops.take('lab')).toEqual(newChatHop());
+    expect(hops.take('lab')).toBeNull();
+    expect(hops.takeDraft('home')).toBeNull();
+    expect(hops.takeDraft('lab')).toBe('Is the backup done?');
+    expect(hops.takeDraft('lab')).toBeNull();
+  });
+
+  it('lets a newer tap replace one still waiting', () => {
+    const hops = createHops();
+    hops.put({ device: 'lab', target: threadHop('m1', 'Chat'), draft: null });
+    hops.put({ device: 'support', target: threadHop('m2', 'Chat'), draft: null });
+    expect(hops.take('lab')).toBeNull();
+    expect(hops.take('support')).toEqual(threadHop('m2', 'Chat'));
+  });
+});

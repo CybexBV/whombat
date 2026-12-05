@@ -24,6 +24,7 @@ import type { ApplyContext } from '../commit/types';
 import { answerConnectHere, declineConnectHere, hostOfAddress } from '../connections/ask';
 import { claimFoundTold, foundNowFor, foundScansFor } from '../connections/found-scans';
 import { saveGoogleApp } from '../connectors/app';
+import { connectionOfAccount } from '../connectors/lookup';
 import { accounts, assistantStates, connections, messages, principals } from '../db/schema/index';
 import { enqueueDispatches } from '../domain/dispatch';
 import { postMessage } from '../domain/messages';
@@ -37,7 +38,9 @@ import { declineVaultAsk, saveVaultAsk } from '../vault/ask';
 import { parseAppForm } from './app-form';
 import { guideTarget, refusalError } from './commands';
 import {
+  doneByGoogle,
   followUps,
+  GOOGLE_SETTLED_GUIDES,
   type GuideFacts,
   repairStep,
   resultStep,
@@ -398,10 +401,16 @@ export class GuideService {
 
   /**
    * After Google's redirect: when the return path is the person's Chat with a guide marker, the result
-   * (or what went wrong and a new connect card) lands in the connect card's thread, and that card is locked.
+   * (or what went wrong and a new connect card) lands in the connect card's thread, and that card is locked. Once
+   * connected, from a card or from Settings, the person's other open Google setup cards are closed too.
    * Never throws: the redirect goes on whatever happens here.
    */
   async afterGoogle(args: GoogleOutcome): Promise<void> {
+    await this.#googleResult(args);
+    if (!('error' in args.outcome)) await this.closeGoogleSetupCards(args.accountId);
+  }
+
+  async #googleResult(args: GoogleOutcome): Promise<void> {
     try {
       const target = parseGuideReturn(args.returnPath);
       if (!target) return;
@@ -453,6 +462,66 @@ export class GuideService {
       );
     } catch (err) {
       this.services.log.warn({ err: String(err) }, 'guides: the Google result could not be posted');
+    }
+  }
+
+  /**
+   * With the account's Google connected, its open guide cards that Google settles (`doneByGoogle`: the app setup's
+   * steps and trouble card, a topic it now covers) are closed in every burrow where the person has a Chat.
+   * Left open they kept their threads waiting for the person. Nobody is woken: the connection itself says it works.
+   * Never throws. Returns how many were closed.
+   */
+  async closeGoogleSetupCards(accountId: string): Promise<number> {
+    try {
+      const connection = await connectionOfAccount(this.services.db, accountId, 'google');
+      if (connection?.status !== 'active') return 0;
+      const label = `Connected as ${connection.email}`.slice(0, 200);
+      let closed = 0;
+      for (const { burrowId, personId } of await recentPlaces(this.services, accountId)) {
+        const { result } = await this.services.pipeline.transact(burrowId, async (session) => {
+          const place = await personalPlace(session.tx, burrowId, personId);
+          if (!place) return 0;
+          // Every one of them: open cards expire after a week, so a Chat never holds many.
+          const rows = await session.tx
+            .select()
+            .from(messages)
+            .where(
+              and(
+                eq(messages.conversationId, place.dm.id),
+                eq(messages.authorId, place.agent.id),
+                sql`${messages.card}->>'kind' = 'guide' and ${messages.card}->>'state' = 'open'`,
+                inArray(sql`${messages.card}->>'guide'`, [...GOOGLE_SETTLED_GUIDES]),
+              ),
+            );
+          const done = rows.filter(
+            (row) => row.card?.kind === 'guide' && doneByGoogle(row.card, connection.services),
+          );
+          if (!done.length) return 0;
+          const now = this.services.clock();
+          const ctx = applyContext(session, {
+            burrow: place.burrow,
+            actor: toActor(place.agent),
+            now,
+            at: iso(now),
+            decision: null,
+            requirement: null,
+            approvalId: null,
+            onBehalfOf: {},
+          });
+          let n = 0;
+          for (const row of done) {
+            if (row.card?.kind !== 'guide') continue;
+            const answer = { actionId: 'connect', optionIds: null, label, at: ctx.at };
+            if (await lockCard(ctx, row, row.card, answer)) n++;
+          }
+          return n;
+        });
+        closed += result;
+      }
+      return closed;
+    } catch (err) {
+      this.services.log.warn({ err: String(err) }, 'guides: open Google setup cards could not be closed');
+      return 0;
     }
   }
 
