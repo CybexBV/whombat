@@ -7,6 +7,8 @@
  * `lib/conversation.ts`, `lib/decide.ts`, `lib/unlock.ts`, `lib/deskServer.ts` and `lib/taskCard.ts`.
  */
 
+import { AgentLookProvider } from '@whombat/avatars/look-context';
+import { DEFAULT_AVATAR_LOOK } from '@whombat/avatars/looks';
 import {
   type ReactNode,
   useCallback,
@@ -1568,40 +1570,44 @@ export function Desk({
   }
 
   return (
-    <div className={styles.desk} data-scene={scene} ref={root}>
-      <div
-        className={styles.drift}
-        // Behind a sheet the glance is only a picture: no focus, no clicks, not read out.
-        inert={sheet !== null}
-        data-overflow-ok={drift ? true : undefined}
-        style={drift ? { transform: `translate(${drift.x}px, ${drift.y}px)` } : undefined}
-      >
-        <FaceMood value={mood}>{body}</FaceMood>
+    // Every picture of the agent on this screen, the sheets' and the monitors' too, is the character its Whombat gave
+    // it; Dusty while nobody paired the screen yet.
+    <AgentLookProvider value={paired?.assistant.look ?? DEFAULT_AVATAR_LOOK}>
+      <div className={styles.desk} data-scene={scene} ref={root}>
+        <div
+          className={styles.drift}
+          // Behind a sheet the glance is only a picture: no focus, no clicks, not read out.
+          inert={sheet !== null}
+          data-overflow-ok={drift ? true : undefined}
+          style={drift ? { transform: `translate(${drift.x}px, ${drift.y}px)` } : undefined}
+        >
+          <FaceMood value={mood}>{body}</FaceMood>
+        </div>
+        {sheet}
+        {att.glow && !sheet && !modalPops && <div className={styles.glow} />}
+        {monitorsHost &&
+          placed.length > 1 &&
+          createPortal(
+            <FaceMood value={mood}>
+              <MonitorScreens
+                monitors={placed.slice(1)}
+                grids={glance?.outputs ?? []}
+                mode={monitorMode(scene, held)}
+                calm={glance?.calm ?? null}
+                name={desk.name ?? burrow ?? ''}
+                assistant={paired?.assistant.name ?? ''}
+                paired={paired !== null && paired !== undefined}
+                now={serverNow}
+                timeZone={paired?.timeZone ?? 'UTC'}
+                unlocked={unlocked}
+                onlyTime={!unlocked && paired?.lockedView === 'time'}
+                loadImage={loadImage}
+              />
+            </FaceMood>,
+            monitorsHost,
+          )}
       </div>
-      {sheet}
-      {att.glow && !sheet && !modalPops && <div className={styles.glow} />}
-      {monitorsHost &&
-        placed.length > 1 &&
-        createPortal(
-          <FaceMood value={mood}>
-            <MonitorScreens
-              monitors={placed.slice(1)}
-              grids={glance?.outputs ?? []}
-              mode={monitorMode(scene, held)}
-              calm={glance?.calm ?? null}
-              name={desk.name ?? burrow ?? ''}
-              assistant={paired?.assistant.name ?? ''}
-              paired={paired !== null && paired !== undefined}
-              now={serverNow}
-              timeZone={paired?.timeZone ?? 'UTC'}
-              unlocked={unlocked}
-              onlyTime={!unlocked && paired?.lockedView === 'time'}
-              loadImage={loadImage}
-            />
-          </FaceMood>,
-          monitorsHost,
-        )}
-    </div>
+    </AgentLookProvider>
   );
 }
 

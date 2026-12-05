@@ -1,5 +1,7 @@
 /** The desk's shared pieces: the top bar, the agent's face, a server card, a home tile, the power line. */
 import type { FaceState } from '@whombat/avatars';
+import { useAgentLook } from '@whombat/avatars/look-context';
+import { friendOf } from '@whombat/avatars/looks';
 import { WhombatAvatar } from '@whombat/avatars/react';
 import { isBrandMark } from '@whombat/brand';
 import { BrandMark, WhombatLogo } from '@whombat/brand/react';
@@ -37,8 +39,9 @@ export function ClockText({ text }: { text: string }) {
 export const FaceMood = createContext<FaceState>('idle');
 
 /**
- * The agent's round face on Dusty's colour (the mockups' avatar): the still head of what the agent is doing. Nothing
- * moves, so the box's screen spends nothing on it.
+ * The agent's round face (the mockups' avatar): the still head of what the agent is doing, drawn as the character its
+ * Whombat gave it (the desk's `AgentLookProvider`). Dusty sits on his own colour; a friend on a quiet surface, since
+ * the tokens have no colour of theirs. Nothing moves, so the box's screen spends nothing on it.
  */
 export function Face({
   size,
@@ -51,6 +54,7 @@ export function Face({
   state?: FaceState;
 }) {
   const mood = useContext(FaceMood);
+  const friend = friendOf(useAgentLook());
   return (
     <WhombatAvatar
       size={size}
@@ -59,7 +63,7 @@ export function Face({
       label={label}
       crop="head"
       className={styles.face}
-      style={{ background: 'var(--face-dusty)' }}
+      style={{ background: friend ? 'var(--sf2)' : 'var(--face-dusty)' }}
     />
   );
 }

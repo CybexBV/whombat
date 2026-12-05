@@ -3,9 +3,10 @@
 The agent's pictures, people's initials avatars and the council's elders (Whombat `docs/decisions/painted-dusty.md`;
 which file shows at which size is `avatarVariant` in `src/index.ts`).
 
-The agent is always drawn as Dusty, the painted wombat of the reference set in `docs/design-handoff/dusty/`, as still
-pictures: nothing moves. An agent still stores one of five faces (`AVATAR_FACES`, the contracts' `AGENT_FACES`), but
-that value only chooses its way of talking; every face shows the same pictures.
+The agent is drawn as Dusty, the painted wombat of the reference set in `docs/design-handoff/dusty/`, or as one of his
+four friends (its look, `AVATAR_LOOKS`: `dusty`, `penny`, `clover`, `bram`, `romy`; Whombat
+`docs/decisions/agent-looks.md`), as still pictures: nothing moves. An agent also stores one of five faces
+(`AVATAR_FACES`, the contracts' `AGENT_FACES`), but that value only chooses its way of talking.
 
 Each state (`FACE_STATES`: `idle`, `listening`, `thinking`, `working`, `speaking`, `needs`, `done`, `sorry`, `asleep`,
 `welcome`, `celebrate`) has its own picture, in three files in `art/`:
@@ -34,6 +35,17 @@ import { HumanAvatar, WhombatAvatar } from '@whombat/avatars/react';
 
 A place that knows what the agent is doing passes its `state` (a run, an approval, the thinking line, the newest
 reply, onboarding); everywhere else shows `idle`.
+
+Looks: `<WhombatAvatar look="penny" />` draws a friend; without `look` it takes the nearest `AgentLookProvider`'s
+(`@whombat/avatars/look-context`, which the apps set once from the Whombat's agent), else Dusty. Each friend has the
+whole set in `art/looks/<look>/` (`<look>-<state>-160.webp` and so on, `figures/`, `daily/`, `cards/`, `voices/`), made
+by `export-art.sh` from `docs/design-handoff/dusty/approved/friends/<look>/`; it also writes `art/looks/SHA256SUMS`
+(checked by `src/looks.test.ts`) and runs `scripts/look-maps.mjs`, which writes the web's maps (`src/lookUrls.ts`,
+`src/lookArtUrls.ts`) and the phone's (`apps/mobile/src/avatars/lookFiles.ts`). The web reads a friend's figure, daily
+painting, card or way-of-talking tile through `@whombat/avatars/look-art` (`figureFilesFor`, `dailyFilesFor`,
+`cardFilesFor`, `voiceUrlFor`); each gives Dusty's file where a friend has none (the welcome and burrow figures are
+only his). A friend's device cards are its one NAS painting (`inspecting.webp`) put over each of Dusty's device cards
+through `references/05-device-edit-mask.png`, so the devices keep their pixels.
 
 A person's photo (contracts CT-265 `Person.avatarUrl`, `docs/app/decisions/person-avatars.md`): `src` is an
 already loadable URL (the apps resolve `avatarUrl` the way they load image attachments: `PersonAvatar` on the web and

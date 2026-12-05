@@ -48,7 +48,7 @@ const desk = (
   paired: {
     person: { name: 'John', initial: 'J', tone: 3 },
     hasPin: true,
-    assistant: { name: 'Neo', face: 'neo' },
+    assistant: { name: 'Neo', face: 'neo', look: 'dusty' },
     burrow: null,
     timeZone: 'UTC',
     lockedView,

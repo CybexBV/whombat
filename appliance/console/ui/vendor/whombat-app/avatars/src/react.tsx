@@ -2,14 +2,18 @@
  * React DOM renderers: `<WhombatAvatar>` (the agent, one still `<img>`) and `<HumanAvatar>` (a person's photo, or their
  * initials).
  */
-import { type CSSProperties, type ReactElement, useState } from 'react';
+import { type CSSProperties, type ReactElement, useContext, useState } from 'react';
 import { HUMAN_INITIALS_COLOR, initialsFontSize, normalizeInitials, toneFor } from './human';
 import { type AvatarCrop, avatarVariant, DEFAULT_AVATAR_SIZE, type FaceState } from './index';
+import { AgentLookContext } from './lookContext';
+import type { AvatarLook } from './looks';
 import { avatarUrl } from './urls';
 
 export interface WhombatAvatarProps {
   /** What the agent is doing: each state is its own picture. Default `idle`. */
   state?: FaceState;
+  /** Which character to draw. Default: the nearest `AgentLookProvider`'s, else Dusty. */
+  look?: AvatarLook | null;
   /** Rendered width and height, px. Default 40. */
   size?: number;
   /** `auto` (default): the bust from 40px, the head from 25px, the small head at 24px and below. */
@@ -32,6 +36,7 @@ export interface WhombatAvatarProps {
  */
 export function WhombatAvatar({
   state = 'idle',
+  look,
   size = DEFAULT_AVATAR_SIZE,
   crop = 'auto',
   label,
@@ -41,6 +46,8 @@ export function WhombatAvatar({
   className,
   style,
 }: WhombatAvatarProps): ReactElement {
+  const around = useContext(AgentLookContext);
+  const shown = look ?? around;
   const box: CSSProperties = { display: 'block', flex: 'none', width: size, height: size, ...style };
   if (silhouette) {
     return (
@@ -49,7 +56,7 @@ export function WhombatAvatar({
   }
   return (
     <img
-      src={avatarUrl(state, size, crop)}
+      src={avatarUrl(state, size, crop, shown)}
       alt={decorative || !label ? '' : label}
       width={size}
       height={size}
@@ -60,6 +67,7 @@ export function WhombatAvatar({
       style={box}
       // Lets tests and the visual suite find the agent's pictures, the state and the file they show.
       data-avatar={state}
+      data-look={shown}
       data-variant={avatarVariant(size, crop)}
     />
   );
