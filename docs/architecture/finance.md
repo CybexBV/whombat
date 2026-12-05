@@ -2755,7 +2755,9 @@ tax returns can still settle.
   in force for the period decide whether it has one), how many lines wait
   to be placed, and (from minor 40) `incomingWaiting` and `incomingOtherAnswers` counts (excluding own-IBAN transfers) —
   omitted (`vat: null`) for `kor` and `exempt` businesses, once stopped past the final period with no open VAT return
-  (a return is done when its deadline is marked done or the return is marked filed, a live `finance_vat_filings` row),
+  (a return is done when its deadline is marked done or the return is marked filed, a live `finance_vat_filings` row;
+  the final return, of the period holding `endedOn` by the cadence in force that day, is read as `finalVat` by
+  `loadBusinessDeadlines` and keeps the tile, however long past its due day, until then),
   and for `unity` businesses sent without `due` at
   `FINANCE_FORMS_MINOR` (39) and `vat: null` below minor 39;
 - the bank: the last statement's closing balance of each bank account in the books' currency, plus the ledger's balance

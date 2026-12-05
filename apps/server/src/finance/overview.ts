@@ -7,6 +7,7 @@
  */
 import type {
   FinanceBusinessFigures,
+  FinanceDeadlineItem,
   FinanceOwed,
   OverviewThresholdNote,
   VatFiling,
@@ -139,7 +140,7 @@ async function figuresOf(
   open: readonly OpenItemRow[],
   schemes: readonly VatSchemePeriod[],
   thresholds: readonly OverviewThresholdNote[] | undefined,
-  loaded: Pick<LoadedBusiness, 'deadlines' | 'vatPeriodToday'> | undefined,
+  loaded: Pick<LoadedBusiness, 'deadlines' | 'vatPeriodToday' | 'vatPeriodAtEnd' | 'finalVat'> | undefined,
   receivableReservations: ReservationResult | null,
   protocolMinor?: number,
 ): Promise<FinanceBusinessFigures> {
@@ -173,20 +174,24 @@ async function figuresOf(
   // Today's period by the dated cadence: a cadence change saved mid-period starts later (`vatCadenceChangeStart`). A
   // business set up ahead of its first day shows the VAT period its books open with: an earlier one holds none of
   // their days. Once stopped past its final period without an open VAT return, Overview hides the VAT tile calmly. A
-  // return is done when its deadline is marked done or when it is marked filed, as the VAT filing reads it.
+  // return is done when its deadline is marked done or when it is marked filed, as the VAT filing reads it. The final
+  // return (the period holding the stop day, by the cadence in force then) stays until then, however late it is.
   const filed = stopped ? await liveFilings(db, admin.id) : null;
+  const openVat = (d: FinanceDeadlineItem): d is FinanceDeadlineItem & { dueDate: string } =>
+    d.kind === 'vat' &&
+    d.doneAt === null &&
+    !filed?.has(d.period) &&
+    d.dueDate !== null &&
+    d.dateSource !== 'none';
+  const finalVat = stopped && !stoppedBeforeBooks ? (loaded?.finalVat ?? null) : null;
   const openStoppedVat = stopped
-    ? adminDeadlines.find(
-        (d) =>
-          d.kind === 'vat' &&
-          d.doneAt === null &&
-          !filed?.has(d.period) &&
-          d.dueDate !== null &&
-          d.dateSource !== 'none' &&
-          (d.reminded || d.dueDate >= today),
-      )
+    ? (adminDeadlines.find((d) => openVat(d) && (d.reminded || d.dueDate >= today)) ??
+      (finalVat && openVat(finalVat) ? finalVat : undefined))
     : undefined;
-  const stoppedEndPeriod = stopped && !stoppedBeforeBooks ? vatPeriodOf(resultEnd, admin.vatPeriod) : null;
+  const stoppedEndPeriod =
+    stopped && !stoppedBeforeBooks
+      ? (loaded?.vatPeriodAtEnd ?? vatPeriodOf(resultEnd, admin.vatPeriod))
+      : null;
   const stoppedVatDone =
     stopped &&
     (stoppedBeforeBooks ||
@@ -194,7 +199,7 @@ async function figuresOf(
   const refDay = stopped ? resultEnd : vatSchemeRefDay(today, admin.startDate);
   const period = openStoppedVat
     ? openStoppedVat.period
-    : ((!stopped && refDay === today ? loaded?.vatPeriodToday : undefined) ??
+    : ((stopped ? stoppedEndPeriod : refDay === today ? loaded?.vatPeriodToday : undefined) ??
       vatPeriodOf(refDay, admin.vatPeriod));
   const span = periodRange(period);
   const periodScheme = vatSchemeForRange(schemes, span.from, span.to, filing, admin.startDate);
@@ -218,7 +223,9 @@ async function figuresOf(
           // The resolved row of today's period: the owner's notice date, else the standard date of the cadence and
           // filing in force for it; none when the period has no return (the seam, `vatReturnAppliesForPeriod`).
           const vatDue =
-            adminDeadlines.find((d) => d.kind === 'vat' && d.period === period)?.dueDate ?? undefined;
+            [...adminDeadlines, ...(finalVat ? [finalVat] : [])].find(
+              (d) => d.kind === 'vat' && d.period === period,
+            )?.dueDate ?? undefined;
           return {
             period,
             amount: due?.vat ?? 0,

@@ -722,11 +722,12 @@ describe('stopping a business from a date', () => {
       }),
     ).rejects.toThrow(/stopped/);
 
-    // Overview on 2026-12-05: result is capped at 2025-12-31, VAT tile is hidden (past final period), no thresholds.
+    // Overview on 2026-12-05: result is capped at 2025-12-31, no thresholds, and the final return, never filed, is
+    // still the VAT tile's.
     const overview = await financeOverview(db(), TEST_BURROW_ID, '2026-12-05', oldCoId, MINOR);
     const figs = overview.businesses[0];
     expect(figs?.result.to).toBe('2025-12-31');
-    expect(figs?.vat).toBeNull();
+    expect(figs?.vat?.period).toBe('2025-Q4');
     expect(figs?.thresholds).toBeUndefined();
 
     // Stopped before books started (startDate 2026-01-01, endedOn 2025-12-31): no open year-end and calm Overview.
@@ -1021,5 +1022,33 @@ describe('stopping a business from a date', () => {
       .set({ withdrawnAt: new Date('2026-01-16T10:00:00Z') })
       .where(eq(financeVatFilings.id, filingId));
     expect((await vatTile())?.period).toBe('2025-Q4');
+  });
+
+  it('keeps a stopped business’s final VAT return on Overview, however late, by the cadence of its stop day', async () => {
+    const biz = await newBusiness('FinalCo', 'NL000055533B57');
+    // Quarterly until the end of 2025, monthly from 2026; stopped in November 2025, so its final return is 2025-Q4.
+    const { administration } = await getAdmin(biz.id);
+    await apiCall('finance.administrationsUpdate', {
+      params: { administrationId: biz.id },
+      body: {
+        expectedVersion: administration.version,
+        changes: { vatPeriod: 'month' },
+        effectiveFrom: '2026-01-01',
+      },
+    });
+    await biz.stopOn('2025-11-15');
+    const vatTile = async () =>
+      (await financeOverview(db(), TEST_BURROW_ID, '2026-03-20', biz.id, MINOR)).businesses[0]?.vat ?? null;
+    // Seven weeks past its due day, out of the reminder window, the return is still to file.
+    const tile = await vatTile();
+    expect(tile?.period).toBe('2025-Q4');
+    expect(tile?.due).toBe('2026-01-31');
+
+    // Marked done: the tile goes calmly.
+    await apiCall('finance.deadlinesSet', {
+      params: { administrationId: biz.id },
+      body: { kind: 'vat', period: '2025-Q4', done: true },
+    });
+    expect(await vatTile()).toBeNull();
   });
 });
