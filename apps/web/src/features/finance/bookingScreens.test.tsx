@@ -9,7 +9,7 @@ import userEvent from '@testing-library/user-event';
 import type { FinanceProposal } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { monthOf } from '@whombat/core/finance';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { AppServices } from '../../app/services';
 import { pinMockDate } from '../../test/clock';
 import { fixtureServices, renderApp } from '../../test/renderApp';
@@ -20,13 +20,6 @@ const HOLD = 'fad_fxholding';
 const TRADE = 'fad_fxtrading';
 
 pinMockDate();
-
-// A document's page draws its PDF with pdf.js, which jsdom can't run; these tests read the booking beside it.
-vi.mock('../messaging/pdf', () => ({
-  openPdf: async () => {
-    throw new Error('No PDF drawing in tests.');
-  },
-}));
 
 /** A call to the fixture world, as another device would make it. */
 async function call<E extends Parameters<AppServices['client']['request']>[0]>(

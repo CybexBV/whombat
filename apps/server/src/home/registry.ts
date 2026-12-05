@@ -166,9 +166,12 @@ const watchSources = new Map<string, WatchSource>();
 const undoers = new Map<string, Undoer>();
 const directUndoers = new Map<string, DirectUndoer>();
 
-/** Registers (or replaces) a Needs you source by name. */
-export function registerNeedsYouSource(name: string, source: NeedsYouSource): void {
+/** Registers (or replaces) a Needs you source by name. Returns a function that removes this registration. */
+export function registerNeedsYouSource(name: string, source: NeedsYouSource): () => void {
   needsYouSources.set(name, source);
+  return () => {
+    if (needsYouSources.get(name) === source) needsYouSources.delete(name);
+  };
 }
 
 const answerOnly = new Set<string>();

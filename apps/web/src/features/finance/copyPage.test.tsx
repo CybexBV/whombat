@@ -7,18 +7,12 @@
 import { waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { FinanceDossier } from '@whombat/core';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { pinMockDate } from '../../test/clock';
 import { jsonAnswer, recordingWorld } from '../../test/recordingWorld';
 import { mockedServices, renderApp } from '../../test/renderApp';
 
 pinMockDate();
-
-vi.mock('../messaging/pdf', () => ({
-  openPdf: async () => {
-    throw new Error('No PDF drawing in tests.');
-  },
-}));
 
 const COPY = 'fds_fxacme';
 const ORIGINAL = 'fds_original';

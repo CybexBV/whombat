@@ -24,12 +24,6 @@ import { mockedServices, renderApp } from '../../test/renderApp';
 // In the last quarter of the fixture world's first fiscal year, so its checklist is open.
 pinMockDate(new Date('2026-11-16T09:22:00.000Z'));
 
-vi.mock('../messaging/pdf', () => ({
-  openPdf: async () => {
-    throw new Error('No PDF drawing in tests.');
-  },
-}));
-
 const HOLD = 'fad_fxholding';
 const BURROW = 'burrow-hq';
 // Reports' period as the router writes it: a string, quoted in the search.

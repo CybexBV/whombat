@@ -11,7 +11,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll } from 'vitest';
 
-const outer = tmpdir();
+const OUTER_TMPDIR = Symbol.for('whombat.runner.outerTmpdir');
+const shared = globalThis as { [OUTER_TMPDIR]?: string };
+// Remember the worker's real TMPDIR once so shared-worker runs never nest a new temp folder inside a removed one.
+shared[OUTER_TMPDIR] ??= tmpdir();
+const outer = shared[OUTER_TMPDIR];
 // A short name: pod tests open Unix sockets deep below it, and a socket's path may have 107 characters at most.
 const own = mkdtempSync(join(outer, 'r-'));
 process.env.TMPDIR = own;
