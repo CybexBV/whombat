@@ -790,8 +790,8 @@ The owner answers through three commands (`documents/commands.ts`), each against
 
 A change to a dossier with a live draft booking deals with the draft in the same transaction: a draft Whombat made by
 itself (`rule`) is superseded, and booking drafts again once the dossier is ready; a draft the owner or the assistant
-made refuses the change with `has_draft` until they reject it (`letDraftGo`). *Private*, *Not an invoice* and
-*duplicate* do the same, and a booked dossier refuses them.
+made or changed (a change makes it theirs, `madeBy`) refuses the change with `has_draft` until they reject it
+(`letDraftGo`). *Private*, *Not an invoice* and *duplicate* do the same, and a booked dossier refuses them.
 
 **Payment on the document's page.** From session minor 90 (`FINANCE_BUSINESS_GROUPS_MINOR`) `dossiersGet` carries
 `paidFrom` (the business and its bank line) for a dossier whose `choose_administration` question is open and whose one

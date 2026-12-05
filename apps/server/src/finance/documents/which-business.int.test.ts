@@ -5,8 +5,8 @@
  * - answering a group answers each listed document that is still as shown and still in that group, as answering it
  *   alone would; one changed since, or in another group now, is left as it is and counted; an addressee group's
  *   *Private* never marks a supplier, a supplier's *Private* for all it had waiting does;
- * - *Private*, *Not an invoice* and *Duplicate* let Whombat's own draft go and still refuse one someone made, and
- *   *Private* takes an invoice out of the business it was routed to;
+ * - *Private*, *Not an invoice* and *Duplicate* let Whombat's own draft go and still refuse one someone made or
+ *   changed, and *Private* takes an invoice out of the business it was routed to;
  * - a document's page names the business whose account paid an invoice that waits for “Which business?”.
  * Needs Postgres: what waits is dossiers and questions read together, and each answer goes through the commit
  * pipeline under the write lock.
@@ -362,6 +362,25 @@ describe('a drafted invoice called private, not an invoice or a copy', () => {
       await expect(act(id, { action })).rejects.toMatchObject({ extra: { details: { code: 'has_draft' } } });
     const row = await dossier(id);
     expect(row).toMatchObject({ status: 'proposed', adminId: holding, privateAt: null });
+    expect(await draftStatus(draft.id)).toBe('draft');
+  });
+
+  it('asks to reject Whombat’s draft once the owner changed it, as one of theirs', async () => {
+    const original = await drafted('HH-6');
+    const { id, draft } = await drafted('HH-7');
+    await apiCall('finance.proposalsUpdate', {
+      params: { proposalId: draft.id },
+      body: { expectedVersion: draft.version, entryDate: '2026-04-02' },
+    });
+    const [changed] = await db().select().from(financeProposals).where(eq(financeProposals.id, draft.id));
+    expect(changed).toMatchObject({ status: 'draft', edited: true });
+    for (const body of [
+      { action: 'private' },
+      { action: 'not_invoice' },
+      { action: 'duplicate', of: original.id },
+    ])
+      await expect(act(id, body)).rejects.toMatchObject({ extra: { details: { code: 'has_draft' } } });
+    expect(await dossier(id)).toMatchObject({ status: 'proposed', adminId: holding, privateAt: null });
     expect(await draftStatus(draft.id)).toBe('draft');
   });
 });
