@@ -30,8 +30,6 @@ import {
 import { handWaitWhenQueued, slicedWaitArgs } from '../automations/turn-waits';
 import { limitWordsFor } from '../devices/store';
 import { AppBindError, bindAppUpdateArgs } from '../hosts/tools-apps';
-import { haPausedReason, isPausedHa } from '../house/ha-paused';
-import { burrowLocale } from '../i18n/locale';
 import { withImage } from '../mcp/image';
 import type { ToolContext, ToolHandler } from '../mcp/tools';
 import { turnReadsAsMember } from '../members/approval-view';
@@ -213,9 +211,6 @@ export const CONNECTION_TOOL_HANDLERS: {
     const c = await visible(ctx, input.connection);
     if (!c) return failed('unknown_connection', unknownConnectionText(input.connection));
     if (c.row.status !== 'active') return failed('needs_reauth', needsReauthText(c.row));
-    // Paused in House: nothing reaches Home Assistant, not even a fresh listing of its tools.
-    if (await isPausedHa(services.db, c.row))
-      return failed('unreachable', haPausedReason(await burrowLocale(services, c.row.burrowId)));
     // A turn on a report reaches only its own work in T3 Code, refused before T3 Code is asked anything.
     let reportArgs: Record<string, unknown> | null = null;
     const reportPlace = c.reportTurn

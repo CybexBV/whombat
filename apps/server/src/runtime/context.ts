@@ -399,8 +399,7 @@ export async function buildDispatchContext(
   if (trigger && trigger.id === row.messageId) {
     const instructions = row.trigger === 'automation' ? await dispatchInstructions(db, row.id) : null;
     // A message Whombat posted to wake the agent reads as one plain line in the chat; the details are the agent's
-    // (docs/decisions/concise-replies.md), wherever its turn sees that message. A house automation's step, which has
-    // no run step yet, brings its instructions this way too.
+    // (docs/decisions/concise-replies.md), wherever its turn sees that message.
     const brief = instructions ? null : await agentBriefOf(db, row.burrowId, trigger.id, agent.id);
     const full = instructions
       ? `@${agent.name} ${instructions}`
