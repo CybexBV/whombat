@@ -121,7 +121,7 @@ describe('To do’s “Which business?” groups', () => {
         .join('\n');
     open('/finance/todo');
     await cardOf(SAM);
-    await screen.findByRole('region', { name: /Your choice/ });
+    await screen.findByRole('region', { name: /Questions for you/ });
     expect(rowsText()).not.toContain('VS-24017');
   });
 

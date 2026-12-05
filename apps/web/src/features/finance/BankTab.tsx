@@ -205,7 +205,7 @@ export function BankTab({
   );
 }
 
-/** Lines to book a page holds. */
+/** Payments not booked yet that a page holds. */
 const PAGE = 200;
 
 type LinesPage = z.infer<typeof api.finance.bankLines.response>;
