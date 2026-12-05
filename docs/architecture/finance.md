@@ -2465,7 +2465,8 @@ meanwhile. A refusal at the start ends the read (`finance_stop_ai_read`), and a 
 files it already fetched, so a document is never read in part. The AI gateway's relay (`gateway/relay.ts`) forwards a
 `finance_read` turn only through the connection and address the read agreed to, and only while the read passes the same
 consent check against that connection, asked right before it forwards (`financeReadRelayAllowed`), else 403.
-Switching off or changing any governing business's model or route, a move to another business, *Private*, putting the dossier aside, typing
+Switching off or changing any governing business's model or route, a move to another business or out of its business
+back to waiting, *Private*, putting the dossier aside, typing
 its receipt, or a UBL file or readable PDF taking over a scan stop its queued and running reads (`stopAiReads`); a
 copy that takes over also clears `aiRead`. A waiting document given its first business is no move: when that business
 was one the read went with and still reads with its model and route, the read goes on under it

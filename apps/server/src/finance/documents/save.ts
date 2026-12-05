@@ -127,8 +127,8 @@ export async function saveDossier(
     duplicateOf: plan.duplicateOf,
     updatedAt: ctx.now,
   };
-  // An AI read going on stops when the dossier is made private, put aside or finished, moves to another business, or
-  // its receipt is typed: the owner agreed to send it for the business it was in, while it
+  // An AI read going on stops when the dossier is made private, put aside or finished, moves to another business or
+  // out of the one it was in, or its receipt is typed: the owner agreed to send it for the business it was in, while it
   // needed reading. A document that waited for its business and goes to one that agreed to its read keeps it: that
   // business consented already. A read Finance asked for by itself stops too once the document no longer waits for it
   // (the owner filled it in, or a UBL file completed it): the owner's own ask goes on.
@@ -136,7 +136,8 @@ export async function saveDossier(
     const stopAll =
       values.privateAt !== null ||
       SKIP_STATUSES.has(values.status as DossierStatus) ||
-      values.receipt !== null;
+      values.receipt !== null ||
+      (values.adminId === null && before !== undefined && before.adminId !== null);
     if (!stopAll && values.adminId && before?.adminId === null)
       await handWaitingReadsTo(tx, ctx.burrow.id, values.id, values.adminId);
     const going = await tx

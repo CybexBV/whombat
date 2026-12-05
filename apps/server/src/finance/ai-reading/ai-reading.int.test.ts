@@ -24,7 +24,7 @@ import {
   type JsonObject,
   topics,
 } from '@whombat/core';
-import { FINANCE_AI_READING_MINOR } from '@whombat/protocol/session';
+import { FINANCE_AI_READING_MINOR, FINANCE_BUSINESS_STOP_MINOR } from '@whombat/protocol/session';
 import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 import { PNG } from 'pngjs';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -2231,5 +2231,61 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
     expect(after.aiRead).toMatchObject({ status: 'failed', problem: 'stopped' });
     expect(after.aiRead?.suggested ?? []).toEqual([]);
     expect(after.fields.invoiceNumber).toBeNull();
+  });
+
+  it('stops a read when its document leaves a stopped business for the documents that wait for one', async () => {
+    const gamma = await call('POST', '/administrations', {
+      ...ADMIN_BASE,
+      name: 'Gamma',
+      legalName: 'Gamma Voorbeeld B.V.',
+      registrationId: '00099933',
+      vatId: 'NL000099933B01',
+    });
+    expect(gamma.statusCode, gamma.body).toBe(201);
+    const gammaId: string = gamma.json().administration.id;
+    await setAiReading(gammaId, { enabled: true, ...LOCAL });
+
+    const scan = await dossierForDocument(
+      await uploadFile({
+        name: 'gamma-undated.pdf',
+        bytes: scannedPdf('gamma-undated', 1),
+        purpose: 'dossier',
+        administrationId: adminAId,
+      }),
+    );
+    const { read, dispatch } = await readOf(scan.id);
+    // Placed in Gamma by its buyer's VAT id, untouched, and read under Gamma's agreement.
+    await db()
+      .update(financeDossiers)
+      .set({
+        adminId: gammaId,
+        routing: {
+          decision: 'assigned',
+          rule: 'buyer_vat_id',
+          evidence: [{ field: 'buyer.vatId', value: 'NL000099933B01' }],
+          candidates: [gammaId],
+          reason: null,
+        },
+        arrivedOn: null,
+      })
+      .where(eq(financeDossiers.id, scan.id));
+    await db().update(financeAiReads).set({ adminId: gammaId }).where(eq(financeAiReads.id, read.id));
+    expect(
+      await financeReadAttachment(t.services, dispatch, financeReadOriginalAttId(read.id)),
+    ).not.toBeNull();
+
+    // Gamma stops: the undated scan goes back to the documents that wait for a business, and its read ends.
+    await apiAt('finance.administrationsUpdate', FINANCE_BUSINESS_STOP_MINOR, {
+      params: { administrationId: gammaId },
+      body: { expectedVersion: (await adminOf(gammaId)).version, changes: { endedOn: '2026-06-30' } },
+    });
+    await t.services.background.settle();
+    const after = await getDossier(scan.id);
+    expect(after.administrationId).toBeNull();
+    expect(after.aiRead).toMatchObject({ status: 'failed', problem: 'stopped' });
+    const [ended] = await db().select().from(financeAiReads).where(eq(financeAiReads.id, read.id));
+    expect(ended).toMatchObject({ state: 'failed', problem: 'stopped' });
+    const [turn] = await db().select().from(dispatches).where(eq(dispatches.id, dispatch.id));
+    expect(turn?.state).toBe('cancelled');
   });
 });
