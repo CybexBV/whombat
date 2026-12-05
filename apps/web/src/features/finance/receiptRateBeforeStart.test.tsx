@@ -443,6 +443,9 @@ describe('invoices from before the books start', () => {
     });
     expect(notice.textContent).toContain('before');
     expect(document.querySelector('[data-finance-booking]')).toBeNull();
+    // Which business it is in doesn't change while it is set aside: *Reopen* comes first.
+    expect(document.querySelector('[data-finance-business]')).toBeNull();
+    expect(document.querySelector('[data-finance-ask]')).toBeNull();
   });
 
   it('hides Propose a booking and explains why on a waiting document dated before the books start', async () => {

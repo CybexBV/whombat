@@ -234,8 +234,8 @@ export function DossierScreen({
   const aiModelLabel = aiRead?.modelLabel ?? aiRead?.model ?? 'AI';
   const tr = (key: string, values?: Record<string, string>) => t(key as never, values);
   // Which business is the first thing to settle when the box asks: its card leads the column then. What is put aside
-  // (private, or by Whombat) asks nothing until it is brought back, and a copy is in its invoice's business: it is
-  // placed only after *Reopen*.
+  // (private, by Whombat, or as before the books) asks nothing until it is brought back, and a copy is in its
+  // invoice's business: it is placed only after *Reopen*.
   const isCopy = dossier.status === 'duplicate';
   const asking =
     !dossier.setAside && !dossier.beforeStart && !isCopy && (!admin || dossier.routing?.decision === 'ask');
@@ -635,7 +635,7 @@ export function DossierScreen({
               </tbody>
             </table>
           </section>
-          {asking || dossier.setAside || isCopy ? null : business}
+          {asking || dossier.setAside || dossier.beforeStart || isCopy ? null : business}
         </div>
       </div>
       {editing ? (

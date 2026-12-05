@@ -446,6 +446,11 @@ export const financeRouteDossier = financeCommand({
     // A copy is in its invoice's business: it is placed only once it is reopened as an invoice of its own.
     if (row.status === 'duplicate')
       throw financeError('not_ready', 'This is a copy of another invoice. Reopen it first.');
+    // One set aside as before the books stays put aside in any business: moved, it would wait in none of them.
+    if (row.beforeStartAt !== null)
+      throw financeError('not_ready', 'This document is from before the books began. Reopen it first.', {
+        reason: 'before_start',
+      });
     await letDraftGo(tx, ctx, row, ownerId);
     const [admin] = await tx
       .select({ id: financeAdministrations.id })

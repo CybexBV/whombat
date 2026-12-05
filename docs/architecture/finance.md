@@ -762,7 +762,9 @@ The owner answers through three commands (`documents/commands.ts`), each against
   leaf by leaf, an address as one value in one key order. Each value the assistant sets names one of the dossier's
   documents and the words there, and the words must be on the page it names (`documents/field-sources.ts`).
 - `dossiersRoute` sets the administration (routing rule `person`). A copy is refused (`not_ready`): it is where its
-  copy rules put it until it is reopened.
+  copy rules put it until it is reopened. So is a document set aside as before the books (`before_start_at` set;
+  `not_ready` with `reason: 'before_start'`): moved, it would stay set aside in a business whose books may hold it, and
+  its page shows no Business card until *Reopen*, as for one set aside.
 - `dossiersAct` marks it ready, not an invoice, private, a duplicate of another, not a duplicate, linked to another, or
   reopened. *Duplicate* answers the copy question, or keeps the person's word as an answered one when none was open.
   A duplicate is of a dossier in the same business (or in staging), or of the one in another business Finance asks it

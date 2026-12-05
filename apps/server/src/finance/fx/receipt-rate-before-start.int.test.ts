@@ -10,7 +10,8 @@
  *   once per business in To do (`beforeStart`, including existing untouched rule drafts), and *Set aside* settles all
  *   eligible ones and supersedes untouched rule drafts while keeping edited/person/assistant drafts untouched.
  * - Set-aside before-start documents stay in Documents and Files marked `beforeStart: true` (in their kind's folder),
- *   and moving `startDate` earlier re-queues eligible ready documents in the newly open span.
+ *   can't move to another business until reopened, and moving `startDate` earlier re-queues eligible ready documents
+ *   in the newly open span.
  * - Below session minor 93, every new field (`suggestedRate`, `beforeStart`) is omitted.
  * Needs Postgres: exercises commit pipeline, stored ECB rates, dossiers, proposals, To do, and Files queries.
  */
@@ -980,5 +981,90 @@ describe('invoices from before the books start', () => {
     });
     const [kept] = await db().select().from(financeProposals).where(eq(financeProposals.id, proposalId));
     expect(kept?.status).toBe('draft');
+  });
+});
+
+describe('documents set aside as before the books', () => {
+  /** A business whose books start on `startDate`, and the supplier's accounts there so booking can draft. */
+  async function business(name: string, startDate: string): Promise<string> {
+    const res = await httpCall('POST', '/administrations', {
+      name,
+      legalName: `Example ${name} B.V.`,
+      legalForm: 'B.V.',
+      formKind: 'bv',
+      country: 'NL',
+      registrationId: null,
+      vatId: null,
+      vatTaxNumber: null,
+      tradeNames: [],
+      addresses: [],
+      formerNames: [],
+      baseCurrency: 'EUR',
+      fiscalYearStartMonth: 1,
+      startDate,
+      vatPeriod: 'quarter',
+      vatFiling: 'returns',
+      officialFiler: 'accountant',
+      officialFilerNote: null,
+      chart: 'nl_small_business',
+    });
+    expect(res.statusCode, res.body).toBe(201);
+    const id: string = res.json().administration.id;
+    const [cp] = await db()
+      .select()
+      .from(financeCounterparties)
+      .where(eq(financeCounterparties.id, supplier));
+    await db()
+      .update(financeCounterparties)
+      .set({
+        defaultAccountCode: { ...(cp?.defaultAccountCode ?? {}), [id]: '4120' },
+        defaultVatCode: { ...(cp?.defaultVatCode ?? {}), [id]: 'none' },
+      })
+      .where(eq(financeCounterparties.id, supplier));
+    return id;
+  }
+
+  const setAsideAll = (administrationId: string, expectedStartDate: string) =>
+    apiCall<FinanceBeforeStartSetAsideDone>('finance.dossiersSetAsideBeforeStart', {
+      params: { administrationId },
+      body: { expectedStartDate },
+    });
+
+  const dossierRow = async (id: string) =>
+    (await db().select().from(financeDossiers).where(eq(financeDossiers.id, id)))[0];
+
+  it('keeps one in its business until it is reopened, as one set aside', async () => {
+    const later = await business('Later', '2026-07-01');
+    const { dossierId } = await seedDossier({ adminId: later, issueDate: '2026-03-10', number: 'LATE-01' });
+    expect(await setAsideAll(later, '2026-07-01')).toMatchObject({ setAside: 1 });
+
+    // Holding's books start in January, yet moved there it would wait in no business at all.
+    const before = await dossierRow(dossierId);
+    const moved = await httpCall('POST', `/dossiers/${dossierId}/route`, {
+      administrationId: holding,
+      expectedVersion: before?.version,
+    });
+    expect(moved.statusCode).toBe(409);
+    expect(moved.json()).toMatchObject({ error: { details: { code: 'not_ready', reason: 'before_start' } } });
+    expect(await dossierRow(dossierId)).toMatchObject({
+      adminId: later,
+      status: 'not_invoice',
+      version: before?.version,
+    });
+
+    // Reopened first, it moves and waits there.
+    const reopened = await httpCall('POST', `/dossiers/${dossierId}/act`, {
+      action: 'reopen',
+      expectedVersion: before?.version,
+    });
+    expect(reopened.statusCode, reopened.body).toBe(200);
+    const routed = await httpCall('POST', `/dossiers/${dossierId}/route`, {
+      administrationId: holding,
+      expectedVersion: reopened.json().dossier.version,
+    });
+    expect(routed.statusCode, routed.body).toBe(200);
+    const after = await dossierRow(dossierId);
+    expect(after).toMatchObject({ adminId: holding, beforeStartAt: null });
+    expect(after?.status).not.toBe('not_invoice');
   });
 });
