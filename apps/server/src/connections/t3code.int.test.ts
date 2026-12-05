@@ -220,8 +220,12 @@ describe('a link’s sign-in stays while it is used (T3-73)', () => {
       // The agent hears what to do, never that the sign-in ended.
       expect(JSON.stringify(refused)).toContain('Linked environments');
       await t.services.guides.settle();
+      // Check again then: a problem that says what to do, and the connection stays active.
+      const checked = await call(api.connections.recheck, { connectionId: manageId });
+      expect(checked.status).toBe(200);
       const row = await rowOf(manageId);
-      expect(row.status).not.toBe('needs_reauth');
+      expect(row.status).toBe('active');
+      expect(JSON.stringify(row.checks)).toContain('Linked environments');
       t3.knobs.linksOffNow = false;
       const ok = await tool(mcp, 'connection_call', {
         connection: 't3',

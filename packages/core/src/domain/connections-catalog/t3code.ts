@@ -76,7 +76,8 @@ export const entry = {
       // Offered only to a link, for another T3 Code moving a thread here.
       't3_thread_import',
       // T3 Code's links to the person's other computers: adding one or moving a thread there is a card in a T3 Code
-      // thread, and removing one cuts T3 Code itself off from that computer. Listing them stays.
+      // thread, removing one cuts T3 Code itself off from that computer, and a Look only link may not list them.
+      't3_environment_links',
       't3_environment_link',
       't3_environment_unlink',
       't3_thread_handoff',

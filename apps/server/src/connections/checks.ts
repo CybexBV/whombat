@@ -81,6 +81,11 @@ export interface CheckOutcome {
    * one, for an entry with a certificate fingerprint field (CX-D33): the form offers to use it.
    */
   certificateSha256?: string;
+  /**
+   * The service refused the call though the sign-in is still good (T3 Code while its Linked environments is off): the
+   * connection stays active, so it is checked again and works once the setting is back, and `message` says what to do.
+   */
+  stillSignedIn?: true;
   /** The session the check signed in for (`CheckCredential.session`), for the connection to keep (CM-11). */
   session?: SessionToken;
   /**
@@ -197,6 +202,7 @@ async function mcpCheck(
   services: Services,
   mcpUrl: string,
   credential: CheckCredential,
+  t3code = false,
 ): Promise<CheckOutcome> {
   let res: OutboundResponse;
   try {
@@ -204,7 +210,8 @@ async function mcpCheck(
   } catch (err) {
     return failed(null, false, outboundText(err));
   }
-  if (linkedEnvironmentsOff(res)) return failed(res.status, false, LINKS_OFF_TEXT);
+  if (t3code && linkedEnvironmentsOff(res))
+    return { ...failed(res.status, false, LINKS_OFF_TEXT), stillSignedIn: true };
   if (res.status < 200 || res.status >= 300)
     return failed(res.status, res.status === 401 || res.status === 403, statusText(res.status, 'mcp'));
   const answer = mcpAnswer(res);
@@ -251,7 +258,10 @@ export async function runCatalogCheck(services: Services, input: RunCheckInput):
   if (kind === null) return { ok: true, refused: false, status: null, message: null, json: null, checks: [] };
   if (kind === 'mcp') {
     if (!input.mcpUrl) return failed(null, false, 'This connection has no MCP address.');
-    return withTransportNote(input, await mcpCheck(services, input.mcpUrl, credential));
+    return withTransportNote(
+      input,
+      await mcpCheck(services, input.mcpUrl, credential, entry.id === 't3code'),
+    );
   }
   if (kind === 'socket') return runSocketCheck(services, input);
   if (kind === 'driver') return runDriverCheck(services, input);

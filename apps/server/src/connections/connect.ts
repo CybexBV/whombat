@@ -1724,7 +1724,7 @@ export async function recheckConnection(
     return { row: fresh, checks: fresh.checks };
   }
   // A failed or unseen probe is a check result. The saved connection stays active so its health poll keeps running.
-  if (outcome.uptime !== undefined) {
+  if (outcome.uptime !== undefined || outcome.stillSignedIn) {
     const recorded = await recordChecks(services, row, outcome.checks);
     return { row: recorded, checks: recorded.checks };
   }
