@@ -193,7 +193,9 @@ export async function followLanding(
       typeof m.handoffs.earlyOk === 'string' &&
       sameSha(m.handoffs.earlyOk, approved) &&
       mainSeen !== null &&
-      contains(await gh.adapter.compareStatus(gh.repo, approved, mainSeen));
+      contains(await gh.adapter.compareStatus(gh.repo, approved, mainSeen)) &&
+      // What it accepted is what the default branch held at the gate: anything that came after is checked as usual.
+      (sameSha(checked, mainSeen) || contains(await gh.adapter.compareStatus(gh.repo, checked, mainSeen)));
     // What the milestone changed decides whether it must reach Beta: only Whombat's own runtime files do. When the
     // default branch held the approved commit before the landing (it got there early), what it changed is unknown.
     const early = before !== null && contains(await gh.adapter.compareStatus(gh.repo, approved, before));

@@ -361,32 +361,58 @@ describe('the checks', () => {
     expect(m).toMatchObject({ state: 'running', fails: { backend: 1 } });
   });
 
-  it('waits for the checks the default branch requires, and fails the stage when they never run', async () => {
-    fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: ['ci/required'] });
-    const { projectId } = await aProject({ stages: ['backend'] });
-    await projectsPass(t.services);
-    const b1 = await push();
-    await hand(projectId, 'backend', b1);
-    // A green check beside it isn't the required one.
-    await reviewed(projectId, b1);
-    let { m } = await milestone(projectId);
-    expect(m).toMatchObject({ state: 'running', fails: {} });
-    expect(m.handoffs.backendChecked ?? null).toBeNull();
+  /** Moves when the lead handed the stage on `minutes` back. */
+  async function handedAgo(projectId: string, minutes: number) {
     const [r] = await db().select().from(projects).where(eq(projects.id, projectId));
-    const longAgo = new Date(t.services.clock().getTime() - 31 * 60_000).toISOString();
+    const at = new Date(t.services.clock().getTime() - minutes * 60_000).toISOString();
     await db()
       .update(projects)
       .set({
-        milestones: (r?.milestones ?? []).map((x) => ({
-          ...x,
-          handoffs: { ...x.handoffs, backendAt: longAgo },
-        })),
+        milestones: (r?.milestones ?? []).map((x) => ({ ...x, handoffs: { ...x.handoffs, backendAt: at } })),
       })
       .where(eq(projects.id, projectId));
-    await projectsPass(t.services);
-    ({ m } = await milestone(projectId));
-    expect(m.fails).toEqual({ backend: 1 });
-    fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: [] });
+  }
+
+  it('waits for a check the default branch requires past the half hour, as one may run hourly', async () => {
+    fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: ['ci/required'] });
+    try {
+      const { projectId } = await aProject({ stages: ['backend'] });
+      await projectsPass(t.services);
+      const b1 = await push();
+      await hand(projectId, 'backend', b1);
+      // A green check beside it isn't the required one.
+      await reviewed(projectId, b1);
+      await handedAgo(projectId, 31);
+      await projectsPass(t.services);
+      let { m } = await milestone(projectId);
+      expect(m).toMatchObject({ state: 'running', fails: {} });
+      expect(m.handoffs.backendChecked ?? null).toBeNull();
+      // It reports after 45 minutes: the stage passes.
+      await handedAgo(projectId, 45);
+      await fake().simulateCheckRun({ repo: REPO, sha: b1, name: 'ci/required', conclusion: 'success' });
+      await projectsPass(t.services);
+      ({ m } = await milestone(projectId));
+      expect(m.fails).toEqual({});
+      expect(m.handoffs.backendChecked).toBe(b1);
+    } finally {
+      fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: [] });
+    }
+  });
+
+  it('fails the stage when a check the default branch requires never runs', async () => {
+    fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: ['ci/required'] });
+    try {
+      const { projectId } = await aProject({ stages: ['backend'] });
+      await projectsPass(t.services);
+      const b1 = await push();
+      await hand(projectId, 'backend', b1);
+      await reviewed(projectId, b1);
+      await handedAgo(projectId, 181);
+      await projectsPass(t.services);
+      expect((await milestone(projectId)).m.fails).toEqual({ backend: 1 });
+    } finally {
+      fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: [] });
+    }
   });
 
   it('keeps a commit the lead named by its short id as GitHub has it', async () => {
