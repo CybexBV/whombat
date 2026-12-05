@@ -295,15 +295,6 @@ function turnFacts(services: Services, agentId: string, dispatchId: string | und
         .where(eq(burrows.id, agentRow.burrowId));
       return projectsOn(burrow);
     }),
-    projects: once(async () => {
-      const agentRow = await agent();
-      if (!agentRow) return false;
-      const [burrow] = await db
-        .select({ projects: burrows.projects })
-        .from(burrows)
-        .where(eq(burrows.id, agentRow.burrowId));
-      return projectsOn(burrow) && !!(await councilConnection(db, agentRow.burrowId));
-    }),
     customConnections: once(async () => {
       const agentRow = await agent();
       return !!agentRow && (await hasCustomConnection(db, agentRow.burrowId));
