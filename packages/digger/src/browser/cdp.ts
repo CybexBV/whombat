@@ -207,7 +207,12 @@ export class CdpBrowserDriver implements BrowserDriver {
           !String(t.url ?? '').startsWith('devtools://') &&
           !String(t.url ?? '').startsWith('chrome-extension://'),
       );
-      let targetId = pages.find((p) => !p.url || p.url === 'about:blank')?.targetId;
+      // A blank page, but never one of the turn's own windows: the watch on new windows holds those for the check
+      // again, or closes one it can't hold. Chromium can list a window that has just loaded with no address yet, so it
+      // looks blank here.
+      let targetId = pages.find(
+        (p) => (!p.url || p.url === 'about:blank') && !this.#ownTargets.has(p.targetId),
+      )?.targetId;
       if (!targetId) {
         try {
           const created = await client.send<{ targetId?: string }>(

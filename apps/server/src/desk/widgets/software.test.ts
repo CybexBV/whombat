@@ -70,6 +70,9 @@ describe('who makes a model', () => {
     expect(modelWords('gemini-4-neon', 'Gemini 4 Neon')).toBe('Gemini 4 Neon');
     expect(modelWords('claude-fable-5-2', 'Claude Fable 5.2')).toBe('Fable 5.2');
     expect(modelWords('default')).toBeNull();
+    // T3 Code lists Codex's models with no name of their own: the label is the id again.
+    expect(modelWords('gpt-6.2-sol', 'gpt-6.2-sol')).toBe('GPT-6.2 Sol');
+    expect(seatName(modelWords('gpt-6.2-sol', 'gpt-6.2-sol') ?? '')).toBe('Sol');
     expect(seatName('Opus 5.5')).toBe('Opus');
     expect(seatName('GPT-6.2 Sol')).toBe('Sol');
     expect(seatName('Gemini 4 Neon')).toBe('Neon');

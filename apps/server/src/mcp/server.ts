@@ -230,6 +230,10 @@ function turnFacts(services: Services, agentId: string, dispatchId: string | und
     return turnShape(services, agentId, row, agentRow, accountId !== null);
   });
   const tracker = once(() => trackerToolsInTurn(db, agentId, dispatchId));
+  const council = once(async () => {
+    const agentRow = await agent();
+    return !!agentRow && !!(await councilConnection(db, agentRow.burrowId));
+  });
   const load: SelectionLoaders = {
     turn,
     // The person's connections; none in an outsiders' turn.
@@ -280,9 +284,16 @@ function turnFacts(services: Services, agentId: string, dispatchId: string | und
       const row = await dispatch();
       return !!row && (await askedByMember(db, row));
     }),
-    council: once(async () => {
+    council,
+    // Projects run through the same T3 Code connection as the council, so only the switch is read on top.
+    projects: once(async () => {
       const agentRow = await agent();
-      return !!agentRow && !!(await councilConnection(db, agentRow.burrowId));
+      if (!agentRow || !(await council())) return false;
+      const [burrow] = await db
+        .select({ projects: burrows.projects })
+        .from(burrows)
+        .where(eq(burrows.id, agentRow.burrowId));
+      return projectsOn(burrow);
     }),
     projects: once(async () => {
       const agentRow = await agent();
