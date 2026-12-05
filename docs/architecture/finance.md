@@ -44,7 +44,7 @@ the web app.
   - `assistant/`: the assistant's tools (`tools.ts`) and the words of the owner's cards (`cards.ts`);
   - `archive.ts` and `uploads.ts`, and `shelf.ts`: the archive as Files shows it;
   - `documents/`: reading a document, dossiers, their questions and the cleanup of abandoned uploads;
-  - `ai-reading/`: opt-in per-business AI reading (`models.ts`, `consent.ts`, `scan-read.ts` and `scan-worker.ts`,
+  - `ai-reading/`: opt-in per-business AI reading (`models.ts`, `consent.ts`, `waiting.ts`, `scan-read.ts` and `scan-worker.ts`,
     `turn.ts`, `commands.ts`, `watch.ts`, `routes.ts`);
   - `routing/`: the administrations' facts as routing reads them, and a document's kind;
   - `inbox.ts`: Finance's Inbox items;
@@ -2301,31 +2301,43 @@ answer, a receipt's `aiPrefilled` and a 409's dossier).
 
 **Starting a read.** When a receipt photo, a scanned PDF, or a PDF missing any required field (`requiredMissing`,
 checked by `dossierNeedsAutoAiRead`) arrives in, is routed to, or is changed by read-again in a business with AI
-reading on, or the owner clicks *Read with AI* (`finance.dossiersReadWithAi`, not offered on a
-typed receipt), `finance_start_ai_read` records a `finance_ai_reads` row with the route it may go to and queues a
-private quiet turn (`trigger: 'finance_read'`) pinned to the business's provider and model. A model that isn't ready
+reading on — or arrives from a shared mail folder whose every served business (`finance_document_sources.source_ref.adminIds`)
+has AI reading on with the exact same provider, model and consented route (`sameAiRoute`) — or the owner clicks
+*Read with AI* (`finance.dossiersReadWithAi`, not offered on a typed receipt), `finance_start_ai_read` records a
+`finance_ai_reads` row (using the routed business, or the canonical first sorted governing business for an unrouted
+shared-source document) with the route it may go to and queues a private quiet turn (`trigger: 'finance_read'`) pinned
+to that provider and model. Switching AI reading on never starts reads for already-waiting documents on its own: from
+session minor 93 (`FINANCE_AI_SHARED_MAIL_MINOR`), `finance.aiReadingModels` and `finance.aiReadingSet` return the
+disjoint breakdown of consented waiting documents (`waiting`: `unreadable`, `noSupplier`, `missingFields`, counted by
+`waiting.ts` over `dossierNeedsWaitingAiRead`, which excludes `unsupported_file`, UBL, person-edited, typed receipts
+and settled dossiers), `finance.aiReadingModels` lists shared-source waiting groups held back because a served
+business is off or uses another model or place (`sharedBlocked`), and `finance.dossiersGet` includes `aiConsent` for
+unrouted documents so the document page can name which business is off or differs. Pressing *Read the N waiting
+documents now* in Settings calls `finance.aiReadingReadWaiting` (owner-only), which queues up to 50 eligible documents
+per tap (`FINANCE_AI_READ_WAITING_MAX`) through `finance_start_ai_read`. A model that isn't ready
 fails the read (`provider_not_ready`), also a turn the gateway's route refuses at its claim; no other model is tried, by
 the runner (no fallback for `finance_read`) or the gateway (never the vendor directly). While the release gate says the rollback target doesn't know these reads yet
 (`financeAiReadingReady`), a read Finance asks for waits (`aiRead.problem: not_yet`) and `resumeWaitingAiReads` starts
 it once the gate opens, or tells it as stopped when it isn't needed any more (`finance_forget_waiting_ai_read`); a
 save that leaves the dossier needing no reading (the owner typed or filled it in) takes the notice away. The owner's own
-ask is refused (`ai_not_yet`), and Settings says AI reading starts after the next update
+ask (including `finance.aiReadingReadWaiting`) is refused (`ai_not_yet`), and Settings says AI reading starts after the next update
 (`waitsForUpdate`).
 
 **Consent at every step** (`consent.ts`, `aiReadRefusal`). The turn's context, each file it fetches
-(`financeReadAttachment`) and its report each check that the read is still the business's choice (on, same model, same
-route) and that the document is still in that business, not private, not put aside and not a typed receipt; a refusal
+(`financeReadAttachment`) and its report each check that every governing business (`governingAdminIdsOf`: the routed
+business, or every business the unrouted document's sources serve) still has the read's choice (on, same model, same
+route) and that the document is not private, not put aside and not a typed receipt; a refusal
 at the start ends the read (`finance_stop_ai_read`), and a refused file stops the turn in the runner, which removes the
 files it already fetched, so a document is never read in part. The AI gateway's relay (`gateway/relay.ts`) forwards a
 `finance_read` turn only through the connection and address the read agreed to, and only while the read passes the same
 consent check against that connection, asked right before it forwards (`financeReadRelayAllowed`), else 403.
-Switching off, another model, another route, a move to another business, *Private*, putting the dossier aside, typing
+Switching off or changing any governing business's model or route, a move to another business, *Private*, putting the dossier aside, typing
 its receipt, or a UBL file or readable PDF taking over a scan stop its queued and running reads (`stopAiReads`); a
 copy that takes over also clears `aiRead`. Every read that ends without a report ends one way (`endAiReads`): its
 live turn is cancelled (a model still working is stopped), the read fails with its reason, its dossier says so, its
 pictures are forgotten and `finance.ai_read_failed` is sent with ids and counts only. A tidy pass each minute
-(`finance_tidy_ai_reads`) ends reads whose turn ended without a report or ran over 10 minutes
-(`FINANCE_AI_READ_MAX_MS`).
+(`finance_tidy_ai_reads`) ends reads whose turn ended without a report, stayed queued over 60 minutes
+(`FINANCE_AI_READ_QUEUED_MAX_MS`), or ran over 10 minutes once claimed (`FINANCE_AI_READ_MAX_MS`).
 
 **What the model sees.** The turn's context carries only that one document and an empty window. The runner runs it apart
 (`runsApart`) in an empty scratch folder removed after the turn, without the shared files cache, on the provider's own
@@ -3455,7 +3467,10 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   (the invoice changed since) shows in its place; *No* only closes it. A newer answer in another row replaces it.
   From minor 44, without such a filter, a *Year end* section (`YearEndTodo.tsx`) lists To do's `yearEnd` rows: the
   year, the business and how many questions are answered, with *Open* leading to Reports → For your accountant for that
-  fiscal year.
+  fiscal year. From minor 93 (`FINANCE_AI_SHARED_MAIL_MINOR`), To do shows a calm dismissable hint once per business
+  (and once for unrouted staging while any business has AI reading off) under the first `unreadable` (`needs_review`)
+  or `check_fields` row whose business has AI reading off, linking to Settings → Finance and keeping dismissals in
+  `localStorage`.
 - **Documents**: the list with a filter and search, and uploads by drag and drop, for the business the header picks.
   The list comes a page at a time with
   *Show more*; *To do* and the search are the box's, asked once typing rests, and the chips count every page. *Put
@@ -3479,8 +3494,9 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   copy shows no business and no business question: it says what the copy question says while that is open, else that it
   is kept as a copy, with a link to the other one, and its ⋯ offers *Not a duplicate* and *Reopen* only where the box
   takes them (`copyModel.ts`), and when the other one can't be loaded, leaving it to the box. It says why a file couldn't
-  be read
-  (`problem`) and why the last draft was rejected, with *Propose a booking* while a ready dossier has no draft (after a
+  be read (`problem`) and, from minor 93 for an unrouted shared-source document whose served businesses don't all have AI
+  reading on with the same model and place (`aiConsent`), names which business is off or differs with a link to
+  Settings; it also says why the last draft was rejected, with *Propose a booking* while a ready dossier has no draft (after a
   rejection or a reversal, or an invoice in another currency than the books'). From minor 72 a purchase invoice or
   credit note that came in after its VAT period says when it arrived and the day it is booked on (its invoice date
   when it came in the next fiscal year), with *Change* while it isn't booked; when only the day it was stored says so,
