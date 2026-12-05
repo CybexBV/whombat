@@ -702,6 +702,40 @@ describe('stopped businesses (endedOn)', () => {
     });
   });
 
+  it('asks when an invoice after endedOn names the stopped business at the address it shares with one that lets the address decide', () => {
+    const sister: RoutingAdministration = {
+      ...TRADING,
+      addresses: [HOLDING_ADDRESS],
+      matchByAddress: true,
+    };
+    const stopped = { ...STOPPED, matchByAddress: false };
+    // Named to the stopped business: the shared address doesn't hand it to the sister, and the stopped one isn't offered.
+    const named = route(
+      { name: STOPPED.legalName, address: HOLDING_ADDRESS },
+      { date: '2026-03-15', administrations: [stopped, sister] },
+    );
+    expect(named.decision).toBe('ask');
+    expect(named.candidates).toEqual([sister.id]);
+    expect(routedAdministration(named)).toBeNull();
+    // A trade name of the stopped business points elsewhere just the same.
+    expect(
+      route(
+        { name: 'Voorbeeld Studio', address: HOLDING_ADDRESS },
+        { date: '2026-03-15', administrations: [stopped, sister] },
+      ).decision,
+    ).toBe('ask');
+    // Without a name, or under the sister's own name, the address still decides.
+    expect(
+      route({ address: HOLDING_ADDRESS }, { date: '2026-03-15', administrations: [stopped, sister] }),
+    ).toMatchObject({ decision: 'assigned', rule: 'buyer_address', candidates: [sister.id] });
+    expect(
+      route(
+        { name: 'Example Trading', address: HOLDING_ADDRESS },
+        { date: '2026-03-15', administrations: [stopped, sister] },
+      ),
+    ).toMatchObject({ decision: 'assigned', candidates: [sister.id] });
+  });
+
   it('asks with no candidates when every business has stopped before the invoice date', () => {
     const bothStopped = [STOPPED, { ...TRADING, endedOn: '2025-12-31' }];
     expect(
