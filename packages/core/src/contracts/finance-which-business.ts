@@ -65,7 +65,7 @@ export const FinanceBusinessGroup = z.object({
   by: FinanceBusinessGroupBy,
   /** What the group is, as the box tells it again when the answer comes. */
   key: z.string().min(1).max(400),
-  /** The person's name as the newest document gives it, or the supplier's name; null when unknown. */
+  /** The person's or the supplier's name as most of its documents write it; null when unknown. */
   name: z.string().max(200).nullable(),
   /** Oldest first, at most `FINANCE_BUSINESS_GROUP_MAX`. */
   dossiers: z.array(FinanceBusinessGroupDossier).min(1).max(FINANCE_BUSINESS_GROUP_MAX),

@@ -22,6 +22,7 @@ import {
 } from '@whombat/core';
 import {
   addresseeGroupKey,
+  groupName,
   supplierGroupKey,
   type WhichBusinessWaiting,
   whichBusinessGroups,
@@ -134,8 +135,7 @@ export function toBusinessGroups(
   paymentOfDossier: ReadonlyMap<string, DossierPayment>,
 ): FinanceBusinessGroup[] {
   return groups.map((g) => {
-    const newest = g.members[g.members.length - 1];
-    const name = g.by === 'addressee' ? newest?.buyer.name?.trim() : newest?.supplierName;
+    const name = groupName(g.members.map((m) => (g.by === 'addressee' ? m.buyer.name : m.supplierName)));
     return {
       by: g.by,
       key: g.key.slice(0, 400),

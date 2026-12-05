@@ -129,6 +129,25 @@ export const addresseeGroupKey = (
   return person ? `addressee:${person}` : null;
 };
 
+/**
+ * The name a group shows: the one its documents write most often (`Sam de Vries` over one `Dhr. Sam de Vries`), the
+ * newest of those on a tie; null when none has one. `names` oldest first.
+ */
+export function groupName(names: readonly (string | null | undefined)[]): string | null {
+  const count = new Map<string, { n: number; last: number }>();
+  names.forEach((raw, i) => {
+    const name = raw?.trim();
+    if (!name) return;
+    const was = count.get(name);
+    count.set(name, { n: (was?.n ?? 0) + 1, last: i });
+  });
+  let best: [string, { n: number; last: number }] | null = null;
+  for (const entry of count)
+    if (!best || entry[1].n > best[1].n || (entry[1].n === best[1].n && entry[1].last > best[1].last))
+      best = entry;
+  return best ? best[0] : null;
+}
+
 /** The key of a supplier's group. */
 export const supplierGroupKey = (counterpartyId: string) => `supplier:${counterpartyId}`;
 

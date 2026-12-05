@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   type GroupingBusiness,
+  groupName,
   personAddressee,
   type WhichBusinessWaiting,
   whichBusinessGroups,
@@ -130,5 +131,13 @@ describe('“Which business?” in groups', () => {
     const groups = whichBusinessGroups([...a, ...b, single], BUSINESSES);
     expect(groups.map((g) => g.members.length)).toEqual([3, 2]);
     expect(groups.every((g) => g.by === 'addressee')).toBe(true);
+  });
+});
+
+describe('the name a group shows', () => {
+  it('is the one written most often, the newest on a tie', () => {
+    expect(groupName(['Sam de Vries', 'Dhr. Sam de Vries', 'Sam de Vries'])).toBe('Sam de Vries');
+    expect(groupName(['Sam de Vries', 'S. de Vries'])).toBe('S. de Vries');
+    expect(groupName([null, ' ', undefined])).toBeNull();
   });
 });
