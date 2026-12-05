@@ -287,6 +287,53 @@ describe('a purchase invoice', () => {
     }
   });
 
+  it('applies a learned reverse-charge code only where the other party is from: EU, outside the EU, or the Netherlands', () => {
+    const noVat = { totalNet: 10000, totalVat: 0, totalGross: 10000 };
+    const from = (vatId: string | null, country: string | null, vatCode: VatCode | null = null) =>
+      fields({
+        ...noVat,
+        supplier: {
+          ...fields().supplier,
+          vatId,
+          address: country ? { street: null, postcode: null, city: null, country } : null,
+        },
+        vat: [{ vatCode, rate: '0', base: 10000, vat: 0 }],
+      });
+    const code = (f: InvoiceFields, defaultVatCode: VatCode, saved: Partial<BookingCounterparty> = {}) =>
+      ok(
+        book({ fields: f, counterparty: { ...SUPPLIER, defaultVatCode, ...saved }, reverseChargeRate: '21' }),
+      ).lines[0]?.vatCode;
+    const belgian = from('BE0123456789', 'BE');
+    const swiss = from('CHE123456789', 'CH');
+    // Most invoices were Belgian and taught `eu_services`: the Swiss one is 4a, not 4b, so it asks.
+    expect(code(belgian, 'eu_services')).toBe('eu_services');
+    expect(code(swiss, 'eu_services')).toBe('review');
+    expect(code(from(null, 'CH'), 'eu_goods')).toBe('review');
+    // The same when the reader left the VAT for review (reverse-charge words with a party abroad).
+    expect(code(from('BE0123456789', 'BE', 'review'), 'eu_services')).toBe('eu_services');
+    expect(code(from('CHE123456789', 'CH', 'review'), 'eu_services')).toBe('review');
+    // The other way round: a code for outside the EU fits a Swiss supplier, not a German one.
+    expect(code(swiss, 'non_eu_services')).toBe('non_eu_services');
+    expect(code(from('DE000099998', 'DE'), 'non_eu_services')).toBe('review');
+    expect(code(from('DE000099998', 'DE', 'review'), 'non_eu_services')).toBe('review');
+    // Neither code fits a Dutch supplier, and where nothing places the supplier the owner decides.
+    expect(code(from('NL000099991B11', 'NL'), 'eu_services')).toBe('review');
+    expect(code(from(null, null), 'eu_services')).toBe('review');
+    // What is saved of the supplier places it when the invoice doesn't.
+    expect(code(from(null, null), 'eu_services', { vatId: 'BE0123456789' })).toBe('eu_services');
+    // A sale likewise, by where the buyer is.
+    const sale = (vatId: string) =>
+      ok(
+        book({
+          kind: 'sales_invoice',
+          counterparty: { ...CUSTOMER, defaultVatCode: 'eu_services', vatId },
+          fields: fields({ ...noVat, vat: [{ vatCode: null, rate: '0', base: 10000, vat: 0 }] }),
+        }),
+      ).lines[0]?.vatCode;
+    expect(sale('BE0123456789')).toBe('eu_services');
+    expect(sale('CHE123456789')).toBe('review');
+  });
+
   it('asks when the code a counterparty taught doesn’t fit the invoice: no VAT, or a rate the code isn’t', () => {
     const learned = { ...SUPPLIER, defaultVatCode: 'nl_high' as const };
     const codes = (over: Partial<InvoiceFields>, input: Partial<InvoiceBookingInput> = {}) =>
@@ -569,7 +616,7 @@ describe('a sales invoice', () => {
     const result = ok(
       book({
         kind: 'sales_invoice',
-        counterparty: { ...CUSTOMER, defaultVatCode: 'eu_services' },
+        counterparty: { ...CUSTOMER, defaultVatCode: 'eu_services', vatId: 'BE0123456789' },
         fields: fields({
           totalNet: 10000,
           totalVat: 0,

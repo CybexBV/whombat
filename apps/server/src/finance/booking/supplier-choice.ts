@@ -33,6 +33,7 @@ import {
   placeTodo,
   SUPPLIER_CHOICE_ACCOUNTS,
   SUPPLIER_CHOICE_ORDER,
+  supplierAccountOpen,
   supplierChoiceRule,
   supplierChoiceVat,
 } from '@whombat/core/finance';
@@ -55,7 +56,7 @@ import type { AccountRow } from '../views';
 import { CHOICE_KINDS } from './dossiers';
 import { bookingChart } from './facts';
 import { withProblems } from './proposals';
-import { isSuspensePlaceholderDraft, redraftForSupplierChoice } from './vat-redraft';
+import { beforeBusinessStop, isSuspensePlaceholderDraft, redraftForSupplierChoice } from './vat-redraft';
 
 type Reader = Db | Tx;
 
@@ -75,7 +76,9 @@ interface WaitingDraft {
 
 /**
  * The drafts a supplier's choice makes again, in scope: Whombat's own, unchanged, of a dossier still proposed and dated
- * on or after its business's first day (those from before it wait in To do to be set aside, not booked).
+ * on or after its business's first day (those from before it wait in To do to be set aside, not booked). In a business
+ * that stopped, only those dated on or before its stop day: routing moves a later or undated one to another business,
+ * so a choice here must neither teach this business from it nor draft it again.
  */
 async function waitingDrafts(
   db: Reader,
@@ -101,6 +104,7 @@ async function waitingDrafts(
         eq(financeProposals.status, 'draft'),
         eq(financeProposals.madeBy, 'rule'),
         sql`coalesce(${financeDossiers.fields}->>'issueDate' >= ${financeAdministrations.startDate}::text, true)`,
+        beforeBusinessStop,
         eq(financeProposals.edited, false),
         eq(financeDossiers.status, 'proposed'),
         inArray(financeDossiers.kind, [...CHOICE_KINDS]),
@@ -116,12 +120,6 @@ async function waitingDrafts(
 
 type ChartAccount = Pick<AccountRow, 'code' | 'name' | 'type' | 'role' | 'activeFrom' | 'activeUntil'>;
 
-/** Open on every one of the days (no day: open). */
-const openOn = (a: Pick<ChartAccount, 'activeFrom' | 'activeUntil'>, days: readonly string[]) =>
-  days.every(
-    (d) => (a.activeFrom === null || a.activeFrom <= d) && (a.activeUntil === null || a.activeUntil >= d),
-  );
-
 /**
  * The account of this chart a plain choice books on, open on the days given: the template's code and name, else its
  * name (an imported chart). Null when the chart has none: the choice adds it.
@@ -132,7 +130,9 @@ function choiceAccount(
   days: readonly string[] = [],
 ): ChartAccount | null {
   const wanted = SUPPLIER_CHOICE_ACCOUNTS[choice];
-  const fitting = chart.filter((a) => fitsSupplierAccount(a) && a.type === wanted.type && openOn(a, days));
+  const fitting = chart.filter(
+    (a) => fitsSupplierAccount(a) && a.type === wanted.type && supplierAccountOpen(a, days),
+  );
   return (
     fitting.find((a) => a.code === wanted.code && a.name === wanted.name) ??
     fitting.find((a) => a.name === wanted.name) ??
@@ -274,11 +274,14 @@ export async function loadSupplierCards(
           : chart.find((a) => a.code === record.accountCode)
         : undefined;
     const suggestion = changeable ? null : suggestionFor(adminId, party, charts);
+    const days = [...new Set(group.map((d) => d.entryDate))].sort();
     cards.push({
       administrationId: adminId,
       counterpartyId,
       name: party.name.slice(0, 200),
       documents: group.length,
+      firstDay: days[0] as string,
+      lastDay: days.at(-1) as string,
       chosen:
         record && changeable
           ? {
@@ -289,7 +292,7 @@ export async function loadSupplierCards(
           : null,
       suggested: suggestion?.choice ?? null,
       suggestedAccountCode: suggestion?.accountCode ?? null,
-      options: cardOptions(chart, [...new Set(group.map((d) => d.entryDate))]),
+      options: cardOptions(chart, days),
     });
     if (!changeable) for (const d of waiting) covered.add(d.proposalId);
   }
@@ -478,7 +481,7 @@ export const financeSupplierChoice = financeCommand({
       if (!account) throw financeError('not_ready', 'This business has no suspense account to book on.');
     } else if (body.choice === 'other') {
       const picked = chart.byCode.get(body.accountCode as string);
-      if (!picked || !fitsSupplierAccount(picked) || !openOn(picked, days))
+      if (!picked || !fitsSupplierAccount(picked) || !supplierAccountOpen(picked, days))
         throw badRequest('That account can’t take this supplier’s invoices.');
       account = picked;
     } else {

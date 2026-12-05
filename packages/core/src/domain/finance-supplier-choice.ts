@@ -8,7 +8,7 @@
  */
 import { z } from 'zod';
 import { AccountCode, type VatCode } from './finance.js';
-import { FinanceAdministrationId, FinanceCounterpartyId } from './finance-types.js';
+import { FinanceAdministrationId, FinanceCounterpartyId, FinanceDate } from './finance-types.js';
 
 /**
  * What a supplier's invoices are for, in the owner's words. The plain ones each book on one account of the chart
@@ -65,6 +65,9 @@ export const FinanceSupplierCard = z.object({
   name: z.string().max(200),
   /** How many of its invoices and credit notes the choice drafts again (Whombat's own drafts nobody changed). */
   documents: z.number().int().min(1),
+  /** The first and last day those drafts book on: *Something else…* offers only accounts open on both and between. */
+  firstDay: FinanceDate,
+  lastDay: FinanceDate,
   /** The choice made on this card, while it can still be changed; null while the invoices wait for one. */
   chosen: z
     .object({

@@ -15,6 +15,7 @@ import {
   reverseChargeRateOf,
   SUPPLIER_CHOICE_ACCOUNTS,
   SUPPLIER_CHOICE_ORDER,
+  supplierAccountOpen,
   supplierChoiceRule,
   supplierChoiceVat,
 } from './supplier-choice.js';
@@ -98,6 +99,19 @@ describe('the plain choices', () => {
     expect(fitsSupplierAccount({ type: 'expense', role: 'bank_costs' })).toBe(false);
     expect(fitsSupplierAccount({ type: 'revenue', role: null })).toBe(false);
     expect(fitsSupplierAccount({ type: 'asset', role: null })).toBe(true);
+  });
+});
+
+describe('an account open on a card’s days', () => {
+  it('is open on every one of them, bounds included; no days asks nothing', () => {
+    const days = ['2026-03-01', '2026-06-30'];
+    const open = (activeFrom: string | null, activeUntil: string | null) =>
+      supplierAccountOpen({ activeFrom, activeUntil }, days);
+    expect(open(null, null)).toBe(true);
+    expect(open('2026-03-01', '2026-06-30')).toBe(true);
+    expect(open(null, '2026-06-29')).toBe(false);
+    expect(open('2026-03-02', null)).toBe(false);
+    expect(supplierAccountOpen({ activeFrom: '2027-01-01', activeUntil: null }, [])).toBe(true);
   });
 });
 

@@ -1,7 +1,8 @@
 /**
  * The fixture world's supplier cards (Whombat finance.md, To do): suppliers whose invoices wait on the suspense account
  * for one plain choice, and the choice that teaches them. The fixture world keeps no drafts behind a card: a choice
- * marks the card chosen, as the box's card shows after one, and says every invoice is ready.
+ * marks the card chosen, as the box's card shows after one, and says every invoice is ready, or none drafted again when
+ * the account stays the same.
  */
 import type {
   FinanceAccount,
@@ -15,6 +16,7 @@ import {
   isPlainSupplierChoice,
   SUPPLIER_CHOICE_ACCOUNTS,
   SUPPLIER_CHOICE_ORDER,
+  supplierAccountOpen,
 } from '@whombat/core/finance';
 import { HOLD, TRADE } from './financeFixtureWorld';
 
@@ -58,6 +60,8 @@ export function seedSupplierCards(
     counterpartyId,
     name,
     documents,
+    firstDay: '2026-07-01',
+    lastDay: '2026-09-15',
     chosen: null,
     suggested,
     suggestedAccountCode: null,
@@ -106,7 +110,12 @@ export function fixtureSupplierChoice(
     const picked = accounts.find(
       (a) => a.administrationId === body.administrationId && a.code === body.accountCode,
     );
-    if (!picked || !fitsSupplierAccount(picked)) return 'bad_account';
+    if (
+      !picked ||
+      !fitsSupplierAccount(picked) ||
+      !supplierAccountOpen(picked, [card.firstDay, card.lastDay])
+    )
+      return 'bad_account';
     accountCode = picked.code;
     accountName = picked.name;
   } else {
@@ -114,7 +123,10 @@ export function fixtureSupplierChoice(
     accountCode = option?.accountCode ?? null;
     accountName = option?.accountName ?? null;
   }
+  // As the box: another choice on the account already chosen drafts nothing again.
+  const unchanged = shown !== null && shown.accountCode === accountCode;
   card.chosen = { choice: body.choice, accountCode, accountName };
   card.suggested = null;
-  return { redrafted: card.documents, ready: card.documents, card };
+  const redrafted = unchanged ? 0 : card.documents;
+  return { redrafted, ready: redrafted, card };
 }

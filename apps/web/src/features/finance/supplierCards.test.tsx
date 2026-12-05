@@ -75,6 +75,34 @@ describe('supplier cards in To do', () => {
       choice: 'hosting',
       expected: { choice: 'software', accountCode: null },
     });
+    // Hosting books on the same account as Software, so nothing was drafted again: the card says it saved the choice.
+    expect(await screen.findByText('Choice saved.')).toBeTruthy();
+  });
+
+  it('leaves accounts closed on the days its invoices book on out of something else', async () => {
+    const user = userEvent.setup();
+    const { fetch } = recordingWorld({ finance: 'seeded' }, async (call, res) => {
+      if (!call.path.endsWith(`/administrations/${TRADE}/accounts`)) return res;
+      const chart = (await res.json()) as {
+        accounts: { code: string; activeFrom: string | null; activeUntil: string | null }[];
+      };
+      for (const a of chart.accounts) {
+        // Closed before the card's first day, and opened after it.
+        if (a.code === '4500') a.activeUntil = '2026-06-30';
+        if (a.code === '4120') a.activeFrom = '2026-08-01';
+      }
+      return jsonAnswer(chart);
+    });
+    renderApp('/finance/todo', mockedServices(fetch));
+    await screen.findByRole('region', { name: 'Suppliers' });
+    const cloud = cardOf(CLOUD) as HTMLElement;
+    await user.click(within(cloud).getByRole('button', { name: 'Something else…' }));
+    const select = (await within(cloud).findByRole('combobox', { name: 'Account' })) as HTMLSelectElement;
+    await waitFor(() => expect(select.options.length).toBeGreaterThan(1));
+    const codes = [...select.options].map((o) => o.value);
+    expect(codes).toContain('4300');
+    expect(codes).not.toContain('4500');
+    expect(codes).not.toContain('4120');
   });
 
   it('offers only accounts a supplier’s invoice may take for something else, and sends the one picked', async () => {

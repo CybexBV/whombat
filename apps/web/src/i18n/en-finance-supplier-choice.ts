@@ -36,4 +36,5 @@ export const EN_FINANCE_SUPPLIER_CHOICE = {
   'fin.sup.chosenLine': 'You can still change this until you book one.',
   'fin.sup.done': { one: '1 invoice drafted again.', other: '{n} invoices drafted again.' },
   'fin.sup.doneReady': { one: '1 is ready to book.', other: '{n} are ready to book.' },
+  'fin.sup.saved': 'Choice saved.',
 } as const;

@@ -11,7 +11,9 @@
  * - the answer counts as ready only what To do puts in *Ready*;
  * - *Let my accountant decide* keeps reverse charge for a supplier that is also a customer;
  * - a card names no account of the chart that isn't open on its invoices' days, as the choice adds one then;
- * - a reverse-charge booking teaches its rate, so the supplier's next invoice drafts complete.
+ * - a reverse-charge booking teaches its rate, so the supplier's next invoice drafts complete;
+ * - a choice that learned EU reverse charge from most invoices leaves a Swiss one's VAT to the owner;
+ * - a stopped business's card leaves out what it holds after its stop day (routing moves it), and the choice too.
  * Needs Postgres: the choice runs `learnDefaults`'s store, the redraft and To do's snapshot together in one
  * transaction, and the card reads what was booked since through the journal.
  */
@@ -21,6 +23,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   financeAccounts,
+  financeAdministrations,
   financeCounterparties,
   financeDossiers,
   financeProposals,
@@ -541,5 +544,81 @@ describe('reverse charge learns its rate', () => {
     expect(await problemsOf(d2)).toEqual([]);
     const [row] = await db().select().from(financeProposals).where(eq(financeProposals.id, p2.id));
     expect(row?.status).toBe('draft');
+  });
+});
+
+describe('a choice for a supplier invoicing from more than one country', () => {
+  it('applies the EU reverse charge it learned only to the invoices from elsewhere in the EU', async () => {
+    const admin = await business('ChoiceCountries');
+    const shop = await seedParty(admin, 'Example Services', { country: 'BE', vatId: 'BE0123456789' });
+    const invoice = (n: number, vatId: string) =>
+      seedDossier({
+        adminId: admin,
+        counterpartyId: shop,
+        issueDate: `2026-05-1${n}`,
+        invoiceNumber: `ES-${n}`,
+        net: 10000,
+        vat: 0,
+        vatRate: '0',
+        supplierName: 'Example Services',
+        supplierVatId: vatId,
+      });
+    const belgian = [await invoice(1, 'BE0123456789'), await invoice(2, 'BE0123456789')];
+    const swiss = await invoice(3, 'CHE-123.456.789 MWST');
+    for (const d of [...belgian, swiss]) await draftForDossier(d);
+
+    const done = await choose(admin, shop, 'software', null);
+    if (done.status !== 'ok') throw new Error(`choice failed: ${JSON.stringify(done)}`);
+    // Most invoices are Belgian: the supplier learns EU reverse charge, and those two are ready to book.
+    expect((await partyRow(shop)).defaultVatCode[admin]).toBe('eu_services');
+    expect(done.result).toMatchObject({ redrafted: 3, ready: 2 });
+    for (const d of belgian)
+      expect(brief((await pendingDraftOf(d))?.lines ?? [])[0]).toEqual(['4220', 'eu_services']);
+    // The Swiss one is no EU service (4a, not 4b): its account is chosen, its VAT is the owner's to decide.
+    expect(brief((await pendingDraftOf(swiss))?.lines ?? [])[0]).toEqual(['4220', 'review']);
+    expect(await problemsOf(swiss)).toContain('vat_review');
+  });
+});
+
+describe('a stopped business’s supplier card', () => {
+  it('leaves out the invoices routing moves away, and the choice drafts only the rest', async () => {
+    const admin = await business('ChoiceStopped');
+    const cloud = await seedParty(admin, 'Example Cloud Ltd', { country: 'IE', vatId: 'IE0000000AB' });
+    const invoice = (issueDate: string, n: number) =>
+      seedDossier({
+        adminId: admin,
+        counterpartyId: cloud,
+        issueDate,
+        invoiceNumber: `IE-S${n}`,
+        net: 10000,
+        vat: 0,
+        vatRate: '0',
+        supplierName: 'Example Cloud Ltd',
+        supplierVatId: 'IE0000000AB',
+      });
+    const kept = [await invoice('2026-06-01', 1), await invoice('2026-06-20', 2)];
+    const after = await invoice('2026-07-15', 3);
+    const undated = await invoice('2026-06-10', 4);
+    const drafts = new Map<string, string>();
+    for (const d of [...kept, after, undated]) drafts.set(d, (await draftForDossier(d)).id);
+    // The owner stops the business at the end of June; one document has no day on it.
+    await db()
+      .update(financeDossiers)
+      .set({ fields: sql`jsonb_set(${financeDossiers.fields}, '{issueDate}', 'null'::jsonb)` })
+      .where(eq(financeDossiers.id, undated));
+    await db()
+      .update(financeAdministrations)
+      .set({ endedOn: '2026-06-30' })
+      .where(eq(financeAdministrations.id, admin));
+
+    const card = (await todo(admin)).supplierCards?.find((c) => c.counterpartyId === cloud);
+    expect(card).toMatchObject({ documents: 2, firstDay: '2026-06-01', lastDay: '2026-06-20' });
+
+    const done = await choose(admin, cloud, 'software', null);
+    if (done.status !== 'ok') throw new Error(`choice failed: ${JSON.stringify(done)}`);
+    expect(done.result.redrafted).toBe(2);
+    for (const d of kept) expect((await pendingDraftOf(d))?.id).not.toBe(drafts.get(d));
+    // Those routing moves to another business keep Whombat's first draft.
+    for (const d of [after, undated]) expect((await pendingDraftOf(d))?.id).toBe(drafts.get(d));
   });
 });
