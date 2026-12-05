@@ -14,7 +14,7 @@ import {
   type JsonObject,
   sameAiRoute,
 } from '@whombat/core';
-import { requiredMissing } from '@whombat/core/finance';
+import { administrationActiveOn, requiredMissing } from '@whombat/core/finance';
 import { and, asc, eq, inArray, ne } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
 import type { Db, Tx } from '../../db/client';
@@ -139,7 +139,21 @@ export async function governingAdminIdsOf(
       eq(financeDocumentSources.documentId, financeDossierDocuments.documentId),
     )
     .where(eq(financeDossierDocuments.dossierId, row.id));
-  return governingAdminIdsFromSources(null, sources);
+  const ids = governingAdminIdsFromSources(null, sources);
+  if (ids.length === 0) return ids;
+  // A business that stopped before the document's day can't be its buyer, so its AI reading setting doesn't hold the
+  // document back; when every business the source serves stopped by then, nobody can consent.
+  const [dossier] = await tx
+    .select({ fields: financeDossiers.fields })
+    .from(financeDossiers)
+    .where(eq(financeDossiers.id, row.id));
+  const admins = await tx
+    .select({ id: financeAdministrations.id, endedOn: financeAdministrations.endedOn })
+    .from(financeAdministrations)
+    .where(inArray(financeAdministrations.id, ids));
+  const day = dossier?.fields.issueDate ?? null;
+  const stopped = new Set(admins.filter((a) => !administrationActiveOn(a, day)).map((a) => a.id));
+  return ids.filter((id) => !stopped.has(id));
 }
 
 /** Resolves the unambiguous single business id governing a dossier, or null when unrouted with zero or several. */

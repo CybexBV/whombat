@@ -31,6 +31,7 @@ import {
   accounts as authAccounts,
   burrows,
   dispatches,
+  financeAdministrations,
   financeAiReads,
   financeDossierDocuments,
   financeDossiers,
@@ -50,6 +51,7 @@ import { financeArchive, storeDocument } from '../archive';
 import { financeCommand } from '../module';
 import { startFinance } from '../start';
 import { financeUploadTarget } from '../uploads';
+import { governingAdminIdsOf } from './consent';
 import { financeReadAttachment, financeReadOriginalAttId } from './turn';
 
 const t = useTestServer({ seed: true, app: true, listen: true });
@@ -825,5 +827,34 @@ describe('Finance shared-source AI reading and waiting tap', () => {
     };
     expect(modelsDone.waiting).toEqual({ total: 0, unreadable: 0, noSupplier: 0, missingFields: 0 });
     expect(modelsDone.sharedBlocked).toEqual([]);
+  });
+  it('leaves a business that stopped before the document out of the consent of a shared source', async () => {
+    const scan = await mailed('shared-stopped.pdf', scannedPdf('shared-stopped'), [
+      adminAId,
+      adminBId,
+      adminCId,
+    ]);
+    try {
+      expect(await governingAdminIdsOf(db(), { id: scan.id, adminId: null })).toEqual(
+        [adminAId, adminBId, adminCId].sort(),
+      );
+      // A scan has no day read, so a stopped business can't be its buyer.
+      await db()
+        .update(financeAdministrations)
+        .set({ endedOn: '2025-12-31' })
+        .where(eq(financeAdministrations.id, adminCId));
+      expect(await governingAdminIdsOf(db(), { id: scan.id, adminId: null })).toEqual(
+        [adminAId, adminBId].sort(),
+      );
+    } finally {
+      await db()
+        .update(financeAdministrations)
+        .set({ endedOn: null })
+        .where(eq(financeAdministrations.id, adminCId));
+      await db()
+        .update(financeDossiers)
+        .set({ setAsideAt: new Date() })
+        .where(eq(financeDossiers.id, scan.id));
+    }
   });
 });

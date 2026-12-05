@@ -2358,7 +2358,8 @@ answer, a receipt's `aiPrefilled` and a 409's dossier).
 **Starting a read.** When a receipt photo, a scanned PDF, or a PDF missing any required field (`requiredMissing`,
 checked by `dossierNeedsAutoAiRead`) arrives in, is routed to, or is changed by read-again in a business with AI
 reading on — or arrives from a shared mail folder whose every served business (`finance_document_sources.source_ref.adminIds`)
-has AI reading on with the exact same provider, model and consented route (`sameAiRoute`) — or the owner clicks
+has AI reading on with the exact same provider, model and consented route (`sameAiRoute`; a business stopped before
+the document's day, or stopped at all for an undated one, isn't counted) — or the owner clicks
 *Read with AI* (`finance.dossiersReadWithAi`, not offered on a typed receipt), `finance_start_ai_read` records a
 `finance_ai_reads` row (using the routed business, or the canonical first sorted governing business for an unrouted
 shared-source document) with the route it may go to and queues a private quiet turn (`trigger: 'finance_read'`) pinned
