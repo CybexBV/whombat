@@ -70,7 +70,10 @@ type Reader = Db | Tx;
  * inside it), and ended.
  */
 export function filingUnavailable(
-  admin: Pick<AdministrationRow, 'baseCurrency' | 'vatFiling' | 'vatCashScheme' | 'startDate' | 'korEndedOn'>,
+  admin: Pick<
+    AdministrationRow,
+    'baseCurrency' | 'vatFiling' | 'vatCashScheme' | 'startDate' | 'endedOn' | 'korEndedOn'
+  >,
   period: PeriodKey,
   today: string,
   schemes: readonly VatSchemePeriod[],
@@ -95,6 +98,8 @@ export function filingUnavailable(
   const kind = periodKind(period);
   if (kind !== cadenceOn(from) || kind !== cadenceOn(to)) return 'not_vat_period';
   if (to < admin.startDate) return 'before_start';
+  if (admin.endedOn && from > admin.endedOn) return 'no_regular_return';
+  if (admin.endedOn && admin.endedOn < admin.startDate) return 'no_regular_return';
   const scheme = vatSchemeForRange(
     schemes,
     from,
@@ -366,7 +371,15 @@ async function readFilingView(
     lateDocuments: [],
     filing: null,
     correction: null,
-    periods: vatPeriodsBack(ctx.today, admin.startDate, cadenceOn, filings.keys()),
+    periods:
+      admin.endedOn && admin.endedOn < admin.startDate
+        ? [...filings.keys()]
+        : vatPeriodsBack(
+            admin.endedOn && admin.endedOn < ctx.today ? admin.endedOn : ctx.today,
+            admin.startDate,
+            cadenceOn,
+            filings.keys(),
+          ),
   };
   // Nothing to read in a return Whombat can't give (another currency) unless a filing was kept from before.
   if (admin.baseCurrency !== 'EUR') return base;

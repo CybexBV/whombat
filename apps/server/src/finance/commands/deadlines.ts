@@ -13,6 +13,7 @@ import {
   PeriodKey,
 } from '@whombat/core';
 import {
+  deadlinePeriodAfterEnd,
   isAllowedDeadlineYear,
   isCalendarDate,
   obligationApplicability,
@@ -97,6 +98,11 @@ export const financeDeadlineSet = financeCommand({
       // The same dated cadence and filing the reads use, so every row they show takes Mark done and a notice date.
       const history = (await loadVatHistories(tx, [admin.id])).get(admin.id);
       const adminFacts = toDeadlineAdminFacts(admin, history, await loadAdminVatSchemes(tx, admin));
+      if (deadlinePeriodAfterEnd(adminFacts, input.kind, input.period)) {
+        throw new ApiError('bad_request', 'This business stopped before that period.', {
+          details: { code: 'not_applicable', reason: 'after_business_end', kind: input.kind },
+        });
+      }
       if (
         ANNUAL_KINDS.has(input.kind) &&
         obligationApplicability(adminFacts, input.kind) === 'not_applicable'

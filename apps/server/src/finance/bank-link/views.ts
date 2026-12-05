@@ -24,6 +24,7 @@ import {
   financeBankLinks,
   financeBankStatements,
 } from '../../db/schema/index';
+import { dayIn } from '../dates';
 import { lastWholeDay } from './close';
 import { BRUSSELS, consentAt, PONTO_LOOKBACK_DAYS } from './schedule';
 
@@ -46,6 +47,7 @@ type Bank = {
   /** The last whole day its finished statements cover (`lastWholeDay`): a file still being imported says nothing. */
   lastEnds: string | null;
   startDate: string;
+  endedOn: string | null;
   /** When the business added it: an account the link saw before it is watched from then. */
   createdAt: Date;
   /** Its statements around the days links started from: `[from, to]`. */
@@ -93,6 +95,7 @@ async function rowsOf(db: Db, burrowId: string, linkIds?: readonly string[]) {
             iban: financeBankAccounts.iban,
             currency: financeBankAccounts.currency,
             startDate: financeAdministrations.startDate,
+            endedOn: financeAdministrations.endedOn,
             createdAt: financeBankAccounts.createdAt,
           })
           .from(financeBankAccounts)
@@ -157,9 +160,10 @@ const latestDay = (...days: (string | null)[]) =>
  */
 export function stalledSince(
   a: Pick<AccountRow, 'through' | 'startDay' | 'createdAt'>,
-  bank: Pick<Bank, 'lastEnds' | 'startDate' | 'createdAt'>,
+  bank: Pick<Bank, 'lastEnds' | 'startDate' | 'createdAt'> & { endedOn?: string | null },
   now: Date,
 ): Date | null {
+  if (bank.endedOn && dayIn(now, BRUSSELS) > bank.endedOn) return null;
   const upTo = latestDay(a.through, a.startDay, bank.lastEnds);
   const due = Math.max(
     upTo ? movesPast(upTo as FinanceDate) : movesPast(addDays(bank.startDate as FinanceDate, -2)),
@@ -354,12 +358,27 @@ export function linkNeeds(
   return out;
 }
 
-/** What needs the owner, read from the box: for one business when `administrationId` is given. */
+/** What needs the owner, read from the box: for one business when `administrationId` is given (stopped businesses stay calm). */
 export async function bankLinkNeeds(
   db: Db,
   burrowId: string,
   now: Date,
   administrationId?: string,
 ): Promise<FinanceTodoBankLink[]> {
-  return linkNeeds(await bankLinkViews(db, burrowId, now), now, administrationId);
+  const views = await bankLinkViews(db, burrowId, now);
+  if (views.length === 0) return [];
+  const today = dayIn(now, BRUSSELS);
+  const stoppedRows = await db
+    .select({ id: financeAdministrations.id, endedOn: financeAdministrations.endedOn })
+    .from(financeAdministrations)
+    .where(eq(financeAdministrations.burrowId, burrowId));
+  const stopped = new Set(stoppedRows.filter((a) => a.endedOn && today > a.endedOn).map((a) => a.id));
+  const activeViews =
+    stopped.size === 0
+      ? views
+      : views.map((v) => ({
+          ...v,
+          accounts: v.accounts.filter((a) => !a.administrationId || !stopped.has(a.administrationId)),
+        }));
+  return linkNeeds(activeViews, now, administrationId);
 }

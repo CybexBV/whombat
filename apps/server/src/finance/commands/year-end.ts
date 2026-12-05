@@ -11,6 +11,7 @@ import { FinanceYearEndSaveBody, type JsonObject, type YearEndAnswers } from '@w
 import {
   cleanYearEndAnswers,
   mergeYearEndAnswers,
+  yearEndAfterBusiness,
   yearEndBeforeBooks,
   yearEndDecember31Ended,
   yearEndDividendDayWrong,
@@ -74,6 +75,10 @@ export const financeYearEndSave = financeCommand({
     if (yearEndBeforeBooks(input.fiscalYear, admin))
       throw badRequest(
         `This business’s books start on ${admin.startDate}, so there are no questions for an earlier year.`,
+      );
+    if (yearEndAfterBusiness(input.fiscalYear, admin))
+      throw badRequest(
+        `This business stopped on ${admin.endedOn}, so there are no questions for a later year.`,
       );
     if (!yearEndOpenFor(input.fiscalYear, today, admin)) {
       const { opensOn } = yearEndWindow(input.fiscalYear, admin.fiscalYearStartMonth);

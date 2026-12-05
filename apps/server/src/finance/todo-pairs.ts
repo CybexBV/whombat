@@ -42,6 +42,7 @@ import {
   type CounterpartyIbanHolder,
   counterpartiesByIbans,
   dayBlockedReason,
+  lineAfterBusinessEnd,
   type OpenItemRow,
   openItems,
   type PostingBounds,
@@ -163,7 +164,12 @@ export function waitingPayments(
     const base = world.baseCurrency.get(l.adminId);
     if (!base || base.toUpperCase() !== l.currency.toUpperCase()) return false;
     const bounds = world.bounds.get(l.adminId);
-    if (!bounds || dayBlockedReason(l.bookingDate, bounds) !== null) return false;
+    if (
+      !bounds ||
+      dayBlockedReason(l.bookingDate, bounds) !== null ||
+      lineAfterBusinessEnd(l.bookingDate, bounds)
+    )
+      return false;
     return !isOwnAccountLine(l, world.ownAccounts);
   });
 }

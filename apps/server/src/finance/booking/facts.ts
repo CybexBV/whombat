@@ -402,10 +402,16 @@ export function toOpenItem(row: OpenItemRow, protocolMinor?: number): OpenItem {
 // Posting bounds (first day and closed months) and counterparty IBAN lookup
 // ---------------------------------------------------------------------------------------------------------------
 
-/** A business's posting bounds: its books' first day and its closed months (`YYYY-MM`). */
+/** A business's posting bounds: its books' first day, optional last trading day, and its closed months (`YYYY-MM`). */
 export interface PostingBounds {
   startDate: string;
+  endedOn?: string | null;
   closedMonths: ReadonlySet<string>;
+}
+
+/** Whether a bank line's day falls strictly after a stopped business's `endedOn` day. */
+export function lineAfterBusinessEnd(day: string, bounds: PostingBounds | undefined): boolean {
+  return Boolean(bounds?.endedOn && day > bounds.endedOn);
 }
 
 /**
@@ -438,7 +444,11 @@ export async function postingBounds(
   if (unique.length === 0) return new Map();
   const [admins, closed] = await Promise.all([
     db
-      .select({ id: financeAdministrations.id, startDate: financeAdministrations.startDate })
+      .select({
+        id: financeAdministrations.id,
+        startDate: financeAdministrations.startDate,
+        endedOn: financeAdministrations.endedOn,
+      })
       .from(financeAdministrations)
       .where(inArray(financeAdministrations.id, unique)),
     db
@@ -456,6 +466,7 @@ export async function postingBounds(
   for (const admin of admins) {
     out.set(admin.id, {
       startDate: admin.startDate,
+      endedOn: admin.endedOn,
       closedMonths: monthsByAdmin.get(admin.id) ?? new Set<string>(),
     });
   }

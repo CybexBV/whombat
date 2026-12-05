@@ -56,6 +56,7 @@ import {
   type BookingChart,
   bookingChart,
   dayBlockedReason,
+  lineAfterBusinessEnd,
   type OpenItemRow,
   openItems,
   type PostingBounds,
@@ -387,14 +388,17 @@ export const financeMatchBankLines = financeCommand({
       ).map((r) => r.id),
     );
     const unbooked = lines.filter((l) => !drafted.has(l.id));
-    // Skip lines dated before the business's first day or in a closed month; they are still marked looked-at below.
+    // Skip lines dated before the business's first day, after its end day, or in a closed month; they are still marked looked-at below.
     const boundsByAdmin = await postingBounds(
       tx,
       unbooked.map((l) => l.adminId),
     );
     const todo = unbooked.filter((l) => {
       const bounds = boundsByAdmin.get(l.adminId);
-      return !bounds || dayBlockedReason(l.bookingDate, bounds) === null;
+      return (
+        !bounds ||
+        (dayBlockedReason(l.bookingDate, bounds) === null && !lineAfterBusinessEnd(l.bookingDate, bounds))
+      );
     });
     const proposalIds: string[] = [];
     const questionIds: string[] = [];
@@ -532,7 +536,14 @@ export async function matchStrandedBankLines(services: Services, burrowId?: stri
       .from(l)
       .innerJoin(financeModule, eq(financeModule.burrowId, l.burrowId))
       .innerJoin(financeAdministrations, eq(financeAdministrations.id, l.adminId))
-      .where(and(...baseWhere, gte(l.bookingDate, financeAdministrations.startDate), not(inClosedMonth)))
+      .where(
+        and(
+          ...baseWhere,
+          gte(l.bookingDate, financeAdministrations.startDate),
+          or(isNull(financeAdministrations.endedOn), lte(l.bookingDate, financeAdministrations.endedOn)),
+          not(inClosedMonth),
+        ),
+      )
       .orderBy(asc(l.createdAt), asc(l.id))
       .limit(STRANDED_MAX),
     services.db
@@ -541,7 +552,14 @@ export async function matchStrandedBankLines(services: Services, burrowId?: stri
       .innerJoin(financeModule, eq(financeModule.burrowId, l.burrowId))
       .innerJoin(financeAdministrations, eq(financeAdministrations.id, l.adminId))
       .where(
-        and(...baseWhere, or(sql`${l.bookingDate} < ${financeAdministrations.startDate}`, inClosedMonth)),
+        and(
+          ...baseWhere,
+          or(
+            sql`${l.bookingDate} < ${financeAdministrations.startDate}`,
+            sql`${financeAdministrations.endedOn} is not null and ${l.bookingDate} > ${financeAdministrations.endedOn}`,
+            inClosedMonth,
+          ),
+        ),
       )
       .orderBy(asc(l.createdAt), asc(l.id))
       .limit(BLOCKED_STAMP_MAX),

@@ -40,7 +40,7 @@ import {
   todoCounts,
   todoPage,
 } from '@whombat/core/finance';
-import { and, asc, eq, gte, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import {
   burrows,
@@ -206,6 +206,14 @@ async function gather(db: Reader, burrowId: string, query: TodoQuery) {
               and(
                 eq(financeProposals.burrowId, burrowId),
                 eq(financeProposals.status, 'draft'),
+                // Bank-line drafts dated after a stopped business's `endedOn` stay out of To do.
+                sql`(${financeProposals.bankLineId} is null or not exists (
+                  select 1 from ${financeBankLines} bl
+                  join ${financeAdministrations} fa on fa.id = bl.admin_id
+                  where bl.id = ${financeProposals.bankLineId}
+                    and fa.ended_on is not null
+                    and bl.booking_date > fa.ended_on
+                ))`,
                 ...(adminId
                   ? [
                       or(
@@ -231,6 +239,10 @@ async function gather(db: Reader, burrowId: string, query: TodoQuery) {
                 ...(adminId ? [eq(financeBankLines.adminId, adminId)] : []),
                 inArray(financeBankLines.status, ['new', 'proposed']),
                 gte(financeBankLines.bookingDate, financeAdministrations.startDate),
+                or(
+                  isNull(financeAdministrations.endedOn),
+                  lte(financeBankLines.bookingDate, financeAdministrations.endedOn),
+                ),
               ),
             )
             .orderBy(asc(financeBankLines.bookingDate), asc(financeBankLines.id))
@@ -247,6 +259,10 @@ async function gather(db: Reader, burrowId: string, query: TodoQuery) {
                 ...(adminId ? [eq(financeBankLines.adminId, adminId)] : []),
                 inArray(financeBankLines.status, ['new', 'proposed']),
                 lt(financeBankLines.bookingDate, financeAdministrations.startDate),
+                or(
+                  isNull(financeAdministrations.endedOn),
+                  lte(financeBankLines.bookingDate, financeAdministrations.endedOn),
+                ),
               ),
             )
             .orderBy(asc(financeBankLines.bookingDate), asc(financeBankLines.id))
