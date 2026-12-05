@@ -3652,7 +3652,8 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   with how many it paid) and *Private*. A tap sends the ticked ones at their versions to `finance.dossiersAnswerGroup`;
   a toast says how many it did and how many had changed, and a refusal shows in the card.
   From minor 93 (`FINANCE_AI_SHARED_MAIL_MINOR`), To do shows a calm dismissable hint once per business (and once for
-  unrouted staging while any business has AI reading off) under the first `unreadable` (`needs_review`) or
+  unrouted staging while any business the document can be for has AI reading off: one stopped before its day, or any
+  stopped one when undated, doesn't count) under the first `unreadable` (`needs_review`) or
   `check_fields` row whose business has AI reading off, linking to Settings → Finance and keeping dismissals in
   `localStorage`.
 - **Documents**: the list with a filter and search, and uploads by drag and drop, for the business the header picks.
