@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 5 December 2026
 
+- Coding work follows Settings → Software development: each job is built by the AI you chose for its kind of work,
+  says who builds it, and uses your fallback when that AI can’t run. Projects and councils follow it too.
 - In the phone app, Chat's list of rooms no longer stays pushed a third off the screen after you go back from a
   room; the same fix keeps other sliding parts of the app from getting stuck halfway.
 - New in Settings: Software development. Choose which AI builds and reviews each kind of coding work, how hard it
