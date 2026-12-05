@@ -2530,7 +2530,9 @@ role, rejected draft, reversed booking, or waiting draft), and (from session min
 `FINANCE_RATES_BEFORE_START_MINOR`) `suggestedRate` on ready foreign receipts whose rate is suggested from a linked
 money-out bank line or stored ECB quote, so To do shows the real reason and its settling
 action. Documents dated before their business's `startDate` are never drafted (`before_start` refusal in
-`dossierDraft`); outside staging and reason filters at minor 92+, eligible waiting pre-start documents (including open
+`dossierDraft`) and never booked: a draft for one, whatever its own day, has the `before_start` problem
+(`problemFacts`' and `withProblems`' `documentDate`), so it waits in *Needs a look* and approval refuses it, and making
+one by hand is refused (`proposal_problems`, `before_start`); outside staging and reason filters at minor 92+, eligible waiting pre-start documents (including open
 questions and untouched rule-made drafts, excluding edited, person or assistant drafts) are grouped once per business
 under `beforeStart` (up to 100 summaries oldest first) with one-tap `finance.dossiersSetAsideBeforeStart`. A bank line and a document
 relate when the line doesn't name another of the business's own bank accounts and core's `scoreBankMatch` finds the exact

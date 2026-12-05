@@ -108,7 +108,7 @@ export async function withProblems(
     const guards = readsFinanceGuards(protocolMinor);
     const adminIds = [...new Set(open.map((r) => r.adminId))];
     const openDossierIds = [...new Set(open.flatMap((r) => (r.dossierId ? [r.dossierId] : [])))];
-    const [admins, accounts, closed, bank, invoiceLines, openCreditNotes, loadedLook, waits] =
+    const [admins, accounts, closed, bank, invoiceLines, openCreditNotes, loadedLook, waits, documentDays] =
       await Promise.all([
         adminIds.length === 0
           ? []
@@ -180,7 +180,18 @@ export async function withProblems(
         !guards || drafts.length === 0
           ? new Map<string, ArrivalWait>()
           : (options.arrivalWaits ?? arrivalWaits(snap, drafts)),
+        // Each document's invoice date: one from before the books' first day is never booked in them.
+        openDossierIds.length === 0
+          ? []
+          : snap
+              .select({
+                id: financeDossiers.id,
+                issueDate: sql<string | null>`${financeDossiers.fields}->>'issueDate'`,
+              })
+              .from(financeDossiers)
+              .where(inArray(financeDossiers.id, openDossierIds)),
       ]);
+    const documentDay = new Map(documentDays.map((d) => [d.id, d.issueDate]));
     const [vatSchemesByAdmin, creditedModes] = await Promise.all([
       loadVatSchemes(snap, admins),
       creditedInvoiceBookings(snap, openCreditNotes),
@@ -222,6 +233,7 @@ export async function withProblems(
           baseCurrency: books.get(row.adminId) ?? 'EUR',
           invoiceLines: row.dossierId ? invoiceLines.get(row.dossierId) : undefined,
           noInputVat,
+          documentDate: row.dossierId ? (documentDay.get(row.dossierId) ?? null) : null,
         },
         row,
       );
@@ -362,7 +374,7 @@ export async function createProposal(
 ): Promise<ProposalRow> {
   const burrowId = ctx.burrow.id;
   const [admin] = await tx
-    .select({ id: financeAdministrations.id })
+    .select({ id: financeAdministrations.id, startDate: financeAdministrations.startDate })
     .from(financeAdministrations)
     .where(
       and(
@@ -388,6 +400,12 @@ export async function createProposal(
     throw conflict('That document is booked or set aside already.');
   if (dossier && (!DOSSIER_DRAFTABLE.has(dossier.status) || (await dossierAsks(tx, dossier.id))))
     throw financeError('not_ready', NOT_SETTLED);
+  // A document from before the books' first day is never booked in them, whatever day its draft would have.
+  if (dossier?.fields.issueDate && dossier.fields.issueDate < admin.startDate)
+    throw financeError('proposal_problems', 'Before this business’s first day.', {
+      reason: 'before_start',
+      problems: ['before_start'],
+    });
   const [line] = input.bankLineId
     ? await tx
         .select()
