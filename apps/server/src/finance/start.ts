@@ -6,6 +6,8 @@
  *   documents that wait for a business (after an update, routing may place more), the one that plans Finance's own
  *   copies again (an update may tell more of them apart), and the one that gives suppliers and customers the name their
  *   documents give;
+ * - once after an update that changed what reads like an invoice, putting aside the mail stored before it that doesn't
+ *   any more and that nobody touched;
  * - the cleanup of files abandoned uploads leave beside the archive;
  * - the mail intake, which reads the folders the owner picked, and the round that looks up in the mailbox the day
  *   mail stored before Finance kept it came in, which dates its drafts again;
@@ -31,6 +33,7 @@ import { listenForBookedItems } from './booking/items-booked';
 import { redraftForLearnedDefaultsOnce } from './booking/learned-update-redraft';
 import { redraftForVatSchemesOnce } from './booking/vat-update-redraft';
 import { nameCounterpartiesAgain } from './counterparty-names';
+import { putAsideAfterUpdate } from './documents/aside-after-update';
 import { planCopiesAgain } from './documents/copies-again';
 import { sweepFinanceUploads } from './documents/leftovers';
 import { readStoredDocument, readWaitingDocuments } from './documents/process';
@@ -131,6 +134,9 @@ export function startFinance(services: Services, deps: ReadDeps = {}): () => voi
         'finance suspense drafts not made again for learned accounts',
       ),
     );
+  void putAsideAfterUpdate(services).catch((err) =>
+    services.log.warn({ err: loggedError(err) }, 'finance mail not judged again after the update'),
+  );
   void resumeFinanceImports(services)
     .then((n) => n && services.log.info({ imports: n }, 'finance imports go on where they stopped'))
     .catch((err) => services.log.warn({ err: loggedError(err) }, 'finance imports did not go on'));
