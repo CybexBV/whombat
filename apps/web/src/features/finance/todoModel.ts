@@ -556,7 +556,10 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
       const line = [
         t('fin.q.choose_administration'),
         payer && item.paidFrom
-          ? t('fin.todo.paidFrom', { business: payer.name, day: day(item.paidFrom.bankLine.bookingDate) })
+          ? t(item.paidFrom.bankLine.amount < 0 ? 'fin.todo.paidFrom' : 'fin.todo.paidInto', {
+              business: payer.name,
+              day: day(item.paidFrom.bankLine.bookingDate),
+            })
           : null,
         suggested && suggested.id !== payer?.id ? t('fin.todo.probably', { business: suggested.name }) : null,
       ]

@@ -1105,6 +1105,7 @@ export const NL_FINANCE = {
   'fin.todo.pairDraftUnnamed': '{day} · betaalt een factuur die klaar is om te boeken',
   'fin.todo.pairItemUnnamed': '{day} · betaalt een factuur helemaal',
   'fin.todo.paidFrom': 'Betaald vanaf de rekening van {business} op {day}.',
+  'fin.todo.paidInto': 'Betaald op de rekening van {business} op {day}.',
   'fin.todo.cantBook': 'Kan nog niet worden geboekt: {problem}',
   'fin.todo.checkFails': 'Een controle klopt niet. Open het om te zien welke.',
   'fin.todo.noDraft.fxEcb':

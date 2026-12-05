@@ -1086,6 +1086,7 @@ export const EN_FINANCE = {
   'fin.todo.pairDraftUnnamed': '{day} · pays an invoice that is ready to book',
   'fin.todo.pairItemUnnamed': '{day} · pays an invoice in full',
   'fin.todo.paidFrom': 'Paid from {business}’s account on {day}.',
+  'fin.todo.paidInto': 'Paid into {business}’s account on {day}.',
   'fin.todo.cantBook': 'Can’t be booked yet: {problem}',
   'fin.todo.checkFails': 'A check doesn’t pass. Open it to see which.',
   'fin.todo.noDraft.fxEcb': 'Waiting for the {currency} to {base} exchange rate, or open it to enter one.',
