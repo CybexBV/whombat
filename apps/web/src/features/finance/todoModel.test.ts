@@ -872,6 +872,26 @@ describe('a payment and the one invoice it pays', () => {
     expect(row.line).toContain('fin.todo.pairItemUnnamed');
   });
 
+  it('keeps a payment of an imported invoice off an older document of the same amount', () => {
+    const row = todoRow(
+      item({
+        group: 'choice',
+        kind: 'bank_line',
+        bankLine: line({ canPaysItem: true }),
+        related: { dossier, bankLine: null },
+        pair: {
+          bankLine: line(),
+          dossier: null,
+          proposal: null,
+          item: { itemRef: 'fcp_1:OB-2026-17', side: 'payable', open: 139150 },
+        },
+      }),
+      { ...ctx, paysItemOn: true },
+    );
+    expect(row.target).toMatchObject({ tab: 'bank' });
+    expect(row.actions.find((a) => a.kind === 'pays_item')).toMatchObject({ relatedDossier: null });
+  });
+
   it('says on “Which business?” whose account paid, without a “Probably” for the same business', () => {
     const row = todoRow(
       item({

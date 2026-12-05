@@ -6,7 +6,7 @@
  * amount came in, its account turned out to be another supplier's), nothing is booked. Then:
  * - with the invoice's draft, the draft is booked with what *Book all* checks (its problems and what it still has to
  *   be looked at for), then the payment is drafted against the open item that booking made, as *Pays an invoice*
- *   drafts it (`payBankLineItem`), and booked;
+ *   drafts it (`payBankLineItem`), and booked with the same checks;
  * - with an invoice booked already, only the payment, drafted and booked the same way.
  * The payment settles what is open on the invoice exactly. It all runs in the command's one transaction, so when any
  * part refuses nothing is booked. The tap's key makes the invoice's booking `<key>-inv` and the payment's `<key>-pay`:
@@ -190,6 +190,7 @@ export async function bookPair(
       proposalId: drafted.proposal.id,
       expectedVersion: drafted.proposal.version,
       idempotencyKey: keys.payment,
+      checkAsBookAll: true,
       ...minor,
     },
     ownerId,

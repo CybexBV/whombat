@@ -191,9 +191,10 @@ function target(item: FinanceTodoItem): TodoTarget | null {
   }
   if (item.dossier) return { dossierId: item.dossier.id };
   if (item.itemAsk) return { dossierId: item.itemAsk.dossierId };
-  // A payment opens the invoice it pays: the one it pairs with first, else the one it probably pays.
-  if (item.pair?.dossier && item.kind === 'bank_line') return { dossierId: item.pair.dossier.id };
-  if (item.related?.dossier && item.kind === 'bank_line') return { dossierId: item.related.dossier.id };
+  // A payment opens the invoice it pays: the one it pairs with (the Bank tab for one an import brought, which has no
+  // document), else the one it probably pays.
+  const pays = item.kind === 'bank_line' ? (item.pair ? item.pair.dossier : item.related?.dossier) : null;
+  if (pays) return { dossierId: pays.id };
   if (item.bankLine) return { tab: 'bank', search: { admin: item.bankLine.administrationId } };
   if (item.difference)
     return {
@@ -686,7 +687,7 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
     const invoice = item.related?.dossier;
     const paysAction: TodoAction | null =
       ctx.paysItemOn && line.canPaysItem
-        ? { kind: 'pays_item', bankLine: line, relatedDossier: pair?.dossier ?? invoice ?? null }
+        ? { kind: 'pays_item', bankLine: line, relatedDossier: pair ? pair.dossier : (invoice ?? null) }
         : null;
     // Its invoice's draft is ready: the two are booked in one tap.
     if (pairAction && pair?.proposal) {

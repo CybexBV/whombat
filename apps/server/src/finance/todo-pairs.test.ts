@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { BankLineRow } from './bank/views';
 import type { OpenItemRow } from './booking/facts';
 import { itemReservationKey, type ReservationResult } from './booking/reservations';
+import type { SettledItemFacts } from './booking/settled';
 import {
   draftSettledBy,
   findTodoPairs,
@@ -90,6 +91,22 @@ const world = (over: Partial<PairWorld> = {}): PairWorld => ({
   ibanHolders: new Map(),
   heldLineIds: new Set(),
   settled: [],
+  nameHolders: new Map(),
+  ...over,
+});
+
+const paidItem = (over: Partial<SettledItemFacts> = {}): SettledItemFacts => ({
+  administrationId: 'fad_a',
+  itemRef: 'fcp_1:F-76000',
+  side: 'payable',
+  counterpartyId: 'fcp_1',
+  counterpartyName: 'Paperclip Supplies BV',
+  counterpartyIbans: [],
+  invoiceNumber: 'F-76000',
+  paymentReference: null,
+  currency: 'EUR',
+  original: 11_858,
+  lastDate: '2027-04-20',
   ...over,
 });
 
@@ -149,22 +166,32 @@ describe('findTodoPairs', () => {
   });
 
   it('pairs nothing for a payment that names a bill paid already', () => {
-    const paid = {
-      administrationId: 'fad_a',
-      itemRef: 'fcp_1:F-7700000',
-      side: 'payable' as const,
-      counterpartyId: 'fcp_1',
-      counterpartyName: 'Paperclip Supplies BV',
-      counterpartyIbans: [],
-      invoiceNumber: 'F-7700000',
-      paymentReference: null,
-      currency: 'EUR',
-      original: 11_858,
-      lastDate: '2027-04-30',
-    };
+    const paid = paidItem({ itemRef: 'fcp_1:F-7700000', invoiceNumber: 'F-7700000', original: 9_000 });
     const twice = world({ lines: [line({ description: 'Factuur F-7700000' })], dossiers: [dossier()] });
     expect(findTodoPairs(twice).ofLine.size).toBe(1);
     expect(findTodoPairs({ ...twice, settled: [paid] }).ofLine.size).toBe(0);
+  });
+
+  it('pairs nothing for a second refund of a credit note refunded already', () => {
+    const refund = line({ amount: 5_000, description: 'Refund CREDIT-1001' });
+    const credit = dossier({ kind: 'purchase_credit_note', totalGross: 5_000, invoiceNumber: 'CREDIT-1002' });
+    const twice = world({ lines: [refund], dossiers: [credit] });
+    expect(findTodoPairs(twice).ofLine.size).toBe(1);
+    // The refund of the first credit note took it off what is owed to the supplier: the payable side.
+    const refunded = paidItem({ counterpartyId: null, invoiceNumber: 'CREDIT-1001', original: 5_000 });
+    expect(findTodoPairs({ ...twice, settled: [refunded] }).ofLine.size).toBe(0);
+  });
+
+  it('pairs nothing for a direct debit the bank reversed', () => {
+    const back = line({ id: 'fbl_2', amount: 11_858, bookingDate: '2027-05-21' });
+    expect(findTodoPairs(world({ lines: [line(), back], dossiers: [dossier()] })).ofLine.size).toBe(0);
+  });
+
+  it('pairs a bill of an amount its supplier was paid before only with a payment that names it', () => {
+    const recurs = world({ dossiers: [dossier()], settled: [paidItem()] });
+    expect(findTodoPairs(recurs).ofLine.size).toBe(0);
+    const naming = { ...recurs, lines: [line({ description: 'Factuur F-77001' })] };
+    expect(findTodoPairs(naming).ofLine.get('fbl_1')).toEqual({ kind: 'dossier', dossierId: 'fds_1' });
   });
 
   it('pairs nothing when an invoice and a booked one of the same price could both be the one', () => {

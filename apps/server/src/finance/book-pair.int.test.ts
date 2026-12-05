@@ -7,6 +7,7 @@
  * - when the payment's part fails after the invoice's booking, neither is booked;
  * - two invoices of the same price, or a payment its draft took, pair with nothing;
  * - “Which business?” names the business whose account paid, and suggests it;
+ * - a payment under another known supplier's name pairs by that supplier's account only, never by a number alone;
  * - a booked payment teaches its supplier's account, never a payment provider's nor one under another name.
  * Needs Postgres: the pairs read open items, reservations and drafts in To do's snapshot, and the tap posts through the
  * ledger and the write lock.
@@ -353,6 +354,78 @@ describe('payment pairs in To do', () => {
     );
     expect(booked.line.status).toBe('booked');
     // Someone else paid for them: that account isn't the supplier's.
+    expect(await ibansOf(party)).toEqual([]);
+  });
+
+  it('pairs no payment under another known supplier’s name by an invoice number alone', async () => {
+    await seedParty(adminId, 'Voorbeeld Glas B.V.', { accountCode: '4220', vatCode: 'nl_high' });
+    const paper = await seedParty(adminId, 'Voorbeeld Papier B.V.', {
+      accountCode: '4220',
+      vatCode: 'nl_high',
+    });
+    const dossierId = await seedDossier({
+      adminId,
+      counterpartyId: paper,
+      issueDate: '2026-08-10',
+      invoiceNumber: 'GP-2026001',
+      net: 3_000,
+      vat: 630,
+      vatRate: '21',
+      supplierName: 'Voorbeeld Papier B.V.',
+    });
+    const draft = await draftForDossier(dossierId);
+    const lineId = await seedBankLine({
+      adminId,
+      bankAccountId,
+      amount: -3_630,
+      bookingDate: '2026-08-12',
+      counterpartyName: 'Voorbeeld Glas B.V.',
+      counterpartyIban: 'NL13ABNA0123400004',
+      description: 'GP-2026001',
+    });
+    const items = await todo({ administrationId: adminId });
+    expect(row(items, `b:${lineId}`)?.pair).toBeUndefined();
+    expect(row(items, `p:${draft.id}`)?.pair).toBeUndefined();
+  });
+
+  it('learns no account from a payer whose name only contains the supplier’s', async () => {
+    const party = await seedParty(adminId, 'Voorbeeld Druk B.V.', {
+      accountCode: '4220',
+      vatCode: 'nl_high',
+    });
+    const dossierId = await seedDossier({
+      adminId,
+      counterpartyId: party,
+      issueDate: '2026-08-20',
+      invoiceNumber: 'VDR-2026-41',
+      net: 6_000,
+      vat: 1_260,
+      vatRate: '21',
+      supplierName: 'Voorbeeld Druk B.V.',
+    });
+    const draft = await draftForDossier(dossierId);
+    const lineId = await seedBankLine({
+      adminId,
+      bankAccountId,
+      amount: -7_260,
+      bookingDate: '2026-08-24',
+      counterpartyName: 'Voorbeeld Druk Holding B.V.',
+      counterpartyIban: 'NL40ABNA0123400005',
+      description: 'Factuur VDR-2026-41',
+    });
+    const booked = await apiCall(
+      'finance.bookPair',
+      {
+        params: { bankLineId: lineId },
+        body: {
+          proposal: { id: draft.id, expectedVersion: draft.version },
+          item: null,
+          idempotencyKey: key(),
+        },
+      },
+      MINOR,
+    );
+    expect(booked.line.status).toBe('booked');
     expect(await ibansOf(party)).toEqual([]);
   });
 

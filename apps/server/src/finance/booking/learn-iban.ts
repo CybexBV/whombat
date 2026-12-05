@@ -3,19 +3,16 @@
  * from (docs/architecture/finance.md, Counterparties): the bank line's IBAN joins that counterparty's known accounts, so
  * its next payment pairs by the account and not only by name. Never for an account a payment provider collects on for
  * many shops (“Allekabels B.V. via Stichting Mollie Payments”), a batch, one of this Whombat's own accounts, an
- * account another supplier or customer already holds, or a line whose name isn't the party's: a payment paired by the
- * invoice number it names may come from an account nobody else should be known by.
+ * account another supplier or customer already holds, or a line whose name isn't the party's own as rows compare names
+ * (one that only contains it, “Voorbeeld Print Holding” for “Voorbeeld Print”, is another's): a payment paired by the
+ * invoice number it names may come from someone paying for them.
  */
-import {
-  collectedByProvider,
-  counterpartyNamesMatch,
-  isValidIban,
-  normalizeIban,
-} from '@whombat/core/finance';
+import { collectedByProvider, isValidIban, normalizeIban } from '@whombat/core/finance';
 import { and, eq, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
 import type { Tx } from '../../db/client';
 import { financeBankAccounts, financeBankLines, financeCounterparties } from '../../db/schema/index';
+import { normalizeCounterpartyName } from '../counterparties';
 import type { ProposalRow } from '../views';
 
 /** The most IBANs one counterparty keeps (as a document's sighting adds them). */
@@ -65,14 +62,14 @@ export async function learnPaymentIban(
   const [party] = await tx
     .select({
       id: financeCounterparties.id,
-      name: financeCounterparties.name,
+      nameNorm: financeCounterparties.nameNorm,
       ibans: financeCounterparties.ibans,
     })
     .from(financeCounterparties)
     .where(and(eq(financeCounterparties.id, counterpartyId), eq(financeCounterparties.burrowId, burrowId)))
     .for('update');
   if (!party || party.ibans.length >= IBANS_MAX) return;
-  if (!counterpartyNamesMatch(line.name, party.name)) return;
+  if (!line.name || normalizeCounterpartyName(line.name) !== party.nameNorm) return;
   await tx
     .update(financeCounterparties)
     .set({ ibans: [...party.ibans, iban], updatedAt: ctx.now })

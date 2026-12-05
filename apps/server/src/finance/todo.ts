@@ -275,6 +275,8 @@ async function gather(db: Reader, burrowId: string, query: TodoQuery) {
     draftRows,
     lineRows: [...currentLineRows.map((r) => r.line), ...preStartLineRows.map((r) => r.line)],
     differences: differenceRows,
+    /** Whether the lines and documents that wait were read whole, not cut at the scan's limit. */
+    complete: currentLineRows.length < TODO_SCAN && dossierRows.length < TODO_SCAN,
   };
 }
 
@@ -787,6 +789,7 @@ export async function financeTodo(
           burrowId,
           query,
           {
+            complete: gathered.complete,
             lines: toBookRows,
             dossiers: gathered.dossiers,
             items: allOpenItems,
