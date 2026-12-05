@@ -419,6 +419,19 @@ describe('redrafts', () => {
       row = await projectRow(id);
       expect(row).toMatchObject({ state: 'roadmap', ask: { kind: 'roadmap', fingerprint: row.fingerprint } });
       expect(row.approval?.fingerprint).not.toBe(row.fingerprint);
+
+      // Paused, approved again, then changed while paused: going on waits for Go ahead again.
+      expect(
+        (await t.commit(IDS.mara, startPlanStep, { planId: plan, stepId: row.ask?.stepId as string })).status,
+      ).toBe('ok');
+      expect(await x.call('project_pause', { projectId: id, pause: true })).toMatchObject({
+        state: 'paused',
+      });
+      await x.call('project_brief', { projectId: id, success: 'Export under one second' });
+      expect(await projectRow(id)).toMatchObject({ state: 'paused', ask: { kind: 'roadmap' } });
+      expect(await x.call('project_pause', { projectId: id, pause: false })).toMatchObject({
+        state: 'roadmap',
+      });
     } finally {
       await x.close();
       if (id)

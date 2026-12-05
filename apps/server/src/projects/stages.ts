@@ -246,7 +246,7 @@ async function review(
       return;
     }
     // A lead lands only on Whombat's word, after the gate: work on the default branch already got there without it.
-    if (m.handoffs.earlyOk !== true && (await onDefaultBranch(services, project, commit))) {
+    if (m.handoffs.earlyOk !== commit && (await onDefaultBranch(services, project, commit))) {
       await services.pipeline.commit(
         pauseProject,
         { projectId: project.id, why: 'landed_early', stepId: m.stepId },
@@ -275,6 +275,15 @@ async function review(
       );
     return;
   }
+  // A review Cancel ended, or one T3 Code refused, has no verdict to read: the same commit gets a new review.
+  if (existing.state === 'ended' || existing.state === 'refused') {
+    await services.pipeline.commit(
+      launchRefused,
+      { projectId: project.id, stepId: m.stepId, kind: 'review', round },
+      projectCommit(project),
+    );
+    return;
+  }
   if (existing.state !== 'started' || !existing.threadId) return;
   const state = threadStateOf(
     await callT3(services, connection, 't3_thread_read', stateArgs(existing.threadId, 0), 'things.read'),
@@ -297,7 +306,7 @@ async function fail(
   s: ProjectStage,
   commit: string,
   why: Exclude<StageFail, 'order' | 'review'>,
-  more: { detail?: string; before?: number | null; after?: number | null } = {},
+  more: { detail?: string; before?: number | null; after?: number | null; base?: string } = {},
 ): Promise<void> {
   await services.pipeline.commit(
     stageChecked,
@@ -305,6 +314,9 @@ async function fail(
     projectCommit(project),
   );
 }
+
+/** A commit status that failed. */
+const RED_STATUS = ['failure', 'error'];
 
 const isRed = (r: GhCheckRun) => r.status === 'completed' && RED.includes(r.conclusion ?? '');
 
@@ -330,15 +342,27 @@ async function checks(
       return res?.modified ? res.data : null;
     };
     const runs = await runsOf(commit);
-    if (!runs) return;
+    // Statuses are the older way a CI reports on a commit: they count as much as check runs.
+    const statuses = await adapter.commitStatuses(repo, commit).catch(() => null);
+    if (!runs || !statuses) return;
     const handedAt = Date.parse(String(m.handoffs[stageKey(s, 'At')] ?? '')) || 0;
     const late = services.clock().getTime() - handedAt >= NO_CHECKS_MS;
-    const ok = (more: { before?: number | null; after?: number | null } = {}) =>
+    const ok = (more: { before?: number | null; after?: number | null; base?: string } = {}) =>
       services.pipeline.commit(
         stageChecked,
         { projectId: project.id, stepId: m.stepId, stage: s, commit, ok: true, ...more },
         projectCommit(project),
       );
+    /** Whether the checks besides `named` are all in: null while some still run, else the names of the red ones. */
+    const others = (named: string | null) => {
+      const rest = runs.filter((r) => r.name !== named);
+      if (rest.some((r) => r.status !== 'completed') || statuses.some((x) => x.state === 'pending'))
+        return null;
+      return [
+        ...rest.filter(isRed).map((r) => r.name),
+        ...statuses.filter((x) => RED_STATUS.includes(x.state)).map((x) => x.context),
+      ];
+    };
     if (s === 'optimisation' && !m.check)
       return fail(services, project, m, s, commit, 'no_check', { detail: 'no named check' });
     if (s === 'optimisation' && m.check) {
@@ -351,35 +375,41 @@ async function checks(
       if (isRed(run)) return fail(services, project, m, s, commit, 'ci', { detail: named, after });
       if (after === null) return fail(services, project, m, s, commit, 'no_number', { detail: named });
       // Faster but broken isn't better: the other checks on the commit must pass too.
-      const rest = runs.filter((r) => r !== run);
-      if (rest.some((r) => r.status !== 'completed')) return;
-      const broken = rest.filter(isRed);
+      const broken = others(named);
+      if (!broken) return;
       if (broken.length)
-        return fail(services, project, m, s, commit, 'ci', {
-          detail: broken.map((r) => r.name).join(', '),
-          after,
-        });
-      // Before: the version the stage started from, which doesn't move: the stage before it, or where the branch left
-      // the default branch.
+        return fail(services, project, m, s, commit, 'ci', { detail: broken.join(', '), after });
+      // Before: the version the stage started from, kept once read so it doesn't move: the stage before it, or where
+      // the branch left the default branch.
+      const kept = m.handoffs.optimisationBase;
       const head = (await adapter.listCommits(repo, { limit: 1 }))[0]?.sha;
-      const base = previousDone(m, s) ?? (head ? await adapter.mergeBase(repo, head, commit) : null);
+      const base =
+        (typeof kept === 'string' ? kept : null) ??
+        previousDone(m, s) ??
+        (head ? await adapter.mergeBase(repo, head, commit) : null);
       const beforeRun = base ? (await runsOf(base))?.find((r) => r.name === named) : undefined;
-      const before = beforeRun
-        ? (checkNumber(beforeRun.outputSummary) ?? checkNumber(beforeRun.outputTitle))
-        : null;
+      const before =
+        beforeRun?.status === 'completed'
+          ? (checkNumber(beforeRun.outputSummary) ?? checkNumber(beforeRun.outputTitle))
+          : null;
+      // Without the number before, there is no before and after to show: wait for it a while, then it failed.
+      if (before === null || !base)
+        return late
+          ? fail(services, project, m, s, commit, 'no_number', { detail: `${named} before`, after })
+          : undefined;
       if (!targetMet(m.check, after))
         return fail(services, project, m, s, commit, 'target', {
           detail: `${named}: ${after}, target ${m.check.target}`,
           before,
           after,
+          base,
         });
-      return ok({ before, after });
+      return ok({ before, after, base });
     }
-    if (!runs.length) return late ? ok() : undefined;
-    if (runs.some((r) => r.status !== 'completed')) return;
-    const red = runs.filter(isRed);
-    if (red.length)
-      return fail(services, project, m, s, commit, 'ci', { detail: red.map((r) => r.name).join(', ') });
+    if (!runs.length && !statuses.length) return late ? ok() : undefined;
+    const red = others(null);
+    if (!red) return;
+    if (red.length) return fail(services, project, m, s, commit, 'ci', { detail: red.join(', ') });
     return ok();
   });
 }

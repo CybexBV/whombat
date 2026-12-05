@@ -15,6 +15,7 @@ import {
   plans,
   projectLaunches,
 } from '../db/schema/index';
+import { githubScope } from '../managed/providers/github-adapter';
 import type { Services } from '../services';
 import { readLastAnswer } from '../t3code/answer';
 import { isOwnRepository } from '../t3code/finish';
@@ -35,6 +36,7 @@ import { councilsPending } from './councils';
 import { followLanding, runGate } from './gate';
 import { launchProjectThread, projectCommit, stillWorking } from './launch';
 import { leadReportOf, loadProject, milestoneOf, sensitiveOf, stageDone } from './record';
+import { roadmapApproved } from './roadmap';
 import { driveStage, previousDone, stageLine, stageWork } from './stages';
 import { stepNumber } from './tell';
 import { wakeFor } from './wake';
@@ -98,6 +100,19 @@ export function leadBrief(
   ].join('\n');
 }
 
+/** The default branch's newest commit when it holds `commit`, else null. */
+async function landedHead(services: Services, project: ProjectRow, commit: string): Promise<string | null> {
+  const adapter = services.github.adapter;
+  const repo = project.repo;
+  if (!adapter || !repo) return null;
+  return githubScope.run({ burrowId: project.burrowId }, async () => {
+    const [head] = await adapter.listCommits(repo, { limit: 1 });
+    if (!head) return null;
+    const status = await adapter.compareStatus(repo, commit, head.sha);
+    return status === 'ahead' || status === 'identical' ? head.sha : null;
+  });
+}
+
 /** Reads a lead's thread; once a run ended, its report goes to the record (each run once). */
 async function readLead(
   services: Services,
@@ -128,9 +143,16 @@ async function readLead(
   // A lead waiting on its own tests or helpers hasn't answered yet: its report comes in the run they start.
   if (await stillWorking(services, connection, launch.threadId)) return;
   const answer = await readLastAnswer(services, connection, launch.threadId, state.items);
+  let report = leadReportOf(answer);
+  // Told to land, it didn't say what landed: when the default branch holds the approved commit, it landed all the
+  // same, and what landed is checked rather than the work done again.
+  if (report.kind === 'none' && m.state === 'landing' && m.approvedCommit) {
+    const head = await landedHead(services, project, m.approvedCommit);
+    if (head) report = { kind: 'landed', commit: head };
+  }
   await services.pipeline.commit(
     leadReported,
-    { projectId: project.id, stepId: m.stepId, runId, report: leadReportOf(answer) },
+    { projectId: project.id, stepId: m.stepId, runId, report },
     projectCommit(project),
   );
 }
@@ -216,7 +238,8 @@ async function driveOne(services: Services, start: ProjectRow): Promise<void> {
       );
     for (const l of leads) await readLead(services, connection, start, l);
     let project = await reload();
-    if (project?.state !== 'running') return;
+    // Nothing starts or goes on without the roadmap's approval as it stands now.
+    if (project?.state !== 'running' || !roadmapApproved(project)) return;
     const titles = await stepTitles(services, project);
     for (const m of project.milestones) {
       if (m.state === 'running')

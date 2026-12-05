@@ -193,7 +193,7 @@ export const triesOf = (m: Pick<ProjectMilestone, 'fails'>) =>
 export const STAGE_MARK = '[whombat: stage';
 export const LANDED_MARK = '[whombat: landed';
 const MARK =
-  /^\s*\[whombat: (?:stage (design|contract|backend|frontend|optimisation) done|(landed)) ([0-9a-f]{7,64})\]\s*$/gim;
+  /^[\s`*_]*\[whombat: (?:stage (design|contract|backend|frontend|optimisation) done|(landed)) `?([0-9a-f]{7,64})`?\][\s`*_.]*$/gim;
 
 export type LeadReport =
   | { kind: 'stage'; stage: ProjectStage; commit: string }
