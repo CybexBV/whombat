@@ -197,6 +197,7 @@ export const SECRET_OPS = [
   'finance.documentsUpload',
   'finance.dossierArrivalSet',
   'finance.dossiersAct',
+  'finance.dossiersAnswerGroup',
   'finance.dossiersReadWithAi',
   'finance.dossiersRoute',
   'finance.dossiersSameSupplier',

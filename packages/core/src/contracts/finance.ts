@@ -96,6 +96,7 @@ import { FinanceSameSupplier, financeSameSupplierEndpoints } from './finance-sam
 import { financeTodoEndpoints } from './finance-todo.js';
 import { FinanceDocumentUploadAnswer, FinanceDocumentUploadBody } from './finance-uploads.js';
 import { financeVatFilingEndpoints } from './finance-vat-filing.js';
+import { FinancePaidFrom, financeWhichBusinessEndpoints } from './finance-which-business.js';
 import { financeYearEndEndpoints } from './finance-year-end.js';
 
 /* Values ---------------------------------------------------------------------------------------------------------- */
@@ -507,6 +508,11 @@ export const FinanceDossierAnswer = z.object({
    * `FINANCE_SAME_SUPPLIER_MINOR`.
    */
   sameSupplier: FinanceSameSupplier.optional(),
+  /**
+   * On a read of an invoice that waits for “Which business?”: its one waiting payment, from a business's bank account,
+   * as To do pairs them. Evidence only, never an answer. Absent otherwise and below `FINANCE_BUSINESS_GROUPS_MINOR`.
+   */
+  paidFrom: FinancePaidFrom.optional(),
 });
 export type FinanceDossierAnswer = z.infer<typeof FinanceDossierAnswer>;
 
@@ -1447,6 +1453,7 @@ export const financeEndpoints = {
   ...financeAiReadingEndpoints,
   // The same answer for a supplier's other invoices that wait for “Which business?” (session minor 74).
   ...financeSameSupplierEndpoints,
+  ...financeWhichBusinessEndpoints,
 } as const;
 
 /** Every Finance op name, for the tables that list them. */
