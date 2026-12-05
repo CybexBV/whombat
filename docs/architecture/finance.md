@@ -1690,7 +1690,10 @@ listeners run as background work, one burrow at a time.
 - where the other party is from is read from a VAT id first (the invoice's, then the counterparty's as saved), then an
   address's country (the same order; core's `partyCountry`). On a purchase a Dutch code, from the rate or learned,
   needs a supplier read as Dutch: from elsewhere or from nowhere, the line is `review`. A sale stays Dutch unless its
-  buyer is read as from elsewhere. The UBL reader places the parties the same way for its tax categories;
+  buyer is read as from elsewhere. A reverse-charge code the counterparty taught fits only a party read as from where
+  the code says, on either side: the EU codes another EU country, the codes for outside the EU a country outside it,
+  domestic reverse charge the Netherlands; any other party, or one read as from nowhere, makes the line `review`. The
+  UBL reader places the parties the same way for its tax categories;
 - under reverse charge the VAT the buyer charges themselves is at the invoice's rate only when that is a Dutch one (21%,
   9%), else at the rate the counterparty learned with its reverse-charge code (`default_vat_rate`, passed as
   `reverseChargeRate`); a foreign rate or none, with no rate learned, leaves the line `review`;
@@ -2660,8 +2663,10 @@ of only “Which business?” questions also carries `businessGroups`, the quest
 `finance/supplier-choice.ts`). Outside staging, the first page of To do carries `supplierCards`: one per supplier and
 business whose purchase invoices or credit notes wait in Whombat's own draft (`madeBy: 'rule'`, unedited, its dossier
 `proposed`) on the suspense account as a placeholder, or after a choice on the card that nothing of theirs was booked
-after (`approvedAt` later than the choice). Each names the supplier, how many such drafts the choice makes again, the
-choice made (while it can still change), a suggestion from the same supplier's choice or learned account in another
+after (`approvedAt` later than the choice). In a business that stopped, only drafts dated on or before its `endedOn`
+count (`beforeBusinessStop`): a later or undated one is routing's to move. Each names the supplier, how many such
+drafts the choice makes again, the first and last day they book on (`firstDay`, `lastDay`), the choice made (while it
+can still change), a suggestion from the same supplier's choice or learned account in another
 business, and its options: the plain choices, each on one account of the chart template found in this chart by code and
 name, else by name, open on every day the card's drafts book on, as the choice finds it (`accountCode: null` when the
 chart has none such: the choice adds one), then *Let my accountant decide* on the suspense account; *Something else…* is
@@ -2679,7 +2684,9 @@ teaches them; *Let my accountant decide* teaches no account and takes back what 
 and its drafts leave out an account learned from the party's sales and the VAT learned with it (`dossierDraft`), keeping
 the choice's own VAT. The card's record (`supplier_choice`) keeps the choice, account, VAT, rate and when. Then
 `redraftForSupplierChoice` (`booking/vat-redraft.ts`) makes every untouched rule draft of that supplier's purchase
-invoices and credit notes in that business again; the answer counts them and those core's `placeTodo` puts in *Ready*
+invoices and credit notes in that business again (in a stopped business only those the card counts); a learned
+reverse-charge code fits only the invoices from where it says, so a Swiss invoice of a supplier that learned
+`eu_services` from its Belgian ones keeps its VAT on `review`; the answer counts them and those core's `placeTodo` puts in *Ready*
 (`ready`: no problem, no look reason, nothing approval refuses, no open question about the document), and the event
 `finance.supplier_chosen` carries ids, the choice and those counts.
 
@@ -3677,10 +3684,12 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   From minor 89, without an Inbox item's filter, the *Suppliers* card (`SupplierCards.tsx`) shows each of To do's
   `supplierCards` (beside *Only what Q4 needs*, those the box sends for that period): the
   supplier, how many invoices, “What is this for?”, the plain choices as toggle buttons, *Something else…* (an account
-  picker of the chart's cost and asset accounts without a role) and *Let my accountant decide*, with the suggestion
+  picker of the chart's cost and asset accounts without a role, open from the card's `firstDay` to its `lastDay`,
+  core's `supplierAccountOpen`) and *Let my accountant decide*, with the suggestion
   selected and marked as chosen in another business; under them what the choice does (“24 invoices get 4220 Software en
-  abonnementen”) and *Use this*, which sends the choice with the one the card showed as `expected`. After it the card
-  shows the choice with *Change* until something is booked with it. The tab and the overview's bar count each card
+  abonnementen”) and *Use this*, which sends the choice with the one the card showed as `expected`; the toast says how
+  many invoices were drafted again and how many are ready, or “Choice saved.” when none were (another choice on the
+  same account). After it the card shows the choice with *Change* until something is booked with it. The tab and the overview's bar count each card
   still waiting as one choice (`withSupplierCards`).
   From minor 90, with no filter or only “Which business?”, a card per `businessGroups` group follows
   (`BusinessGroups.tsx`, `whichBusinessModel.ts`): “23 invoices are addressed to Sam de Vries, not to a business” with
