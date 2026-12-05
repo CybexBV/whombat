@@ -65,6 +65,11 @@ export interface ApproveInput {
   importId?: string | null;
   /** Sent by *Book all*: re-checks live `look` reasons under the write lock and keeps `pressId` in the signed event. */
   bookAll?: { pressId: string } | undefined;
+  /**
+   * Checks what *Book all* checks (the draft's problems, then its live `look` reasons) without being a press of it: the
+   * one tap that books an invoice with its payment books only what *Book all* would.
+   */
+  checkAsBookAll?: boolean | undefined;
   /** Server-internal override for the live `look` check time budget (defaults to `LOOK_CHECK_BUDGET_MS`). */
   lookBudgetMs?: number | undefined;
   /** The approving app's session minor (absent for the assistant or tests): what its `needs_look` reasons may hold. */
@@ -163,8 +168,9 @@ export async function approveAndPost(
   await checkDraftFits(tx, row, admin.baseCurrency, true, input.protocolMinor);
   // What the draft's VAT holds it on refuses every approval, not only *Book all*'s (which reads it with the rest of live
   // `look` below).
-  if (!input.bookAll) await checkVatHold(tx, row, input.protocolMinor);
-  if (input.bookAll) {
+  const asBookAll = Boolean(input.bookAll || input.checkAsBookAll);
+  if (!asBookAll) await checkVatHold(tx, row, input.protocolMinor);
+  if (asBookAll) {
     // Hard draft problems refuse before live `look` reasons, so a draft that wouldn't post stops *Book all*.
     const facts = await problemFacts(
       tx,

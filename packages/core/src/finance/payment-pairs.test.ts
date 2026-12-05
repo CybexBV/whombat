@@ -114,6 +114,27 @@ describe('paymentPairs', () => {
     expect([...pairs.invoiceOf]).toEqual([['fbl_3', 'fds_3']]);
   });
 
+  it('pairs nothing with a payment that names another of the party’s invoices', () => {
+    // A part payment of a bigger invoice, the same amount as another of the supplier's.
+    const bigger = invoice({ id: 'fds_big', amount: 23_716, invoiceNumber: 'INV-700100' });
+    const part = payment({ description: 'Part payment INV-700100', counterpartyIban: null });
+    expect(paymentPairs([part], [invoice(), bigger]).invoiceOf.size).toBe(0);
+    expect(paymentPairs([payment({ counterpartyIban: null })], [invoice(), bigger]).invoiceOf.size).toBe(1);
+  });
+
+  it('pairs a payment under another known party’s name only by the invoice party’s own account', () => {
+    // The line names F-77001, which another supplier's invoice also has; its name is a known cleaning company's.
+    const cleaner = payment({
+      counterpartyName: 'Voorbeeld Schoonmaak B.V.',
+      counterpartyIban: 'NL02ABNA0123400003',
+      description: 'Factuur F-77001',
+      nameHolderIds: ['fcp_clean'],
+    });
+    expect(paymentFits(cleaner, invoice())).toBe(false);
+    expect(paymentFits(cleaner, invoice({ counterpartyIbans: ['NL02ABNA0123400003'] }))).toBe(true);
+    expect(paymentFits({ ...cleaner, nameHolderIds: ['fcp_1'] }, invoice())).toBe(true);
+  });
+
   it('counts an invoice in no business against every business’s payments', () => {
     const pairs = paymentPairs(
       [payment(), payment({ id: 'fbl_2', administrationId: 'fad_b' })],
@@ -124,7 +145,13 @@ describe('paymentPairs', () => {
 
   describe('one supplier’s bills of the same amount', () => {
     const fee = (id: string, date: string) =>
-      invoice({ id, date, amount: 605, invoiceNumber: id, counterpartyName: 'Payroll Example B.V.' });
+      invoice({
+        id,
+        date,
+        amount: 605,
+        invoiceNumber: `PE-${date.replaceAll('-', '')}`,
+        counterpartyName: 'Payroll Example B.V.',
+      });
     const debit = (id: string, bookingDate: string) =>
       payment({
         id,
@@ -136,37 +163,61 @@ describe('paymentPairs', () => {
       });
     const bills = [fee('fds_aug', '2027-08-12'), fee('fds_sep', '2027-09-11'), fee('fds_oct', '2027-10-13')];
 
-    it('pairs as many payments as bills in date order', () => {
+    it('pairs each payment that names its bill, and leaves a payment that names none unpaired', () => {
       const pairs = paymentPairs(
-        [debit('fbl_oct', '2027-11-09'), debit('fbl_aug', '2027-09-15'), debit('fbl_sep', '2027-10-13')],
+        [
+          { ...debit('fbl_aug', '2027-09-15'), description: 'Incasso factuur PE-20270812' },
+          { ...debit('fbl_sep', '2027-10-13'), description: 'Incasso factuur PE-20270911' },
+          debit('fbl_oct', '2027-11-09'),
+        ],
         bills,
       );
-      expect(Object.fromEntries(pairs.invoiceOf)).toEqual({
-        fbl_aug: 'fds_aug',
-        fbl_sep: 'fds_sep',
-        fbl_oct: 'fds_oct',
-      });
+      expect(Object.fromEntries(pairs.invoiceOf)).toEqual({ fbl_aug: 'fds_aug', fbl_sep: 'fds_sep' });
     });
 
-    it('pairs none of them when a payment or a bill is missing', () => {
+    it('pairs none of them in date order when no payment names its bill', () => {
       expect(
-        paymentPairs([debit('fbl_aug', '2027-09-15'), debit('fbl_sep', '2027-10-13')], bills).invoiceOf.size,
+        paymentPairs(
+          [debit('fbl_oct', '2027-11-09'), debit('fbl_aug', '2027-09-15'), debit('fbl_sep', '2027-10-13')],
+          bills,
+        ).invoiceOf.size,
       ).toBe(0);
     });
 
-    it('pairs none of them across suppliers or businesses', () => {
-      const other = { ...fee('fds_sep', '2027-09-11'), counterpartyId: 'fcp_2' };
-      const twoParties = paymentPairs(
-        [debit('fbl_aug', '2027-09-15'), debit('fbl_sep', '2027-10-13')],
-        [fee('fds_aug', '2027-08-12'), other],
-      );
-      expect(twoParties.invoiceOf.size).toBe(0);
-      const staged = { ...fee('fds_sep', '2027-09-11'), administrationId: null };
-      const twoPlaces = paymentPairs(
-        [debit('fbl_aug', '2027-09-15'), debit('fbl_sep', '2027-10-13')],
-        [fee('fds_aug', '2027-08-12'), staged],
-      );
-      expect(twoPlaces.invoiceOf.size).toBe(0);
+    it('pairs nothing when a bill was skipped, so no payment shifts to the next one', () => {
+      // August's bill went unpaid; September's and October's payments must not pair with August and September.
+      expect(
+        paymentPairs([debit('fbl_sep', '2027-09-15'), debit('fbl_oct', '2027-10-13')], bills.slice(0, 2))
+          .invoiceOf.size,
+      ).toBe(0);
+    });
+
+    it('pairs a lone bill that recurs only with a payment that names it', () => {
+      // July's bill was paid, September's isn't in yet: September's payment fits only August's open bill.
+      const paidJuly = { ...fee('fds_jul', '2027-07-12'), paid: true };
+      const august = fee('fds_aug', '2027-08-12');
+      expect(paymentPairs([debit('fbl_sep', '2027-09-15')], [paidJuly, august]).invoiceOf.size).toBe(0);
+      const naming = { ...debit('fbl_aug', '2027-09-15'), description: 'Incasso PE-20270812' };
+      expect(Object.fromEntries(paymentPairs([naming], [paidJuly, august]).invoiceOf)).toEqual({
+        fbl_aug: 'fds_aug',
+      });
+    });
+
+    it('sets no bill apart by a reference the others lack', () => {
+      // A customer number read as August's payment reference only: September's payment names it too.
+      const august = { ...fee('fds_aug', '2027-08-12'), paymentReference: '1234567' };
+      const september = fee('fds_sep', '2027-09-11');
+      const payment = { ...debit('fbl_sep', '2027-09-15'), description: 'Klant 1234567 termijn sep' };
+      expect(paymentPairs([payment], [august, september]).invoiceOf.size).toBe(0);
+    });
+
+    it('pairs nothing when a payment names two of the bills', () => {
+      expect(
+        paymentPairs(
+          [{ ...debit('fbl_aug', '2027-09-15'), description: 'PE-20270812 PE-20270911' }],
+          [fee('fds_aug', '2027-08-12'), fee('fds_sep', '2027-09-11')],
+        ).invoiceOf.size,
+      ).toBe(0);
     });
   });
 });
@@ -175,6 +226,8 @@ describe('collectedByProvider', () => {
   it('tells a payment provider collecting for a shop from the shop itself', () => {
     expect(collectedByProvider('Paperclip Supplies B.V. via Stichting Mollie Payments')).toBe(true);
     expect(collectedByProvider('Stripe Technology Europe Ltd')).toBe(true);
+    expect(collectedByProvider('Stichting Derdengelden Example')).toBe(true);
+    expect(collectedByProvider('SumUp Payments Limited')).toBe(true);
     expect(collectedByProvider('Paperclip Supplies B.V.')).toBe(false);
     expect(collectedByProvider(null)).toBe(false);
   });

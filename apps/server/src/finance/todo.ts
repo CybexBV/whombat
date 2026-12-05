@@ -62,7 +62,7 @@ import { type BankLineRow, toFinanceBankLine } from './bank/views';
 import { bankLinkNeeds, readsBankLink } from './bank-link/views';
 import { computeBankAnswerFlags } from './booking/answers-read';
 import { readyDossierNoDraftReasons } from './booking/dossiers';
-import { dayBlockedReason, openItems, postingBounds } from './booking/facts';
+import { dayBlockedReason, type OpenItemRow, openItems, postingBounds } from './booking/facts';
 import { evaluateDraftLook, loadLookSnapshot } from './booking/look';
 import { computeCanPaysItem } from './booking/pays-item';
 import { withProblems } from './booking/proposals';
@@ -275,6 +275,8 @@ async function gather(db: Reader, burrowId: string, query: TodoQuery) {
     draftRows,
     lineRows: [...currentLineRows.map((r) => r.line), ...preStartLineRows.map((r) => r.line)],
     differences: differenceRows,
+    /** Whether the lines and documents that wait were read whole, not cut at the scan's limit. */
+    complete: currentLineRows.length < TODO_SCAN && dossierRows.length < TODO_SCAN,
   };
 }
 
@@ -318,19 +320,33 @@ interface PairPlan {
 
 /**
  * The pair a row offers: on a ready invoice draft, its one waiting payment; on a payment, its one invoice, booked
- * already or with a ready draft that leaves exactly what the payment settles.
+ * already or with a ready draft that leaves exactly what the payment settles. A draft whose item has money open in the
+ * books already (a credit note on an invoice, a second copy) leaves more or less than its own amount: no pair.
  */
 function planPair(
   place: TodoPlace,
-  ctx: { pairs: TodoPairs; readyDraftOf: ReadonlyMap<string, string> },
+  ctx: {
+    pairs: TodoPairs;
+    readyDraftOf: ReadonlyMap<string, string>;
+    allOpenItems: readonly Pick<OpenItemRow, 'administrationId' | 'itemRef' | 'open'>[];
+  },
   dossierOf: ReadonlyMap<string, DossierFacts>,
   draftOf: ReadonlyMap<string, FinanceProposal>,
 ): PairPlan | null {
+  const openInBooks = (draft: FinanceProposal) =>
+    draft.lines.some(
+      (l) =>
+        l.itemRef !== null &&
+        ctx.allOpenItems.some(
+          (i) => i.administrationId === draft.administrationId && i.itemRef === l.itemRef && i.open !== 0,
+        ),
+    );
   const withDraft = (dossierId: string, proposalId: string | undefined): PairPlan | null => {
     const pay = ctx.pairs.paymentOfDossier.get(dossierId);
     const draft = proposalId ? draftOf.get(proposalId) : undefined;
     const dossier = dossierOf.get(dossierId);
     if (!pay || !draft || !dossier || !draftSettledBy(draft, dossier.kind, pay.amount)) return null;
+    if (openInBooks(draft)) return null;
     return {
       bankLineId: pay.bankLineId,
       dossierId,
@@ -773,6 +789,7 @@ export async function financeTodo(
           burrowId,
           query,
           {
+            complete: gathered.complete,
             lines: toBookRows,
             dossiers: gathered.dossiers,
             items: allOpenItems,
@@ -952,6 +969,11 @@ async function fill(
           : [],
       )
     : [];
+  // What To do read of own accounts covers its own businesses only: a payment “Which business?” shows from another
+  // business reads that business's itself.
+  const ownRead = pageLineRows.every((l) => ctx.allAdminIds.includes(l.adminId))
+    ? ctx.ownAccounts
+    : undefined;
   const [summariesList, notesByLine, canPaysByLine, answerFlagsByLine, accountRows, noDraftByDossier] =
     await Promise.all([
       dossierSummaries(db, burrowId, [...dossierIds], { receipts: readsFinanceReceipts(protocolMinor) }),
@@ -969,13 +991,13 @@ async function fill(
         : new Map(),
       paysItem && pageLineRows.length > 0
         ? computeCanPaysItem(db, burrowId, pageLineRows, {
-            ownAccounts: ctx.ownAccounts,
+            ownAccounts: ownRead,
             boundsByAdmin: ctx.boundsByAdmin,
           })
         : null,
       answersOn && pageLineRows.length > 0
         ? computeBankAnswerFlags(db, burrowId, pageLineRows, {
-            ownAccounts: ctx.ownAccounts,
+            ownAccounts: ownRead,
             boundsByAdmin: ctx.boundsByAdmin,
           })
         : null,

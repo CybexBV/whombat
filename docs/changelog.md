@@ -5,10 +5,13 @@ them once they have been tried on Beta.
 
 ## 5 December 2026
 
+- Finance's To do offers to book a payment with an invoice in one tap only when it is sure: not when the payment names
+  another bill or one paid already, was reversed by the bank, or stopped matching since you opened To do. A payment's
+  row opens the invoice it pays.
 - The Beta trial of Whombat House, a Home Assistant replacement, has ended; Home Assistant stays one of your
   connections.
-- Finance's To do also pairs bills of the same amount that come every month, such as a subscription, with their
-  payments in date order, so each can be booked in one tap.
+- Finance's To do also pairs bills of the same amount that come every month, such as a subscription, with a payment
+  that names its bill, so each can be booked in one tap.
 - Suppliers in Finance now show the name their invoices give, so an invoice no longer shows its supplier's bank or
   another business's name after the first reading got it wrong.
 - Work Whombat hands to T3 Code asks the council only when you ask for one, not by itself for bigger changes.

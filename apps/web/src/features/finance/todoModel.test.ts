@@ -831,6 +831,67 @@ describe('a payment and the one invoice it pays', () => {
     expect(row.line).toContain('2027-0412');
   });
 
+  it('books and opens the booked invoice a payment pays, not an older one of the same amount', () => {
+    const booked = { ...dossier, id: 'fds_booked', invoiceNumber: '2027-0499', status: 'booked' as const };
+    const row = todoRow(
+      item({
+        group: 'choice',
+        kind: 'bank_line',
+        bankLine: line({ canPaysItem: true }),
+        related: { dossier, bankLine: null },
+        pair: {
+          bankLine: line(),
+          dossier: booked,
+          proposal: null,
+          item: { itemRef: 'fcp_1:2027-0499', side: 'payable', open: 139150 },
+        },
+      }),
+      { ...ctx, paysItemOn: true },
+    );
+    expect(row.actions[0]?.kind).toBe('book_pair');
+    expect(row.line).toContain('fin.todo.pairItem');
+    expect(row.line).not.toContain('fin.todo.probably');
+    expect(row.target).toEqual({ dossierId: 'fds_booked' });
+  });
+
+  it('says a payment pays an invoice when the invoice has no number to name', () => {
+    const row = todoRow(
+      item({
+        group: 'choice',
+        kind: 'bank_line',
+        bankLine: line({ canPaysItem: true }),
+        pair: {
+          bankLine: line(),
+          dossier: null,
+          proposal: null,
+          item: { itemRef: 'fcp_1:~a1b2c3', side: 'payable', open: 139150 },
+        },
+      }),
+      { ...ctx, paysItemOn: true },
+    );
+    expect(row.line).toContain('fin.todo.pairItemUnnamed');
+  });
+
+  it('keeps a payment of an imported invoice off an older document of the same amount', () => {
+    const row = todoRow(
+      item({
+        group: 'choice',
+        kind: 'bank_line',
+        bankLine: line({ canPaysItem: true }),
+        related: { dossier, bankLine: null },
+        pair: {
+          bankLine: line(),
+          dossier: null,
+          proposal: null,
+          item: { itemRef: 'fcp_1:OB-2026-17', side: 'payable', open: 139150 },
+        },
+      }),
+      { ...ctx, paysItemOn: true },
+    );
+    expect(row.target).toMatchObject({ tab: 'bank' });
+    expect(row.actions.find((a) => a.kind === 'pays_item')).toMatchObject({ relatedDossier: null });
+  });
+
   it('says on “Which business?” whose account paid, without a “Probably” for the same business', () => {
     const row = todoRow(
       item({

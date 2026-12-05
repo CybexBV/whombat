@@ -1,9 +1,12 @@
 /**
  * A payment and the one invoice it pays, booked in one tap (`finance.bookPair`, docs/architecture/finance.md, To do).
  * To do offers it where a waiting payment and an invoice fit each other only (`todo-pairs.ts`); the tap books exactly
- * what the row showed, or refuses as `stale`:
- * - with the invoice's draft, the draft is booked as *Book* books it (`approveDraft`), then the payment is drafted
- *   against the open item that booking made, as *Pays an invoice* drafts it (`payBankLineItem`), and booked;
+ * what the row showed, or refuses as `stale`. With the payment's line locked it weighs the payment again as To do
+ * weighs it (`pairOfLine`): when the payment pairs with another invoice now, or with none (another invoice of the same
+ * amount came in, its account turned out to be another supplier's), nothing is booked. Then:
+ * - with the invoice's draft, the draft is booked with what *Book all* checks (its problems and what it still has to
+ *   be looked at for), then the payment is drafted against the open item that booking made, as *Pays an invoice*
+ *   drafts it (`payBankLineItem`), and booked with the same checks;
  * - with an invoice booked already, only the payment, drafted and booked the same way.
  * The payment settles what is open on the invoice exactly. It all runs in the command's one transaction, so when any
  * part refuses nothing is booked. The tap's key makes the invoice's booking `<key>-inv` and the payment's `<key>-pay`:
@@ -19,6 +22,7 @@ import { financeBankLines, financeDossiers, financePostings, financeProposals } 
 import { badRequest, notFound } from '../../lib/errors';
 import type { BankLineRow } from '../bank/views';
 import { financeError } from '../module';
+import { pairOfLine } from '../todo-pairs';
 import type { ProposalRow } from '../views';
 import { approveDraft } from './approve-draft';
 import { openItems } from './facts';
@@ -109,6 +113,7 @@ export async function bookPair(
   const line = await lineRow(tx, burrowId, input.bankLineId, true);
   if (line.status !== 'new' || line.proposalId !== null) throw financeError('stale', MOVED);
   const minor = input.protocolMinor !== undefined ? { protocolMinor: input.protocolMinor } : {};
+  const pair = await pairOfLine(tx, burrowId, line);
 
   let invoice: ProposalRow | null = null;
   let item: { itemRef: string; side: 'receivable' | 'payable'; dossierId: string | null };
@@ -120,10 +125,12 @@ export async function bookPair(
           .from(financeDossiers)
           .where(eq(financeDossiers.id, draft.dossierId))
       : [];
-    // Only an invoice's own draft in the payment's business: a payment's draft or a receipt is another thing.
+    // Only an invoice's own draft in the payment's business, the one the payment still pairs with: a payment's draft
+    // or a receipt is another thing.
     if (!dossier || !isPaymentPairKind(dossier.kind) || draft.bankLineId || draft.adminId !== line.adminId) {
       throw financeError('stale', MOVED);
     }
+    if (pair?.kind !== 'dossier' || pair.dossierId !== draft.dossierId) throw financeError('stale', MOVED);
     const out = await approveDraft(
       tx,
       ctx,
@@ -131,6 +138,7 @@ export async function bookPair(
         proposalId: draft.id,
         expectedVersion: input.proposal.expectedVersion,
         idempotencyKey: keys.invoice,
+        checkAsBookAll: true,
         ...minor,
       },
       ownerId,
@@ -139,10 +147,21 @@ export async function bookPair(
     const refs = [...new Set(invoice.lines.flatMap((l) => (l.itemRef ? [l.itemRef] : [])))];
     const [itemRef] = refs;
     if (refs.length !== 1 || !itemRef) throw financeError('stale', MOVED);
-    item = { itemRef, side: SIDE[dossier.kind], dossierId: draft.dossierId };
+    const side = SIDE[dossier.kind];
+    // The item as the books hold it now: a credit note's item is its invoice's, whose document *Pays an invoice* names.
+    const [open] = await openItems(tx, [line.adminId], { side, itemRefs: [itemRef] });
+    if (!open || open.documentCount > 1) throw financeError('stale', MOVED);
+    item = { itemRef, side, dossierId: open.dossierId };
   } else {
     const shown = input.item as NonNullable<FinanceBookPairBody['item']>;
     if (settles(shown.side, line.amount) !== shown.open) throw financeError('stale', MOVED);
+    if (
+      pair?.kind !== 'item' ||
+      pair.itemRef !== shown.itemRef ||
+      pair.side !== shown.side ||
+      pair.open !== shown.open
+    )
+      throw financeError('stale', MOVED);
     const [open] = await openItems(tx, [line.adminId], { side: shown.side, itemRefs: [shown.itemRef] });
     if (!open) throw financeError('stale', MOVED);
     item = { itemRef: shown.itemRef, side: shown.side, dossierId: open.dossierId };
@@ -171,6 +190,7 @@ export async function bookPair(
       proposalId: drafted.proposal.id,
       expectedVersion: drafted.proposal.version,
       idempotencyKey: keys.payment,
+      checkAsBookAll: true,
       ...minor,
     },
     ownerId,

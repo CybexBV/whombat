@@ -7,14 +7,13 @@
  * the row's own matching compares them (`normalizeCounterpartyName`), so a different spelling of the same name changes
  * nothing. Nobody renames a row by hand, so every name is Whombat's to put right.
  */
-import { type DossierKind, FinanceCounterpartyId, type InvoiceFields } from '@whombat/core';
-import { and, eq, inArray, ne } from 'drizzle-orm';
+import { FinanceCounterpartyId } from '@whombat/core';
+import { and, asc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Tx } from '../db/client';
 import { financeCounterparties, financeDossiers, financeModule } from '../db/schema/index';
 import type { Services } from '../services';
 import { normalizeCounterpartyName } from './counterparties';
-import { theirParty } from './documents/plan';
 import { loggedError } from './log';
 import { financeCommand, publishFinanceChanged } from './module';
 import { financePrincipal } from './principal';
@@ -54,7 +53,24 @@ export function nameFromDocuments(sightings: readonly NameSighting[]): string | 
   return best ? best.newest.name.slice(0, 200) : null;
 }
 
-/** What each row's documents say about it, for the rows given (all of the burrow's without). Reads only. */
+/** The documents that name a supplier or customer: invoices, credit notes and receipts. */
+const NAMING_KINDS = [
+  'purchase_invoice',
+  'purchase_credit_note',
+  'sales_invoice',
+  'sales_credit_note',
+  'receipt',
+] as const;
+
+/**
+ * Documents that count: a copy says what its original says (counted once), and a letter that is no invoice or one that
+ * couldn't be read names nobody.
+ */
+const NAMING_STATUSES = ['new', 'needs_review', 'ready', 'proposed', 'booked'] as const;
+
+const f = financeDossiers.fields;
+
+/** What each row's documents say about it, for the rows given (all of the burrow's without), oldest first. Reads only. */
 async function sightingsOf(
   db: Pick<Tx, 'select'>,
   burrowId: string,
@@ -63,25 +79,27 @@ async function sightingsOf(
   const rows = await db
     .select({
       counterpartyId: financeDossiers.counterpartyId,
-      kind: financeDossiers.kind,
-      fields: financeDossiers.fields,
+      // The other party's block: the customer on a sale, the supplier on the rest.
+      name: sql<string | null>`case when ${financeDossiers.kind} in ('sales_invoice', 'sales_credit_note')
+        then ${f}->'buyer'->>'name' else ${f}->'supplier'->>'name' end`,
       createdAt: financeDossiers.createdAt,
     })
     .from(financeDossiers)
     .where(
       and(
         eq(financeDossiers.burrowId, burrowId),
-        // A copy says what its original says: counted once.
-        ne(financeDossiers.status, 'duplicate'),
+        isNotNull(financeDossiers.counterpartyId),
+        inArray(financeDossiers.kind, [...NAMING_KINDS]),
+        inArray(financeDossiers.status, [...NAMING_STATUSES]),
         counterpartyIds ? inArray(financeDossiers.counterpartyId, [...counterpartyIds]) : undefined,
       ),
-    );
+    )
+    .orderBy(asc(financeDossiers.createdAt), asc(financeDossiers.id));
   const out = new Map<string, NameSighting[]>();
   for (const r of rows) {
-    if (!r.counterpartyId || !r.fields) continue;
-    const party = theirParty(r.kind as DossierKind, r.fields as InvoiceFields);
+    if (!r.counterpartyId) continue;
     const list = out.get(r.counterpartyId) ?? [];
-    list.push({ name: party?.name ?? null, at: r.createdAt });
+    list.push({ name: r.name, at: r.createdAt });
     out.set(r.counterpartyId, list);
   }
   return out;
@@ -133,6 +151,7 @@ export async function nameCounterpartiesAgain(
   ).map((r) => r.burrowId);
   let left = options.batch ?? NAMES_AGAIN_BATCH;
   for (const burrowId of burrowIds) {
+    if (signal?.aborted || left <= 0) break;
     const sightings = await sightingsOf(services.db, burrowId);
     if (sightings.size === 0) continue;
     const rows = await services.db
