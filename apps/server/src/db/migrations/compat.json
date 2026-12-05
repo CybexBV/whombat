@@ -645,6 +645,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Projects (docs/decisions/projects.md): new tables projects (a project Whombat runs through T3 Code: its brief, roadmap fingerprint and approval, milestones, decisions, questions, nudges and daily counts, tied to the plan whose steps are its milestones) and project_launches (each T3 Code thread a project starts, written before the call goes out). The release before it never reads or writes them. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0106_finance_business_ended": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat Finance (docs/decisions/finance.md): nullable finance_administrations.ended_on (date), the last day a business trades in Whombat. The release before it reads and writes past it, leaving it null on inserts and keeping it untouched on updates. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

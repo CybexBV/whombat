@@ -743,6 +743,13 @@
       "when": 1796474605628,
       "tag": "0105_projects",
       "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "7",
+      "when": 1796476791607,
+      "tag": "0106_finance_business_ended",
+      "breakpoints": true
     }
   ]
 }

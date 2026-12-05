@@ -1,0 +1,1 @@
+ALTER TABLE "finance_administrations" ADD COLUMN "ended_on" date;

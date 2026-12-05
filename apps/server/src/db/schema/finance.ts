@@ -112,6 +112,8 @@ export const financeAdministrations = pgTable(
     baseCurrency: text('base_currency').notNull().default('EUR'),
     fiscalYearStartMonth: integer('fiscal_year_start_month').notNull().default(1),
     startDate: day('start_date').notNull(),
+    /** Last day this business trades in Whombat; null while active. */
+    endedOn: day('ended_on'),
     vatPeriod: text('vat_period').$type<'month' | 'quarter' | 'year'>().notNull(),
     ledgerOfRecord: jsonb('ledger_of_record').$type<LedgerOfRecord>().notNull().default({ kind: 'whombat' }),
     officialFiler: text('official_filer').$type<'accountant' | 'whombat' | 'other'>().notNull(),
