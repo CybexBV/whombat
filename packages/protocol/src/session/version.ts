@@ -275,8 +275,15 @@ export const HOUSE_IMPORT_LEFTOVERS_MINOR = 84;
  */
 export const HOUSE_SETUP_FIRST_MINOR = 85;
 
+/**
+ * Session protocol minor (major 5) for the unified `app.whombat.com` entry point and Whombat purpose/accent identity
+ * (`burrows.setPurpose`, `Burrow.purpose`/`accent`, `app.whombat.com` door/passkey origins). Older boxes stay usable
+ * without purpose metadata and keep working on their own pages.
+ */
+export const UNIFIED_APP_MINOR = 87;
+
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 86 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 87 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's

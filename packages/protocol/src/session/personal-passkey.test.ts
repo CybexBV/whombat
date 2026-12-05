@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { PASSKEY_ANDROID_ORIGINS } from './passkeys.js';
 import {
+  HOSTED_APP_ORIGIN,
+  HOSTED_APP_RP_ID,
+  isPersonalPasskeyRpId,
   PERSONAL_PASSKEY_IOS_ORIGIN,
   PERSONAL_PASSKEY_RP_ID,
   PersonalPasskeyLinkItems,
@@ -17,8 +20,13 @@ const peer = (c: string) => `12D3KooW${c.repeat(44)}`;
 const nonce = (c: string) => c.repeat(64);
 
 describe('your passkey (one-passkey.md)', () => {
-  it('lives under the own-address zone, on every own address and nowhere else', () => {
+  it('lives under app.whombat.com on the unified entry point and whombat.app on own addresses', () => {
+    expect(HOSTED_APP_RP_ID).toBe('app.whombat.com');
     expect(PERSONAL_PASSKEY_RP_ID).toBe('whombat.app');
+    expect(isPersonalPasskeyRpId('app.whombat.com')).toBe(true);
+    expect(isPersonalPasskeyRpId('whombat.app')).toBe(true);
+    expect(isPersonalPasskeyRpId('other.example')).toBe(false);
+    expect(personalPasskeyRpIdFor('app.whombat.com')).toBe('app.whombat.com');
     expect(personalPasskeyRpIdFor('gusto-sphinx.whombat.app')).toBe('whombat.app');
     expect(personalPasskeyRpIdFor('home.box.whombat.app')).toBe('whombat.app');
     expect(personalPasskeyRpIdFor('Home.Whombat.App')).toBe('whombat.app');
@@ -29,14 +37,14 @@ describe('your passkey (one-passkey.md)', () => {
     expect(personalPasskeyRpIdFor(null)).toBeNull();
   });
 
-  it('is accepted from the box’s own addresses and the apps, never another box’s page', () => {
+  it('is accepted from the box’s own addresses, app.whombat.com and the apps, never another box’s page', () => {
     const origins = personalPasskeyOrigins(['home.whombat.app', 'old-home.box.whombat.app']);
     expect(origins).toContain('https://home.whombat.app');
     expect(origins).toContain('https://old-home.box.whombat.app');
+    expect(origins).toContain(HOSTED_APP_ORIGIN);
     expect(origins).toContain(PERSONAL_PASSKEY_IOS_ORIGIN);
     for (const o of PASSKEY_ANDROID_ORIGINS) expect(origins).toContain(o);
     expect(origins).not.toContain('https://other.whombat.app');
-    expect(origins).not.toContain('https://app.whombat.com');
     expect(() => personalPasskeyOrigins(['app.whombat.com'])).toThrow();
   });
 

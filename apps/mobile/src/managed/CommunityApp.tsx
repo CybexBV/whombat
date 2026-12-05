@@ -50,9 +50,11 @@ import {
 } from './community';
 import { APP_BUILD } from './config';
 import type { createLinkBus, createPushTaps } from './context';
+import { sendLink } from './context';
 import { type EndpointKey, type ManagedEnvironment, PHONE_PLATFORM, phoneClient, phoneLabel } from './env';
 import { InviteJoinScreen } from './InviteJoin';
 import { LocalClaim } from './LocalClaim';
+import { MobileUnifiedHost } from './MobileUnifiedHost';
 import { QrScanner } from './QrScanner';
 import { ScreenSignInSteps } from './ScreenSignInScreens';
 import { PairScreen } from './screens';
@@ -86,6 +88,7 @@ export interface CommunityAppProps {
 export function CommunityApp(props: CommunityAppProps) {
   const { env, keyPair, registry, onLeave } = props;
   const [route, setRoute] = useState<CommunityRoute>(props.start);
+  const [unifiedOpen, setUnifiedOpen] = useState(false);
   const [, bump] = useState(0);
   const join = useCallback((note?: string | null) => setRoute({ name: 'join', note: note ?? null }), []);
   // Another Whombat this phone joined, on its own ways only: your passkey links them all with one touch.
@@ -123,6 +126,10 @@ export function CommunityApp(props: CommunityAppProps) {
       live = false;
     };
   }, [opened, registry, connectTo]);
+
+  useEffect(() => {
+    if (route.name !== 'open') setUnifiedOpen(false);
+  }, [route.name]);
 
   // Android back: out of a link to the scanner, out of the scanner to the first screen.
   useEffect(() => {
@@ -199,79 +206,118 @@ export function CommunityApp(props: CommunityAppProps) {
     void clearDepartingStatusWidget(WhombatLive, active.device);
     onLeave();
   };
+  const enrolledBoxes = registry.list().filter((a) => a.enrolled);
   return (
-    <ApplianceRoot
-      key={`${active.device}|${keyPair.peerId}`}
-      community
-      presenceRegistry={COMMUNITY_REGISTRY}
-      env={env}
-      orgId={COMMUNITY_ORG}
-      orgName={null}
-      appliance={active}
-      keyPair={keyPair}
-      email=""
-      taps={props.taps}
-      links={props.links}
-      addSignOutTask={props.addSignOutTask}
-      onSignOut={leave}
-      onSwitch={leave}
-      onNotEnrolled={() => {
-        registry.put({ ...active, enrolled: false });
-        void clearDepartingStatusWidget(WhombatLive, active.device);
-        bump((n) => n + 1);
-        join();
-      }}
-      // A community box has no recovery kit journey and no bring back of its own here: their buttons are hidden.
-      onForget={() => {
-        registry.remove(active.device);
-        void WhombatLive.clearStatusWidget(active.device).catch(() => {});
-        void forgetPresence(active.device).catch(() => {});
-        join();
-      }}
-      onGone={() => leave()}
-      hasOthers={registry.list().some((a) => a.device !== active.device)}
-      // The switcher lists the Whombats this phone knows (LNK-43): no account's list behind them.
-      whombats={{
-        list: async () => knownSummaries(registry.list()),
-        known: (device) => registry.get(device),
-        connect: connectTo,
-        open: (a) => {
-          switchActiveAppliance(registry, WhombatLive, a.device);
-          bump((n) => n + 1);
-        },
-        claim: () => {
+    <>
+      <ApplianceRoot
+        key={`${active.device}|${keyPair.peerId}`}
+        community
+        presenceRegistry={COMMUNITY_REGISTRY}
+        env={env}
+        orgId={COMMUNITY_ORG}
+        orgName={null}
+        appliance={active}
+        keyPair={keyPair}
+        email=""
+        taps={props.taps}
+        links={props.links}
+        addSignOutTask={props.addSignOutTask}
+        onSignOut={leave}
+        onSwitch={leave}
+        {...(enrolledBoxes.length > 1 && { onUnified: () => setUnifiedOpen(true) })}
+        onPurpose={(u) => {
+          const k = registry.get(active.device);
+          if (k && (k.purpose !== u.purpose || k.accent !== u.accent)) {
+            registry.put({ ...k, purpose: u.purpose, accent: u.accent });
+            bump((n) => n + 1);
+          }
+        }}
+        onNotEnrolled={() => {
+          registry.put({ ...active, enrolled: false });
           void clearDepartingStatusWidget(WhombatLive, active.device);
+          bump((n) => n + 1);
           join();
-        },
-        local: true,
-      }}
-      onDirect={(direct) => {
-        const k = registry.get(active.device);
-        if (k) registry.put({ ...k, direct });
-      }}
-      onOwnAddress={(ownAddress) => {
-        const k = registry.get(active.device);
-        if (k) registry.put({ ...k, ownAddress });
-      }}
-      onName={(name) => {
-        const k = registry.get(active.device);
-        if (k && k.name !== name) registry.put({ ...k, name });
-      }}
-      onAccount={(accountId) => {
-        const k = registry.get(active.device);
-        if (k && k.accountId !== accountId) registry.put({ ...k, accountId });
-      }}
-      onSetUpAgain={async () => {
-        // A removed phone's key stays removed: a new key, and a new link from another of your devices (AP-39).
-        forgetEnrollments(registry);
-        registry.setLastUsed(null);
-        void forgetPresence().catch(() => {});
-        void WhombatLive.clearStatusWidget().catch(() => {});
-        await props.rekey();
-        void WhombatLive.clearStatusWidget().catch(() => {});
-        join();
-      }}
-    />
+        }}
+        // A community box has no recovery kit journey and no bring back of its own here: their buttons are hidden.
+        onForget={() => {
+          registry.remove(active.device);
+          void WhombatLive.clearStatusWidget(active.device).catch(() => {});
+          void forgetPresence(active.device).catch(() => {});
+          join();
+        }}
+        onGone={() => leave()}
+        hasOthers={registry.list().some((a) => a.device !== active.device)}
+        // The switcher lists the Whombats this phone knows (LNK-43): no account's list behind them.
+        whombats={{
+          list: async () => knownSummaries(registry.list()),
+          known: (device) => registry.get(device),
+          connect: connectTo,
+          open: (a) => {
+            switchActiveAppliance(registry, WhombatLive, a.device);
+            bump((n) => n + 1);
+          },
+          claim: () => {
+            void clearDepartingStatusWidget(WhombatLive, active.device);
+            join();
+          },
+          local: true,
+        }}
+        onDirect={(direct) => {
+          const k = registry.get(active.device);
+          if (k) registry.put({ ...k, direct });
+        }}
+        onOwnAddress={(ownAddress) => {
+          const k = registry.get(active.device);
+          if (k) registry.put({ ...k, ownAddress });
+        }}
+        onName={(name) => {
+          const k = registry.get(active.device);
+          if (k && k.name !== name) registry.put({ ...k, name });
+        }}
+        onAccount={(accountId) => {
+          const k = registry.get(active.device);
+          if (k && k.accountId !== accountId) registry.put({ ...k, accountId });
+        }}
+        onSetUpAgain={async () => {
+          // A removed phone's key stays removed: a new key, and a new link from another of your devices (AP-39).
+          forgetEnrollments(registry);
+          registry.setLastUsed(null);
+          void forgetPresence().catch(() => {});
+          void WhombatLive.clearStatusWidget().catch(() => {});
+          await props.rekey();
+          void WhombatLive.clearStatusWidget().catch(() => {});
+          join();
+        }}
+      />
+      <MobileUnifiedHost
+        visible={unifiedOpen}
+        appliances={enrolledBoxes}
+        registry={registry}
+        createSession={(appliance) =>
+          createSecureSession({
+            connector: env.connector({
+              orgId: COMMUNITY_ORG,
+              device: appliance.device,
+              peerId: appliance.peerId,
+              channel: 'app',
+              key: keyPair,
+              direct: () => registry.get(appliance.device)?.direct ?? appliance.direct,
+              own: () => registry.get(appliance.device)?.ownAddress ?? appliance.ownAddress,
+              directOnly: true,
+            }),
+            client: phoneClient(APP_BUILD),
+            expect: 'app',
+          })
+        }
+        onOpenWhombat={(device, targetPath) => {
+          const showing = registry.lastUsed();
+          switchActiveAppliance(registry, WhombatLive, device);
+          if (targetPath) sendLink(props.links, targetPath, showing, device);
+          bump((n) => n + 1);
+        }}
+        onClose={() => setUnifiedOpen(false)}
+      />
+    </>
   );
 }
 

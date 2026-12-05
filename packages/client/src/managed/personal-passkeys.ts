@@ -18,6 +18,8 @@ import { KIT_PRF_SALT_V2, KIT_PRF_SALT_V2_B64 } from '@whombat/core/backup';
 import { interpolate } from '@whombat/core/i18n';
 import {
   type EndpointPlatform,
+  HOSTED_APP_RP_ID,
+  isPersonalPasskeyRpId,
   newPasskeyOwner,
   type OwnerPasskeyRecord,
   openPasskeyOwner,
@@ -261,7 +263,7 @@ export function personalPasskeyCreationOptions(
   begin: PersonalPasskeyBegin,
   input: { appliance: string; endpoint: string; userHandle: string },
 ): PasskeyCreationOptionsJSON {
-  if (begin.appliance !== input.appliance || begin.rpId !== PERSONAL_PASSKEY_RP_ID)
+  if (begin.appliance !== input.appliance || !isPersonalPasskeyRpId(begin.rpId))
     throw new PasskeyError('options_mismatch');
   let challenge: string;
   try {
@@ -318,9 +320,13 @@ export async function makePersonalPasskey(input: {
   /** The passkey's name on the Whombat (this device's label). */
   name: string;
   armBackups?: boolean;
+  rpId?: string;
   onPrompt?: (step: PersonalPasskeyStep) => void;
 }): Promise<PersonalPasskeyMade> {
-  const begin = await sessionOps.personalPasskeyBegin(input.session);
+  const begin = await sessionOps.personalPasskeyBegin(
+    input.session,
+    input.rpId ? { rpId: input.rpId } : undefined,
+  );
   const owner = newPasskeyOwner();
   let prf: Uint8Array | null = null;
   let made: string | null = null;
@@ -371,7 +377,7 @@ export async function makePersonalPasskey(input: {
     // person a passkey that works.
     if (made && (!sent || refusedForGood(error))) {
       try {
-        await input.platform.forget?.(made, PERSONAL_PASSKEY_RP_ID);
+        await input.platform.forget?.(made, begin.rpId);
       } catch {
         // The device keeps offering it; a later link says it opens nothing and offers a new one.
       }
@@ -491,6 +497,7 @@ export async function linkPersonalPasskey(input: {
   name: string;
   /** The list this device keeps, when it has one (`PersonalPasskeyListStore`). */
   list?: PersonalPasskeyList | null;
+  rpId?: string;
   onPrompt?: (step: PersonalPasskeyStep) => void;
   /** Tests: a shorter wait per step. */
   deadlineMs?: number;
@@ -504,8 +511,11 @@ export async function linkPersonalPasskey(input: {
   const answered = (
     await eachLimited(targets, PERSONAL_PASSKEY_PARALLEL, async (target, index) => {
       try {
-        const begin = await sessionOps.personalPasskeyBegin(target.session, { deadlineMs });
-        if (begin.appliance !== target.appliance || begin.rpId !== PERSONAL_PASSKEY_RP_ID)
+        const begin = await sessionOps.personalPasskeyBegin(target.session, {
+          deadlineMs,
+          ...(input.rpId && { rpId: input.rpId }),
+        });
+        if (begin.appliance !== target.appliance || !isPersonalPasskeyRpId(begin.rpId))
           throw new PasskeyError('options_mismatch');
         return { target, index, begin };
       } catch (error) {
@@ -530,98 +540,151 @@ export async function linkPersonalPasskey(input: {
     if (failed[0] instanceof OperationError && reasons.size === 1) throw failed[0];
     throw new PasskeyError('unreachable');
   }
-  const items = begun.map((b) => ({ appliance: b.target.appliance, nonce: b.begin.nonce }));
-  const known = input.list ? PersonalPasskeyList.safeParse(input.list) : null;
-  input.onPrompt?.('find');
-  const raw = await input.platform.get(
-    personalPasskeyLinkOptions({
-      items,
-      endpoint: input.endpoint,
-      // Discoverable: the person picks it, so a passkey this device kept from before never hides a newer one.
-      credentialId: null,
-      timeoutMs: Math.max(...begun.map((b) => b.begin.timeoutMs)),
-    }),
-  );
-  let prf = prfOutputOf(raw);
-  const response = canonicalAssertion(raw);
-  let seed: Uint8Array | null = null;
-  try {
-    const handle = response.response.userHandle;
-    // Only a passkey made for this (an owner handle) has a list; anything else isn't your passkey.
-    if (!handle || !ownerPublicKey(handle)) throw new PasskeyError('invalid');
-    // Control's list too (the same touch, through the first Whombat that can ask): it may know a newer revision. An
-    // empty answer may be that Whombat's alone (its clock off, say), so a few more are asked before giving up.
-    let fetched: { record: unknown; places: PersonalPasskeyPlace[] } | null = null;
-    let empty = 0;
-    for (const b of begun) {
-      try {
-        const got = await sessionOps.personalPasskeyRecord(
-          b.target.session,
-          { nonce: b.begin.nonce, items, response },
-          { deadlineMs },
-        );
-        if (got.record) {
-          fetched = got;
-          break;
-        }
-        if (++empty >= RECORD_EMPTY_ANSWERS) break;
-      } catch (error) {
-        // Without Link or control out of reach: the next one may reach it (this device's list may be older, or another
-        // passkey's).
-        if (error instanceof OperationError && operationReason(error) === 'passkey_invalid') break;
-      }
-    }
-    const found = newestList(known?.success ? known.data : null, fetched, handle, response.id);
-    if (!found) throw new PersonalPasskeyListMissing();
-    const adding = [...found.extra, ...items.map((i) => i.appliance)].filter(
-      (peer, i, all) => !found.record.appliances.includes(peer) && all.indexOf(peer) === i,
-    );
-    let record = found.record;
-    if (adding.length > 0) {
-      if (!prf) {
-        input.onPrompt?.('unlock');
-        prf = await extraPrf(input.platform, record.credentialId, record.userHandle, PERSONAL_PASSKEY_RP_ID);
-      }
-      if (!prf) throw new PasskeyError('unsupported');
-      seed = openPasskeyOwner(record, prf);
-      if (!seed) throw new PasskeyError('invalid');
-      if (record.appliances.length + adding.length > 128) throw new PasskeyError('limit');
-      const { signature: _, ...document } = record;
-      record = signOwnerPasskey(
-        { ...document, revision: record.revision + 1, appliances: [...record.appliances, ...adding] },
-        seed,
-      );
-    }
-    const places = mergePlaces(
-      record,
-      found.places,
-      begun.map((b) => ({ appliance: b.target.appliance, host: b.begin.host })),
-    );
-    await eachLimited(begun, PERSONAL_PASSKEY_PARALLEL, async ({ target, index, begin }) => {
-      const name = target.name ?? null;
-      try {
-        const passkey = await sessionOps.personalPasskeyLink(target.session, {
-          nonce: begin.nonce,
-          items,
-          response,
-          record,
-          name: passkeyName(input.name),
-          places,
-        });
-        const backups =
-          target.armBackups && prf
-            ? await armHere(target.session, passkey.id, prf, target.appliance)
-            : 'skipped';
-        outcomes[index] = { appliance: target.appliance, name, kind: 'linked', passkey, backups };
-      } catch (error) {
-        outcomes[index] = { appliance: target.appliance, name, ...outcomeOf(error) };
-      }
-    });
-    return { credentialId: response.id, list: { record, places }, outcomes };
-  } finally {
-    seed?.fill(0);
-    prf?.fill(0);
+  // Group begun Whombats by RP ID so mixed-version boxes (e.g. `app.whombat.com` alongside older `whombat.app`)
+  // each verify against their own expected RP ID.
+  const groups = new Map<string, typeof begun>();
+  for (const b of begun) {
+    const groupRpId = b.begin.rpId ?? PERSONAL_PASSKEY_RP_ID;
+    const list = groups.get(groupRpId) ?? [];
+    list.push(b);
+    groups.set(groupRpId, list);
   }
+  const known = input.list ? PersonalPasskeyList.safeParse(input.list) : null;
+  const initialKnown: PersonalPasskeyList | null = known?.success ? known.data : null;
+  let lastCredentialId = '';
+  let lastList: PersonalPasskeyList | null = initialKnown;
+  let preferredCredentialId: string | null = null;
+  let preferredList: PersonalPasskeyList | null = null;
+  let anyGroupDone = false;
+  let lastGroupError: unknown = null;
+  for (const [linkRpId, group] of groups) {
+    const items = group.map((b) => ({ appliance: b.target.appliance, nonce: b.begin.nonce }));
+    input.onPrompt?.('find');
+    let raw: Awaited<ReturnType<PasskeyPlatform['get']>>;
+    try {
+      raw = await input.platform.get(
+        personalPasskeyLinkOptions({
+          items,
+          endpoint: input.endpoint,
+          rpId: linkRpId,
+          // Discoverable: the person picks it, so a passkey this device kept from before never hides a newer one.
+          credentialId: null,
+          timeoutMs: Math.max(...group.map((b) => b.begin.timeoutMs)),
+        }),
+      );
+    } catch (err) {
+      if (err instanceof PasskeyCancelled) throw err;
+      lastGroupError = err;
+      for (const b of group) {
+        outcomes[b.index] = {
+          appliance: b.target.appliance,
+          name: b.target.name ?? null,
+          kind: 'failed',
+          reason: 'failed',
+        };
+      }
+      continue;
+    }
+    let prf = prfOutputOf(raw);
+    const response = canonicalAssertion(raw);
+    let seed: Uint8Array | null = null;
+    try {
+      const handle = response.response.userHandle;
+      // Only a passkey made for this (an owner handle) has a list; anything else isn't your passkey.
+      if (!handle || !ownerPublicKey(handle)) throw new PasskeyError('invalid');
+      let fetched: { record: unknown; places: PersonalPasskeyPlace[] } | null = null;
+      let empty = 0;
+      for (const b of group) {
+        try {
+          const got = await sessionOps.personalPasskeyRecord(
+            b.target.session,
+            { nonce: b.begin.nonce, items, response },
+            { deadlineMs },
+          );
+          if (got.record) {
+            fetched = got;
+            break;
+          }
+          if (++empty >= RECORD_EMPTY_ANSWERS) break;
+        } catch (error) {
+          if (error instanceof OperationError && operationReason(error) === 'passkey_invalid') break;
+        }
+      }
+      const found =
+        newestList(initialKnown, fetched, handle, response.id) ??
+        newestList(lastList, fetched, handle, response.id);
+      if (!found) throw new PersonalPasskeyListMissing();
+      const adding = [...found.extra, ...items.map((i) => i.appliance)].filter(
+        (peer, i, all) => !found.record.appliances.includes(peer) && all.indexOf(peer) === i,
+      );
+      let record = found.record;
+      if (adding.length > 0) {
+        if (!prf) {
+          input.onPrompt?.('unlock');
+          prf = await extraPrf(input.platform, record.credentialId, record.userHandle, linkRpId);
+        }
+        if (!prf) throw new PasskeyError('unsupported');
+        seed = openPasskeyOwner(record, prf);
+        if (!seed) throw new PasskeyError('invalid');
+        if (record.appliances.length + adding.length > 128) throw new PasskeyError('limit');
+        const { signature: _, ...document } = record;
+        record = signOwnerPasskey(
+          { ...document, revision: record.revision + 1, appliances: [...record.appliances, ...adding] },
+          seed,
+        );
+      }
+      const places = mergePlaces(
+        record,
+        found.places,
+        group.map((b) => ({ appliance: b.target.appliance, host: b.begin.host })),
+      );
+      await eachLimited(group, PERSONAL_PASSKEY_PARALLEL, async ({ target, index, begin }) => {
+        const name = target.name ?? null;
+        try {
+          const passkey = await sessionOps.personalPasskeyLink(target.session, {
+            nonce: begin.nonce,
+            items,
+            response,
+            record,
+            name: passkeyName(input.name),
+            places,
+          });
+          const backups =
+            target.armBackups && prf
+              ? await armHere(target.session, passkey.id, prf, target.appliance)
+              : 'skipped';
+          outcomes[index] = { appliance: target.appliance, name, kind: 'linked', passkey, backups };
+        } catch (error) {
+          outcomes[index] = { appliance: target.appliance, name, ...outcomeOf(error) };
+        }
+      });
+      lastCredentialId = response.id;
+      lastList = { record, places };
+      if (linkRpId === HOSTED_APP_RP_ID || (input.rpId && linkRpId === input.rpId)) {
+        preferredCredentialId = response.id;
+        preferredList = lastList;
+      }
+      anyGroupDone = true;
+    } catch (err) {
+      if (err instanceof PasskeyCancelled) throw err;
+      lastGroupError = err;
+      for (const b of group) {
+        outcomes[b.index] ??= {
+          appliance: b.target.appliance,
+          name: b.target.name ?? null,
+          kind: 'failed',
+          reason: 'failed',
+        };
+      }
+    } finally {
+      seed?.fill(0);
+      prf?.fill(0);
+    }
+  }
+  if (!anyGroupDone && lastGroupError) throw lastGroupError;
+  const chosenList = preferredList ?? lastList;
+  if (!chosenList) throw new PersonalPasskeyListMissing();
+  return { credentialId: preferredCredentialId ?? lastCredentialId, list: chosenList, outcomes };
 }
 
 /**
@@ -635,6 +698,7 @@ export async function setUpPersonalPasskeyHere(input: {
   endpoint: string;
   name: string;
   armBackups?: boolean;
+  rpId?: string;
   list?: PersonalPasskeyList | null;
   /** `link`: ask for an existing one only; `make`: make one now (the person said they have none). */
   way: 'link' | 'make';
@@ -655,6 +719,7 @@ export async function setUpPersonalPasskeyHere(input: {
     platform: input.platform,
     endpoint: input.endpoint,
     name: input.name,
+    ...(input.rpId && { rpId: input.rpId }),
     ...(input.list !== undefined && { list: input.list }),
     ...(input.onPrompt && { onPrompt: input.onPrompt }),
   });
@@ -724,6 +789,8 @@ export async function joinWithPersonalPasskey(input: {
     } catch (error) {
       if (!(input.fallback ?? true) || !personalPasskeyNoneHere(error)) throw error;
     }
+  } else if (!(input.fallback ?? true)) {
+    throw new PasskeyError('unsupported');
   }
   raw ??= await input.platform.get(boxPasskeyRequestOptions(begin, input.endpointPeerId), request);
   const prf = via === 'personal' ? prfOutputOf(raw) : null;
@@ -773,14 +840,18 @@ export async function preparePersonalSignIn(
     throw new PasskeyError('challenge_mismatch');
   }
   if (options?.challenge !== expected) throw new PasskeyError('challenge_mismatch');
-  if (options.rpId !== undefined && options.rpId !== PERSONAL_PASSKEY_RP_ID)
+  if (options.rpId !== undefined && !isPersonalPasskeyRpId(options.rpId))
     throw new PasskeyError('options_mismatch');
   const { allowCredentials: _ignored, ...rest } = options;
   return {
     challengeId: r.challengeId,
     nonce: r.nonce,
     endpoint,
-    options: withBackupPrf({ ...rest, rpId: PERSONAL_PASSKEY_RP_ID, userVerification: 'required' }),
+    options: withBackupPrf({
+      ...rest,
+      rpId: options.rpId ?? PERSONAL_PASSKEY_RP_ID,
+      userVerification: 'required',
+    }),
   };
 }
 
@@ -1026,5 +1097,5 @@ export function createPersonalPasskeyListStore(
 
 /** Whether `p` is your passkey (its RP ID is the zone), not an address's own or the hosted app's. */
 export function isPersonalPasskey(p: Pick<PasskeySummary, 'rpId'>): boolean {
-  return p.rpId === PERSONAL_PASSKEY_RP_ID;
+  return isPersonalPasskeyRpId(p.rpId);
 }

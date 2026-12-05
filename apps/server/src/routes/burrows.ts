@@ -13,6 +13,7 @@ import {
   recordLocalModelCheck,
   setAgentsReachLan,
   setAiGateway,
+  setBurrowPurpose,
   setDiggerAllTurns,
   setDiggerNewChats,
   setLocalModel,
@@ -86,7 +87,10 @@ export const burrowRoutes = [
 
   route(api.burrows.create, async ({ auth, body, services }) => {
     if (!auth.account) throw unauthorized();
-    const { burrowId, principalId } = await createBurrow(services, auth.account.id, body.name);
+    const { burrowId, principalId } = await createBurrow(services, auth.account.id, body.name, {
+      ...(body.purpose !== undefined && { purpose: body.purpose }),
+      ...(body.accent !== undefined && { accent: body.accent }),
+    });
     const [burrow] = await services.db.select().from(burrows).where(eq(burrows.id, burrowId));
     const me = await loadPrincipalRow(services.db, principalId);
     if (!burrow || !me) throw notFound('Whombat');
@@ -109,6 +113,12 @@ export const burrowRoutes = [
   // “Agents may reach your local network” (resourceful-agents.md RA-41).
   route(api.burrows.setAgentsReachLan, async (ctx) => {
     const { eventId } = await commitAs(ctx, setAgentsReachLan, ctx.body);
+    return { burrow: await burrowView(ctx.services.db, await reloadBurrow(ctx)), eventId };
+  }),
+
+  // Whombat purpose and identity accent (docs/decisions/unified-app.md).
+  route(api.burrows.setPurpose, async (ctx) => {
+    const { eventId } = await commitAs(ctx, setBurrowPurpose, ctx.body);
     return { burrow: await burrowView(ctx.services.db, await reloadBurrow(ctx)), eventId };
   }),
 

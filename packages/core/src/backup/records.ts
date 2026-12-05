@@ -76,6 +76,7 @@ import {
 import { AGENT_NOTES_MAX } from '../domain/memory.js';
 import { AttachmentKind, MessageProvenance } from '../domain/message.js';
 import { AgentEffort, ModelId } from '../domain/models.js';
+import { BurrowAccent, BurrowPurpose } from '../domain/purpose.js';
 import { ScheduleWhen } from '../domain/schedules.js';
 import { ConnectionToolLimits } from '../domain/tool-limits.js';
 import { WEB_SEARCH_KEY_MAX, WebSearchProvider } from '../domain/web-search.js';
@@ -659,6 +660,8 @@ export const BackupSettingsRecord = rec('settings', {
   name: Name,
   slug: Name,
   timeZone: z.string().min(1).max(64),
+  purpose: BurrowPurpose.nullable().optional(),
+  accent: BurrowAccent.nullable().optional(),
   linkPreviews: z.boolean().default(true),
   agentsReachLan: z.boolean().default(true),
   /** The AI gateway's switches (AIG-05), its connection by source id. */

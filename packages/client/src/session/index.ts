@@ -10,6 +10,7 @@ export * from './direct';
 export * from './house-watch';
 export * from './managed-ops';
 export * from './member-bootstrap';
+export * from './pool';
 export * from './realtime';
 export * from './resources';
 export * from './room-screen';

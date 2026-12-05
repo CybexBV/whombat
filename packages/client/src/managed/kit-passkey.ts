@@ -21,6 +21,7 @@ import {
   type BackupFoundKit,
   type BackupPasskeyKeyOutput,
   type BackupRecoveryMaterial,
+  isPersonalPasskeyRpId,
   kitMaterialOf,
   PERSONAL_PASSKEY_RP_ID,
   parsePasskeyUserHandle,
@@ -219,8 +220,8 @@ export async function kitsFromNetwork(
 
 /* Arming: the Whombat's backup key from one touch -------------------------------------------------------------------- */
 
-/** Whether a passkey of `passkeys.list` is your own passkey (under `whombat.app`). */
-const isPersonal = (p: { rpId?: string | undefined } | undefined) => p?.rpId === PERSONAL_PASSKEY_RP_ID;
+/** Whether a passkey of `passkeys.list` is your own personal passkey (`app.whombat.com` or `whombat.app`). */
+const isPersonal = (p: { rpId?: string | undefined } | undefined) => isPersonalPasskeyRpId(p?.rpId);
 
 export type ArmBackupKeyResult =
   | { kind: 'armed'; bringBack: BackupPasskeyKeyOutput['bringBack'] }
@@ -258,8 +259,8 @@ export async function armBackupKey(input: {
   ).map((p) => p.id);
   if (ids.length === 0) return { kind: 'no_passkey' };
   // Your own passkey is asked under its RP ID (whombat.app), never the page's or the app's own.
-  const rpId =
-    ids.length === 1 && isPersonal(mine.find((p) => p.id === ids[0])) ? PERSONAL_PASSKEY_RP_ID : null;
+  const picked = ids.length === 1 ? mine.find((p) => p.id === ids[0]) : undefined;
+  const rpId = isPersonal(picked) ? (picked?.rpId ?? PERSONAL_PASSKEY_RP_ID) : null;
   const check =
     ids.length === 1 && shared.some((p) => p.id === ids[0])
       ? await preparePasskeyBackupCheck(input.session, ids[0] as string)

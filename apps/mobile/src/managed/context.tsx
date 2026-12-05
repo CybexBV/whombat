@@ -6,6 +6,7 @@
  */
 import type { ControlApi, ManagedWhombats, PushState } from '@whombat/client/managed';
 import type { ApplianceSession, ConnectionState } from '@whombat/client/session';
+import type { BurrowAccent, BurrowPurpose } from '@whombat/core';
 import { createContext, useContext } from 'react';
 import type { PushTap } from '../navigation/routes';
 import type { AppUpdateSource } from './appUpdate';
@@ -166,6 +167,10 @@ export interface ManagedContextValue {
    * names the Whombat.
    */
   nameSeen?(name: string): void;
+  /** Opens the native All Whombats (Unified Inbox & Chat) screen when this phone has more than one Whombat. */
+  openUnified?(): void;
+  /** Persists the Whombat's purpose and accent colour into the phone's appliance registry for the switcher. */
+  purposeSeen?(update: { purpose: BurrowPurpose | null; accent: BurrowAccent | null }): void;
 }
 
 export const ManagedContext = createContext<ManagedContextValue | null>(null);

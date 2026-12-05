@@ -729,6 +729,13 @@
       "when": 1796424711698,
       "tag": "0103_house_without_ha",
       "breakpoints": true
+    },
+    {
+      "idx": 104,
+      "version": "7",
+      "when": 1796465735026,
+      "tag": "0104_burrow_purpose",
+      "breakpoints": true
     }
   ]
 }

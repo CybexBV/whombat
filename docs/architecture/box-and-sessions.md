@@ -70,13 +70,12 @@ calls foreign and raises the notices. The relay's door hands the box raw TLS str
 tickets warm ahead of expiry): `web` ones go to a direct listener made for the door (HTTP/2
 with HTTP/1.1 for the page's WebSocket — negotiating `whombat-direct.v2.*` to start binary Noise immediately without a
 hello/welcome round trip, falling back to v1 for older peers — per-host TLS ticket contexts with rotating keys for
-session resumption while keeping each host's arrival check intact, a certificate per served host chosen by the TLS name, `:authority`/Host and the
-WebSocket's Origin exactly the host the connection arrived at, the page's CSP as a header,
+session resumption while keeping each host's arrival check intact, a certificate per served host chosen by the TLS name, `:authority`/Host matching the host the connection arrived at, WebSocket Origin matching either that host or the configured hosted app (`https://app.whombat.com`), the page's CSP as a header,
 `assetlinks.json`, limits per visitor address without lockouts), `acme` ones are piped into the manager's ACME socket. A
 box whose first start had the own address on is inside A3 (`appliance_state.shared_route_off`): it is claimed only on a
 page it served (the claim link on its screen at its address, the letters on its local network), never through control,
-code pairing is off, the hosted app's page doesn't open it, and the person links it to their account with a code
-(`account.link`). Box passkeys (`managed/box-passkeys.ts`) have the host a session arrived at as RP ID (the current
+code pairing is off, and the person links it to their account with a code
+(`account.link`), while `https://app.whombat.com` connects straight to its encrypted door and Tailscale routes. Box passkeys (`managed/box-passkeys.ts`) have the host a session arrived at as RP ID (the current
 host in the apps), are made only at the current host (`address_moved` at the leaving one) and are declared to control as
 a full set with the person's own passkeys (below; never a member's). The certificate watch judges every served host; Cloudflare's two certificates for `*.whombat.app`
 (`OWN_ADDRESS_ZONE_CERTIFICATES`) are known, not foreign, within their dates.
@@ -106,8 +105,8 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   ([whombat-link.md](../decisions/whombat-link.md) LNK-59…LNK-77, LNK-79…LNK-84, LNK-88, LNK-89, [own-address.md](../decisions/own-address.md)
   OWA-34…OWA-37, OWA-39). Other ways in: six letters on the box's own screen (`managed/screen-signin.ts`), pairing from another of the person's
   devices, a device link, a passkey the box verifies itself (`managed/passkeys.ts`) or the recovery kit. Your passkey
-  (`managed/personal-passkeys.ts`, [one-passkey.md](../decisions/one-passkey.md)) has the own-address zone
-  `whombat.app` as RP ID and the owner handle as user handle, so one credential opens every Whombat its owner-signed
+  (`managed/personal-passkeys.ts`, [one-passkey.md](../decisions/one-passkey.md), [unified-app.md](../decisions/unified-app.md)) uses
+  `app.whombat.com` as RP ID on `app.whombat.com` (and `whombat.app` on own-address pages and existing credentials) with the owner handle as user handle, so one credential opens every Whombat its owner-signed
   list names. Its row here belongs to the account that made it on this box (`personalPasskey.register`: the begin's
   nonce, this box and the device in the challenge, a list signed by the handle that names the credential, its attested
   key and this box) or linked it (`personalPasskey.link`: one touch whose challenge lists every Whombat with its

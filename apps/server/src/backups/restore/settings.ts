@@ -91,6 +91,8 @@ async function settings(run: RestoreRun, r: BackupSettingsRecord): Promise<Recor
       webSearchKeyOf(run.services.custody, b) === r.webSearch.secret);
   const same =
     b.timeZone === r.timeZone &&
+    (r.purpose === undefined || (b.purpose ?? null) === (r.purpose ?? null)) &&
+    (r.accent === undefined || (b.accent ?? null) === (r.accent ?? null)) &&
     (b.linkPreviews ?? true) === r.linkPreviews &&
     (b.agentsReachLan ?? true) === r.agentsReachLan &&
     sameDefaults &&
@@ -107,6 +109,8 @@ async function settings(run: RestoreRun, r: BackupSettingsRecord): Promise<Recor
       .update(burrows)
       .set({
         timeZone: r.timeZone,
+        ...(r.purpose !== undefined ? { purpose: r.purpose } : {}),
+        ...(r.accent !== undefined ? { accent: r.accent } : {}),
         linkPreviews: r.linkPreviews,
         agentsReachLan: r.agentsReachLan,
         ...(r.backupDefaults

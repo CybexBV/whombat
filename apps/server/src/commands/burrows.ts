@@ -2,7 +2,9 @@
 import {
   AgentProvider,
   agentsReachLanOn,
+  BurrowAccent,
   BurrowName,
+  BurrowPurpose,
   diggerAllTurnsOn,
   diggerNewChatsOn,
   GATEWAY_PROVIDERS,
@@ -16,9 +18,11 @@ import {
   newId,
   ONBOARDING_PROVIDER_STEP,
   OnboardingStep,
+  purposePreset,
   RepoId,
   SetAgentsReachLanBody,
   SetAiGatewayBody,
+  SetBurrowPurposeBody,
   SetDiggerAllTurnsBody,
   SetDiggerNewChatsBody,
   SetLocalModelBody,
@@ -44,8 +48,12 @@ import {
 } from '../db/schema/index';
 import { DESK_ID, deskNameOf } from '../desk/store';
 import { insertPerson } from '../domain/members';
+import { ownerOnlyError } from '../domain/people-on-whombat';
 import { createTheAgent, ensureChatWithAgent } from '../domain/the-agent';
+import { isThePerson } from '../domain/the-person';
 import { replaceAvatar } from '../files/avatars';
+import { enableFinanceModuleInTx } from '../finance/commands/enable';
+import { financeEnabled } from '../finance/module';
 import { gatewayConnectionOf, gatewayName, isGatewayCatalogId, switchesOf } from '../gateway/store';
 import { ApiError, conflict, notFound } from '../lib/errors';
 import { iso } from '../lib/time';
@@ -112,11 +120,23 @@ export async function createBurrow(
   name: string,
   options: {
     timeZone?: string;
+    purpose?: BurrowPurpose;
+    accent?: BurrowAccent | null;
     /** Tests of what reads several burrows only: one more beside the box's own (never from a request). */
     besideOwn?: boolean;
   } = {},
 ): Promise<{ burrowId: string; principalId: string }> {
   const parsedName = BurrowName.parse(name);
+  const parsedPurpose = options.purpose ? BurrowPurpose.parse(options.purpose) : null;
+  const parsedAccent =
+    options.accent !== undefined
+      ? options.accent === null
+        ? null
+        : BurrowAccent.parse(options.accent)
+      : parsedPurpose
+        ? purposePreset(parsedPurpose).defaultAccent
+        : null;
+  const preset = parsedPurpose ? purposePreset(parsedPurpose) : null;
   const slug = slugify(parsedName);
   if (!isValidBurrowSlug(slug)) throw new ApiError('slug_taken', `${slug} can’t be used as an address.`);
   const [taken] = await services.db.select({ id: burrows.id }).from(burrows).where(eq(burrows.slug, slug));
@@ -138,6 +158,9 @@ export async function createBurrow(
         name: parsedName,
         slug,
         timeZone: options.timeZone ?? account.preferences.timeZone ?? 'Europe/Amsterdam',
+        purpose: parsedPurpose,
+        accent: parsedAccent,
+        ...(preset && !preset.agentsReachLanDefault ? { agentsReachLan: false } : {}),
         createdByAccountId: accountId,
         // “Set up your AI” comes right after naming the burrow (CT-68).
         onboarding: { step: ONBOARDING_PROVIDER_STEP, githubConnected: false, completedAt: null },
@@ -182,6 +205,10 @@ export async function createBurrow(
     // The Whombat's one agent, made with it (OA-01), and the person's Chat with it.
     await createTheAgent(ctx);
     await ensureChatWithAgent(ctx, actorRow);
+    // Finance-purpose Whombats start with Finance switched on so the owner lands straight on books setup.
+    if (preset?.enableFinance) {
+      await enableFinanceModuleInTx(session.tx, ctx, principalId);
+    }
     return { burrowId, principalId };
   });
   return result;
@@ -217,10 +244,7 @@ async function rename(ctx: ApplyContext, input: z.output<typeof renameOrZone>) {
     kind: 'System',
     text: texts.join('. '),
     where: burrowWhere(ctx.services, ctx.burrow.slug),
-    payload: {
-      name: input.name ?? null,
-      timeZone: input.timeZone ?? null,
-    },
+    payload: { name: input.name ?? null, timeZone: input.timeZone ?? null },
   });
   if (row) {
     ctx.burrow = row;
@@ -294,6 +318,91 @@ export const setAgentsReachLan = defineCommand({
     // What was held for an address Whombat may not reach is looked at again (the 1Password sync's items).
     const services = ctx.services;
     ctx.after(async () => vaultReachChanged(services));
+    return { burrowId: ctx.burrow.id, eventId: event.id };
+  },
+});
+
+/**
+ * Sets this Whombat's purpose and accent colour (docs/decisions/unified-app.md). Owner-only: purpose controls
+ * automatic LAN scanning, isolation risk, and optional starting defaults (LAN reach and Finance). When LAN reach
+ * changes, signs a `Keys` `burrow.agents_lan_changed` event alongside `burrow.purpose_changed`; when Finance turns on,
+ * delegates to `enableFinanceModuleInTx` so `finance.enabled`, realtime publish, and resume hooks run.
+ */
+export const setBurrowPurpose = defineCommand({
+  name: 'set_burrow_purpose',
+  schema: SetBurrowPurposeBody,
+  requiredKey: () => manage('change this Whombat’s purpose'),
+  async apply(tx, ctx, input) {
+    // Only the owner of this Whombat (never the assistant or an invited member) may change purpose or its defaults.
+    if (ctx.actor.kind !== 'person' || !(await isThePerson(tx, ctx.burrow.id, ctx.actor.id))) {
+      throw ownerOnlyError('Only the owner of this Whombat can change what it is for.');
+    }
+    const preset = purposePreset(input.purpose);
+    const prevDefaultAccent = purposePreset(ctx.burrow.purpose).defaultAccent;
+    const hasCustomAccent = ctx.burrow.accent !== null && ctx.burrow.accent !== prevDefaultAccent;
+    const nextAccent =
+      input.accent !== undefined ? input.accent : hasCustomAccent ? ctx.burrow.accent : preset.defaultAccent;
+    const currentLan = agentsReachLanOn({ agentsReachLan: ctx.burrow.agentsReachLan ?? undefined });
+    const nextLan = input.applyDefaults ? preset.agentsReachLanDefault : currentLan;
+    const purposeChanged = ctx.burrow.purpose !== input.purpose;
+    const accentChanged = (ctx.burrow.accent ?? null) !== nextAccent;
+    const lanChanged = nextLan !== currentLan;
+    const enablingFinance =
+      Boolean(input.applyDefaults && preset.enableFinance) && !(await financeEnabled(tx, ctx.burrow.id));
+    if (!purposeChanged && !accentChanged && !lanChanged && !enablingFinance) {
+      return { burrowId: ctx.burrow.id, eventId: null as string | null };
+    }
+    const [row] = await tx
+      .update(burrows)
+      .set({
+        purpose: input.purpose,
+        accent: nextAccent,
+        ...(lanChanged ? { agentsReachLan: nextLan } : {}),
+      })
+      .where(eq(burrows.id, ctx.burrow.id))
+      .returning();
+    if (row) ctx.burrow = row;
+    if (lanChanged) {
+      await ctx.emit({
+        type: 'burrow.agents_lan_changed',
+        kind: 'Keys',
+        text: nextLan
+          ? 'Let agents reach the local network'
+          : 'Closed the local network to agents (home networks only)',
+        where: burrowWhere(ctx.services, ctx.burrow.slug),
+        payload: { agentsReachLan: nextLan },
+      });
+    }
+    if (enablingFinance) {
+      await enableFinanceModuleInTx(tx, ctx, ctx.actor.id);
+    }
+    const purposeLabel: Record<typeof input.purpose, string> = {
+      home: 'Home',
+      homelab: 'Homelab',
+      helpdesk: 'Helpdesk',
+      software: 'Software development',
+      finance: 'Finance',
+      general: 'General',
+    };
+    const event = await ctx.emit({
+      type: 'burrow.purpose_changed',
+      kind: 'System',
+      text: `Set this Whombat’s purpose to ${purposeLabel[input.purpose]}`,
+      where: burrowWhere(ctx.services, ctx.burrow.slug),
+      payload: {
+        purpose: input.purpose,
+        accent: nextAccent,
+        applyDefaults: !!input.applyDefaults,
+        ...(lanChanged ? { agentsReachLan: nextLan } : {}),
+      },
+    });
+    if (row) {
+      await publishBurrow(ctx, row, event.id);
+    }
+    if (lanChanged) {
+      const services = ctx.services;
+      ctx.after(async () => vaultReachChanged(services));
+    }
     return { burrowId: ctx.burrow.id, eventId: event.id };
   },
 });

@@ -32,7 +32,17 @@ function worker(url = '/sw.js') {
     });
     await done;
   };
-  return { push, shown, open, source };
+  const message = async (data: unknown) => {
+    let done: Promise<unknown> = Promise.resolve();
+    listeners.get('message')?.({
+      data,
+      waitUntil: (p: Promise<unknown>) => {
+        done = p;
+      },
+    });
+    await done;
+  };
+  return { push, message, shown, open, source };
 }
 
 describe('the web push worker', () => {
@@ -182,5 +192,43 @@ describe('a push without a preview', () => {
     const w = worker();
     await w.push({ ...secret, kind: 'mention', path: '/c/general', notificationId: 'n3', burrow: 'b' });
     expect(w.shown.map((s) => [s.title, s.options.body])).toEqual([[secret.title, secret.body]]);
+  });
+
+  it('carries `from` in click URL and prefixes the Whombat name only when previews are enabled', async () => {
+    const w = worker();
+    const fromCode = 'ABCDEFGHIJKLMNOPQRSTUV';
+    await w.message({ type: 'whombats', names: { [fromCode]: 'Helpdesk' } });
+
+    await w.push({
+      title: 'Dusty in #support',
+      body: 'New ticket waiting.',
+      kind: 'approval',
+      ref: 'r10',
+      from: fromCode,
+    });
+    expect(w.shown[0]).toEqual({
+      title: 'Helpdesk · Dusty in #support',
+      options: expect.objectContaining({
+        body: 'New ticket waiting.',
+        data: { path: `/?push=approval&ref=r10&from=${fromCode}` },
+      }),
+    });
+
+    // When previews are off, never leak the Whombat name, while still routing via `from`.
+    await w.push({
+      title: 'Dusty in #support',
+      body: 'Secret ticket',
+      kind: 'approval',
+      ref: 'r11',
+      from: fromCode,
+      preview: false,
+    });
+    expect(w.shown[1]).toEqual({
+      title: 'Whombat',
+      options: expect.objectContaining({
+        body: pushText().approval,
+        data: { path: `/?push=approval&ref=r11&from=${fromCode}` },
+      }),
+    });
   });
 });

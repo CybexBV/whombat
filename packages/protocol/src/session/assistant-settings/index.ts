@@ -60,6 +60,7 @@ export const PEOPLE_ONLY_OPS: readonly (string | RegExp)[] = [
   'connections.setToolLimits',
   'connections.allowNetwork',
   'burrows.setAgentsReachLan',
+  'burrows.setPurpose',
   'approvals.decide',
   'approvals.undo',
   'deviceSkills.decide',

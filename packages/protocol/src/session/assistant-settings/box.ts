@@ -122,6 +122,7 @@ export const BOX_SETTINGS = {
     'advanced.network',
     'Let the assistant’s commands reach your local network, or not',
   ),
+  'burrows.setPurpose': never('appliance.about', 'Set what this Whombat is for and pick its accent colour'),
   'burrows.setAiGateway': ask('advanced.ai', 'Send the AI through the AI gateway, or stop'),
   'burrows.setDiggerAllTurns': change('advanced.ai', 'Use Digger to run the assistant, or switch back'),
   'burrows.setDiggerNewChats': change('advanced.ai', 'Use Digger for new private chats only, or switch off'),

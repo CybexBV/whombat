@@ -5,6 +5,7 @@ import { Timestamp } from './common.js';
 import { BurrowAiGateway } from './gateway.js';
 import { LocalModelView } from './local-model.js';
 import { Place } from './place.js';
+import { BurrowAccent, BurrowPurpose } from './purpose.js';
 import { WebSearchView } from './web-search.js';
 
 export const BurrowName = z.string().trim().min(1).max(80);
@@ -20,6 +21,16 @@ export const Burrow = z.object({
   slug: BurrowSlug,
   /** IANA zone used for day grouping and clock times when the viewer has none (seed: Europe/Amsterdam). */
   timeZone: z.string().min(1),
+  /**
+   * What this Whombat is deployed for (`home`, `homelab`, `helpdesk`, `software`, `finance`, `general`), chosen at
+   * setup or in Settings (docs/decisions/unified-app.md). Null or absent on older Whombats until picked.
+   */
+  purpose: BurrowPurpose.nullable().optional(),
+  /**
+   * Distinct accent colour for this Whombat across the unified view (`green`, `blue`, `amber`, `purple`, `teal`,
+   * `slate`). Null or absent falls back to the purpose's default accent.
+   */
+  accent: BurrowAccent.nullable().optional(),
   /**
    * “Agents may reach your local network” (Whombat resourceful-agents.md RA-41, 0.44.0; local-network.md LN-01, 0.56.0):
    * on a Whombat appliance, the agent's commands and Whombat itself (Vault entries, Connections, SSH, the browser) reach

@@ -6,7 +6,15 @@
  * of its own for a member (`YourPasskeySection`).
  */
 import { ago, isPersonalPasskey, passkeyErrorText, passkeyMeta } from '@whombat/client/managed';
+import { useSessionProtocol } from '@whombat/client/react';
 import { type ApplianceSession, type PasskeysList, sessionOps } from '@whombat/client/session';
+import { unifiedWords } from '@whombat/client/unified';
+import {
+  HOSTED_APP_RP_ID,
+  personalPasskeyRpIdFor,
+  protocolAtLeast,
+  UNIFIED_APP_MINOR,
+} from '@whombat/protocol/session';
 import { useCallback, useEffect, useState } from 'react';
 import { useAppServices } from '../../app/providers';
 import { Button } from '../../components/Button';
@@ -14,6 +22,7 @@ import { Icon } from '../../components/Icon';
 import { SectionLabel } from '../../components/SectionLabel';
 import { useToast } from '../../components/Toast';
 import { OWN_ADDRESS_TEXT, PASSKEY_COPY, PERSONAL_PASSKEY_TEXT } from '../../i18n/clientWords';
+import { useWebI18n } from '../../i18n/provider';
 import { personalPasskeyHere, usePersonalPasskeySetup } from '../../managed/personalPasskey';
 import styles from './SettingsScreen.module.css';
 
@@ -23,10 +32,24 @@ function accountOf(session: ApplianceSession): string | null {
   return s.status === 'open' ? (s.info.account?.id ?? null) : null;
 }
 
-/** Whether this page can set your passkey up: a Whombat's own address, in a browser with WebAuthn. */
-export function usePersonalPasskeyPage(): boolean {
+/** The personal passkey RP ID usable on this browser page (`app.whombat.com` on the hosted app for minor >= 87, `whombat.app` on a box's own address). */
+export function usePersonalPasskeyPageRpId(): string | null {
   const { managed } = useAppServices();
-  return personalPasskeyHere(managed?.page?.atAddress ? managed.page.host : null);
+  const protocol = useSessionProtocol();
+  const host = managed?.page?.atAddress
+    ? managed.page.host
+    : !managed?.page && typeof window !== 'undefined'
+      ? window.location.hostname
+      : null;
+  if (!personalPasskeyHere(host)) return null;
+  const rpId = personalPasskeyRpIdFor(host);
+  if (rpId === HOSTED_APP_RP_ID && !protocolAtLeast(protocol, UNIFIED_APP_MINOR)) return null;
+  return rpId;
+}
+
+/** Whether this page can set your passkey up: `app.whombat.com` or a Whombat's own address, in a browser with WebAuthn. */
+export function usePersonalPasskeyPage(): boolean {
+  return usePersonalPasskeyPageRpId() !== null;
 }
 
 /** The caller's own passkeys of this kind in `list`. */
@@ -48,9 +71,12 @@ export function YourPasskeyRows({
   member?: boolean;
 }) {
   const { session, managed } = useAppServices();
+  const { locale } = useWebI18n();
   const toast = useToast();
   const P = PERSONAL_PASSKEY_TEXT.settings;
-  const here = usePersonalPasskeyPage();
+  const signInWords = unifiedWords(locale).signIn;
+  const pageRpId = usePersonalPasskeyPageRpId();
+  const here = pageRpId !== null;
   const [note, setNote] = useState<string | null>(null);
   const ps = usePersonalPasskeySetup({
     session,
@@ -63,6 +89,7 @@ export function YourPasskeyRows({
     },
   });
   const mine = myPersonalPasskeys(session, list);
+  const hasHere = pageRpId ? mine.some((p) => p.rpId === pageRpId) : mine.length > 0;
   const remove = async (id: string) => {
     if (!window.confirm(P.removeConfirm)) return;
     try {
@@ -73,65 +100,77 @@ export function YourPasskeyRows({
     }
     onChanged();
   };
-  if (mine.length > 0)
-    return (
-      <>
-        {mine.map((p) => (
-          <div key={p.id} className={styles.row} data-row="personal-passkey">
-            <span className={styles.passkeySet} aria-hidden="true">
-              <Icon name="key" size={18} />
-            </span>
-            <span className={styles.rowMain}>
-              <span className={styles.rowTitle}>{P.title}</span>
-              <span className={styles.rowMeta}>{`${P.meta} · ${passkeyMeta(p, ago)}`}</span>
-              {note ? (
-                <span className={styles.rowMeta} role="status">
-                  {note}
-                </span>
-              ) : null}
-            </span>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => void remove(p.id)}
-              aria-label={`${PASSKEY_COPY.remove} ${P.title}`}
-            >
-              {PASSKEY_COPY.remove}
-            </Button>
-          </div>
-        ))}
-      </>
-    );
-  if (!here) return null;
   const make = ps.way === 'make';
-  return (
-    <div className={styles.row} data-row="personal-passkey" data-personal-passkey={ps.way}>
-      <span className={styles.passkeySet} aria-hidden="true">
-        <Icon name="key" size={18} />
-      </span>
-      <span className={styles.rowMain}>
-        <span className={styles.rowTitle}>{P.none}</span>
-        <span className={styles.rowMeta}>{make ? PERSONAL_PASSKEY_TEXT.here.noneText : P.noneMeta}</span>
-        {ps.prompt || ps.problem || note ? (
-          <span className={styles.rowMeta} role="status">
-            {ps.problem ?? ps.prompt ?? note}
+  const setupRow =
+    here && !hasHere ? (
+      <div className={styles.row} data-row="personal-passkey" data-personal-passkey={ps.way}>
+        <span className={styles.passkeySet} aria-hidden="true">
+          <Icon name="key" size={18} />
+        </span>
+        <span className={styles.rowMain}>
+          <span className={styles.rowTitle}>
+            {mine.length > 0 && pageRpId === HOSTED_APP_RP_ID ? P.setUp : P.none}
           </span>
+          <span className={styles.rowMeta}>{make ? PERSONAL_PASSKEY_TEXT.here.noneText : P.noneMeta}</span>
+          {ps.prompt || ps.problem || note ? (
+            <span className={styles.rowMeta} role="status">
+              {ps.problem ?? ps.prompt ?? note}
+            </span>
+          ) : null}
+        </span>
+        {make ? (
+          <Button variant="link" disabled={ps.busy} onClick={ps.again}>
+            {PERSONAL_PASSKEY_TEXT.setup.again}
+          </Button>
         ) : null}
-      </span>
-      {make ? (
-        <Button variant="link" disabled={ps.busy} onClick={ps.again}>
-          {PERSONAL_PASSKEY_TEXT.setup.again}
+        <Button variant="secondary" size="sm" disabled={ps.busy || !list} onClick={() => void ps.run()}>
+          {make ? PERSONAL_PASSKEY_TEXT.here.make : P.setUp}
         </Button>
-      ) : null}
-      <Button variant="secondary" size="sm" disabled={ps.busy || !list} onClick={() => void ps.run()}>
-        {make ? PERSONAL_PASSKEY_TEXT.here.make : P.setUp}
-      </Button>
-    </div>
+      </div>
+    ) : null;
+
+  if (mine.length === 0) return setupRow;
+  return (
+    <>
+      {mine.map((p) => (
+        <div key={p.id} className={styles.row} data-row="personal-passkey">
+          <span className={styles.passkeySet} aria-hidden="true">
+            <Icon name="key" size={18} />
+          </span>
+          <span className={styles.rowMain}>
+            <span className={styles.rowTitle}>
+              {pageRpId && p.rpId && p.rpId !== pageRpId ? signInWords.earlierPasskey : P.title}
+            </span>
+            <span className={styles.rowMeta}>{`${P.meta} · ${passkeyMeta(p, ago)}`}</span>
+            {note ? (
+              <span className={styles.rowMeta} role="status">
+                {note}
+              </span>
+            ) : null}
+          </span>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => void remove(p.id)}
+            aria-label={`${PASSKEY_COPY.remove} ${P.title}`}
+          >
+            {PASSKEY_COPY.remove}
+          </Button>
+        </div>
+      ))}
+      {setupRow}
+    </>
   );
 }
 
-/** A member's PASSKEYS on a Whombat's own page: their own passkey only. */
-export function YourPasskeySection() {
+/** A member's or owner's PASSKEYS section for personal passkeys. */
+export function YourPasskeySection({
+  member = true,
+  onChanged,
+}: {
+  member?: boolean;
+  onChanged?: () => void;
+} = {}) {
   const { session } = useAppServices();
   const [list, setList] = useState<PasskeysList | null>(null);
   const load = useCallback(() => {
@@ -148,7 +187,14 @@ export function YourPasskeySection() {
     >
       <SectionLabel as="h2">{OWN_ADDRESS_TEXT.settings.passkeys}</SectionLabel>
       <div className={styles.card}>
-        <YourPasskeyRows list={list} onChanged={load} member />
+        <YourPasskeyRows
+          list={list}
+          onChanged={() => {
+            load();
+            onChanged?.();
+          }}
+          member={member}
+        />
       </div>
     </section>
   );

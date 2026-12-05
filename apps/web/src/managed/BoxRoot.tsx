@@ -13,6 +13,7 @@
  */
 
 import {
+  ACCOUNT_SITE_URL,
   claimSecretOfPath,
   claimSecretOfTyped,
   createRegistry,
@@ -47,10 +48,11 @@ import {
 } from '@whombat/client/session';
 import type { DirectIdentity } from '@whombat/protocol/direct';
 import { type Edition, pairingFingerprint } from '@whombat/protocol/session';
-import { type FormEvent, type ReactNode, useCallback, useEffect, useState } from 'react';
+import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { AuthLayout } from '../app/auth/AuthLayout';
 import { Button } from '../components/Button';
 import { Input } from '../components/Input';
+import { BoxAppHandoffBanner } from '../features/unified/PurposePicker';
 import { COMMUNITY_TEXT, LINK_TEXT, OWN_ADDRESS_TEXT, PERSONAL_PASSKEY_TEXT } from '../i18n/clientWords';
 import { liveT, liveText } from '../i18n/live';
 import { COPY } from '../i18n/managed';
@@ -319,6 +321,7 @@ export function BoxRoot({ env }: { env: BoxEnvironment }) {
     };
   }, [attempt, env]);
 
+  const sessionRef = useRef<ApplianceSession | null>(null);
   const enrolled = useCallback((phase: Extract<Phase, { kind: 'enrol' }>, accountId: string | null) => {
     const next = { ...phase.known, enrolled: true, ...(accountId && { accountId }) };
     registry().put(next);
@@ -445,7 +448,9 @@ export function BoxRoot({ env }: { env: BoxEnvironment }) {
           }
         />
       );
-    return (
+    const ownHost = env.ownAddress?.() ?? null;
+    const showHandoff = ownHost && !linkOnThisPage();
+    const enrolNode = (
       <BoxEnrol
         env={env}
         keyPair={phase.key}
@@ -458,10 +463,18 @@ export function BoxRoot({ env }: { env: BoxEnvironment }) {
         }}
       />
     );
+    if (!showHandoff) return enrolNode;
+    return (
+      <div className={styles.boxHandoffWrap}>
+        <BoxAppHandoffBanner host={ownHost} peerId={phase.known.peerId} name={phase.known.name} />
+        <div className={styles.boxHandoffBody}>{enrolNode}</div>
+      </div>
+    );
   }
   const { key, known, box } = phase;
   const edition = box?.edition ?? readBoxEdition(known.peerId);
-  return (
+  const ownHost = env.ownAddress?.() ?? null;
+  const appNode = (
     <ApplianceApp
       key={`${known.device}|${key.peerId}|${attempt}`}
       env={{ connector: (t) => env.connector({ peerId: t.peerId, key: t.key }) }}
@@ -506,7 +519,38 @@ export function BoxRoot({ env }: { env: BoxEnvironment }) {
       {...(edition && { edition })}
       connectReturn={connectReturn}
       onConnectReturned={() => setConnectReturn(null)}
+      onSession={(s) => {
+        sessionRef.current = s;
+      }}
     />
+  );
+  if (!ownHost || connectReturn) return appNode;
+  return (
+    <div className={styles.boxHandoffWrap}>
+      <BoxAppHandoffBanner
+        host={ownHost}
+        peerId={known.peerId}
+        name={known.name}
+        onOpenApp={async () => {
+          const s = sessionRef.current;
+          if (!s || s.state().status !== 'open') return null;
+          const link = await sessionOps.linkCreate(s).then(
+            (l) => l.link,
+            () => null,
+          );
+          if (!link) return null;
+          const parsed = readLocalLink(link);
+          if (!parsed || parsed.kind !== 'device' || parsed.appliance !== known.peerId) return null;
+          try {
+            const u = new URL(link);
+            return `${ACCOUNT_SITE_URL}${u.pathname}${u.hash}`;
+          } catch {
+            return null;
+          }
+        }}
+      />
+      <div className={styles.boxHandoffBody}>{appNode}</div>
+    </div>
   );
 }
 

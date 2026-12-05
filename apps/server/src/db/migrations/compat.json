@@ -633,6 +633,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Whombat House without Home Assistant. house_sources gets two nullable timestamps (docs/decisions/house-switch-off.md): paused_at (the owner paused that Home Assistant; the row is also switched off with enabled false) and retired_at (Home Assistant was removed and the row keeps the devices that never moved, with their history, never enabled and with no connection); the release before it sees a paused source as one switched off and a kept one as a switched-off Home Assistant source without a connection. house_room_screens.picks (jsonb, not null, default no doors, no scenes and no calendar) holds what the owner put on a room screen (house-wall-screens.md); the release before it reads and writes past it and its inserts take the default. Nullable houses.energy_picks holds the energy meter picks per role (house-energy-picks.md); the release before it never reads it. A new house_presence_keys table holds the phones' presence-only keys, apart from appliance_endpoints (house-presence-alerts.md); the release before it never reads it, so such a key is an unknown key there that gets only the enrolment channel and can't act as a device, and its rows go with their house, person or device. The rows the release before it inserts leave every new column null or at its default. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0104_burrow_purpose": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat purpose and identity accent (docs/decisions/unified-app.md): two nullable text columns on burrows (purpose, accent). Older releases read and write past them, leaving them null, and this release falls back to general/slate when null. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

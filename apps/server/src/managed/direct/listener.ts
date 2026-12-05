@@ -765,10 +765,14 @@ export class DirectListener {
     } catch {
       return false;
     }
-    // The own address: its own page only, never the hosted app.
-    if (where.network === 'door') return url.origin === `https://${where.local}`;
     const origins = this.options.origins;
-    if ((typeof origins === 'function' ? origins() : origins)?.includes(url.origin)) return true;
+    const allowedOrigins = typeof origins === 'function' ? origins() : origins;
+    // The own address allows its own page and the configured hosted app origin (e.g. https://app.whombat.com).
+    if (where.network === 'door') {
+      if (url.origin === `https://${where.local}`) return true;
+      return allowedOrigins?.includes(url.origin) ?? false;
+    }
+    if (allowedOrigins?.includes(url.origin)) return true;
     const host = hostOf(url.host);
     if (this.options.development && (host === 'localhost' || (host && isLoopbackAddress(host)))) return true;
     const port = url.port ? Number(url.port) : url.protocol === 'https:' ? 443 : 80;

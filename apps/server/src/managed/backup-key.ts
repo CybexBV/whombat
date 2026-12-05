@@ -32,7 +32,7 @@ import {
   type BackupPasskeyKeySetInput,
   type BackupRecoveryMaterial,
   type BackupStatus,
-  PERSONAL_PASSKEY_RP_ID,
+  PERSONAL_PASSKEY_RP_IDS,
 } from '@whombat/protocol/session';
 import { and, eq, inArray, isNull, lte } from 'drizzle-orm';
 import type { z } from 'zod';
@@ -116,19 +116,29 @@ async function listNotAtControl(services: Services): Promise<Set<string>> {
     .select({ id: appliancePasskeys.id })
     .from(appliancePasskeys)
     .where(
-      and(eq(appliancePasskeys.rpId, PERSONAL_PASSKEY_RP_ID), isNull(appliancePasskeys.ownerRecordAcked)),
+      and(
+        inArray(appliancePasskeys.rpId, [...PERSONAL_PASSKEY_RP_IDS]),
+        isNull(appliancePasskeys.ownerRecordAcked),
+      ),
     );
   return new Set(rows.map((r) => r.id));
 }
 
-/** Which of `ids` are your own passkeys (under `whombat.app`), so their kits say where to ask them. */
-async function personalCredentials(services: Services, ids: readonly string[]): Promise<Set<string>> {
-  if (ids.length === 0) return new Set();
+/** Which of `ids` are personal passkeys (`app.whombat.com` or `whombat.app`), mapped to their RP ID. */
+async function personalCredentials(services: Services, ids: readonly string[]): Promise<Map<string, string>> {
+  if (ids.length === 0) return new Map();
   const rows = await services.db
-    .select({ id: appliancePasskeys.id })
+    .select({ id: appliancePasskeys.id, rpId: appliancePasskeys.rpId })
     .from(appliancePasskeys)
-    .where(and(inArray(appliancePasskeys.id, [...ids]), eq(appliancePasskeys.rpId, PERSONAL_PASSKEY_RP_ID)));
-  return new Set(rows.map((r) => r.id));
+    .where(
+      and(
+        inArray(appliancePasskeys.id, [...ids]),
+        inArray(appliancePasskeys.rpId, [...PERSONAL_PASSKEY_RP_IDS]),
+      ),
+    );
+  return new Map(
+    rows.filter((r): r is { id: string; rpId: string } => r.rpId !== null).map((r) => [r.id, r.rpId]),
+  );
 }
 
 /**
@@ -530,7 +540,7 @@ async function writeNasCopy(services: Services, world: BackupKeyWorld, material:
       generation: k.generation,
       createdAt: now.toISOString(),
       // A new Whombat's page asks your own passkey under its RP ID, not its own address.
-      ...(personal.has(k.credentialId) ? { rpId: PERSONAL_PASSKEY_RP_ID } : {}),
+      ...(personal.has(k.credentialId) ? { rpId: personal.get(k.credentialId) } : {}),
     }),
   );
   const written = await writeKitFiles(target.origin, bodies, kitNetOf(services).fetch);

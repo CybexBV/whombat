@@ -4270,9 +4270,9 @@ export async function createFakeWorld(): Promise<FakeWorld> {
           l.plan.state === 'trialing' &&
           !l.pending &&
           !l.card &&
-          l.boxes.filter((b) => b.state !== 'off').length >= 2
+          l.boxes.filter((b) => b.state !== 'off').length >= 5
         )
-          throw new ControlError('link_trial_boxes', 'Add a card to link more than two Whombats.');
+          throw new ControlError('link_trial_boxes', 'Add a card to link more than five Whombats.');
         box = {
           device: c.device,
           name: c.name,

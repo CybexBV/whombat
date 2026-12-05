@@ -13,6 +13,7 @@
     "./react": "./src/react/index.ts",
     "./web": "./src/web/index.ts",
     "./session": "./src/session/index.ts",
+    "./unified": "./src/unified/index.ts",
     "./pages": "./src/pages/index.ts",
     "./pages/pages-runtime.js": "./src/pages/pages-runtime.js",
     "./fake": "./src/session/fakes.ts",

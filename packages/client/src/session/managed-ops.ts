@@ -31,7 +31,9 @@ import {
   PersonalPasskeyRegisterInput,
   PushTokenSetInput,
   PushTokenSetOutput,
+  protocolAtLeast,
   ReachGetOutput,
+  UNIFIED_APP_MINOR,
   UpdatesChannelOutput,
   UpdatesChannelSetInput,
 } from '@whombat/protocol/session';
@@ -1152,8 +1154,14 @@ export const sessionOps = {
    * person's. Use the ceremonies (`managed/personal-passkeys.ts`), not these directly.
    */
   /** Making or linking, step 1 (enrolled; ephemeral): the box's nonce, RP ID, PeerId, own address and the user's name. */
-  personalPasskeyBegin: (s: ApplianceSession, o?: CallOptions) =>
-    run(s, 'personalPasskey.begin', {}, PersonalPasskeyBeginOutput, o),
+  personalPasskeyBegin: (s: ApplianceSession, o?: CallOptions & { rpId?: string }) => {
+    const st = s.state();
+    const body =
+      o?.rpId && st.status === 'open' && protocolAtLeast(st.info.protocol, UNIFIED_APP_MINOR)
+        ? { rpId: o.rpId }
+        : {};
+    return run(s, 'personalPasskey.begin', body, PersonalPasskeyBeginOutput, o);
+  },
   /** Making one: the box checks the registration and the signed list, keeps it and gives control the list. */
   personalPasskeyRegister: (
     s: ApplianceSession,

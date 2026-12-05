@@ -66,14 +66,12 @@ import {
   supersedeUnfittingAnswerDrafts,
 } from '../booking/answers';
 import { reopenBankLinesForMatching } from '../booking/bank-lines';
-import { draftStrandedDossiers } from '../booking/dossiers';
-import { catchUpDraftsOnEnable, markLearnedDefaultsCaughtUp } from '../booking/learned-update-redraft';
+import { markLearnedDefaultsCaughtUp } from '../booking/learned-update-redraft';
 import { redraftForSchemeChange } from '../booking/vat-redraft';
 import { normalizeIban } from '../counterparties';
 import { dayIn } from '../dates';
 import { routeWaitingAgainAfter } from '../documents/route-again';
 import { defaultIcpKorColumns, HOME_REFRESH_ADMIN_FIELDS, resolveIcpKorSettings } from '../icp-settings';
-import { resumeImportsWhenOn } from '../imports/runner';
 import {
   financeCommand,
   financeError,
@@ -103,6 +101,7 @@ import {
   toFinanceAdministration,
   toFinanceBankAccount,
 } from '../views';
+import { enableFinanceModuleInTx } from './enable';
 import { refuseWhileYearEndSaved } from './year-end';
 
 /** The fields of an administration whose change counts from a day: they decide how bookings and returns are made. */
@@ -361,52 +360,35 @@ export const financeSetEnabled = financeCommand({
   schema: z.object({ enabled: z.boolean() }),
   whileOff: true,
   async apply(tx, ctx, input, { ownerId }) {
+    if (input.enabled) {
+      await enableFinanceModuleInTx(tx, ctx, ownerId);
+      return { enabled: true };
+    }
     await tx
       .insert(financeModule)
       .values({
         burrowId: ctx.burrow.id,
-        enabled: input.enabled,
+        enabled: false,
         changedAt: ctx.now,
         changedBy: ctx.actor.id,
       })
       .onConflictDoUpdate({
         target: financeModule.burrowId,
-        set: { enabled: input.enabled, changedAt: ctx.now, changedBy: ctx.actor.id },
+        set: { enabled: false, changedAt: ctx.now, changedBy: ctx.actor.id },
       });
     await ctx.emit({
       type: 'finance.enabled',
       kind: 'System',
       text: null,
       where: null,
-      payload: { enabled: input.enabled },
+      payload: { enabled: false },
     });
     publishFinanceChanged(ctx, ownerId, null, ['module']);
-    if (!input.enabled) {
-      // A document still downloading stops: from the switch-off on, nothing of Finance leaves the box.
-      const services = ctx.services;
-      const burrowId = ctx.burrow.id;
-      ctx.after(async () => stopFinanceDownloads(services, burrowId));
-    }
-    if (input.enabled) {
-      resumeImportsWhenOn(ctx, ctx.burrow.id);
-      // A dossier that became ready while the switch refused its draft gets it now, and any open `paid_by_other`
-      // questions on lines naming another of the business's own accounts are closed.
-      const services = ctx.services;
-      const burrowId = ctx.burrow.id;
-      ctx.background('finance stranded dossiers', async () => {
-        await draftStrandedDossiers(services, burrowId);
-      });
-      ctx.background(
-        'finance own-account questions',
-        async () => {
-          await closeOwnAccountQuestionsNow(services, burrowId);
-        },
-        `finance-hook:${burrowId}`,
-      );
-      // The startup's catch-ups of an older release's drafts passed this box over while Finance was off.
-      catchUpDraftsOnEnable(ctx);
-    }
-    return { enabled: input.enabled };
+    // A document still downloading stops: from the switch-off on, nothing of Finance leaves the box.
+    const services = ctx.services;
+    const burrowId = ctx.burrow.id;
+    ctx.after(async () => stopFinanceDownloads(services, burrowId));
+    return { enabled: false };
   },
 });
 

@@ -14,6 +14,7 @@ import { ModelId } from '../domain/models.js';
 import { OnboardingState, OnboardingStep } from '../domain/onboarding.js';
 import { Agent, Person } from '../domain/principal.js';
 import { LIVE_PROVIDERS, LiveProvider } from '../domain/providers.js';
+import { BurrowAccent, BurrowPurpose } from '../domain/purpose.js';
 import { LocalRepoName, Repo } from '../domain/repo.js';
 import { WebSearchApiKey, WebSearchCheck, WebSearchView } from '../domain/web-search.js';
 import { EventId, RepoId } from '../ids.js';
@@ -92,6 +93,15 @@ export { RepoFullName };
 export const SetAgentsReachLanBody = z.object({ agentsReachLan: z.boolean() });
 export type SetAgentsReachLanBody = z.input<typeof SetAgentsReachLanBody>;
 
+/** Set this Whombat's purpose and accent colour (docs/decisions/unified-app.md). */
+export const SetBurrowPurposeBody = z.strictObject({
+  purpose: BurrowPurpose,
+  accent: BurrowAccent.nullable().optional(),
+  /** Apply the purpose's starting defaults (`agentsReachLan`, Finance switch) alongside saving the purpose. */
+  applyDefaults: z.boolean().optional(),
+});
+export type SetBurrowPurposeBody = z.input<typeof SetBurrowPurposeBody>;
+
 /** Developer switch: new private chats start on Digger (docs/digger/plan.md). */
 export const SetDiggerNewChatsBody = z.object({ diggerNewChats: z.boolean() });
 export type SetDiggerNewChatsBody = z.input<typeof SetDiggerNewChatsBody>;
@@ -157,7 +167,11 @@ export const burrowEndpoints = {
     path: '/burrows',
     summary:
       'Create the burrow (onboarding step 1) for the person whose Whombat it is. A Whombat holds one burrow: once it has one, 409 `conflict` (OA-01).',
-    body: z.object({ name: BurrowName }),
+    body: z.object({
+      name: BurrowName,
+      purpose: BurrowPurpose.optional(),
+      accent: BurrowAccent.nullable().optional(),
+    }),
     response: CreateBurrowResponse,
     status: 201,
   }),
@@ -180,6 +194,16 @@ export const burrowEndpoints = {
       timeZone: z.string().min(1).optional(),
     }),
     response: z.object({ burrow: Burrow }),
+  }),
+  setPurpose: endpoint({
+    id: 'burrows.setPurpose',
+    method: 'PUT',
+    path: '/burrows/:burrow/purpose',
+    summary:
+      'Set this Whombat’s purpose and accent colour (owner only, key burrow.manage), optionally applying its starting defaults (local network reach, Finance). Signs `burrow.purpose_changed` (System), `burrow.agents_lan_changed` (Keys) when LAN reach changes, and `finance.enabled` when Finance turns on.',
+    params: B,
+    body: SetBurrowPurposeBody,
+    response: z.object({ burrow: Burrow, eventId: EventId.nullable() }),
   }),
   setAgentsReachLan: endpoint({
     id: 'burrows.setAgentsReachLan',

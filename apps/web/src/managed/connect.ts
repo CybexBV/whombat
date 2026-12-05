@@ -9,6 +9,7 @@ import {
   clientBuildNumber,
   controlTickets,
   createHttpControl,
+  ownAddressRoute,
   storageTokenStore,
 } from '@whombat/client/managed';
 import { secureChannelPort } from '@whombat/client/secure-channel';
@@ -42,9 +43,14 @@ export interface ConnectTarget {
   key: EndpointKey;
   /**
    * The box's direct ways as its last welcome said (`welcome.direct`), read on every connection: an app session tries
-   * them first and the relay after (HE-50, hermes-engine-app.md AP-5302).
+   * them first and the door/relay after.
    */
   direct?: () => DirectAddresses | null | undefined;
+  /**
+   * The box's own address (`https://<name>.whombat.app/`): opens the encrypted session straight through the box's
+   * door (`wss://<name>.whombat.app/v1/direct`) without needing a legacy relay organization.
+   */
+  ownAddress?: () => string | null | undefined;
 }
 
 export interface ManagedEnvironment {
@@ -61,6 +67,14 @@ export interface ManagedEnvironment {
   billingRedirectOrigins?: readonly string[];
 }
 
+/**
+ * Environment for account-free / direct-door sessions where no Control API session is active.
+ * `ManagedEnvironment` is directly assignable to `DirectEnvironment`.
+ */
+export type DirectEnvironment = Omit<ManagedEnvironment, 'control'> & {
+  control?: ControlApi;
+};
+
 export function realEnvironment(controlUrl: string): ManagedEnvironment {
   // Local storage is reached when a token is read or written: reaching it may throw (storage turned off, a sandboxed
   // frame), and the page must still start; the control client keeps a token it can't store for this page (AP-594).
@@ -69,24 +83,37 @@ export function realEnvironment(controlUrl: string): ManagedEnvironment {
   return {
     control,
     connector: (t) => {
+      const directRoutes = () => {
+        const tailscale = t.direct ? directRoutesFor(t.direct(), { secureOnly: window.isSecureContext }) : [];
+        const door = ownAddressRoute(t.ownAddress?.());
+        if (!door) return tailscale;
+        return tailscale.some((r) => r.socket === door.socket) ? tailscale : [...tailscale, door];
+      };
+      const directConnector =
+        t.direct || t.ownAddress
+          ? createDirectConnector({
+              routes: directRoutes,
+              secure,
+              identity: async () => t.key.identity,
+              appliance: { peerId: t.peerId },
+            })
+          : null;
+      // Whombat Link and member-invited boxes without a legacy org connect directly
+      // (Tailscale first, then wss://<name>.whombat.app/v1/direct), evaluated dynamically on every dial.
+      if (!t.orgId && directConnector) {
+        return directConnector;
+      }
       const relay = createManagedConnector({
-        // Control's refusals by name: signed out, or a Whombat that's retired or not this organization's (AP-693).
+        // Control's refusals by name: signed out, or a Whombat that's retired or not this organization's.
         tickets: controlTickets(control, t),
         secure,
         identity: async () => t.key.identity,
         appliance: { peerId: t.peerId },
         channel: t.channel,
       });
-      const { direct } = t;
-      if (t.channel !== 'app' || !direct) return relay;
-      // An https page opens only `wss://`: the box's Tailscale name, when it has HTTPS (`directRoutesFor`, CT-1252).
+      if (!directConnector) return relay;
       return createRoutedConnector({
-        direct: createDirectConnector({
-          routes: () => directRoutesFor(direct(), { secureOnly: window.isSecureContext }),
-          secure,
-          identity: async () => t.key.identity,
-          appliance: { peerId: t.peerId },
-        }),
+        direct: directConnector,
         relay,
       });
     },

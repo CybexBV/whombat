@@ -37,6 +37,7 @@ import {
   BOX_PASSKEY_TIMEOUT_MS,
   type BoxPasskeyFailedInput,
   boxPasskeyRegisterChallengeBase64url,
+  HOSTED_APP_RP_ID,
   PASSKEY_ANDROID_ORIGINS,
   PASSKEY_ENROLL_FAILURES_PER_HOUR,
   PASSKEYS_PER_ACCOUNT_MAX,
@@ -311,7 +312,7 @@ export class BoxPasskeyService {
     const { rpId } = this.rp(session.transport);
     const nonce = randomBytes(32).toString('hex');
     session.boxPasskeyEnroll = { nonce, rpId, expiresAt: new Date(this.now().getTime() + BEGIN_TTL_MS) };
-    const personalRpId = this.trust.personalPasskeys.rpIdHere();
+    const personalRpId = this.trust.personalPasskeys.rpIdFor(session.transport);
     return { nonce, rpId, timeoutMs: BOX_PASSKEY_TIMEOUT_MS, ...(personalRpId ? { personalRpId } : {}) };
   }
 
@@ -467,23 +468,27 @@ export class BoxPasskeyService {
    */
   at(transport: SessionTransport | undefined): StepUpPasskeys {
     const host = arrivalHost(transport) ?? undefined;
+    const personalRpId = this.trust.personalPasskeys.rpIdFor(transport) ?? PERSONAL_PASSKEY_RP_ID;
     return {
-      hasPasskey: (accountId) => this.hasPasskey(accountId, host),
-      stepUpOptions: (accountId, challenge) => this.stepUpOptions(accountId, challenge, host),
+      hasPasskey: (accountId) => this.hasPasskey(accountId, host, personalRpId),
+      hasOtherPasskey: (accountId) => this.hasOtherPasskey(accountId, host, personalRpId),
+      stepUpOptions: (accountId, challenge) => this.stepUpOptions(accountId, challenge, host, personalRpId),
       confirm: (accountId, response, challenge) => this.confirm(accountId, response, challenge, host),
     };
   }
 
   /**
-   * What a step-up at `host` (the current one when absent) asks for: the account's own passkeys when it has one here
-   * (one RP ID per request, so the box's own ones aren't offered beside them), else its live box passkeys of that host.
-   * None while the box has no address of its own or doesn't answer at that host.
+   * What a step-up asks for: the account's personal passkeys matching the page's RP ID (`app.whombat.com` on
+   * app.whombat.com, `whombat.app` on the box's own page), else (on the box's own page) its live box passkeys for
+   * that host. None while the box has no address of its own or doesn't answer at that host.
    */
-  private async stepUpRows(accountId: string, at?: string) {
+  private async stepUpRows(accountId: string, at?: string, personalRpId: string = PERSONAL_PASSKEY_RP_ID) {
     const host = at ?? this.trust.ownAddress?.host();
     if (!host || !this.trust.ownAddress?.servesHost(host)) return { rpId: null, rows: [] };
-    const personal = await this.trust.personalPasskeys.liveRows(accountId);
-    if (personal.length) return { rpId: PERSONAL_PASSKEY_RP_ID, rows: personal };
+    const personal = await this.trust.personalPasskeys.liveRows(accountId, personalRpId);
+    if (personal.length) return { rpId: personalRpId, rows: personal };
+    // A page on app.whombat.com cannot request box-host-scoped passkeys.
+    if (personalRpId === HOSTED_APP_RP_ID) return { rpId: null, rows: [] };
     const rows = await this.db
       .select({ id: appliancePasskeys.id, transports: appliancePasskeys.transports })
       .from(appliancePasskeys)
@@ -500,8 +505,17 @@ export class BoxPasskeyService {
   }
 
   /** Whether the account has a live box passkey of this host or its own passkey (then a step-up there needs one). */
-  async hasPasskey(accountId: string, host?: string): Promise<boolean> {
-    return (await this.stepUpRows(accountId, host)).rows.length > 0;
+  async hasPasskey(accountId: string, host?: string, personalRpId?: string): Promise<boolean> {
+    return (await this.stepUpRows(accountId, host, personalRpId)).rows.length > 0;
+  }
+
+  /**
+   * Whether the account protects this box with an earlier `whombat.app` personal passkey or a box-host passkey that
+   * cannot run on `app.whombat.com`, so remote help refuses a dialog-only downgrade instead of skipping step-up.
+   */
+  async hasOtherPasskey(accountId: string, at?: string, personalRpId?: string): Promise<boolean> {
+    if (personalRpId !== HOSTED_APP_RP_ID) return false;
+    return (await this.stepUpRows(accountId, at, PERSONAL_PASSKEY_RP_ID)).rows.length > 0;
   }
 
   /** What `navigator.credentials.get` needs to confirm `challenge` with one of them, or null when it has none. */
@@ -509,8 +523,9 @@ export class BoxPasskeyService {
     accountId: string,
     challenge: string,
     at?: string,
+    personalRpId?: string,
   ): Promise<WebAuthnRequestOptions | null> {
-    const { rpId, rows } = await this.stepUpRows(accountId, at);
+    const { rpId, rows } = await this.stepUpRows(accountId, at, personalRpId);
     if (!rpId || !rows.length) return null;
     return {
       challenge,

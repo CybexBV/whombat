@@ -19,7 +19,11 @@ import {
   type SyncStorage,
 } from '@whombat/client/managed';
 import { type ApplianceSession, OperationError } from '@whombat/client/session';
-import { type PersonalPasskeyList, personalPasskeyRpIdFor } from '@whombat/protocol/session';
+import {
+  PERSONAL_PASSKEY_RP_ID,
+  type PersonalPasskeyList,
+  personalPasskeyRpIdFor,
+} from '@whombat/protocol/session';
 import { mobileTranslator } from '../i18n/translate';
 import { COMMUNITY_ORG } from './community';
 
@@ -28,7 +32,7 @@ import { COMMUNITY_ORG } from './community';
 /** `https://<host>/` when `host` is a Whombat's own address (the only place your passkey works), else null. */
 export function ownAddressOf(host: string | null | undefined): string | null {
   const h = host?.trim().toLowerCase();
-  return h && personalPasskeyRpIdFor(h) ? `https://${h}/` : null;
+  return h && personalPasskeyRpIdFor(h) === PERSONAL_PASSKEY_RP_ID ? `https://${h}/` : null;
 }
 
 /** Whether your passkey can be used with a Whombat whose own address this phone kept (`https://name.whombat.app/`). */

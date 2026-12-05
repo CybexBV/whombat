@@ -46,6 +46,8 @@ export async function collectSettings(scope: CollectScope, out: CategoryOut): Pr
       name: burrow.name.slice(0, 200),
       slug: burrow.slug.slice(0, 200),
       timeZone: burrow.timeZone || 'UTC',
+      purpose: burrow.purpose ?? null,
+      accent: burrow.accent ?? null,
       linkPreviews: burrow.linkPreviews ?? true,
       agentsReachLan: burrow.agentsReachLan ?? true,
       aiGateway: gateway?.connectionId

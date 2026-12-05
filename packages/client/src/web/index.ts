@@ -21,3 +21,10 @@ export function bindBrowserLifecycle(realtime: Realtime, target: Window = window
 }
 
 export { createObjectUrlCache, type ObjectUrlCache, type ObjectUrlEntry, saveResource } from './resources';
+export {
+  type BroadcastChannelLike,
+  createTabCoordinator,
+  type TabCoordinator,
+  type TabCoordinatorOptions,
+  type WebLocksLike,
+} from './tabPool';

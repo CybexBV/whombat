@@ -101,6 +101,7 @@ import {
   SESSION_PROTOCOL,
   SOFTWARE_PAGE_MINOR,
   T3_REVIEW_MORE_ROUNDS_MINOR,
+  UNIFIED_APP_MINOR,
   VERSION_REFUSAL_COPY,
   VIEWING_MINOR,
   WINDOWS_MINOR,
@@ -168,7 +169,8 @@ describe('session codec', () => {
 
 describe('version negotiation', () => {
   it('speaks one major: the box’s, at the lower minor, or nothing (CT-1260, CT-1432, CT-1540, report trackers)', () => {
-    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: FINANCE_PAYMENT_PAIRS_MINOR });
+    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: UNIFIED_APP_MINOR });
+    expect(UNIFIED_APP_MINOR).toBeGreaterThan(FINANCE_PAYMENT_PAIRS_MINOR);
     expect(FINANCE_PAYMENT_PAIRS_MINOR).toBeGreaterThan(HOUSE_SETUP_FIRST_MINOR);
     expect(HOUSE_SETUP_FIRST_MINOR).toBeGreaterThan(HOUSE_IMPORT_LEFTOVERS_MINOR);
     expect(HOUSE_IMPORT_LEFTOVERS_MINOR).toBeGreaterThan(HOUSE_PHONE_PRESENCE_MINOR);

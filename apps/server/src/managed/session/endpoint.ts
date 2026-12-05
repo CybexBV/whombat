@@ -60,9 +60,11 @@ export type DirectEndpointOptions = Omit<
   'admit' | 'onStream' | 'appliancePeerId' | 'log'
 >;
 
-/** The own address's settings the boot passes: its page and the manager's ACME socket. */
+/** The own address's settings the boot passes: its page, allowed app origins, and the manager's ACME socket. */
 export interface OwnAddressEndpointOptions {
   web: DirectWeb | null;
+  /** Additional browser origins allowed to open encrypted WebSocket sessions on the door (e.g. app.whombat.com). */
+  origins?: DirectListenerOptions['origins'];
   acmeSocket?: string;
   /** Tests: shorter timers. */
   helloTimeoutMs?: number;
@@ -106,6 +108,7 @@ export class SessionEndpoint {
             admit: () => (runtime.sessions.doorFull ? 'full' : 'ok'),
             onStream: (stream, meta) => this.acceptDirect(stream, meta),
             web: ownAddress.web,
+            ...(ownAddress.origins ? { origins: ownAddress.origins } : {}),
             door: ownAddressDoor(own),
             guard: new DirectGuard(DOOR_LIMITS),
             ...(ownAddress.helloTimeoutMs ? { helloTimeoutMs: ownAddress.helloTimeoutMs } : {}),

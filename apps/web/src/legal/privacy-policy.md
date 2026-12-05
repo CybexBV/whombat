@@ -45,8 +45,9 @@ ChatGPT, GitHub or Google).
 
 - Your devices reach your Whombat through our relay over an **end-to-end encrypted** connection. Each browser and
   phone has its own key, which never leaves it. The relay forwards encrypted bytes and never sees what's in them.
-- With Whombat Link your Whombat also has its own web address. The connection to it is encrypted all the way to your
-  Whombat: our door passes it on and sees only which address it is for and where it comes from.
+- With Whombat Link your Whombat also has its own web address (`<name>.whombat.app`), and `app.whombat.com` serves the
+  web app and connects directly to each of your Whombats end-to-end encrypted through that address. Our door passes the
+  encrypted bytes on and sees only which address it is for and where it comes from.
 - The Whombat has **no standing vendor login**. We only see diagnostics if you create a diagnostics bundle, check
   its contents and send it to us.
 - **Remote help.** You can let Whombat support in for a limited time, to find out what's wrong. With **Look**,

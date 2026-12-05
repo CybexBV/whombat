@@ -2,7 +2,7 @@
 
 import { isMemberAccountEmail } from '@whombat/core/domain';
 import type { ClaimMethod } from '@whombat/protocol/claim';
-import { type DirectRoute, MEMBERS_MINOR } from '@whombat/protocol/session';
+import { type DirectRoute, HOSTED_APP_ORIGIN, MEMBERS_MINOR } from '@whombat/protocol/session';
 import { ClientFloor } from '@whombat/release';
 import { and, asc, eq } from 'drizzle-orm';
 import { readingBack } from '../commit/scope';
@@ -98,6 +98,12 @@ export abstract class TrustBase {
   relyingParty: () => PasskeyRelyingParty | null;
   /** The box's own address (own-address.md): the A3 flag and the claim link; null on a community box. */
   ownAddress: OwnAddressService | null = null;
+  /** Configured hosted app origin (`WHOMBAT_APP_URL`), defaulting to `https://app.whombat.com`. */
+  hostedAppOrigin(): string {
+    const url = this.services.config.WHOMBAT_APP_URL;
+    return url ? new URL(url).origin : HOSTED_APP_ORIGIN;
+  }
+
   /** The last verdict on a claim's proof still being given: the next one waits for it (`oneVerdict`). */
   protected verdicts: Promise<unknown> = Promise.resolve();
   /** How long a verdict waits for the database (`VERDICT_WAIT_MS`; tests shorten it). */

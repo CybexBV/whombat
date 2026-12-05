@@ -2,6 +2,8 @@
 import type {
   AgentProvider,
   BackupCategoryId,
+  BurrowAccent,
+  BurrowPurpose,
   LiveProvider,
   LocalModelCheck,
   NewsSettings,
@@ -142,6 +144,16 @@ export const burrows = pgTable('burrows', {
    * provider and route; existing Hermes threads stay on Hermes). Default false.
    */
   diggerAllTurns: boolean('digger_all_turns').notNull().default(false),
+  /**
+   * What this Whombat is deployed for (`home`, `homelab`, `helpdesk`, `software`, `finance`, `general`), chosen at
+   * setup or in Settings (docs/decisions/unified-app.md). Null until chosen.
+   */
+  purpose: text('purpose').$type<BurrowPurpose>(),
+  /**
+   * Accent colour for this Whombat in the unified view (`green`, `blue`, `amber`, `purple`, `teal`, `slate`). Null
+   * uses the purpose's default accent.
+   */
+  accent: text('accent').$type<BurrowAccent>(),
 });
 
 /** `burrows.agent_notes` (HE-S120): the text, when it last changed and by whom (a principal id). */

@@ -32,12 +32,26 @@ import {
   WebAuthnRegistrationResponse,
 } from './passkeys.js';
 
-/** The RP ID of your passkey: the own-address zone, which every `<name>.whombat.app` page may use. */
+/** The RP ID of your passkey on own-address pages: the own-address zone (`whombat.app`). */
 export const PERSONAL_PASSKEY_RP_ID = OWN_ADDRESS_ZONES.prod;
 
+/** The unified web entry point origin and its native passkey RP ID (docs/decisions/unified-app.md). */
+export const HOSTED_APP_ORIGIN = 'https://app.whombat.com';
+export const HOSTED_APP_RP_ID = 'app.whombat.com';
+
 /**
- * The origin the iPhone app's passkey answers carry: iOS writes `https://<RP ID>`. The zone's own address serves only
- * the association files (one-passkey.md OPK-03, OPK-12).
+ * Both personal passkey RP IDs a Whombat accepts: `app.whombat.com` (preferred for the unified web & phone entry point,
+ * works natively in every browser) and `whombat.app` (kept for existing passkeys and direct `<name>.whombat.app` pages).
+ */
+export const PERSONAL_PASSKEY_RP_IDS = [HOSTED_APP_RP_ID, PERSONAL_PASSKEY_RP_ID] as const;
+
+/** Whether `rpId` is one of the cross-Whombat personal passkey RP IDs (`app.whombat.com` or `whombat.app`). */
+export function isPersonalPasskeyRpId(rpId: string | null | undefined): boolean {
+  return rpId === HOSTED_APP_RP_ID || rpId === PERSONAL_PASSKEY_RP_ID;
+}
+
+/**
+ * The origin the iPhone app's passkey answers carry for `whombat.app`: iOS writes `https://<RP ID>`.
  */
 export const PERSONAL_PASSKEY_IOS_ORIGIN = `https://${PERSONAL_PASSKEY_RP_ID}`;
 
@@ -45,6 +59,7 @@ export const PERSONAL_PASSKEY_IOS_ORIGIN = `https://${PERSONAL_PASSKEY_RP_ID}`;
 export const PERSONAL_PASSKEY_APP_ORIGINS = [
   ...PASSKEY_ANDROID_ORIGINS,
   PERSONAL_PASSKEY_IOS_ORIGIN,
+  HOSTED_APP_ORIGIN,
 ] as const;
 
 /** How long a personal passkey ceremony may wait for the person's touch (`timeout`). */
@@ -57,20 +72,27 @@ export const PERSONAL_PASSKEY_LINK_MAX = 32;
 export const PERSONAL_PASSKEY_PLACES_MAX = 128;
 
 /**
- * Your passkey's RP ID on a page at `host`, or null where it can't be used: only a box's own address (any zone) is
- * under the zone. Tailscale names, addresses on the local network and development hosts have none.
+ * Your passkey's RP ID on a page at `host`, or null where it can't be used:
+ * - `app.whombat.com` uses its own RP ID natively in every browser;
+ * - a box's own address (`<name>.whombat.app`) uses `whombat.app`.
+ * Tailscale names, addresses on the local network and development hosts have none.
  */
 export function personalPasskeyRpIdFor(host: string | null | undefined): string | null {
   if (!host) return null;
-  return ownAddressLabelOf(host.toLowerCase()) === null ? null : PERSONAL_PASSKEY_RP_ID;
+  const lower = host.toLowerCase();
+  if (lower === HOSTED_APP_RP_ID) return HOSTED_APP_RP_ID;
+  return ownAddressLabelOf(lower) === null ? null : PERSONAL_PASSKEY_RP_ID;
 }
 
 /**
- * The origins a box accepts for your passkey: its own addresses (`hosts`: the current one and one it is leaving) and the
- * apps'. Never another box's address and never a page Cybex serves for the account.
+ * The origins a box accepts for your passkey: its own addresses (`hosts`: the current one and one it is leaving),
+ * the unified web entry point (`https://app.whombat.com`), and the phone apps'. Never another box's address.
  */
-export function personalPasskeyOrigins(hosts: readonly string[]): string[] {
-  return [...new Set(hosts)].map(ownAddressOrigin).concat(PERSONAL_PASSKEY_APP_ORIGINS);
+export function personalPasskeyOrigins(
+  hosts: readonly string[],
+  extraOrigins: readonly string[] = [],
+): string[] {
+  return [...new Set([...hosts.map(ownAddressOrigin), ...PERSONAL_PASSKEY_APP_ORIGINS, ...extraOrigins])];
 }
 
 export const PERSONAL_PASSKEY_REGISTER_PURPOSE = 'whombat-personal-passkey-register/1';
@@ -190,7 +212,10 @@ export type PersonalPasskeyList = z.infer<typeof PersonalPasskeyList>;
  * names a new credential gets (`name`: the person's email where the box knows a real one, else their name) and the
  * caller's credential ids to exclude. `own_address_unavailable` without an own address.
  */
-export const PersonalPasskeyBeginInput = z.strictObject({});
+export const PersonalPasskeyBeginInput = z.strictObject({
+  /** Optional preferred RP ID (`app.whombat.com` or `whombat.app`), used when connecting over the relay. */
+  rpId: PasskeyRpId.optional(),
+});
 export const PersonalPasskeyBeginOutput = z.object({
   nonce: PasskeyNonce,
   rpId: PasskeyRpId,
