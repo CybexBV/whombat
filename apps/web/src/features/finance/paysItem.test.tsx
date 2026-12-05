@@ -28,12 +28,6 @@ import { chosenFirst } from './PaysItemModal';
 
 pinMockDate();
 
-vi.mock('../messaging/pdf', () => ({
-  openPdf: async () => {
-    throw new Error('No PDF drawing in tests.');
-  },
-}));
-
 interface CallInfo {
   method: string;
   path: string;

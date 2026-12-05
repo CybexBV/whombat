@@ -57,6 +57,11 @@ export function currentLocale(): string | undefined {
   return wordsLocaleOf(activeTag);
 }
 
+/** Resets the page's active language to English, for tests sharing a worker. */
+export function resetLocaleForTests(): void {
+  activeTag = DEFAULT_LOCALE;
+}
+
 let dutch: DutchCatalog | null = null;
 let dutchLoading: Promise<DutchCatalog> | null = null;
 

@@ -18,13 +18,6 @@ const HOLD = 'fad_fxholding';
 
 pinMockDate();
 
-// A document's page draws its PDF with pdf.js, which jsdom can't run; these tests read the forms beside it.
-vi.mock('../messaging/pdf', () => ({
-  openPdf: async () => {
-    throw new Error('No PDF drawing in tests.');
-  },
-}));
-
 /** A call to the fixture world, as another device would make it. */
 async function call<E extends Parameters<AppServices['client']['request']>[0]>(
   services: AppServices,

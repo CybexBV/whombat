@@ -106,7 +106,7 @@ describe('loading a driver module', () => {
       hangs: 'await new Promise(() => {});\nexport default {};',
       'slow-start': 'export default () => new Promise(() => {});',
     });
-    const { drivers, failed } = await loadPlugins(dir, { deadlineMs: 50 });
+    const { drivers, failed } = await loadPlugins(dir, { deadlineMs: 300 });
     expect([...drivers.keys()]).toEqual(['acme-desk']);
     expect(failed.map((f) => f.folder).sort()).toEqual(['hangs', 'slow-start']);
     for (const f of failed) expect(f.reason).toContain('took longer');

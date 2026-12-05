@@ -14,7 +14,7 @@
 import { fireEvent, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { FINANCE_VAT_FILED_MINOR } from '@whombat/protocol/session';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { AppServices } from '../../app/services';
 import { EN_FINANCE_VAT_FILING } from '../../i18n/en-finance-vat-filing';
 import { pinMockDate } from '../../test/clock';
@@ -27,12 +27,6 @@ import { lateDocumentLine } from './vatAccountantRows';
 import { wholeEurosInput } from './vatFilingInput';
 
 pinMockDate();
-
-vi.mock('../messaging/pdf', () => ({
-  openPdf: async () => {
-    throw new Error('No PDF drawing in tests.');
-  },
-}));
 
 const HOLD = 'fad_fxholding';
 const TRADE = 'fad_fxtrading';

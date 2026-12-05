@@ -73,16 +73,19 @@ export function startRemoteHelpInbox(
   services: Services,
   remoteHelp: { peek(): SupportState | null; onChange(fn: () => void): () => void },
 ): () => void {
-  registerNeedsYouSource('remote-help-visit', async (ctx: SourceCtx): Promise<NeedsYouItem[]> => {
-    if (!checkStartsOn(REMOTE_HELP_VISIT_CHECK)) return [];
-    const state = remoteHelp.peek();
-    if (!state?.connected.length) return [];
-    const person = ctx.reads?.person ?? (await loadPrincipalRow(ctx.db, ctx.personId));
-    if (person?.kind !== 'person') return [];
-    return remoteHelpVisitItems(state, await sourceLocale(ctx));
-  });
+  const offSource = registerNeedsYouSource(
+    'remote-help-visit',
+    async (ctx: SourceCtx): Promise<NeedsYouItem[]> => {
+      if (!checkStartsOn(REMOTE_HELP_VISIT_CHECK)) return [];
+      const state = remoteHelp.peek();
+      if (!state?.connected.length) return [];
+      const person = ctx.reads?.person ?? (await loadPrincipalRow(ctx.db, ctx.personId));
+      if (person?.kind !== 'person') return [];
+      return remoteHelpVisitItems(state, await sourceLocale(ctx));
+    },
+  );
   let last = connectedKey(remoteHelp.peek());
-  return remoteHelp.onChange(() => {
+  const offChange = remoteHelp.onChange(() => {
     const now = connectedKey(remoteHelp.peek());
     if (now === last) return;
     last = now;
@@ -90,6 +93,10 @@ export function startRemoteHelpInbox(
       services.log.warn({ err: String(err).slice(0, 200) }, 'remote help: the Inbox wasn’t told'),
     );
   });
+  return () => {
+    offChange();
+    offSource();
+  };
 }
 
 async function tellInbox(services: Services): Promise<void> {

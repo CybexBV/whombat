@@ -319,8 +319,10 @@ let
     text = builtins.readFile ../packages/graphics/kiosk-gpu-watch.sh;
   };
 
-  # A portrait panel turned to landscape (NX-164, `transform`), through cage's wlr-output-management, before Chromium
-  # opens its window. `auto`: each enabled output whose current mode is taller than wide and not yet turned gets 90°.
+  # Display setup through cage's wlr-output-management before Chromium opens its window:
+  # - Portrait panel turned to landscape (`transform`): `auto` turns each enabled portrait output 90°.
+  # - Adaptive sync (VRR) on GPU displays that support it: stays full refresh when active and drops down when still;
+  #   displays without VRR refuse cleanly and stay as they are.
   outputSetup = pkgs.writeShellApplication {
     name = "whombat-kiosk-output";
     runtimeInputs = [
@@ -330,28 +332,45 @@ let
     bashOptions = [ "nounset" ];
     text = ''
       outputs=$(wlr-randr --json 2>/dev/null) || exit 0
-      ${
+      ${lib.optionalString (cfg.transform != "normal") (
         if cfg.transform == "auto" then
           ''
             t=90
             names=$(jq -r '.[] | select(.enabled and .transform == "normal")
               | select(([.modes[] | select(.current)] | first) as $m | $m != null and $m.height > $m.width) | .name' <<<"$outputs")
+            while read -r o; do
+              [ -n "$o" ] || continue
+              if wlr-randr --output "$o" --transform "$t"; then
+                echo "whombat-kiosk: the display $o is turned ($t)" >&2
+              fi
+            done <<<"$names"
           ''
         else
           ''
             t=${cfg.transform}
             names=$(jq -r '.[] | select(.enabled and .transform != "${cfg.transform}") | .name' <<<"$outputs")
+            while read -r o; do
+              [ -n "$o" ] || continue
+              if wlr-randr --output "$o" --transform "$t"; then
+                echo "whombat-kiosk: the display $o is turned ($t)" >&2
+              fi
+            done <<<"$names"
           ''
-      }
-      while read -r o; do
-        [ -n "$o" ] || continue
-        if wlr-randr --output "$o" --transform "$t"; then
-          echo "whombat-kiosk: the display $o is turned ($t)" >&2
-        fi
-      done <<<"$names"
+      )}
+      if [ "''${WHOMBAT_KIOSK_RENDER:-software}" = gpu ]; then
+        vrr=$(jq -r '.[] | select(.enabled and (.adaptive_sync != true)) | .name' <<<"$outputs")
+        while read -r o; do
+          [ -n "$o" ] || continue
+          if wlr-randr --output "$o" --adaptive-sync enabled 2>/dev/null; then
+            echo "whombat-kiosk: adaptive sync enabled on $o" >&2
+          fi
+        done <<<"$vrr"
+      fi
     '';
   };
-  setupOutputs = lib.optionalString (cfg.transform != "normal") "${outputSetup}/bin/whombat-kiosk-output || true";
+  setupOutputs =
+    lib.optionalString (cfg.transform != "normal" || cfg.gpu)
+      "${outputSetup}/bin/whombat-kiosk-output || true";
 
   # Every output the page shows on: cage stretches the one window over all of them (its default `-m extend`),
   # and the page draws one screen per output's rectangle. It learns them from the URL's fragment (`&o=`, base64url of

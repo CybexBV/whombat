@@ -140,7 +140,7 @@ export async function startManaged(
     : null;
   if (runtime.dispatcher.backup) registerBackupPasskeySource();
   // An update waiting for the owner's yes, in the Inbox (ask-before-updating.md ABU-05).
-  registerUpdateOwnerSource(() => runtime.dispatcher.facts.update);
+  const offUpdateOwner = registerUpdateOwnerSource(() => runtime.dispatcher.facts.update);
   // What each update brought, in the assistant's words (or Whombat's own), in the Inbox (update-notes.md).
   registerUpdateNoteSource();
   const stopUpdateNotes = startUpdateNotes(services, () => runtime.dispatcher.facts.update);
@@ -370,6 +370,7 @@ export async function startManaged(
       stopRestoreNotice?.();
       stopKeys?.();
       stopRemoteHelpInbox?.();
+      offUpdateOwner();
       stopUpdateNotes();
       pages?.stop();
       tailscale.onChange = null;

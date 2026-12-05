@@ -129,6 +129,8 @@ export class ManagedRuntime {
   readonly claimHandover: ClaimLinkHandover | null = null;
   private offLink: (() => void) | null = null;
   private offLinkNotices: (() => void) | null = null;
+  private offLinkSource: (() => void) | null = null;
+  private offOwnAddressSource: (() => void) | null = null;
   private timer: NodeJS.Timeout | null = null;
   private quarantineTimer: NodeJS.Timeout | null = null;
   private offBurrows: (() => void) | null = null;
@@ -231,7 +233,7 @@ export class ManagedRuntime {
           services.log.warn({ err: String(err) }, 'own address: passkeys of an old host stayed'),
         );
       };
-      registerOwnAddressSource(
+      this.offOwnAddressSource = registerOwnAddressSource(
         () => this.ownAddress,
         () => this.trust.boxPasskeys,
       );
@@ -352,7 +354,7 @@ export class ManagedRuntime {
     // Whombat Link's state before anything that follows it starts (LNK-02).
     await this.link.start().catch((err) => this.services.log.warn({ err: String(err) }, 'link: not started'));
     void this.linkEmail.tell();
-    registerLinkSource(() => this.link);
+    this.offLinkSource = registerLinkSource(() => this.link);
     this.offLinkNotices = followLinkNotices(this.services, this.link, this.controlPush, async () => {
       const id = await this.trust.personAccountId(this.services.db).catch(() => null);
       return id ? [id] : [];
@@ -493,8 +495,12 @@ export class ManagedRuntime {
 
   async close(): Promise<void> {
     this.ownAddress?.stop();
+    this.offOwnAddressSource?.();
+    this.offOwnAddressSource = null;
     this.claimHandover?.stop();
     this.link.stop();
+    this.offLinkSource?.();
+    this.offLinkSource = null;
     this.offLink?.();
     this.offLinkNotices?.();
     this.trust.boxPasskeys.stop();

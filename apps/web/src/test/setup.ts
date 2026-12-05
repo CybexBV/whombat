@@ -1,10 +1,12 @@
 import { cleanup, configure } from '@testing-library/react';
 import { setInstallPollMsForTests } from '@whombat/client/hosts';
 import { failOnLeftOut } from '@whombat/client/testing/contract-tripwire';
-import { afterEach } from 'vitest';
+import { afterAll, afterEach, vi } from 'vitest';
 import { setBluetoothPollMsForTests } from '../features/machine/useMachine';
 import { clearDrafts } from '../features/messaging/drafts';
 import { resetPendingDeletes } from '../features/messaging/pendingDeletes';
+import { resetLocaleForTests } from '../i18n/provider';
+import { resetServiceWorkerLanguageForTests } from '../push/webPush';
 
 // The default 1000ms `findBy*`/`waitFor` timeout is tuned for an idle machine; on a loaded CI runner
 // (many workers, shared cores) a genuine async round trip — a mutation followed by a refetch, a
@@ -38,6 +40,8 @@ if (!('ResizeObserver' in globalThis))
 failOnLeftOut();
 
 afterEach(() => {
+  resetLocaleForTests();
+  resetServiceWorkerLanguageForTests();
   if (!dom) return;
   cleanup();
   // Theme choice and other local state must not leak between tests.
@@ -47,4 +51,17 @@ afterEach(() => {
   clearDrafts();
   resetPendingDeletes();
   delete document.documentElement.dataset.theme;
+});
+
+afterAll(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  vi.useRealTimers();
+  resetLocaleForTests();
+  resetServiceWorkerLanguageForTests();
+  if (!dom) return;
+  document.documentElement.lang = '';
+  document.title = '';
+  window.history.replaceState(null, '', '/');
 });

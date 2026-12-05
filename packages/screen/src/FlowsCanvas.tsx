@@ -33,8 +33,15 @@ interface Rgb {
 const FALLBACK_RGB: Rgb = { r: 160, g: 150, b: 140 };
 /** Cap flow river animation to 30 fps so 120–180 Hz panels don't burn 4–6× excess GPU/power. */
 const FRAME_INTERVAL_MS = 1000 / 30;
+/** Smooth fade-in and fade-out duration when streams start or stop between 10-second snapshots. */
+const FADE_SECONDS = 0.45;
 /** Size of each pre-baked radial glow stamp in pixels. */
 const STAMP_PX = 48;
+
+const smoothstep = (x: number) => {
+  const t = Math.max(0, Math.min(1, x));
+  return t * t * (3 - 2 * t);
+};
 
 /** Parses a computed CSS token string (`#rrggbb` or `rgb(r, g, b)`) into RGB channels. */
 function parseRgb(raw: string): Rgb {
@@ -182,6 +189,49 @@ function spotlightSignature(s: Spotlight): string {
   return 'id' in s ? `${s.type}:${s.id}` : s.type;
 }
 
+interface FadeEntry {
+  item: PreparedStream;
+  alpha: number;
+  target: 0 | 1;
+}
+
+/** Draws one stream's ambient glow ribbon and crisp filament guide at the given opacity multiplier. */
+function drawRibbon(
+  ctx: CanvasRenderingContext2D,
+  item: PreparedStream,
+  spotlight: Spotlight,
+  palette: Palette,
+  useGpu: boolean,
+  fade: number,
+) {
+  const { stream: r, p0, p1, p2, p3 } = item;
+  const colCss = palette.makerCss[r.who];
+  const alphaScale = (streamDimmed(r, spotlight) ? 0.12 : 1) * fade;
+  const additive = useGpu && !palette.light;
+
+  if (useGpu) {
+    ctx.globalCompositeOperation = additive ? 'lighter' : 'source-over';
+    ctx.beginPath();
+    ctx.moveTo(p0.x, p0.y);
+    ctx.bezierCurveTo(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y);
+    ctx.strokeStyle = colCss;
+    ctx.globalAlpha = (palette.light ? 0.08 : 0.1 + r.intensity * 0.11) * alphaScale;
+    ctx.lineWidth = 5.5 + r.intensity * 5;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+  }
+
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.beginPath();
+  ctx.moveTo(p0.x, p0.y);
+  ctx.bezierCurveTo(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y);
+  ctx.strokeStyle = colCss;
+  ctx.globalAlpha = (palette.light ? 0.34 : 0.28 + r.intensity * 0.16) * alphaScale;
+  ctx.lineWidth = 1.25;
+  ctx.lineCap = 'round';
+  ctx.stroke();
+}
+
 /** Pre-bakes the static ambient ribbon glow + crisp filament guide curves onto an offscreen canvas. */
 function bakeStaticLayer(
   prepared: readonly PreparedStream[],
@@ -197,35 +247,7 @@ function bakeStaticLayer(
   if (!ctx || prepared.length === 0) return layer;
 
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const additive = useGpu && !palette.light;
-
-  for (const item of prepared) {
-    const { stream: r, p0, p1, p2, p3 } = item;
-    const colCss = palette.makerCss[r.who];
-    const alphaScale = streamDimmed(r, spotlight) ? 0.12 : 1;
-
-    if (useGpu) {
-      ctx.globalCompositeOperation = additive ? 'lighter' : 'source-over';
-      ctx.beginPath();
-      ctx.moveTo(p0.x, p0.y);
-      ctx.bezierCurveTo(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y);
-      ctx.strokeStyle = colCss;
-      ctx.globalAlpha = (palette.light ? 0.08 : 0.1 + r.intensity * 0.11) * alphaScale;
-      ctx.lineWidth = 5.5 + r.intensity * 5;
-      ctx.lineCap = 'round';
-      ctx.stroke();
-    }
-
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.beginPath();
-    ctx.moveTo(p0.x, p0.y);
-    ctx.bezierCurveTo(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y);
-    ctx.strokeStyle = colCss;
-    ctx.globalAlpha = (palette.light ? 0.34 : 0.28 + r.intensity * 0.16) * alphaScale;
-    ctx.lineWidth = 1.25;
-    ctx.lineCap = 'round';
-    ctx.stroke();
-  }
+  for (const item of prepared) drawRibbon(ctx, item, spotlight, palette, useGpu, 1);
   return layer;
 }
 
@@ -248,31 +270,73 @@ export const FlowRiverCanvas = memo(function FlowRiverCanvas({
   const streamKey = useMemo(() => streamsSignature(streams), [streams]);
   const spotKey = spotlightSignature(spotlight);
 
-  // Keep latest scene data in refs so updating streams never tears down the canvas backing store or jumps comet phase.
+  // Keep latest scene data and fade state in refs so stream updates never tear down the canvas or jump comet phase.
   const sceneRef = useRef<{
+    mounted: boolean;
     streamKey: string;
     spotKey: string;
-    prepared: PreparedStream[];
+    fades: Map<string, FadeEntry>;
     spotlight: Spotlight;
     staticLayer: HTMLCanvasElement | null;
     palette: Palette | null;
-  }>({ streamKey: '', spotKey: '', prepared: [], spotlight: null, staticLayer: null, palette: null });
+    ensureLoop: (() => void) | null;
+  }>({
+    mounted: false,
+    streamKey: '',
+    spotKey: '',
+    fades: new Map(),
+    spotlight: null,
+    staticLayer: null,
+    palette: null,
+    ensureLoop: null,
+  });
 
-  // Sync refs, pre-bake the static ribbon layer when streams/spotlight change, and draw immediately when static.
+  // Sync refs, smooth fade targets, and pre-baked static layer whenever streams or spotlight actually change.
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
     const sc = sceneRef.current;
     const reduced = still || prefersReducedMotion();
     if (!sc.palette) sc.palette = readPalette(canvas);
-    if (sc.streamKey === streamKey && sc.spotKey === spotKey && sc.staticLayer) return;
+    if (sc.mounted && sc.streamKey === streamKey && sc.spotKey === spotKey) return;
+
+    const firstMount = !sc.mounted;
+    const spotChanged = sc.spotKey !== spotKey;
+    sc.mounted = true;
     sc.streamKey = streamKey;
     sc.spotKey = spotKey;
-    sc.prepared = prepared;
     sc.spotlight = spotlight;
-    sc.staticLayer = bakeStaticLayer(prepared, spotlight, sc.palette, 2, !reduced);
 
-    if (!reduced && prepared.length > 0) return;
+    if (firstMount || reduced) {
+      sc.fades.clear();
+      for (const item of prepared) sc.fades.set(item.stream.key, { item, alpha: 1, target: 1 });
+      sc.staticLayer = bakeStaticLayer(prepared, spotlight, sc.palette, 2, !reduced);
+    } else {
+      for (const entry of sc.fades.values()) entry.target = 0;
+      let anyTransition = false;
+      for (const item of prepared) {
+        const existing = sc.fades.get(item.stream.key);
+        if (existing) {
+          existing.item = item;
+          existing.target = 1;
+          if (existing.alpha < 0.999) anyTransition = true;
+        } else {
+          sc.fades.set(item.stream.key, { item, alpha: 0, target: 1 });
+          anyTransition = true;
+        }
+      }
+      for (const entry of sc.fades.values()) {
+        if (entry.target === 0) anyTransition = true;
+      }
+      if (anyTransition) {
+        sc.staticLayer = null;
+      } else if (spotChanged || !sc.staticLayer) {
+        sc.staticLayer = bakeStaticLayer(prepared, spotlight, sc.palette, 2, true);
+      }
+      if (sc.fades.size > 0) sc.ensureLoop?.();
+    }
+
+    if (!reduced && sc.fades.size > 0) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     const targetW = RIVER_BOX.width * 2;
@@ -323,8 +387,7 @@ export const FlowRiverCanvas = memo(function FlowRiverCanvas({
     ctx.globalAlpha = 1;
   }, [prepared, spotlight, still, streamKey, spotKey]);
 
-  // Persistent animation loop: only active while GPU mode is on and there is at least one flowing stream.
-  const hasStreams = prepared.length > 0;
+  // Persistent animation loop: runs at 30 fps while streams are active or fading out, and auto-stops when quiet.
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
@@ -341,40 +404,71 @@ export const FlowRiverCanvas = memo(function FlowRiverCanvas({
 
     const reduced = still || prefersReducedMotion();
     const palette = readPalette(canvas);
-    sceneRef.current.palette = palette;
-    sceneRef.current.staticLayer = bakeStaticLayer(
-      sceneRef.current.prepared,
-      sceneRef.current.spotlight,
-      palette,
-      dpr,
-      !reduced,
-    );
+    const sc = sceneRef.current;
+    sc.palette = palette;
+    const initialItems = [...sc.fades.values()].filter((e) => e.target === 1).map((e) => e.item);
+    sc.staticLayer = bakeStaticLayer(initialItems, sc.spotlight, palette, dpr, !reduced);
 
-    const draw = (nowSec: number) => {
-      const { prepared: items, spotlight: spot, staticLayer, palette: pal } = sceneRef.current;
-      if (!pal) return;
+    const draw = (nowSec: number, dtSec: number): boolean => {
+      const { fades, spotlight: spot, palette: pal } = sc;
+      if (!pal) return false;
       const useGpu = !reduced;
       const additive = useGpu && !pal.light;
 
+      let transitioning = false;
+      if (useGpu && dtSec > 0) {
+        const step = dtSec / FADE_SECONDS;
+        for (const [key, entry] of fades) {
+          if (entry.target === 1 && entry.alpha < 1) {
+            entry.alpha = Math.min(1, entry.alpha + step);
+            if (entry.alpha < 0.999) transitioning = true;
+          } else if (entry.target === 0) {
+            entry.alpha = Math.max(0, entry.alpha - step);
+            if (entry.alpha <= 0.005) fades.delete(key);
+            else transitioning = true;
+          }
+        }
+      } else {
+        for (const entry of fades.values()) {
+          if (entry.alpha < 0.999 || entry.target === 0) {
+            transitioning = true;
+            break;
+          }
+        }
+      }
+
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, targetW, targetH);
-      if (items.length === 0) return;
+      if (fades.size === 0) {
+        sc.staticLayer = null;
+        return false;
+      }
 
-      if (staticLayer) {
+      if (!transitioning) {
+        if (!sc.staticLayer) {
+          const settled = [...fades.values()].map((e) => e.item);
+          sc.staticLayer = bakeStaticLayer(settled, spot, pal, dpr, useGpu);
+        }
         ctx.globalCompositeOperation = 'source-over';
         ctx.globalAlpha = 1;
-        ctx.drawImage(staticLayer, 0, 0);
+        ctx.drawImage(sc.staticLayer, 0, 0);
+      } else {
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        for (const entry of fades.values()) {
+          drawRibbon(ctx, entry.item, spot, pal, useGpu, smoothstep(entry.alpha));
+        }
       }
 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.globalCompositeOperation = additive ? 'lighter' : 'source-over';
       ctx.lineCap = 'round';
 
-      for (const item of items) {
+      for (const entry of fades.values()) {
+        const { item, alpha } = entry;
         const { stream: r, p0, p1, p2, p3, speed, cometCount, particles } = item;
         const colCss = pal.makerCss[r.who];
         const stamp = pal.stamps[r.who];
-        const alphaScale = streamDimmed(r, spot) ? 0.12 : 1;
+        const alphaScale = (streamDimmed(r, spot) ? 0.12 : 1) * smoothstep(alpha);
 
         // 1. Traveling comets (6 smooth segments + pre-baked radial head stamp)
         for (let c = 0; c < cometCount; c++) {
@@ -436,41 +530,54 @@ export const FlowRiverCanvas = memo(function FlowRiverCanvas({
       }
       ctx.globalCompositeOperation = 'source-over';
       ctx.globalAlpha = 1;
+      return true;
     };
 
     // Immediate first frame at a lively non-zero phase so first paint and screenshots always show active flows.
     const startMs = performance.now();
-    draw(1.24);
-    if (reduced || !hasStreams) return;
+    let lastMs = startMs;
+    draw(1.24, 0);
+    if (reduced) {
+      sc.ensureLoop = null;
+      return;
+    }
 
     // Drive at 30 fps with setInterval rather than requestAnimationFrame so high-refresh displays (120–180 Hz) don't
     // wake Chromium's BeginMainFrame and Wayland compositor 4–6× faster than needed.
     let timer = 0;
-    const start = () => {
-      if (timer || document.hidden) return;
-      timer = window.setInterval(() => {
-        if (!document.hidden) draw(1.24 + (performance.now() - startMs) / 1000);
-      }, FRAME_INTERVAL_MS);
-    };
     const stop = () => {
       if (!timer) return;
       window.clearInterval(timer);
       timer = 0;
     };
+    const start = () => {
+      if (timer || document.hidden || sc.fades.size === 0) return;
+      lastMs = performance.now();
+      timer = window.setInterval(() => {
+        if (document.hidden) return;
+        const nowMs = performance.now();
+        const dtSec = Math.min(0.1, Math.max(0, (nowMs - lastMs) / 1000));
+        lastMs = nowMs;
+        if (!draw(1.24 + (nowMs - startMs) / 1000, dtSec)) stop();
+      }, FRAME_INTERVAL_MS);
+    };
+    sc.ensureLoop = start;
     const onVis = () => {
       if (document.hidden) stop();
-      else {
-        draw(1.24 + (performance.now() - startMs) / 1000);
+      else if (sc.fades.size > 0) {
+        lastMs = performance.now();
+        draw(1.24 + (lastMs - startMs) / 1000, 0);
         start();
       }
     };
     document.addEventListener('visibilitychange', onVis);
     start();
     return () => {
+      sc.ensureLoop = null;
       document.removeEventListener('visibilitychange', onVis);
       stop();
     };
-  }, [still, hasStreams]);
+  }, [still]);
 
   return (
     <canvas
