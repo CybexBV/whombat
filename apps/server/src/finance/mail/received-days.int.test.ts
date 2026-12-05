@@ -7,8 +7,11 @@
  * of Finance is left alone (also when the owner changes it while the round waits to ask again, and not signed in to),
  * switching Finance off stops the round, a busy or signed-out mailbox waits for the next round without holding up the
  * box's other mailboxes, and a message stored hundreds of times is dated in parts. A later copy's mail day never moves
- * an invoice past the day Whombat had it, and a year-end invoice waits for the lookup too. Needs Postgres: the round
- * reads source rows by their mail source and connection, and every answer is a commit.
+ * an invoice past the day Whombat had it, and a year-end invoice waits for the lookup too. Whombat's untouched draft is
+ * only made again, never moved in place, and one in a business that stopped before its day stays for routing. The
+ * owner may give the day while the lookup keeps failing, and a copy whose connection is signed out keeps its message
+ * waiting. Needs Postgres: the round reads source rows by their mail source and connection, and every answer is a
+ * commit.
  */
 import { googleScopesFor, newId } from '@whombat/core';
 import { FINANCE_ARRIVAL_LOOKUP_MINOR, FINANCE_RATES_BEFORE_START_MINOR } from '@whombat/protocol/session';
@@ -25,6 +28,7 @@ import {
   financeDocumentSources,
   financeDocuments,
   financeDossierDocuments,
+  financeDossiers,
   financeMailSources,
   financeProposals,
   principals,
@@ -36,6 +40,8 @@ import { FAKE_ACCESS_TOKEN, FAKE_REFRESH_TOKEN } from '../../test/personal';
 import { financeApproveProposal, financeUpdateProposal } from '../commands/booking';
 import { financeMailSourceUpsert } from '../commands/mail';
 import { financeSetEnabled } from '../commands/settings';
+import { isUntouchedRuleDraft } from '../documents/before-start';
+import { untouchedInStoppedBusiness } from '../documents/stopped';
 import { dateStoredMail } from './received-days';
 
 const t = useTestServer({ seed: true });
@@ -392,6 +398,66 @@ describe('the day stored mail came in', () => {
     expect(todo.beforeStart[0].dossiers.map((d: { id: string }) => d.id)).toEqual([dossierId]);
     const rows = todo.items.map((i: { proposal: { id: string } | null }) => i.proposal?.id);
     expect(rows).not.toContain(draftId);
+  });
+
+  it('leaves Whombat’s draft in a business that stopped before the invoice’s day, so routing can still move it', async () => {
+    const { admin } = await covered('Mailbox stopped BV');
+    deliver('stopped', '2025-04-05T08:00:00Z');
+    const { dossierId } = await storedMail(admin, '2025-03-28', 'stopped');
+    const draftId = await drafted(dossierId);
+    // Routed there by a rule, and the business stopped before the invoice's day.
+    await db()
+      .update(financeDossiers)
+      .set({ routing: { decision: 'assigned', rule: 'buyer_legal_name' } as never })
+      .where(eq(financeDossiers.id, dossierId));
+    await db()
+      .update(financeAdministrations)
+      .set({ endedOn: '2025-03-15' })
+      .where(eq(financeAdministrations.id, admin));
+    const movable = async () => {
+      const [row] = await db().select().from(financeDossiers).where(eq(financeDossiers.id, dossierId));
+      if (!row) throw new Error('no dossier');
+      return (await untouchedInStoppedBusiness(db(), row, [{ id: admin, endedOn: '2025-03-15' }])).ok;
+    };
+    expect(await movable()).toBe(true);
+
+    expect(await round()).toMatchObject({ dated: 1, redrafted: 0 });
+    expect(await rowOf(draftId)).toMatchObject({ status: 'draft', version: 1, entryDate: '2025-03-28' });
+    expect(await movable()).toBe(true);
+  });
+
+  it('leaves Whombat’s draft as it is when the rule can’t make it again, rather than moving it in place', async () => {
+    const { admin } = await covered('Mailbox unmade BV');
+    deliver('unmade', '2025-04-05T08:00:00Z');
+    const { dossierId } = await storedMail(admin, '2025-03-28', 'unmade');
+    const draftId = await drafted(dossierId);
+    // An amount AI read waits to be confirmed, so the rule can't draft it now.
+    await db()
+      .update(financeDossiers)
+      .set({
+        aiRead: {
+          status: 'done',
+          provider: 'local',
+          model: 'stand-in',
+          modelLabel: null,
+          where: { kind: 'local', label: 'Studio', host: 'http://10.100.0.12:11434/v1' },
+          startedAt: '2025-04-06T10:00:00Z',
+          finishedAt: '2025-04-06T10:01:00Z',
+          problem: null,
+          totalsCheck: null,
+          unconfirmedFields: [],
+          receipt: null,
+          suggested: [{ path: 'totalGross', value: 1210, page: 1, text: null }],
+          suggestedVat: [],
+        } as never,
+      })
+      .where(eq(financeDossiers.id, dossierId));
+
+    expect(await round()).toMatchObject({ dated: 1, redrafted: 0 });
+    const row = await rowOf(draftId);
+    expect(row).toMatchObject({ status: 'draft', version: 1, entryDate: '2025-03-28', edited: false });
+    if (!row) throw new Error('no draft');
+    expect(isUntouchedRuleDraft(row)).toBe(true);
   });
 
   it('asks the owner when the mailbox gives a message no date, rather than dating it', async () => {

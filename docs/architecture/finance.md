@@ -3163,9 +3163,13 @@ pages, read on the day core's `VAT_FILING_FACTS_READ_ON` names.
   on a day the rule no longer gives (made before this rule, or before its month was closed) is refused at any minor
   (`arrival_day`), and its page asks the day (`ask`, filled in with the day known) until the owner says it, which dates
   the draft again, or dates it themselves. New words or lines leave the rule's day in charge (`rule_day`, `ruleDated`);
-  a day the owner or the assistant picked is theirs. A document dated before its business's `startDate` keeps its draft
-  as it is when its day becomes known (`draftFollowsArrival`): it waits to be set aside, and moving the draft would
-  take it out of *Set aside*'s group. Once the document is booked nothing asks: a day nobody gave stays
+  a day the owner or the assistant picked is theirs. Whombat's untouched draft is only made again when its day becomes
+  known (`draftFollowsArrival`), never moved in place, which would make it look touched: one the rule can't make again
+  now waits as it is, refused at approval until its day is given (`arrival_day`). A document dated before its
+  business's `startDate` keeps its draft as it is: it waits to be set aside, and moving the draft would take it out of
+  *Set aside*'s group; so does one sitting untouched in a business that stopped before its day
+  (`untouchedInStoppedBusiness`), which routing moves to the right business. Once the document is booked nothing asks: a
+  day nobody gave stays
   `unknown` and the late list leaves it out. Nothing asks where the day
   can't move VAT between returns (`datingRules`' `noVatOn`: a day under KOR or exemption, books not in euros; or a
   period ending with the fiscal year). A till receipt is received on its own day (the next open month's first day
