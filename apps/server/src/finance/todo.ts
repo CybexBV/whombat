@@ -20,6 +20,7 @@ import type {
   FinanceOverdueInvoice,
   FinanceProposal,
   FinanceRouting,
+  FinanceSetupFact,
   FinanceSupplierCard,
   FinanceTodoBeforeStart,
   FinanceTodoItem,
@@ -136,6 +137,7 @@ import {
   readsFinancePaysItem,
   readsFinanceRatesBeforeStart,
   readsFinanceReceipts,
+  readsFinanceSetupLater,
   readsFinanceSupplierChoice,
   readsFinanceTodoSetup,
   readsFinanceVatFiled,
@@ -456,6 +458,12 @@ function planPair(
 type AccountSummary = { code: string; name: string; type: string; role: string | null };
 
 /** A document as the period filter weighs it where To do lists no row of it: by the day it books on. */
+/** A `statements_stop` fact as an app from before *Later* reads it: without whether its period is over. */
+function withoutPeriodEnded(fact: FinanceSetupFact & { kind: 'statements_stop' }): FinanceSetupFact {
+  const { periodEnded: _periodEnded, ...older } = fact;
+  return older;
+}
+
 function documentPlace(d: DossierFacts): TodoDatedPlace {
   return {
     kind: 'draft',
@@ -1169,7 +1177,17 @@ export async function financeTodo(
       ...(links !== undefined ? { bankLinks: links } : {}),
       ...(cards && !query.cursor ? { supplierCards: cards } : {}),
       ...(groups ? { businessGroups: toBusinessGroups(groups, pairs.paymentOfDossier) } : {}),
-      ...(setup !== undefined ? { setup: setup.slice(0, FINANCE_SETUP_MAX) } : {}),
+      ...(setup !== undefined
+        ? {
+            setup: setup
+              .slice(0, FINANCE_SETUP_MAX)
+              .map((fact) =>
+                fact.kind === 'statements_stop' && !readsFinanceSetupLater(protocolMinor)
+                  ? withoutPeriodEnded(fact)
+                  : fact,
+              ),
+          }
+        : {}),
       ...(returns
         ? {
             vatLines: vatLines(returns.next, (p) => [...scopedIn(p), ...coveredPlaces], dossierDays).slice(

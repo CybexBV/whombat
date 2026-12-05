@@ -4,7 +4,7 @@
  * home, larger purchases, and for a BV the salary, a dividend and its return, and the current account with what the
  * books say about its size and the notes that gives. Whombat works out no tax from them. A checklist shows from its
  * fiscal year's last quarter until the owner says it went to the accountant, and with any period that reaches into
- * that quarter afterwards.
+ * that quarter afterwards. While its year still runs, it says the owner may start now and when To do asks for it.
  */
 import { useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@whombat/client';
@@ -15,6 +15,7 @@ import {
   useFinanceChange,
   useFinanceYearEnd,
 } from '@whombat/client/finance/react';
+import { useSessionProtocol } from '@whombat/client/react';
 import type {
   FinanceAdministration,
   FinanceYearEnd,
@@ -25,13 +26,16 @@ import type {
 import { api } from '@whombat/core/contracts';
 import {
   currencyExponent,
+  yearEndAsksOn,
   yearEndBeforeBooks,
   yearEndFieldsFor,
   yearEndOpenFor,
+  yearEndOpensOn,
   yearEndTopicsOfFields,
   yearEndWindow,
 } from '@whombat/core/finance';
 import { formatLocaleList, formatLocaleNumber } from '@whombat/core/i18n';
+import { FINANCE_SETUP_LATER_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import strip from './BusinessStrip.module.css';
@@ -161,6 +165,7 @@ function YearEndCard({
   // take the card off the list (a period short of the year's last quarter) with anything typed in it.
   const [handing, setHanding] = useState(false);
   const save = useFinanceChange(burrow, f.yearEndSave);
+  const asksWhenOver = protocolAtLeast(useSessionProtocol(), FINANCE_SETUP_LATER_MINOR);
   const { draft, texts } = form;
   const exp = expOf(form.base);
   const dirty = form.edited.size > 0;
@@ -198,6 +203,10 @@ function YearEndCard({
         ? 'not_open'
         : 'handed_over';
   const unsavable = goneWhy === 'before_books' || goneWhy === 'not_open';
+  // While the year still runs, the owner may start early: To do asks for it only once the year is over (a box from
+  // minor 97; an older one asks from the year's last quarter).
+  const asksOn = yearEndAsksOn(c.fiscalYear, admin);
+  const early = asksWhenOver && !gone && !handedOver && today() < asksOn;
   const edit = (patch: (x: YearEndForm) => Partial<YearEndForm>, keys: readonly string[]) => {
     setForm((x) => ({
       ...x,
@@ -387,6 +396,11 @@ function YearEndCard({
         </span>
       </div>
       <div className={fin.form}>
+        {early ? (
+          <div className={fin.full} data-year-end-early={asksOn}>
+            <Notice>{t('fin.ye.early', { day: fmt.day(asksOn) })}</Notice>
+          </div>
+        ) : null}
         {goneWhy ? (
           <div className={fin.full} data-year-end-gone={goneWhy}>
             <Notice warn>
@@ -399,7 +413,7 @@ function YearEndCard({
                         year: yearEndLabel(c),
                         from: fmt.day(w.from),
                         to: fmt.day(w.to),
-                        opensOn: fmt.day(w.opensOn),
+                        opensOn: fmt.day(yearEndOpensOn(c.fiscalYear, admin)),
                       });
                     })()
                   : t('fin.ye.gone.handedOver', { year: yearEndLabel(c) })}

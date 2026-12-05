@@ -6,13 +6,13 @@
  * on its way and keeps the inputs read-only while a handover is, keeps the owner's typing and says so when another
  * device saved first or the legal form changed (naming the answers the new form leaves out), reads numbers as typed
  * (and checks only those on screen), asks the owner's own 31 December figure only once that day has passed and when the
- * books have none for it, and goes to the accountant with one button; an older box (minor 43) shows neither and is
- * never asked.
+ * books have none for it, and goes to the accountant with one button; while the year runs it says the owner can start
+ * now and To do asks only once the year is over; an older box (minor 43) shows neither and is never asked.
  */
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { api } from '@whombat/core/contracts';
-import { FINANCE_YEAR_END_MINOR } from '@whombat/protocol/session';
+import { FINANCE_SETUP_LATER_MINOR, FINANCE_YEAR_END_MINOR } from '@whombat/protocol/session';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createWebFixtureFetch } from '../../app/fixtureFetch';
 import type { AppServices } from '../../app/services';
@@ -155,7 +155,8 @@ const cachedVersions = (services: AppServices) =>
     .flatMap(([, data]) => data?.checklists.filter((c) => c.fiscalYear === 2026).map((c) => c.version) ?? []);
 
 describe('the year-end checklist', () => {
-  it('names each business’s open year on To do and opens it in Reports', async () => {
+  it('names each business’s open year on To do once it is over, and opens it in Reports', async () => {
+    vi.setSystemTime(new Date('2027-01-04T09:22:00.000Z'));
     const user = userEvent.setup();
     open('/finance/todo');
     const row = await waitFor(() => {
@@ -168,6 +169,24 @@ describe('the year-end checklist', () => {
     expect(row.textContent).toContain('6');
     await user.click(within(row).getAllByRole('link')[0] as HTMLElement);
     await waitFor(() => expect(document.querySelector('[data-year-end="2026"]')).not.toBeNull());
+  });
+
+  it('lets the owner start while the year runs, says when To do asks, and keeps it off To do until then', async () => {
+    const reports = open(REPORTS, FINANCE_SETUP_LATER_MINOR);
+    const card = await card2026();
+    const early = card.querySelector('[data-year-end-early]');
+    expect(early?.getAttribute('data-year-end-early')).toBe('2027-01-01');
+    expect(early?.textContent).toContain('2027');
+    // Questions are there to answer now.
+    expect(card.querySelector('[data-year-end-field="dgaSalary"]')).not.toBeNull();
+    reports.app.unmount();
+    const { app } = open('/finance/todo', FINANCE_SETUP_LATER_MINOR);
+    await waitFor(() => expect(document.querySelector('[data-todo-group]')).not.toBeNull());
+    expect(document.querySelector('[data-todo-group="year_end"]')).toBeNull();
+    app.unmount();
+    // A box from before says nothing about it: it asks from the last quarter.
+    open(REPORTS, FINANCE_SETUP_LATER_MINOR - 1);
+    expect((await card2026()).querySelector('[data-year-end-early]')).toBeNull();
   });
 
   it('asks a BV’s questions, saves the owner’s changes with the version read, and hands it over', async () => {

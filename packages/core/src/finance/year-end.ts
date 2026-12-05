@@ -40,7 +40,7 @@ import {
   CURRENT_ACCOUNT_LIMIT_CENTS,
   currentAccountLimitForYear,
 } from './answers.js';
-import { addMonths, fiscalYearOf, fiscalYearRange, isCalendarDate } from './periods.js';
+import { addDays, addMonths, fiscalYearOf, fiscalYearRange, isCalendarDate } from './periods.js';
 
 interface YearEndTopicSpec {
   topic: YearEndTopic;
@@ -242,10 +242,50 @@ export function yearEndYearsOpen(
     : fiscalYearOf(today, m);
   const years = new Set<number>();
   for (let y = last; y >= first && years.size < YEAR_END_OPEN_MAX; y--) {
-    if (today >= yearEndWindow(y, m).opensOn && !handedOver.has(y)) years.add(y);
+    if (today >= yearEndOpensOn(y, admin) && !handedOver.has(y)) years.add(y);
   }
   for (const y of saved) if (!handedOver.has(y) && yearEndOpenFor(y, today, admin)) years.add(y);
   return [...years].sort((a, b) => b - a).slice(0, YEAR_END_OPEN_MAX);
+}
+
+/**
+ * The day a business's checklist for a fiscal year opens: the first day of the year's last three months, or earlier
+ * when the business stopped before then, the day after its last day (its final year is over by then).
+ */
+export function yearEndOpensOn(
+  fiscalYear: number,
+  admin: { fiscalYearStartMonth: number; endedOn?: string | null },
+): string {
+  const { opensOn } = yearEndWindow(fiscalYear, admin.fiscalYearStartMonth);
+  const asksOn = yearEndAsksOn(fiscalYear, admin);
+  return asksOn < opensOn ? asksOn : opensOn;
+}
+
+/**
+ * The day To do starts asking for a fiscal year's checklist, on the box's calendar: the day after the year ends, or the
+ * day after a stopped business's last day when it stopped inside that year. Until then the year's facts are still
+ * happening, so only Reports shows the checklist (from `opensOn`), for an owner who wants to start early.
+ */
+export function yearEndAsksOn(
+  fiscalYear: number,
+  admin: { fiscalYearStartMonth: number; endedOn?: string | null },
+): string {
+  const { to } = yearEndWindow(fiscalYear, admin.fiscalYearStartMonth);
+  const last = admin.endedOn && admin.endedOn < to ? admin.endedOn : to;
+  return addDays(last, 1);
+}
+
+/**
+ * The fiscal years To do asks the checklist for on `today`, newest first: the open ones `yearEndYearsOpen` keeps whose
+ * year is over (`yearEndAsksOn`). A year the owner started early stays in Reports only until then.
+ */
+export function yearEndYearsAsked(
+  today: string,
+  admin: { fiscalYearStartMonth: number; startDate: string; addedOn: string; endedOn?: string | null },
+  handedOver: ReadonlySet<number> = new Set(),
+  saved: Iterable<number> = [],
+): number[] {
+  return yearEndYearsOpen(today, admin, handedOver, saved).filter((y) => today >= yearEndAsksOn(y, admin));
 }
 
 /**
@@ -304,7 +344,7 @@ export function yearEndOpenFor(
   return (
     !yearEndBeforeBooks(fiscalYear, admin) &&
     !yearEndAfterBusiness(fiscalYear, admin) &&
-    today >= yearEndWindow(fiscalYear, admin.fiscalYearStartMonth).opensOn
+    today >= yearEndOpensOn(fiscalYear, admin)
   );
 }
 

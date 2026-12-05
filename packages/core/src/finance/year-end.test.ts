@@ -10,6 +10,7 @@ import {
   cleanYearEndAnswers,
   mergeYearEndAnswers,
   yearEndAfterBusiness,
+  yearEndAsksOn,
   yearEndBalances,
   yearEndBeforeBooks,
   yearEndDecember31Ended,
@@ -26,6 +27,7 @@ import {
   yearEndTopicsOfFields,
   yearEndTypedBalance,
   yearEndWindow,
+  yearEndYearsAsked,
   yearEndYearsOpen,
 } from './year-end.js';
 
@@ -477,5 +479,39 @@ describe('stopped businesses (endedOn)', () => {
     };
     expect(yearEndOpenFor(2026, '2026-12-05', beforeBooks)).toBe(false);
     expect(yearEndYearsOpen('2026-12-05', beforeBooks)).toEqual([]);
+  });
+});
+
+describe('when To do asks for a checklist', () => {
+  it('asks for a calendar year from the day after it ends, not on its last day', () => {
+    expect(yearEndAsksOn(2026, calendar)).toBe('2027-01-01');
+    // Reports has it from the last quarter; To do waits for the year to be over.
+    expect(yearEndYearsOpen('2026-12-05', calendar, new Set([2024, 2025]))).toEqual([2026]);
+    expect(yearEndYearsAsked('2026-12-05', calendar, new Set([2024, 2025]))).toEqual([]);
+    expect(yearEndYearsAsked('2026-12-31', calendar, new Set([2024, 2025]))).toEqual([]);
+    expect(yearEndYearsAsked('2027-01-01', calendar, new Set([2024, 2025]))).toEqual([2026]);
+  });
+
+  it('asks for a fiscal year starting in July from the July after it ends', () => {
+    expect(yearEndAsksOn(2025, broken)).toBe('2026-07-01');
+    expect(yearEndYearsOpen('2026-06-30', broken, new Set([2024]))).toEqual([2025]);
+    expect(yearEndYearsAsked('2026-06-30', broken, new Set([2024]))).toEqual([]);
+    expect(yearEndYearsAsked('2026-07-01', broken, new Set([2024]))).toEqual([2025]);
+  });
+
+  it('asks a business that stopped inside a year from the day after its last day', () => {
+    const stopped = { ...calendar, endedOn: '2026-04-15' };
+    expect(yearEndAsksOn(2026, stopped)).toBe('2026-04-16');
+    expect(yearEndYearsAsked('2026-04-15', stopped, new Set([2024, 2025]))).toEqual([]);
+    expect(yearEndYearsAsked('2026-04-16', stopped, new Set([2024, 2025]))).toEqual([2026]);
+    // A stop on the year's last day, or after the year, changes nothing for that year.
+    expect(yearEndAsksOn(2026, { ...calendar, endedOn: '2026-12-31' })).toBe('2027-01-01');
+    expect(yearEndAsksOn(2025, stopped)).toBe('2026-01-01');
+  });
+
+  it('keeps asking for an earlier year until it is handed over, and never early for one the owner started', () => {
+    expect(yearEndYearsAsked('2026-12-05', calendar, new Set([2024]))).toEqual([2025]);
+    expect(yearEndYearsAsked('2026-12-05', calendar, new Set([2024]), [2026])).toEqual([2025]);
+    expect(yearEndYearsAsked('2027-01-01', calendar, new Set([2024]), [2026])).toEqual([2026, 2025]);
   });
 });

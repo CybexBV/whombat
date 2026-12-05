@@ -792,6 +792,13 @@
       "when": 1796491620700,
       "tag": "0112_finance_before_start",
       "breakpoints": true
+    },
+    {
+      "idx": 113,
+      "version": "7",
+      "when": 1796497332435,
+      "tag": "0113_finance_setup_later",
+      "breakpoints": true
     }
   ]
 }

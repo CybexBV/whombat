@@ -13,6 +13,7 @@ export const EN_FINANCE_SETUP = {
     'There are no statements of {account} yet, so its payments can’t be matched.',
   'fin.setup.statements_stop': '{business}’s statements stop on {day}',
   'fin.setup.statements_stop.line': 'The {period} return needs those of {account} up to {end}.',
+  'fin.setup.statements_stop.lineNewer': 'Import newer ones of {account}, so their payments can be matched.',
   'fin.setup.opening_balance': 'Did {business} exist before {day}?',
   'fin.setup.opening_balance.line':
     'Then import your accountant’s {year} file, so the books start from its balances.',
@@ -23,8 +24,11 @@ export const EN_FINANCE_SETUP = {
   'fin.setup.importFile': 'Import the file',
   'fin.setup.importReturns': 'Import the returns',
   'fin.setup.dismiss': 'Not needed',
-  'fin.setup.dismissNo': 'No',
+  'fin.setup.dismissNo': 'No, it started then',
+  'fin.setup.dismissNoneFiled': 'None were filed',
   'fin.setup.dismissed': 'Whombat won’t ask about this again.',
+  'fin.setup.later': 'Later',
+  'fin.setup.laterDone': 'Whombat asks again on {day}.',
   // To do → the next VAT return
   'fin.vatLine.title': '{period} return · due {day}',
   'fin.vatLine.titleOf': '{business} · {period} return · due {day}',

@@ -116,6 +116,8 @@ the web app.
   good, by business and key), expand-only.
   `0112_finance_before_start` adds nullable `before_start_at` on `finance_dossiers` (documents set aside as dated before
   their business's `startDate`, handled by `documents/before-start.ts`), expand-only at baseline floors.
+  `0113_finance_setup_later` adds a nullable `finance_setup_dismissals.until` (the day a setup fact put off with *Later*
+  asks again; null is left out for good), expand-only at baseline floors.
 - The Inbox words: `apps/server/src/i18n/messages/finance.ts`, in English and Dutch.
 - The client: `packages/client/src/finance/` (`@whombat/client/finance`): who sees Finance, a hook for every read and
   change, uploads, originals and the CSV export.
@@ -2639,13 +2641,19 @@ in scope:
 - `setup`: what stands in the way of the books and that return, per business in the businesses' order, as facts with
   their own keys (`FinanceSetupFact`): each bank account the bank link doesn't read without any statement
   (`no_statements:<account>`); each such account whose statements stop (`statementGaps`' `after`) before the next
-  return's period ends and before today (`statements_stop:<account>:<period>`); no opening balance in force (an
+  return's period ends (`statements_stop:<account>:<period>`), asked only when newer ones can exist (core's
+  `statementsAsk`): once that period is over (`periodEnded: true`, the return needs them up to its last day), or while it
+  runs when the last statement day is more than a week before today (`periodEnded: false`, from minor 97); no opening balance in force (an
   `opening` entry not reversed), asked as whether the business existed before the books' first day
   (`opening_balance`); and the return periods before the next one (`vatReturnPeriods`, from the books' first day) that
   no filing, done mark or accountant's figures (`finance_reference_vat`) settle, as one fact from the first to the last
   (`earlier_returns:<last period>`). The owner leaves a fact out for good with `finance.setupDismiss` (owner only, no
   assistant form; `finance_setup_dismissals`, an event `finance.setup_dismissed` naming the business and the kind of
-  fact): it isn't shown again, and leaving out `earlier_returns` covers every period up to the one it names. A business
+  fact): it isn't shown again, and leaving out `earlier_returns` covers every period up to the one it names. From minor
+  97 the same op with `later: true` puts the fact off instead: the box stores the day it asks again, four weeks from its
+  own today (`setupLaterUntil`, `until`), answers with that day (omitted for an older app) and leaves the key out of the
+  list until then; *Later* again puts it off again from that day, a later “no” makes it for good, and *Later* never
+  undoes a “no” (an upsert that only changes a row with a day). A put-off key covers only itself. A business
   that stops within the next return's period needs its statements only up to its stop day, and one that stopped with
   no return left to file shows only its unsettled earlier returns.
 
@@ -2764,8 +2772,10 @@ reverse-charge code fits only the invoices from where it says, so a Swiss invoic
 
 From `FINANCE_YEAR_END_MINOR` (48), outside staging, To do also returns `yearEnd`: one row per business (narrowed to the
 query's) and fiscal year whose year-end checklist is open and not yet handed to the accountant, with how many of its
-questions are answered (`reports/year-end.ts`, `yearEndTodo`). A checklist opens on the first day of its fiscal year's
-last three months (core's `yearEndWindow`) and stays until the owner hands it over, however many years roll over
+questions are answered (`reports/year-end.ts`, `yearEndTodo`), once that year is over: from the day after it ends, or
+after `endedOn` when the business stopped inside it (core's `yearEndAsksOn`, `yearEndYearsAsked`). A checklist opens on
+the first day of its fiscal year's last three months (core's `yearEndWindow`), or the day after `endedOn` when that
+comes first (`yearEndOpensOn`), and stays until the owner hands it over, however many years roll over
 (`yearEndYearsOpen`): back to the fiscal year before the one the business came into Whombat in (its `created_at`, on
 the box's day), and every older year the owner saved answers for (a stored checklist without answers counts as nothing
 saved, `yearEndHasAnswers`, as in Settings), never before the books' first and never past the fiscal year holding
@@ -2955,7 +2965,8 @@ proposal; else none.
   `bad_request`). A year not yet open is refused with the day it opens, a year before the books' first fiscal year with
   the books' first day (`bad_request`). Both ops refuse an app below `FINANCE_YEAR_END_MINOR`
   (`unavailable`). The command is the owner's only, with no assistant form, and the assistant's `finance_report`
-  doesn't carry the checklist.
+  doesn't carry the checklist. Reports lists a year from the day it opens, before To do asks for it, so the owner can
+  start early.
 - **Comparison** (`comparison.ts`): per VAT rubric, Whombat's return against the accountant's
   (`finance_reference_vat`), each column the rubric has on its own row (`column`), in whole euros (in cents when the
   accountant's figure has cents). A rubric's main column (its VAT where it has one, else its base) is keyed by the
@@ -3755,9 +3766,12 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   done (the listed ones were answered elsewhere), under “Nothing left to do: they were answered already.”; a refusal
   (the invoice changed since) shows in its place; *No* only closes it. A newer answer in another row replaces it.
   Without such a filter, the top of To do reads, in this order: a bank link that needs the owner (`BankLink.tsx`); from
-  minor 93 *Missing from the books* (`TodoTop.tsx`, To do's `setup`), one row per fact with its import as the one action
-  (bank statements, the accountant's audit file for the year before the books, the earlier returns as filed) and a way
-  to leave it out for good (*Not needed*, *No* for the opening balance) sent as `finance.setupDismiss`; then each
+  minor 93 *Missing from the books* (`TodoTop.tsx`, To do's `setup`), one row per fact with, in this order, its import
+  as the one action (bank statements, the accountant's audit file for the year before the books, the earlier returns
+  as filed), from minor 97 *Later* (`later: true`; a toast names the day Whombat asks again) and, as the quiet button, a
+  way to leave it out for good that says what it means (*Not needed*, *No, it started then* for the opening balance,
+  *None were filed* for earlier returns), both sent as `finance.setupDismiss`; a `statements_stop` row whose period still
+  runs (`periodEnded: false`) asks for newer statements without naming the period's end; then each
   business's next VAT return (`vatLines`: its period and due day, the business named when To do shows more than one,
   and how many documents, bank lines and other items come before it) with *Only what Q4 needs*, which sets
   `?admin=<business>&needs=<period>` and sends `period`, and *Show everything* to go back (choosing another business,
@@ -3902,7 +3916,8 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
 - **Reports**: one business's (the header's, passed as `admin`), in seven segments (`report=`; six below minor 40):
   Profit and loss (the default), VAT return, Open invoices, Balances, All bookings, With your accountant, and For your
   accountant (`AccountantReport.tsx`, CSV exportable, with its own notices and zero-suspense hint, and from minor 44
-  the year-end checklists above it, `YearEnd.tsx`: one card per fiscal year with the form's questions as yes/no and
+  the year-end checklists above it, `YearEnd.tsx`: one card per fiscal year, which from minor 97 says while the year
+  runs that the owner can fill it in now and the day To do asks for it (`yearEndAsksOn`), with the form's questions as yes/no and
   choice buttons pressed again to clear, number, amount, day and text fields, a BV's current account (so far, until
   31 December has ended) with its notes, or the owner's own 31 December figure when the chart has no account for it or
   the books start after that day, *Save* (off while nothing changed) and *Handed to my accountant* or *Not handed over
@@ -4056,7 +4071,8 @@ nothing new).
 `lists.int.test.ts` checks the work lists past one page: the document still to do behind 250 booked ones, the search
 by name, number and amount (in yen and in euros), the counts on the first page only, 250 questions each named on its
 own page, and the drafts' and the journal's totals.
-`year-end.int.test.ts` checks the year-end checklist: which years open and which questions each form gets, answers
+`year-end.int.test.ts` checks the year-end checklist: which years open, that To do asks for one only from the day after
+its year ends in the box's time zone while Reports shows it from its last quarter, and which questions each form gets, answers
 merged and cleared, a stale save by version, legal form, currency and fiscal year (also one moving the year past its
 opening day, stale before not open), a dividend's day outside the year or off the calendar and one under a *No* saved
 without it, a year not open and one before the books (each with its own words), a member, the assistant and an app below minor 44 refused, a BV's current account and its two notes from
@@ -4292,7 +4308,8 @@ the switch, the Inbox's link and the Import tab's choices through the whole app.
 open invoices count every page, that the page's field form and its rejection save against what they opened, and that a
 chart longer than Whombat reads says so where an account is chosen. `amounts.test.tsx` saves three-decimal amounts
 unchanged from the field form and a new entry in English and Dutch, and corrects an invoice's currency.
-`yearEnd.test.tsx` checks To do's year-end rows, the checklist's BV questions, a save of only the owner's changes with
+`yearEnd.test.tsx` checks To do's year-end rows once the year is over, the line that lets the owner start early while it
+runs (and none for an older box), the checklist's BV questions, a save of only the owner's changes with
 the version and legal form read and the handover, a save after another device saved first (refused, typing kept, the
 stale notice), a save held back with typing during it and the list's refresh held back after it (the saved answers
 and the typing stay, and the next save goes from the saved version), a save under a legal form changed elsewhere with

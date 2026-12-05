@@ -176,6 +176,7 @@ decision gets a row in the section it belongs to.
 | FIN-2284 | A document dated before its business's first day never holds up a VAT return's *Filed*, also with a draft someone made. (`finance.md`) |
 | FIN-2285 | A document set aside as before the books moves to another business only after *Reopen*; its page hides the Business card until then. (`finance.md`) |
 | FIN-2286 | A draft approval refuses for its document (from before the books, or one a stopped business will lose) holds nothing of an invoice anywhere. (`finance.md`) |
+| FIN-2300…FIN-2305 | To do asks a year end once the year is over and newer statements once they can exist; every setup row has Later (four weeks) and a “no” that says what it means. (`finance.md`) |
 | FIN-2380, FIN-2381 | To do asks “Questions for you”, Bank lists “Payments not booked yet”, and screens call a bank line a payment; statements and imports keep “line”. (`finance.md`) |
 | FIN-2382 | A mailed document's first page with text says whether it is an invoice; a deed, minutes or a contract named there is none, whatever later pages say. (`finance.md`) |
 | FIN-2383 | Once after that update, untouched mail documents stored before it that don't read like an invoice now are put aside by Finance; Reopen brings one back. (`finance.md`) |

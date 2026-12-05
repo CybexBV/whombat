@@ -1,0 +1,1 @@
+ALTER TABLE "finance_setup_dismissals" ADD COLUMN "until" date;

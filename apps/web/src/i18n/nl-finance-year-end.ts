@@ -12,6 +12,7 @@ export const NL_FINANCE_YEAR_END = {
   'fin.ye.progress': '{answered} van {total} beantwoord',
   'fin.ye.handedOn': 'Op {date} aan je accountant gegeven',
   'fin.ye.formUnknown': 'Bevestig de rechtsvorm in Instellingen om alle vragen te zien.',
+  'fin.ye.early': 'Je kunt dit nu al invullen. Whombat vraagt erom op {day}, als het jaar voorbij is.',
   'fin.ye.formChanged':
     'De rechtsvorm is in Instellingen gewijzigd. Sla op om de vragen daarvan te zien: wat je typte past erbij en blijft staan.',
   'fin.ye.leftOut':

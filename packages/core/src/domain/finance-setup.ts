@@ -2,7 +2,8 @@
  * What To do shows above its groups (session minor 93, `FINANCE_TODO_SETUP_MINOR`; Whombat finance.md, “To do and the
  * overview”): the setup list, facts about a business's books that stand in the way of its next VAT return or of a
  * true balance (a bank account without statements, statements that stop before the return's period ends, no opening
- * balance, earlier returns nobody said were filed), each with one action and a way to leave it out for good; and the
+ * balance, earlier returns nobody said were filed), each with one action, a way to put it off for four weeks (from
+ * session minor 97, `FINANCE_SETUP_LATER_MINOR`) and a way to leave it out for good; and the
  * line of the next VAT return each business files, with how much of To do falls in its period. Counts and days only,
  * never amounts. Kept in a file of its own so `finance.ts` stays under the file-size cap. The rules are in
  * `../finance/setup.ts`.
@@ -41,7 +42,10 @@ export const FinanceSetupFact = z.discriminatedUnion('kind', [
     bankAccountId: FinanceBankAccountId,
     bankAccountName: AccountName,
   }),
-  /** An account's statements stop before the return's period ends (`lastDay`, before today too). */
+  /**
+   * An account's statements stop before the return's period ends (`lastDay`): asked once that period is over, or while
+   * it runs when they are more than a week behind today.
+   */
   z.object({
     ...Fact,
     kind: z.literal('statements_stop'),
@@ -50,6 +54,11 @@ export const FinanceSetupFact = z.discriminatedUnion('kind', [
     lastDay: FinanceDate,
     period: PeriodKey,
     periodEnd: FinanceDate,
+    /**
+     * Whether the return's period is over, so the return needs them up to `periodEnd`; false while it runs and they are
+     * only behind (from session minor 97; an older box asks only the first way).
+     */
+    periodEnded: z.boolean().optional(),
   }),
   /** No opening balance in the books: asked once whether the business existed before their first day. */
   z.object({ ...Fact, kind: z.literal('opening_balance'), startDate: FinanceDate }),
@@ -83,9 +92,11 @@ export const FinanceTodoVatLine = z.object({
 });
 export type FinanceTodoVatLine = z.infer<typeof FinanceTodoVatLine>;
 
-/** What `finance.setupDismiss` answers: the fact left out for good. */
+/** What `finance.setupDismiss` answers: the fact left out for good, or put off until a day. */
 export const FinanceSetupDismissed = z.object({
   administrationId: FinanceAdministrationId,
   key: FinanceSetupKey,
+  /** With *Later*: the day, on the box's calendar, the fact asks again (from session minor 97). */
+  until: FinanceDate.optional(),
 });
 export type FinanceSetupDismissed = z.infer<typeof FinanceSetupDismissed>;
