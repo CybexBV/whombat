@@ -276,13 +276,21 @@ describe('web_search against local fake Brave Search server', () => {
       rules: [{ tools: ['web_search'], action: 'allow' }],
       default: 'block',
     });
+    // Every answer the server gives is asked with a long timeout: on a busy machine even a local reply can take longer
+    // than a short one, and the tool then rightly says it timed out. Only the hanging server gets the short timeout.
     const tool = createWebSearchTool({
+      braveApiKey: FAKE_BRAVE_KEY,
+      endpoint: brave.endpoint,
+      timeoutMs: 10_000,
+    });
+    const shortTool = createWebSearchTool({
       braveApiKey: FAKE_BRAVE_KEY,
       endpoint: brave.endpoint,
       timeoutMs: 40,
     });
-    if (!tool) throw new Error('expected web_search tool');
+    if (!tool || !shortTool) throw new Error('expected web_search tool');
     const registry = createTurnRegistry({ policy, builtins: [], extra: [tool] });
+    const shortRegistry = createTurnRegistry({ policy, builtins: [], extra: [shortTool] });
     const ctx = makeTestContext({ policy });
 
     const assertPlainError = (
@@ -355,21 +363,14 @@ describe('web_search against local fake Brave Search server', () => {
     // Timeout against hanging server.
     mode = 'hang';
     assertPlainError(
-      await registry.execute({ id: 'e8', name: 'web_search', input: { query: 'whombat' } }, ctx),
+      await shortRegistry.execute({ id: 'e8', name: 'web_search', input: { query: 'whombat' } }, ctx),
       /timed out/i,
     );
 
     // Caller AbortSignal cancels promptly.
     const abortCtrl = new AbortController();
     const cancelCtx = makeTestContext({ policy, signal: abortCtrl.signal });
-    const longTimeoutTool = createWebSearchTool({
-      braveApiKey: FAKE_BRAVE_KEY,
-      endpoint: brave.endpoint,
-      timeoutMs: 10_000,
-    });
-    if (!longTimeoutTool) throw new Error('expected web_search tool');
-    const cancelReg = createTurnRegistry({ policy, builtins: [], extra: [longTimeoutTool] });
-    const pending = cancelReg.execute(
+    const pending = registry.execute(
       { id: 'e9', name: 'web_search', input: { query: 'whombat' } },
       cancelCtx,
     );
@@ -379,11 +380,10 @@ describe('web_search against local fake Brave Search server', () => {
     expect(cancelledRes.outcome.error).toBe('cancelled');
     expect(cancelledRes.output).toMatch(/cancelled/i);
 
-    // Unreachable server. Asked through the tool with the long timeout: on a busy machine the refused connection can
-    // come later than the short tool's 40 ms, and then it rightly says it timed out instead.
+    // Unreachable server.
     await brave.close();
     assertPlainError(
-      await cancelReg.execute({ id: 'e10', name: 'web_search', input: { query: 'whombat' } }, ctx),
+      await registry.execute({ id: 'e10', name: 'web_search', input: { query: 'whombat' } }, ctx),
       /couldn’t reach/i,
     );
   });

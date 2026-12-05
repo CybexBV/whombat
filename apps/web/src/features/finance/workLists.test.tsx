@@ -84,13 +84,13 @@ describe('Documents', () => {
   async function backfill(services: AppServices) {
     const { dossiers } = await first<{ dossiers: FinanceDossierSummary[] }>(services, f.dossiersList, {});
     const template = dossiers[0] as FinanceDossierSummary;
-    // 250 booked, newest first, and the oldest still to do.
-    const all = Array.from({ length: 251 }, (_, i) => ({
+    // 100 booked, newest first, and the oldest still to do: three pages of 50.
+    const all = Array.from({ length: 101 }, (_, i) => ({
       ...template,
       id: `fds_back${String(i).padStart(4, '0')}`,
-      status: i === 250 ? ('needs_review' as const) : ('booked' as const),
-      counterpartyName: i === 250 ? 'Oldest Supplies B.V.' : `Supplier ${i}`,
-      openReason: i === 250 ? ('unknown_vat' as const) : null,
+      status: i === 100 ? ('needs_review' as const) : ('booked' as const),
+      counterpartyName: i === 100 ? 'Oldest Supplies B.V.' : `Supplier ${i}`,
+      openReason: i === 100 ? ('unknown_vat' as const) : null,
     }));
     const asked = answer(services, f.dossiersList, (query) => {
       const typed = String(query.q ?? '').toLowerCase();
@@ -104,7 +104,7 @@ describe('Documents', () => {
       return {
         dossiers: page.rows,
         nextCursor: page.nextCursor,
-        ...(page.start === 0 ? { counts: { all: 251, todo: 1, booked: 250, not: 0 } } : {}),
+        ...(page.start === 0 ? { counts: { all: 101, todo: 1, booked: 100, not: 0 } } : {}),
       };
     });
     return asked;
@@ -114,14 +114,14 @@ describe('Documents', () => {
   const chip = (filter: string) => document.querySelector(`[data-filter="${filter}"]`)?.textContent;
 
   it('shows the box’s counts, pages through all with Show more, asks the box for what was typed, and finds the old one still to do', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const services = fixtureServices({ finance: 'seeded' });
     const asked = await backfill(services);
     renderApp('/finance/documents', services);
     await waitFor(() => expect(rows()).toBe(50));
-    expect(chip('all')).toMatch(/\D251$/);
+    expect(chip('all')).toMatch(/\D101$/);
     expect(chip('todo')).toMatch(/\D1$/);
-    for (const n of [100, 150, 200, 250, 251]) {
+    for (const n of [100, 101]) {
       await user.click(screen.getByRole('button', { name: 'Show more' }));
       await waitFor(() => expect(rows()).toBe(n));
     }
@@ -138,12 +138,12 @@ describe('Documents', () => {
     await waitFor(() => expect(screen.getByText('Oldest Supplies B.V.')).toBeTruthy());
     expect(asked.at(-1)?.todo).toBe(true);
     // What it waits on comes with it, not from a list of questions.
-    const row = document.querySelector('[data-dossier="fds_back0250"]') as HTMLElement;
+    const row = document.querySelector('[data-dossier="fds_back0100"]') as HTMLElement;
     expect(within(row).getByText(/VAT/)).toBeTruthy();
   });
 
   it('shows Put aside only when the box set something aside, with each mail’s sender and file', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     async function open(aside: number | undefined) {
       const services = fixtureServices({ finance: 'seeded' });
       const { dossiers } = await first<{ dossiers: FinanceDossierSummary[] }>(services, f.dossiersList, {});
@@ -182,7 +182,7 @@ describe('Documents', () => {
   });
 
   it('keeps Show more waiting while the pages shown are read again', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const services = fixtureServices({ finance: 'seeded' });
     const { dossiers } = await first<{ dossiers: FinanceDossierSummary[] }>(services, f.dossiersList, {});
     const all = Array.from({ length: 120 }, (_, i) => ({
@@ -216,7 +216,7 @@ describe('Documents', () => {
 
 describe('Questions, on a box from before To do', () => {
   it('counts what the box counts, names each document from its own page, and reaches the oldest', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const services = mockedServices(recordingWorld({ finance: 'seeded' }).fetch, {
       protocolMinor: FINANCE_TODO_MINOR - 1,
     });
@@ -224,7 +224,7 @@ describe('Questions, on a box from before To do', () => {
     const { dossiers } = await first<{ dossiers: FinanceDossierSummary[] }>(services, f.dossiersList, {});
     const q0 = open.questions.find((q) => q.dossierId && q.administrationId) as FinanceQuestion;
     const d0 = dossiers[0] as FinanceDossierSummary;
-    const all = Array.from({ length: 250 }, (_, i) => ({
+    const all = Array.from({ length: 210 }, (_, i) => ({
       ...q0,
       id: `fqs_back${String(i).padStart(4, '0')}`,
       reason: 'check_fields' as const,
@@ -239,20 +239,20 @@ describe('Questions, on a box from before To do', () => {
         dossiers: page.rows.map((q, i) => ({
           ...d0,
           id: q.dossierId,
-          counterpartyName: page.start + i === 249 ? 'Oldest Supplies B.V.' : `Supplier ${page.start + i}`,
+          counterpartyName: page.start + i === 209 ? 'Oldest Supplies B.V.' : `Supplier ${page.start + i}`,
         })),
-        ...(page.start === 0 ? { counts: [{ administrationId: q0.administrationId, count: 250 }] } : {}),
+        ...(page.start === 0 ? { counts: [{ administrationId: q0.administrationId, count: 210 }] } : {}),
       };
     });
     renderApp('/finance/todo', services);
     const shown = () => document.querySelectorAll('[data-finance-question]').length;
     await waitFor(() => expect(shown()).toBe(200));
     const group = document.querySelector('[data-finance-questions] section') as HTMLElement;
-    expect(group.querySelector('span')?.textContent).toBe('250');
+    expect(group.querySelector('span')?.textContent).toBe('210');
     expect(screen.getByText('Supplier 0')).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Show more' }));
-    await waitFor(() => expect(shown()).toBe(250));
+    await waitFor(() => expect(shown()).toBe(210));
     expect(screen.getByText('Oldest Supplies B.V.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
   });
@@ -260,7 +260,7 @@ describe('Questions, on a box from before To do', () => {
 
 describe('the Journal', () => {
   it('pages entries and drafts apart, each with the box’s count, and reaches the oldest of each', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const services = fixtureServices({ finance: 'seeded' });
     const { administrations } = await first<{ administrations: FinanceAdministration[] }>(
       services,
@@ -274,19 +274,19 @@ describe('the Journal', () => {
     const { proposals } = await first<{ proposals: FinanceProposal[] }>(services, f.proposalsList, {
       status: 'draft',
     });
-    const allEntries = Array.from({ length: 250 }, (_, i) => ({
+    const allEntries = Array.from({ length: 210 }, (_, i) => ({
       ...(entries[0] as FinanceEntry),
       id: `fen_back${String(i).padStart(4, '0')}`,
       number: 1000 - i,
-      description: i === 249 ? 'Oldest entry' : `Entry ${i}`,
+      description: i === 209 ? 'Oldest entry' : `Entry ${i}`,
       reversesEntryId: null,
       reversedByEntryId: null,
     }));
-    const allDrafts = Array.from({ length: 250 }, (_, i) => ({
+    const allDrafts = Array.from({ length: 210 }, (_, i) => ({
       ...(proposals[0] as FinanceProposal),
       administrationId: admin.id,
       id: `fpp_back${String(i).padStart(4, '0')}`,
-      description: i === 249 ? 'Oldest draft' : `Draft ${i}`,
+      description: i === 209 ? 'Oldest draft' : `Draft ${i}`,
     }));
     const call = services.client.session.call.bind(services.client.session);
     vi.spyOn(services.client.session, 'call').mockImplementation(async (ep, input, options) => {
@@ -296,7 +296,7 @@ describe('the Journal', () => {
         const body = {
           entries: page.rows,
           nextCursor: page.nextCursor,
-          ...(page.start ? {} : { total: 250 }),
+          ...(page.start ? {} : { total: 210 }),
         };
         return { status: 200, body, requestId: 'req_entries' };
       }
@@ -305,7 +305,7 @@ describe('the Journal', () => {
         const body = {
           proposals: page.rows,
           nextCursor: page.nextCursor,
-          ...(page.start ? {} : { total: 250 }),
+          ...(page.start ? {} : { total: 210 }),
         };
         return { status: 200, body, requestId: 'req_drafts' };
       }
@@ -315,23 +315,31 @@ describe('the Journal', () => {
     await waitFor(() => expect(document.querySelectorAll('[data-draft]').length).toBe(200));
     await waitFor(() => expect(document.querySelectorAll('tr[data-entry]').length).toBe(200));
     const journal = document.querySelector('[data-finance-journal]') as HTMLElement;
-    expect(journal.textContent).toContain('250 entries');
-    expect(journal.textContent).toContain('250 drafts wait');
+    expect(journal.textContent).toContain('210 entries');
+    expect(journal.textContent).toContain('210 drafts wait');
 
     await user.click(document.querySelector('[data-journal-more="drafts"]') as HTMLElement);
-    await waitFor(() => expect(document.querySelectorAll('[data-draft]').length).toBe(250));
+    await waitFor(() => expect(document.querySelectorAll('[data-draft]').length).toBe(210));
     expect(screen.getByText(/Oldest draft/)).toBeTruthy();
     // The entries kept their own page.
     expect(document.querySelectorAll('tr[data-entry]').length).toBe(200);
     await user.click(document.querySelector('[data-journal-more="entries"]') as HTMLElement);
-    await waitFor(() => expect(document.querySelectorAll('tr[data-entry]').length).toBe(250));
+    await waitFor(() => expect(document.querySelectorAll('tr[data-entry]').length).toBe(210));
     expect(screen.getByText('Oldest entry')).toBeTruthy();
   });
 });
 
 describe('Same as another…', () => {
-  it('opens for a document still waiting for a business, and searches every business on the box', async () => {
-    const user = userEvent.setup();
+  /** Opens the picker from ⋯ beside Approve and book. */
+  async function openSameAs(user: ReturnType<typeof userEvent.setup>) {
+    await waitFor(() => expect(document.querySelector('[data-finance-dossier="fds_fxcloud"]')).toBeTruthy());
+    await user.click(await screen.findByRole('button', { name: 'More choices' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Same as another…' }));
+    return screen.findByRole('dialog');
+  }
+
+  it('opens for a document still waiting for a business, searches every business on the box, and cuts a long paste to what the box takes', async () => {
+    const user = userEvent.setup({ delay: null });
     const services = fixtureServices({ finance: 'seeded' });
     const call = services.client.session.call.bind(services.client.session);
     const asked: Query[] = [];
@@ -340,42 +348,28 @@ describe('Same as another…', () => {
       return call(ep, input, options);
     });
     renderApp('/finance/documents/fds_fxcloud', services);
-    await waitFor(() => expect(document.querySelector('[data-finance-dossier="fds_fxcloud"]')).toBeTruthy());
-    // Same as another… is under ⋯ beside Approve and book.
-    await user.click(await screen.findByRole('button', { name: 'More choices' }));
-    await user.click(screen.getByRole('menuitem', { name: 'Same as another…' }));
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await openSameAs(user);
     await waitFor(() => expect(within(dialog).getAllByRole('radio').length).toBeGreaterThan(0));
     expect(asked.at(-1)?.administrationId).toBeUndefined();
 
     const before = within(dialog).getAllByRole('radio').length;
-    await user.type(within(dialog).getByRole('searchbox'), 'Telecom');
+    const search = within(dialog).getByRole('searchbox');
+    await user.type(search, 'Telecom');
     await waitFor(() => expect(asked.some((q) => q.q === 'Telecom')).toBe(true));
     await waitFor(() => expect(within(dialog).getAllByRole('radio').length).toBeLessThan(before));
     for (const option of within(dialog).getAllByRole('radio'))
       expect(option.closest('label')?.textContent).toContain('Telecom');
-  });
-});
 
-describe('Same as another…, searched with a long paste', () => {
-  it('cuts it to what the box takes, so it finds nothing instead of failing', async () => {
-    const user = userEvent.setup();
-    const services = fixtureServices({ finance: 'seeded' });
-    const asked = answer(services, f.dossiersList, () => ({ dossiers: [], nextCursor: null }));
-    renderApp('/finance/documents/fds_fxcloud', services);
-    await waitFor(() => expect(document.querySelector('[data-finance-dossier="fds_fxcloud"]')).toBeTruthy());
-    // Same as another… is under ⋯ beside Approve and book.
-    await user.click(await screen.findByRole('button', { name: 'More choices' }));
-    await user.click(screen.getByRole('menuitem', { name: 'Same as another…' }));
-    const dialog = await screen.findByRole('dialog');
-    await user.click(within(dialog).getByRole('searchbox'));
+    // A paste longer than the box takes is cut to its limit, so it finds nothing instead of failing. The request is
+    // waited for itself: the empty answer's words can show from the page kept on screen before it is sent.
+    await user.clear(search);
     await user.paste('x'.repeat(150));
+    await waitFor(() => expect(String(asked.at(-1)?.q)).toBe('x'.repeat(100)));
     await waitFor(() => expect(within(dialog).getByText(/^Nothing matches/)).toBeTruthy());
-    expect(String(asked.at(-1)?.q)).toHaveLength(100);
   });
 
   it('says when the list couldn’t be read', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const services = fixtureServices({ finance: 'seeded' });
     const call = services.client.session.call.bind(services.client.session);
     vi.spyOn(services.client.session, 'call').mockImplementation(async (ep, input, options) =>
@@ -384,18 +378,14 @@ describe('Same as another…, searched with a long paste', () => {
         : call(ep, input, options),
     );
     renderApp('/finance/documents/fds_fxcloud', services);
-    await waitFor(() => expect(document.querySelector('[data-finance-dossier="fds_fxcloud"]')).toBeTruthy());
-    // Same as another… is under ⋯ beside Approve and book.
-    await user.click(await screen.findByRole('button', { name: 'More choices' }));
-    await user.click(screen.getByRole('menuitem', { name: 'Same as another…' }));
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await openSameAs(user);
     await waitFor(() => expect(within(dialog).getByText(/couldn’t/i)).toBeTruthy());
   });
 });
 
 describe('New entry', () => {
   async function openForm(services: AppServices) {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderApp('/finance/journal', services);
     await waitFor(() => expect(document.querySelector('[data-finance-journal]')).toBeTruthy());
     await user.click(screen.getByRole('button', { name: 'New entry' }));
@@ -416,22 +406,7 @@ describe('New entry', () => {
     };
   };
 
-  it('refuses a negative amount instead of leaving its line out', async () => {
-    const services = fixtureServices({ finance: 'seeded' });
-    const c = creates(services);
-    c.spy();
-    const { user, dialog } = await openForm(services);
-    const [debit1, debit2] = within(dialog).getAllByRole('textbox', { name: 'Debit' });
-    const [, credit2] = within(dialog).getAllByRole('textbox', { name: 'Credit' });
-    await user.type(debit1 as HTMLElement, '-50');
-    await user.type(debit2 as HTMLElement, '10');
-    await user.type(credit2 as HTMLElement, '10');
-    await user.click(within(dialog).getByRole('button', { name: 'Make a draft' }));
-    expect(within(dialog).getByText(/Check the fields/)).toBeTruthy();
-    expect(c.made).toHaveLength(0);
-  });
-
-  it('books the account each line shows when it was opened before the chart came', async () => {
+  it('refuses a negative amount, and books the account each line shows when it was opened before the chart came', async () => {
     const services = fixtureServices({ finance: 'seeded' });
     const c = creates(services);
     let release = () => {};
@@ -447,10 +422,20 @@ describe('New entry', () => {
     await waitFor(() => expect(within(account()).getAllByRole('option').length).toBeGreaterThan(5));
     const shown = account().value;
     expect(shown).not.toBe('');
-    const [debit1] = within(dialog).getAllByRole('textbox', { name: 'Debit' });
+
+    // A negative amount is refused, not left out of the entry.
+    const [debit1, debit2] = within(dialog).getAllByRole('textbox', { name: 'Debit' });
     const [, credit2] = within(dialog).getAllByRole('textbox', { name: 'Credit' });
-    await user.type(debit1 as HTMLElement, '10');
+    await user.type(debit1 as HTMLElement, '-50');
+    await user.type(debit2 as HTMLElement, '10');
     await user.type(credit2 as HTMLElement, '10');
+    await user.click(within(dialog).getByRole('button', { name: 'Make a draft' }));
+    expect(within(dialog).getByText(/Check the fields/)).toBeTruthy();
+    expect(c.made).toHaveLength(0);
+
+    await user.clear(debit1 as HTMLElement);
+    await user.type(debit1 as HTMLElement, '10');
+    await user.clear(debit2 as HTMLElement);
     await user.click(within(dialog).getByRole('button', { name: 'Make a draft' }));
     await waitFor(() => expect(c.made).toHaveLength(1));
     expect(c.made[0]?.lines.map((l) => l.accountCode)).toEqual([shown, shown]);

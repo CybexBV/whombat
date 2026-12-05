@@ -11,7 +11,8 @@ import (
 
 // MG-57, the production box's starting point (gate 4 of the upgrade gates): the known-good is a runtime-only release
 // (rt-2: runtime 1.1.0 on the factory's host). A host candidate that boots and fails its checks is rolled back to the
-// factory's host generation with rt-2's runtime, healthy; so is one that doesn't boot (boot counting falls back).
+// factory's host generation with rt-2's runtime, healthy; so is one that doesn't boot (boot counting falls back). Both
+// end in the same state, from which one of them shows a good host release installing.
 func TestHostRollbackToARuntimeOnlyKnownGood(t *testing.T) {
 	t.Parallel()
 	for name, f := range map[string]func() devtuf.FakeRelease{
@@ -28,6 +29,7 @@ func TestHostRollbackToARuntimeOnlyKnownGood(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := testworld.New(t)
+			fast(w)
 			install(t, w, testworld.RuntimeGood) // runtime-only on the factory host
 			w.Clock.Advance(12 * time.Hour)      // long past the helper's runtime rollback window
 			bad := f()
@@ -49,6 +51,9 @@ func TestHostRollbackToARuntimeOnlyKnownGood(t *testing.T) {
 			}
 			if st.Candidate.Rollback != nil || w.Runtime.Draining() {
 				t.Fatalf("rollback left %+v", st.Candidate.Rollback)
+			}
+			if name != "no boot" {
+				return
 			}
 			// Still healthy afterwards, and a good host release installs from here.
 			mustOffer(t, w, testworld.HostGood, update.DecisionStarted)

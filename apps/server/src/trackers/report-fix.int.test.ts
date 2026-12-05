@@ -24,6 +24,7 @@ import {
 } from '../automations/commands';
 import { sampleReport } from '../automations/routes';
 import { automationGrants } from '../automations/store';
+import { settleUntilQuiet } from '../automations/testing/settle';
 import { decideApproval } from '../commands/approvals';
 import { sendMessage } from '../commands/messages';
 import { loadBurrowRow } from '../commit/pipeline';
@@ -40,6 +41,7 @@ import { useVaultNetForTests } from '../vault/net';
 import { unlandedFixOf } from './unlanded';
 
 const w = useAutomationWorld();
+settleUntilQuiet(w);
 const tracker = new FakeTracker();
 const HOST = 'tracker-run9.home.test';
 const ADDRESS = '192.168.92.10';

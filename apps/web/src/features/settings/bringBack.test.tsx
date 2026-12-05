@@ -5,15 +5,21 @@
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { setBackupLookMsForTests } from '@whombat/client/react';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fixtureServices, renderApp } from '../../test/renderApp';
 
 const PATH = '/settings?tab=appliance&section=backups';
 const list = () => document.querySelector('[data-backup-list]') as HTMLElement;
 
+// The box reads an opening backup again every second and a half and waits a moment after typing; here a few
+// milliseconds, and the backup opens in a fifth of a second, so the flow waits on what changed and not on the clock.
+beforeAll(() => setBackupLookMsForTests({ follow: 20, searchWait: 20 }));
+afterAll(() => setBackupLookMsForTests());
+
 async function openFlow(user: ReturnType<typeof userEvent.setup>) {
-  renderApp(PATH, fixtureServices());
-  await screen.findByRole('region', { name: 'Backed up 2 hours ago' }, { timeout: 5000 });
+  renderApp(PATH, fixtureServices({ backupLookOpenMs: 200 }));
+  await screen.findByRole('region', { name: 'Backed up 2 hours ago' });
   await user.click(list().querySelector('[data-backup]') as HTMLElement);
   const page = await screen.findByRole('dialog', { name: /^(Today|Yesterday), \d\d:\d\d$/ });
   await user.click(within(page).getByRole('button', { name: 'Bring things back from this backup' }));
@@ -22,18 +28,18 @@ async function openFlow(user: ReturnType<typeof userEvent.setup>) {
 
 describe('Bring things back from a backup', () => {
   it('opens the backup, finds a chat, brings it back and says so', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const flow = await openFlow(user);
     // A short wait that says what it is.
     expect(within(flow).getByText('Opening this backup…')).toBeTruthy();
-    const kinds = await within(flow).findByRole('list', { name: 'What’s in it' }, { timeout: 5000 });
+    const kinds = await within(flow).findByRole('list', { name: 'What’s in it' });
     expect(within(kinds).getByRole('button', { name: /^Chats\s*3$/ })).toBeTruthy();
     expect(within(flow).getByRole('button', { name: 'Bring back' })).toHaveProperty('disabled', true);
 
     await user.click(within(kinds).getByRole('button', { name: /^Chats/ }));
     await user.type(within(flow).getByRole('searchbox', { name: 'Search chats' }), 'roof');
     const chats = await within(flow).findByRole('list', { name: 'Chats' });
-    await waitFor(() => expect(within(chats).getAllByRole('checkbox')).toHaveLength(1), { timeout: 3000 });
+    await waitFor(() => expect(within(chats).getAllByRole('checkbox')).toHaveLength(1));
     const roof = within(chats).getByRole('checkbox', { name: /roof is leaking/ });
     await user.click(roof);
     await user.click(within(flow).getByRole('button', { name: 'Bring back 1 thing' }));

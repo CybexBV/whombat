@@ -44,7 +44,7 @@ describe('How it’s doing (BS-01, BS-10)', () => {
   // Show charts stays open for the visit (AP-1227): each test starts closed.
   beforeEach(() => sessionStorage.clear());
 
-  it('shows the range, the live line, the tiles, the charts and the disk, and no tokens', async () => {
+  it('shows the range, the live line, the tiles, the charts (as tables too) and the disk, and no tokens', async () => {
     const user = userEvent.setup();
     const manager = box();
     renderApp('/settings?tab=status', world({ box: true, metrics: manager.load }));
@@ -85,18 +85,7 @@ describe('How it’s doing (BS-01, BS-10)', () => {
       'The agent’s containers22.9 GBWhombat’s own data9.6 GBWork folders7.5 GBFree46 GB',
     );
     expect(within(s).getByText((_, el) => text(el) === 'System 6.1 GB of 20 GB')).toBeTruthy();
-    // The whole range first; another range is fetched whole.
-    expect(manager.asked[0]).toEqual({ range: 'day' });
-    await user.click(within(range).getByRole('radio', { name: 'Last hour' }));
-    await waitFor(() => expect(manager.asked.at(-1)).toEqual({ range: 'hour' }));
-  });
-
-  it('shows a chart as a table and back', async () => {
-    const user = userEvent.setup();
-    renderApp('/settings?tab=status', world({ box: true, metrics: box().load }));
-    const s = await section();
-    await user.click(await within(s).findByRole('button', { name: 'Show charts' }));
-    await within(s).findByRole('heading', { level: 3, name: 'Processor' });
+    // A chart shows as a table and back.
     const toggle = within(s).getAllByRole('button', { name: 'Show as a table' })[0] as HTMLElement;
     await user.click(toggle);
     expect(toggle.getAttribute('aria-pressed')).toBe('true');
@@ -110,6 +99,10 @@ describe('How it’s doing (BS-01, BS-10)', () => {
     expect(within(table).getAllByRole('row').length).toBeGreaterThan(200);
     await user.click(toggle);
     expect(within(s).queryByRole('table')).toBeNull();
+    // The whole range first; another range is fetched whole.
+    expect(manager.asked[0]).toEqual({ range: 'day' });
+    await user.click(within(range).getByRole('radio', { name: 'Last hour' }));
+    await waitFor(() => expect(manager.asked.at(-1)).toEqual({ range: 'hour' }));
   });
 
   it('says it’s measuring since when, while less than the range has been measured', async () => {

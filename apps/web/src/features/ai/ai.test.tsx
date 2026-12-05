@@ -114,7 +114,7 @@ async function openFold(user: ReturnType<typeof userEvent.setup>) {
 
 describe('Settings → AI and model → AI sign-in, and AI and model → AI on this Whombat', () => {
   it('back on the tab, focuses the field and offers the clipboard’s code only when reading it is already allowed', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const ai = createFakeAi({ installed: { claude: '2.1.278' } });
     const writes = holdWrites(ai);
     const readText = vi.fn(() => Promise.resolve(' AbCdEf0123456789#StAtE0123456789\n'));
@@ -155,7 +155,7 @@ describe('Settings → AI and model → AI sign-in, and AI and model → AI on t
   });
 
   it('“Paste” puts the clipboard in the field and doesn’t send it', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const ai = createFakeAi({ installed: { claude: '2.1.278' } });
     const writes = holdWrites(ai);
     stubClipboard(() => Promise.resolve('  code-4821#state \n'), { state: 'denied' });
@@ -177,8 +177,8 @@ describe('Settings → AI and model → AI sign-in, and AI and model → AI on t
     writes.release();
   });
 
-  it('says when the code didn’t work, and “Get a new link” starts a new console in one click', async () => {
-    const user = userEvent.setup();
+  it('says when the code didn’t work or the console timed out, and “Get a new link” starts a new console in one click', async () => {
+    const user = userEvent.setup({ delay: null });
     const ai = createFakeAi({ installed: { claude: '2.1.278' } });
     const call = vi.spyOn(ai, 'call');
     renderApp(AI_TAB, fixtureServices({ ai }));
@@ -201,10 +201,15 @@ describe('Settings → AI and model → AI sign-in, and AI and model → AI on t
     expect(within(region).getByRole('status', { name: '' }).textContent).toBe(
       'Waiting for the code from claude.ai…',
     );
+
+    // A console that timed out says it expired and offers a new link.
+    ai.expireConsole();
+    expect(await within(region).findByText(/timed out/)).toBeTruthy();
+    expect(within(region).getByRole('button', { name: 'Get a new link' })).toBeTruthy();
   });
 
   it('keeps Claude Code’s output one click away, and typing there still works', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const ai = createFakeAi({ installed: { claude: '2.1.278' } });
     renderApp(AI_TAB, fixtureServices({ ai }));
     const region = await waitFor(signIns);
@@ -231,8 +236,8 @@ describe('Settings → AI and model → AI sign-in, and AI and model → AI on t
     expect(term.state.output).toContain('Login successful');
   });
 
-  it('offers no button for a link to another host, and shows Claude Code’s output instead', async () => {
-    const user = userEvent.setup();
+  it('offers no button for a link to another host, shows Claude Code’s output instead, and Cancel closes the console', async () => {
+    const user = userEvent.setup({ delay: null });
     const ai = createFakeAi({
       installed: { claude: '2.1.278' },
       consoleLink: 'https://claude.ai.example.net/oauth/authorize?state=x',
@@ -244,38 +249,20 @@ describe('Settings → AI and model → AI sign-in, and AI and model → AI on t
     );
     expect(await within(region).findByText(/Open the link in Claude Code’s output/)).toBeTruthy();
     expect(within(region).queryByRole('link', { name: 'Open claude.ai to sign in' })).toBeNull();
-    expect(
-      within(region).getByRole('button', { name: 'Show Claude Code’s output' }).getAttribute('aria-expanded'),
-    ).toBe('true');
-  });
-
-  it('cancels the console on Cancel and closes it', async () => {
-    const user = userEvent.setup();
-    const ai = createFakeAi({ installed: { claude: '2.1.278' } });
-    renderApp(AI_TAB, fixtureServices({ ai }));
-    const region = await waitFor(signIns);
-    await user.click(
-      await within(region).findByRole('button', { name: 'Sign in with your subscription (Claude Code)' }),
+    // The output opens once the link is read from it, a render after the words above.
+    await waitFor(() =>
+      expect(
+        within(region)
+          .getByRole('button', { name: 'Show Claude Code’s output' })
+          .getAttribute('aria-expanded'),
+      ).toBe('true'),
     );
-    await waitFor(() => expect(term.state.output).toContain('Paste code here'));
+
+    // Cancel cancels the console and closes it.
     await user.click(within(region).getByRole('button', { name: 'Cancel' }));
     expect(within(region).queryByRole('region', { name: 'Claude Code sign-in' })).toBeNull();
     const list = (await ai.call('signins.list'))?.body as { consoles: { state: string }[] };
     expect(list.consoles.map((c) => c.state)).toEqual(['cancelled']);
-  });
-
-  it('says a timed-out console expired and offers a new link', async () => {
-    const user = userEvent.setup();
-    const ai = createFakeAi({ installed: { claude: '2.1.278' } });
-    renderApp(AI_TAB, fixtureServices({ ai }));
-    const region = await waitFor(signIns);
-    await user.click(
-      await within(region).findByRole('button', { name: 'Sign in with your subscription (Claude Code)' }),
-    );
-    await waitFor(() => expect(term.state.output).toContain('Paste code here'));
-    ai.expireConsole();
-    expect(await within(region).findByText(/timed out/)).toBeTruthy();
-    expect(within(region).getByRole('button', { name: 'Get a new link' })).toBeTruthy();
   });
 
   it('picks up a console that still runs after a reload', async () => {
@@ -296,7 +283,7 @@ describe('Settings → AI and model → AI sign-in, and AI and model → AI on t
 
   it('signs in to ChatGPT in guided steps: open auth.openai.com, enter the code', async () => {
     DEVICE_POLL.ms = 20;
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const ai = createFakeAi({ installed: { claude: '2.1.278' }, deviceCompletesAfterPolls: 3 });
     renderApp(AI_TAB, fixtureServices({ ai }));
     const region = await waitFor(signIns);
@@ -324,7 +311,7 @@ describe('Settings → AI and model → AI sign-in, and AI and model → AI on t
 
   it('offers a new ChatGPT code once one expired, and no button for a page elsewhere', async () => {
     DEVICE_POLL.ms = 20;
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     let clock = Date.now();
     const ai = createFakeAi({
       installed: { claude: '2.1.278' },
@@ -348,7 +335,7 @@ describe('Settings → AI and model → AI sign-in, and AI and model → AI on t
   });
 
   it('saves the person’s own key and signs out again', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const ai = createFakeAi({ installed: { claude: '2.1.278' } });
     renderApp(AI_TAB, fixtureServices({ ai }));
     const region = await waitFor(signIns);
@@ -366,7 +353,7 @@ describe('Settings → AI and model → AI sign-in, and AI and model → AI on t
   });
 
   it('lists Claude Code as the one AI client; you remove and install it, and there is no update button', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     const ai = createFakeAi({ installed: { claude: '2.1.278' }, installMs: 1 });
     renderApp(AI_MACHINE, fixtureServices({ ai }));

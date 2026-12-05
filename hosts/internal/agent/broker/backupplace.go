@@ -615,6 +615,10 @@ func (m *placeManager) prepareRoot(ctx context.Context, root string) error {
 	return nil
 }
 
+// htpasswdCost is the bcrypt cost of a new htpasswd line. Tests lower it: at
+// the default cost every hash takes most of a second under the race detector.
+var htpasswdCost = bcrypt.DefaultCost
+
 // writeHtpasswd writes the REST server's two users, the client and the
 // kit user, keeping each bcrypt line that still matches its password; the
 // file is written only when it changes. It returns the file's content.
@@ -631,7 +635,7 @@ func (m *placeManager) writeHtpasswd(ctx context.Context, root, client, password
 		if h := have[user]; h != "" && bcrypt.CompareHashAndPassword([]byte(h), []byte(pw)) == nil {
 			return user + ":" + h + "\n", nil
 		}
-		hash, err := bcrypt.GenerateFromPassword([]byte(pw), bcrypt.DefaultCost)
+		hash, err := bcrypt.GenerateFromPassword([]byte(pw), htpasswdCost)
 		if err != nil {
 			return "", invalidField("rest_password", "This password can’t be used: "+err.Error())
 		}

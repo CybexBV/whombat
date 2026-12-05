@@ -11,6 +11,7 @@ import {
   createFakeVoice,
   FAKE_TRANSCRIPT,
   type FakeVoiceWorld,
+  fakeVoiceSeed,
   withFakeVoice,
 } from '@whombat/client/voice/fake';
 import { DUTCH_VOICE_LICENCE_URL, type VoiceTyping } from '@whombat/core/domain';
@@ -55,8 +56,15 @@ const ASK = { name: 'Ask Neo anything' };
 
 describe('the mic in the composers (DT-01)', () => {
   it('records, shows the bar, and puts the words in Chat’s draft after Done without sending them', async () => {
-    const user = userEvent.setup();
-    renderApp('/chat?new=1', chat());
+    const user = userEvent.setup({ delay: null });
+    // The fake speech service takes a fifth of a second to write the words, not the seven tenths it takes on a page.
+    const rest = createWebFixtureFetch() as unknown as (url: string, init: RequestInit) => Promise<Response>;
+    const voice = createFakeVoice({ initial: fakeVoiceSeed('ready'), transcribeMs: 200 });
+    const { session } = createFakeSession({
+      ...withFakeVoice({ handle: restHandler(rest, { origin: 'http://whombat.test' }) }, voice),
+      account: { id: 'acc_mara', name: 'Mara Okafor' },
+    });
+    renderApp('/chat?new=1', createAppServices({ session, realtime: null, queryClient: testQueryClient() }));
     const r = await room();
     const field = within(r).getByRole('textbox', ASK) as HTMLTextAreaElement;
     await user.type(field, 'Hello');
@@ -70,14 +78,14 @@ describe('the mic in the composers (DT-01)', () => {
     expect(within(r).queryByRole('button', { name: 'Send' })).toBeNull();
     await user.click(within(bar).getByRole('button', { name: voiceText().composer.done }));
     await waitFor(() => expect(r.querySelector('[data-voice-bar="transcribing"]')).not.toBeNull());
-    await waitFor(() => expect(field.value).toBe(`Hello ${FAKE_TRANSCRIPT}`), { timeout: 4000 });
+    await waitFor(() => expect(field.value).toBe(`Hello ${FAKE_TRANSCRIPT}`));
     // In the draft, not sent: no new thread opened.
     expect(within(r).getByRole('button', { name: 'Send' })).toBeTruthy();
     await waitFor(() => expect(document.activeElement).toBe(field));
   });
 
   it('cancels: the microphone stops and the draft stays as it was', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderApp('/chat?new=1', chat());
     const r = await room();
     await user.click(await within(r).findByRole('button', { name: voiceText().composer.dictate }));
@@ -90,7 +98,7 @@ describe('the mic in the composers (DT-01)', () => {
   });
 
   it('says the model is still coming instead of recording', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderApp('/chat?new=1', chat('downloading'));
     const r = await room();
     const starts = recorder.starts;
@@ -109,16 +117,12 @@ describe('the mic in the composers (DT-01)', () => {
 
 describe('Settings → Voice and devices → VOICE TYPING (DT-06)', () => {
   const section = async () => {
-    const heading = await screen.findByRole(
-      'heading',
-      { level: 2, name: voiceText().sectionLabel },
-      { timeout: 5000 },
-    );
+    const heading = await screen.findByRole('heading', { level: 2, name: voiceText().sectionLabel });
     return heading.closest('section') as HTMLElement;
   };
 
   it('changes the switch, the model and the language, and downloads Most accurate', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderApp('/settings?tab=hardware', fixtureServices({ voice: 'ready', host: true }));
     const s = await section();
     // First on Voice and devices.
@@ -164,12 +168,12 @@ describe('Settings → Voice and devices → VOICE TYPING (DT-06)', () => {
 
   it('is not there where the Whombat has no speech service', async () => {
     renderApp('/settings?tab=hardware', fixtureServices({ host: true }));
-    await screen.findByRole('heading', { level: 1, name: 'Voice and devices' }, { timeout: 5000 });
+    await screen.findByRole('heading', { level: 1, name: 'Voice and devices' });
     expect(screen.queryByRole('heading', { level: 2, name: voiceText().sectionLabel })).toBeNull();
   });
 
   it('asks for Open RAIL-M agreement before downloading the Dutch voice, and removes it when switched off', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderApp('/settings?tab=hardware', fixtureServices({ voice: 'ready', host: true }));
     const s = await section();
     const dutchRow = s.querySelector('[data-row="voice-dutch"]') as HTMLElement;
@@ -246,7 +250,7 @@ describe('Settings → Voice and devices → VOICE TYPING (DT-06)', () => {
         return withVoice.handle(op, input, ctx);
       },
     });
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderApp(
       '/settings?tab=hardware',
       createAppServices({ session: ignoredSession, realtime: null, queryClient: testQueryClient() }),

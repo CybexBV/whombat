@@ -3,7 +3,6 @@ import {
   type AgentScheduleView,
   type AutomationAssessment,
   type AutomationRun,
-  type AutomationRunStatus,
   type AutomationRunStep,
   assessmentLine,
   assessmentMarkdown,
@@ -12,7 +11,6 @@ import { describe, expect, it } from 'vitest';
 import {
   automationGone,
   automationListText,
-  canDeleteAutomation,
   conditionStory,
   onlyTellsYouRows,
   runActive,
@@ -22,7 +20,6 @@ import {
   stepOutcome,
   suggestsAChange,
   technicalDetails,
-  waitingLine,
 } from './automations';
 
 describe('run steps', () => {
@@ -610,14 +607,9 @@ describe('a run in plain words (AP-1010…AP-1014)', () => {
   });
 });
 
-describe('Delete, and the agent’s schedules (AP-980…AP-983; automation-chat-mobile.md)', () => {
+describe('a deleted automation, and the agent’s schedules (AP-980…AP-983; automation-chat-mobile.md)', () => {
   const now = new Date('2026-10-28T09:00:00.000Z');
   const zone = 'Europe/Amsterdam';
-
-  it('lets you delete, never the agent (AP-5736)', () => {
-    expect(canDeleteAutomation({ id: 'prn_mara', kind: 'person' })).toBe(true);
-    expect(canDeleteAutomation({ id: 'prn_banjo', kind: 'agent' })).toBe(false);
-  });
 
   it('knows an automation is gone from the frame or a 404', () => {
     expect(automationGone({ automation: { deletedAt: null } }, null)).toBe(false);
@@ -628,27 +620,6 @@ describe('Delete, and the agent’s schedules (AP-980…AP-983; automation-chat-
     expect(
       automationGone(undefined, new ApiError(403, 'forbidden', 'Not yours', {}, 'automations.delete')),
     ).toBe(false);
-  });
-
-  it('says which run waits for a person, newest first', () => {
-    const run = (number: number, status: AutomationRunStatus, waitingOn: 'approval' | 'review' | null) => ({
-      number,
-      status,
-      waitingOn,
-    });
-    const waiting = [
-      run(3, 'running', null),
-      run(2, 'waiting', 'approval'),
-      run(1, 'needs_review', 'review'),
-    ];
-    expect(waitingLine(waiting)).toEqual({
-      number: 2,
-      text: 'Run #2 is waiting for a yes.',
-      accessibilityLabel: 'Run #2 is waiting for a yes. Open.',
-    });
-    expect(waitingLine(waiting.slice(2))?.text).toBe('Run #1 needs you to look at it.');
-    // Waiting for an agent, checks or time is no one's to answer.
-    expect(waitingLine([run(1, 'waiting', null)])).toBeNull();
   });
 
   it('lists the agent’s schedules that still run as rows that only tell you', () => {

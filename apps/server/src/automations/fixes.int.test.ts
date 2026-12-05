@@ -40,8 +40,10 @@ import {
 import { fetchGitHubItem } from './github-items';
 import { stepsStartedToday } from './steps';
 import { loadAutomationRow, loadRunRow, toAutomation } from './store';
+import { settleUntilQuiet } from './testing/settle';
 
 const w = useAutomationWorld();
+settleUntilQuiet(w);
 const REPO = 'whombat/billing';
 const BILLING = IDS.billing;
 
@@ -584,10 +586,9 @@ describe('fixing on its own', () => {
     expect(run.status).toBe('succeeded');
     expect(step(run, 'pr').output).toMatchObject({ opened: true });
 
+    // How sure and how small are the recipe's own condition (core's fixes.test.ts); who opened it is read from GitHub.
     const outsider = /without access/;
     for (const [title, o, story] of [
-      ['Fairly sure', { assessment: { confidence: 'medium' } }, /sure enough/],
-      ['Large fix', { assessment: { size: 'large' } }, /isn’t small/],
       ['From a contributor', { association: 'CONTRIBUTOR' }, outsider],
       ['Nobody says who', { association: null }, outsider],
     ] as const) {

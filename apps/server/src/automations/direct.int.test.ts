@@ -45,6 +45,7 @@ import { useVaultNetForTests } from '../vault/net';
 import { publishAutomationDraft, runAutomationNow, saveAutomationDraft } from './commands';
 import { noteSmartHome, smartHomePrincipal, smartHomeTriggersFor } from './home-triggers';
 import { acceptAutomationPlan, proposeAutomationPlan } from './plans';
+import { settleUntilQuiet } from './testing/settle';
 
 type Json = Record<string, unknown>;
 
@@ -53,6 +54,7 @@ const fake = new FakeHostsService();
 const w = useAutomationWorld({
   env: { WHOMBAT_HOSTS_SOCKET: fake.socket, WHOMBAT_HOSTS_TOKEN_FILE: fake.tokenFile },
 });
+settleUntilQuiet(w);
 
 /** A fake Home Assistant on this machine: the states it holds, their names, and the service calls it was asked for. */
 const home = {

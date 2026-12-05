@@ -9,8 +9,10 @@ import { decideApproval } from '../commands/approvals';
 import { sendMessage } from '../commands/messages';
 import { approvals, automations, pullRequests } from '../db/schema/index';
 import { IDS, useAutomationWorld } from '../test/automations';
+import { settleUntilQuiet } from './testing/settle';
 
 const w = useAutomationWorld();
+settleUntilQuiet(w);
 const BILLING = IDS.billing;
 
 async function waitingDispatch(runId: string, stepId: string) {

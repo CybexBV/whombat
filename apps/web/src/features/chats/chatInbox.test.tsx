@@ -55,9 +55,10 @@ function wide() {
 }
 
 describe('the rows (CIB-01…CIB-04)', () => {
-  it('are an icon and words: the title and time, then who wrote last and what, links as plain words', async () => {
+  it('are an icon and words, mark what is new and what waits, and filter by it', async () => {
+    const user = userEvent.setup();
     renderApp('/chat', fixtureServices({ newReplies: true }));
-    await room();
+    const chat = await room();
     await waitFor(() => expect(rowOf(LINK_THREAD)).toBeTruthy());
     const link = rowOf(LINK_THREAD) as HTMLElement;
     expect(link.textContent).toContain('github.com/acme/shop/pull/412');
@@ -70,11 +71,8 @@ describe('the rows (CIB-01…CIB-04)', () => {
     expect(rowOf(BACKUPS)?.textContent).toContain('From Neo');
     // Beside the icon nothing but words: no file or card in a row.
     expect(link.querySelector('[data-message-card]')).toBeNull();
-  });
 
-  it('marks what is new — the dot, the count and its words — and says what waits, in the row’s name', async () => {
-    renderApp('/chat', fixtureServices({ newReplies: true }));
-    await room();
+    // What is new: the dot, the count and its words, and what waits, in the row’s name.
     await waitFor(() => expect(rowOf(PVE_THREAD)?.hasAttribute('data-unread')).toBe(true));
     const pve = rowLink(PVE_THREAD) as HTMLElement;
     expect(pve.getAttribute('aria-label')).toBe(
@@ -89,15 +87,8 @@ describe('the rows (CIB-01…CIB-04)', () => {
     expect(rowOf(PVE_THREAD)?.querySelector('[data-thread-new]')).toBeTruthy();
     expect(rowOf(FIRMWARE_THREAD)?.querySelector('[data-thread-working]')).toBeTruthy();
     expect(rowOf(FIRMWARE_THREAD)?.querySelector('[data-thread-new]')).toBeNull();
-  });
-});
 
-describe('the filters (CIB-05)', () => {
-  it('show all, only what is new or only what waits, with their numbers, and say so when nothing is there', async () => {
-    const user = userEvent.setup();
-    renderApp('/chat', fixtureServices({ newReplies: true }));
-    const chat = await room();
-    await waitFor(() => expect(rowOf(LINK_THREAD)).toBeTruthy());
+    // The filters: all, only what is new or only what waits, with their numbers.
     const filters = within(chat).getByRole('group', { name: INBOX_WORDS.show });
     const all = within(filters).getByRole('button', { name: INBOX_WORDS.all });
     const unread = within(filters).getByRole('button', { name: /^Unread/ });
@@ -114,8 +105,10 @@ describe('the filters (CIB-05)', () => {
     await user.click(all);
     expect(shownRows()).toContain(FIRMWARE_THREAD);
   });
+});
 
-  it('says there is nothing new when nothing is', async () => {
+describe('nothing new, and Mark as unread (CIB-05, CIB-06)', () => {
+  it('says there is nothing new; marks a read thread unread from its row, and Mark as read takes it back', async () => {
     const user = userEvent.setup();
     renderApp('/chat', fixtureServices({}));
     const chat = await room();
@@ -123,15 +116,9 @@ describe('the filters (CIB-05)', () => {
     await user.click(within(chat).getByRole('button', { name: /^Unread/ }));
     expect(within(chat).getByText(INBOX_WORDS.nothingNew)).toBeTruthy();
     expect(shownRows()).toHaveLength(0);
-  });
-});
-
-describe('Mark as unread (CIB-06)', () => {
-  it('marks a read thread unread from its row, says so, and Mark as read takes it back', async () => {
-    const user = userEvent.setup();
-    renderApp('/chat', fixtureServices({}));
-    await room();
+    await user.click(within(chat).getByRole('button', { name: INBOX_WORDS.all }));
     await rowsIn();
+
     const backups = rowOf(BACKUPS) as HTMLElement;
     // A question of Mara's that nobody answered yet has nothing to mark.
     expect(

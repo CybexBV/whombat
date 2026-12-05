@@ -18,6 +18,7 @@ func TestRetryableFailuresNeverQuarantine(t *testing.T) {
 		for _, code := range []string{release.RetryableUpdateFailures[0], "download_corrupt"} {
 			t.Run(string(phase)+"/"+code, func(t *testing.T) {
 				w := testworld.New(t)
+				fast(w)
 				mustOffer(t, w, testworld.RuntimeGood, update.DecisionStarted)
 				w.Run(50, testworld.PhaseIs(update.Staged))
 				st := w.State()
@@ -51,6 +52,7 @@ func TestRetryableFailuresNeverQuarantine(t *testing.T) {
 func TestForwardRepairForARetryableCauseKeepsTheRelease(t *testing.T) {
 	t.Parallel()
 	w := testworld.New(t)
+	fast(w)
 	mustOffer(t, w, testworld.PastFloors, update.DecisionStarted)
 	w.Run(400, func(st *update.State) bool {
 		return st.Candidate != nil && st.Candidate.Schema != nil && st.Candidate.Schema.Migrated

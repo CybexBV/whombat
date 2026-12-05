@@ -128,7 +128,7 @@ function withAiReceipt(services: AppServices, over: AiReadOver | (() => AiReadOv
 
 describe('Finance AI reading settings', () => {
   it('starts off per business, shows where the picked model runs, and toggles one business independently', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const services = fixtureServices({ finance: 'seeded' });
     const sets: unknown[] = [];
     const orig = services.client.session.call.bind(services.client.session);
@@ -203,7 +203,7 @@ describe('Finance AI reading settings', () => {
   });
 
   it('refuses a place the owner saw that is no longer where the model runs, and shows the new one', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const services = fixtureServices({ finance: 'seeded' });
     // The list the owner sees is from before the model on the network moved to another address.
     const orig = services.client.session.call.bind(services.client.session);
@@ -259,7 +259,7 @@ describe('Finance AI reading settings', () => {
   });
 
   it('keeps the owner’s model: off sends it as it is, and one no longer listed shows as unavailable', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const services = fixtureServices({ finance: 'seeded' });
     await enableAiForHolding(services, 'local', 'qwen2.5-vl-7b');
     // Trading saved a model the box no longer lists (picked while off).
@@ -305,7 +305,7 @@ describe('Finance AI reading settings', () => {
 
 describe('DossierScreen AI reading & confirmation', () => {
   it('shows what AI read in the empty fields only, and confirms exactly those values', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const services = fixtureServices({ finance: 'seeded' });
     await enableAiForHolding(services, 'local', 'qwen2.5-vl-7b');
 
@@ -390,7 +390,7 @@ describe('DossierScreen AI reading & confirmation', () => {
   });
 
   it('shows every value a yes takes, in the currency it takes it in, and says the yes is for them', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const services = fixtureServices({ finance: 'seeded' });
     await enableAiForHolding(services, 'local', 'qwen2.5-vl-7b');
     // `fds_fxenergy` without currency, amounts or VAT: AI read a yen invoice with two VAT rows and its VAT total.
@@ -485,7 +485,7 @@ describe('DossierScreen AI reading & confirmation', () => {
   });
 
   it('sends a receipt’s AI suggestion to Type receipt instead of a yes', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const services = fixtureServices({ finance: 'seeded' });
     await enableAiForHolding(services, 'local', 'qwen2.5-vl-7b');
     withAiReceipt(services);
@@ -501,7 +501,7 @@ describe('DossierScreen AI reading & confirmation', () => {
 
 describe('ReceiptModal AI prefill & badges', () => {
   it('prefills receipt fields from AI suggestions, clears a badge when edited, and confirms on save', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const services = fixtureServices({ finance: 'seeded' });
     await enableAiForHolding(services, 'local', 'qwen2.5-vl-7b');
 
@@ -540,7 +540,7 @@ describe('ReceiptModal AI prefill & badges', () => {
 
   // Yen (no decimals) are shown by the late-prefill case below; this one takes three decimals.
   it('writes a suggestion’s amounts in the currency AI read, and saves them in it', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const services = fixtureServices({ finance: 'seeded' });
     await enableAiForHolding(services, 'local', 'qwen2.5-vl-7b');
     const spy = withAiReceipt(services, {
@@ -582,7 +582,7 @@ describe('ReceiptModal AI prefill & badges', () => {
       currency: 'JPY',
       fields: ['shop', 'date', 'total', 'vat', 'bought', 'horeca', 'currency'],
     };
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const services = fixtureServices({ finance: 'seeded' });
     await enableAiForHolding(services, 'local', 'qwen2.5-vl-7b');
     const state = { done: false };
@@ -619,7 +619,7 @@ describe('ReceiptModal AI prefill & badges', () => {
   });
 
   it('says where the owner confirms a reading when AI saw only part of the document', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const services = fixtureServices({ finance: 'seeded' });
     await enableAiForHolding(services, 'local', 'qwen2.5-vl-7b');
     withAiReceipt(services, { coverage: { pages: 8, of: 12 } });
@@ -662,7 +662,7 @@ describe('Finance shared-source AI reading, waiting tap, and To do hint', () => 
   }
 
   it('shows shared-source notices, counts waiting documents without starting reads, and reads only on tap', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const services = fixtureServices({ finance: 'seeded', financeAiShared: true });
     let readWaitingCalls = 0;
     const orig = services.client.session.call.bind(services.client.session);
@@ -760,7 +760,7 @@ describe('Finance shared-source AI reading, waiting tap, and To do hint', () => 
   });
 
   it('shows a calm dismissable To do AI hint once per business when off, hides when on, and gates by minor 95', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     window.localStorage.removeItem(`${TODO_AI_HINT_STORAGE_PREFIX}burrow-hq`);
     try {
       const services = fixtureServices({ finance: 'seeded', financeAiShared: true });

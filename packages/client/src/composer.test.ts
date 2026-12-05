@@ -52,6 +52,11 @@ describe('the composer auto-corrects a mention in another letter case (AP-607, M
     expect(autocorrectComposerMention({ previous: 'a @banjo', next: 'a @banjo!' }, targets)?.text).toBe(
       'a @Banjo!',
     );
+    // A whole word a keyboard commits at once (Gboard).
+    expect(autocorrectComposerMention({ previous: 'hey @', next: 'hey @banjo ' }, targets)).toEqual({
+      text: 'hey @Banjo ',
+      caret: 11,
+    });
   });
 
   it('waits a character after `.` and `-`', () => {

@@ -238,6 +238,9 @@ function renderPage(
   return { sent };
 }
 
+/** A toast's own line in the toasts' live region. */
+const TOAST = '[aria-live] > div';
+
 const card = async (name: string) =>
   (await screen.findByRole('heading', { name, level: 2 })).closest('section') as HTMLElement;
 
@@ -276,7 +279,7 @@ describe('a service’s page', () => {
     const { sent } = renderPage((b) =>
       json({ message: b.action === 'approve' ? 'Approved Dune.' : 'Declined Dune.' }, 202),
     );
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const gallery = await card('Waiting for approval');
     await user.click(within(gallery).getByRole('button', { name: 'Approve' }));
     expect(await screen.findByText('Approved Dune.')).toBeTruthy();
@@ -295,7 +298,7 @@ describe('a service’s page', () => {
 
   it('does nothing for a disabled button', async () => {
     const { sent } = renderPage();
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const controls = await card('Controls');
     await user.click(within(controls).getByRole('button', { name: 'Unlock' }));
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -309,7 +312,7 @@ describe('a service’s page', () => {
         ? json({ error: { code: 'forbidden', message: 'Look only: Whombat changes nothing here.' } }, 403)
         : json({ message: 'Turned off Ceiling.' }, 202),
     );
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const controls = await card('Controls');
     expect(within(controls).getByText(/Pin favourites/)).toBeTruthy();
     expect(within(controls).getByRole('region', { name: 'Living room' })).toBeTruthy();
@@ -323,7 +326,10 @@ describe('a service’s page', () => {
     expect(ceiling.getAttribute('aria-checked')).toBe('false');
     refuse = true;
     await user.click(ceiling);
-    expect(await screen.findByText('Look only: Whombat changes nothing here.')).toBeTruthy();
+    // In the toast: Unlock's reason, read to screen readers, has the same words.
+    expect(
+      await screen.findByText('Look only: Whombat changes nothing here.', { selector: TOAST }),
+    ).toBeTruthy();
     await waitFor(() => expect(ceiling.getAttribute('aria-checked')).toBe('true'));
   });
 
@@ -347,7 +353,7 @@ describe('a service’s page', () => {
 
   it('draws head buttons, a cell’s button and link, a line’s picture and buttons, and a notice’s button', async () => {
     const { sent } = renderPage();
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const libraries = await card('Libraries');
     expect(within(libraries).getByRole('button', { name: 'Check for updates' })).toBeTruthy();
     expect(within(libraries).getByRole('link', { name: 'Films' }).getAttribute('target')).toBe('_blank');

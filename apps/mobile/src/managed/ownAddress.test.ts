@@ -1,5 +1,5 @@
-/** The phone and a box's own address (own-address.md): its passkeys' RP ID, its route first, its record from a link. */
-import { createRegistry, ownAddressRoute, ownAddressToKeep, parseLocalLink } from '@whombat/client/managed';
+/** The phone and a box's own address (own-address.md): its passkeys' RP ID and its record from a link. */
+import { createRegistry, ownAddressToKeep, parseLocalLink } from '@whombat/client/managed';
 import { localLinkFor } from '@whombat/protocol/session';
 import { describe, expect, it, vi } from 'vitest';
 import { addressRecord, communityRecord, readBoxAddress } from './community';
@@ -40,23 +40,13 @@ describe('a device link with o= (design §7.3)', () => {
     expect(record.ownAddress).toBe(`https://${HOST}/`);
     expect(record.direct?.lan).toEqual(['192.168.1.20']);
   });
-
-  it('dials wss://<host>/v1/direct first', () => {
-    expect(ownAddressRoute(`https://${HOST}/`)?.socket).toBe(`wss://${HOST}/v1/direct`);
-    expect(ownAddressRoute('https://app.whombat.com/')).toBeNull();
-    expect(ownAddressRoute(null)).toBeNull();
-  });
 });
 
 describe('own names at <name>.whombat.app (4.16)', () => {
   const NEW = 'home.whombat.app';
 
-  it('a chosen name is a box’s own host: its passkeys, its route and a typed address', () => {
+  it('a chosen name is a box’s own host: its passkeys and a typed address', () => {
     expect(passkeyRpIdFor({ host: NEW })).toBe(NEW);
-    expect(ownAddressRoute(`https://${NEW}/`)?.socket).toBe(`wss://${NEW}/v1/direct`);
-    expect(ownAddressRoute('https://home2.whombat.app/')?.web).toBe('https://home2.whombat.app/');
-    // A zone itself is never a box.
-    expect(ownAddressRoute('https://box.whombat.app/')).toBeNull();
     expect(readBoxAddress('Home.Whombat.app')).toEqual({ host: NEW, port: 443 });
     expect(addressRecord({ host: NEW, port: 443 }, BOX).ownAddress).toBe(`https://${NEW}/`);
   });

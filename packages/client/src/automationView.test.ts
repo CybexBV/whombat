@@ -14,8 +14,10 @@ import {
   automationPage,
   automationRunLabel,
   automationRunRows,
+  canDeleteAutomation,
   runBars,
   runBarsLabel,
+  waitingLine,
 } from './automationView';
 
 const now = new Date('2026-10-30T20:00:00.000Z');
@@ -406,5 +408,33 @@ describe('the overview’s reads: the automations and the agent’s schedules', 
       body: 'unread',
       schedules: 'rows',
     });
+  });
+});
+
+describe('an automation’s page, on the web and the phone', () => {
+  it('lets a person delete it, never the agent', () => {
+    expect(canDeleteAutomation({ id: 'prn_mara', kind: 'person' })).toBe(true);
+    expect(canDeleteAutomation({ id: 'prn_banjo', kind: 'agent' })).toBe(false);
+  });
+
+  it('says which run waits for a person, newest first', () => {
+    const run = (number: number, status: AutomationRunStatus, waitingOn: 'approval' | 'review' | null) => ({
+      number,
+      status,
+      waitingOn,
+    });
+    const waiting = [
+      run(3, 'running', null),
+      run(2, 'waiting', 'approval'),
+      run(1, 'needs_review', 'review'),
+    ];
+    expect(waitingLine(waiting)).toEqual({
+      number: 2,
+      text: 'Run #2 is waiting for a yes.',
+      accessibilityLabel: 'Run #2 is waiting for a yes. Open.',
+    });
+    expect(waitingLine(waiting.slice(2))?.text).toBe('Run #1 needs you to look at it.');
+    // Waiting for an agent, checks or time is no one's to answer.
+    expect(waitingLine([run(1, 'waiting', null)])).toBeNull();
   });
 });

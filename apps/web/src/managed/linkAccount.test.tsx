@@ -68,7 +68,7 @@ describe('the code as typed', () => {
 
 describe('/link', () => {
   it('looks up a code from the address at once and confirms it; the free month is said', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const linkLookup = vi.fn(async () => ({
       code: 'KXQM-TRVW',
       name: 'Home',
@@ -89,7 +89,7 @@ describe('/link', () => {
   });
 
   it('asks for the Subscription Terms where control names them, and sends the version ticked', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const linkConfirm = vi.fn(async () => account().boxes[0] as LinkAccount['boxes'][number]);
     const control = {
       linkLookup: async () => ({
@@ -118,7 +118,7 @@ describe('/link', () => {
   });
 
   it('a third Whombat in the free month offers Add a card', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const control = {
       linkLookup: async () => ({
         code: 'KXQM-TRVW',
@@ -157,7 +157,7 @@ describe('/link', () => {
   });
 
   it('a stopped plan: says why and offers Subscribe', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const control = {
       linkLookup: async () => ({
         code: 'KXQM-TRVW',
@@ -191,9 +191,14 @@ describe('the Web address on the confirm step', () => {
     chooseName: true,
   });
   const box = account().boxes[0] as LinkAccount['boxes'][number];
+  // A typed name is asked about after a short pause (own-name.test.ts holds which name and when): here the clock skips
+  // the pause instead of waiting it out.
+  const pause = () => vi.advanceTimersByTimeAsync(300);
+  afterEach(() => vi.useRealTimers());
 
   it('a random name unless the person chooses one; the name is checked and sent with the confirm', async () => {
-    const user = userEvent.setup();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const linkNameCheck = vi.fn(async (name: string) =>
       name === 'office'
         ? { name, verdict: 'taken' as const }
@@ -216,10 +221,12 @@ describe('the Web address on the confirm step', () => {
     expect(await screen.findByText(N.reserved)).toBeTruthy();
     await user.clear(field);
     await user.type(field, 'office');
+    await pause();
     expect(await screen.findByText(N.taken)).toBeTruthy();
     expect(confirm.disabled).toBe(true);
     await user.clear(field);
     await user.type(field, 'home');
+    await pause();
     expect(await screen.findByText(N.free('home.whombat.app'))).toBeTruthy();
     // The row tells the confirm step about the free name a render after it shows it.
     await waitFor(() => expect(confirm.disabled).toBe(false));
@@ -231,7 +238,7 @@ describe('the Web address on the confirm step', () => {
   });
 
   it('Use a random name goes back, and the confirm sends no name', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const linkConfirm = vi.fn(async () => box);
     const control = {
       linkLookup: lookup,
@@ -252,7 +259,8 @@ describe('the Web address on the confirm step', () => {
   });
 
   it('a name taken meanwhile brings the person back to the field, and nothing was added', async () => {
-    const user = userEvent.setup();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const linkConfirm = vi.fn(async (_code: string, _terms?: unknown, label?: string) => {
       if (label === 'home') throw new ControlError('label_taken', 'That name is taken.');
       return box;
@@ -273,14 +281,19 @@ describe('the Web address on the confirm step', () => {
     await user.click(await screen.findByRole('button', { name: N.choose }));
     const field = screen.getByLabelText(N.row);
     await user.type(field, 'home');
+    await pause();
     await screen.findByText(N.free('home.whombat.app'));
     const confirm = screen.getByRole('button', { name: T.confirm }) as HTMLButtonElement;
+    // The row tells the confirm step about the free name a render after it shows it.
+    await waitFor(() => expect(confirm.disabled).toBe(false));
     await user.click(confirm);
     expect(await screen.findByText(N.taken)).toBeTruthy();
     expect(confirm.disabled).toBe(true);
     expect(screen.queryByRole('heading', { name: T.doneTitle('Home') })).toBeNull();
     await user.type(field, '2');
+    await pause();
     await screen.findByText(N.free('home2.whombat.app'));
+    await waitFor(() => expect(confirm.disabled).toBe(false));
     await user.click(confirm);
     expect(await screen.findByRole('heading', { name: T.doneTitle('Home') })).toBeTruthy();
     expect(linkConfirm).toHaveBeenLastCalledWith('KXQM-TRVW', undefined, 'home2');
@@ -423,7 +436,7 @@ describe('/link once it is linked: its own page', () => {
   });
 
   it('a Whombat already set up (it has a name) waits for its owner’s Open, with nothing in the fragment', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const home = { ...ready, name: 'Home' };
     const { control } = linking([], home, home);
     const openPage = vi.fn();
@@ -528,7 +541,7 @@ describe('Your Whombats', () => {
   });
 
   it('Remove asks first, behind ⋯', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onRemove = vi.fn(async () => null);
     render(<HomeScreen {...home} onRemove={onRemove} account={account({ state: 'active' })} />);
     await user.click(screen.getByRole('button', { name: HOME_TEXT.more('Home') }));
@@ -539,7 +552,7 @@ describe('Your Whombats', () => {
   });
 
   it('one Whombat leads with one big Open at its own address, which this device remembers', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     document.addEventListener('click', stay, true);
     const onOpen = vi.fn();
     render(<HomeScreen {...home} onOpen={onOpen} account={account({ state: 'active' })} />);
@@ -582,7 +595,7 @@ describe('Your Whombats', () => {
   });
 
   it('no Whombat yet: the three steps and the code right here', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onAdd = vi.fn();
     const none = account({ state: 'none', boxes: 0, trialAvailable: true });
     none.boxes = [];
@@ -595,7 +608,7 @@ describe('Your Whombats', () => {
   });
 
   it('an older organization’s Whombat opens on this site; one linked at its own address opens nowhere here', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onOpen = vi.fn();
     const none = account({ state: 'none', boxes: 0 });
     none.boxes = [];
@@ -623,7 +636,7 @@ describe('Your Whombats', () => {
   });
 
   it('the account menu: the account, the phone app and signing out', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onSignOut = vi.fn();
     render(<HomeScreen {...home} onSignOut={onSignOut} account={account()} />);
     const button = screen.getByRole('button', { name: HOME_TEXT.menu.label(session.account.email) });
@@ -710,7 +723,7 @@ describe('Your Whombats', () => {
   });
 
   it('Checkout by the month or the year chosen here; the code is the payment page’s, never sent from here', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onPlan = vi.fn(async (_choice: unknown) => {});
     render(
       <AccountScreen
@@ -738,7 +751,7 @@ describe('Your Whombats', () => {
   });
 
   it('free time without a card is Add a card (Checkout); Manage only with a card on file', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onPlan = vi.fn(async (_choice: unknown) => {});
     const grant = { percentOff: 100, endsAt: now + 120 * 86_400, code: null };
     const { unmount } = render(
@@ -767,7 +780,7 @@ describe('Your Whombats', () => {
   });
 
   it('the portal’s no_subscription offers Subscribe (Checkout) instead', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onPlan = vi.fn(async (_choice: unknown) => {});
     onPlan.mockRejectedValueOnce(new ControlError('no_subscription', 'No subscription.'));
     render(
@@ -786,7 +799,7 @@ describe('Your Whombats', () => {
   });
 
   it('an account without accepted terms is asked for them, and they go along', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onPlan = vi.fn(async (_choice: unknown) => {});
     onPlan.mockRejectedValueOnce(new ControlError('terms_required', 'Terms.'));
     render(
@@ -812,7 +825,7 @@ describe('Your Whombats', () => {
   });
 
   it('asks where the person lives before Checkout: another country says so and pays nothing', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onPlan = vi.fn(async (_choice: unknown) => {});
     render(
       <AccountScreen
@@ -861,7 +874,7 @@ describe('Your Whombats', () => {
   });
 
   it('a payment page open for the other interval: control’s until-when, and the way back to that page', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onPlan = vi.fn(async (_choice: unknown) => {});
     const busy = 'A payment page is already open for your Whombat Link until 14:05 UTC. Finish it there.';
     onPlan.mockRejectedValueOnce(new ControlError('checkout_busy', busy));
@@ -884,7 +897,7 @@ describe('Your Whombats', () => {
   });
 
   it('a plan set to end says until when and opens the portal to resume it, with or without a Whombat', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onPlan = vi.fn(async (_choice: unknown) => {});
     for (const boxes of [1, 0]) {
       const { unmount } = render(
@@ -913,7 +926,7 @@ describe('Your Whombats', () => {
   });
 
   it('an older control (no discount said): the month only, no choice', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onPlan = vi.fn(async (_choice: unknown) => {});
     render(
       <AccountScreen

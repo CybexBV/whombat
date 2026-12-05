@@ -296,12 +296,14 @@ func TestReportsSurviveABurst(t *testing.T) {
 // reported after the restart; control being unreachable meanwhile holds nothing up, and the outbox keeps the report
 // across a restart while control is still away.
 func TestReportOfACrashedTransition(t *testing.T) {
+	t.Parallel()
 	var g *controlGate
-	n := listenNotify(t)
+	n := ownNotify(t)
 	crashed := make(chan struct{})
 	release := make(chan struct{})
 	var once atomic.Bool
 	h := startDaemonWith(t, nil, func(d *daemon.Daemon) {
+		n.use(d)
 		d.Engine.Crash = func(point string) error {
 			if point == "persist:Verifying->Healthy:after" && once.CompareAndSwap(false, true) {
 				close(crashed)
@@ -343,9 +345,10 @@ func TestReportOfACrashedTransition(t *testing.T) {
 // and removed once acknowledged; an unchanged state is not sent again, not even after a restart; a lost outbox is
 // reconciled from the journal.
 func TestLostAcknowledgements(t *testing.T) {
+	t.Parallel()
 	var g *controlGate
-	n := listenNotify(t)
-	h := startDaemon(t, nil, gated(&g, gateLoseAck, 1)) // the start-up report's answer is lost
+	n := ownNotify(t)
+	h := startDaemonWith(t, nil, n.use, gated(&g, gateLoseAck, 1)) // the start-up report's answer is lost
 	n.await("READY=1")
 	h.eventually("the start-up report sent again and acknowledged", func() bool {
 		p, _ := h.d.Outbox.Pending()
@@ -391,10 +394,12 @@ func TestLostAcknowledgements(t *testing.T) {
 // SR-08: when the outbox cannot be written the update goes on, the reports are sent from memory, the failure is
 // logged and shown in the unit's status line, and the next successful write clears it.
 func TestOutboxWriteFailure(t *testing.T) {
+	t.Parallel()
 	var g *controlGate
 	var broken atomic.Bool
-	n := listenNotify(t)
+	n := ownNotify(t)
 	h := startDaemonWith(t, nil, func(d *daemon.Daemon) {
+		n.use(d)
 		d.Outbox.WriteFile = func(p string, b []byte, m os.FileMode) error {
 			if broken.Load() {
 				return errors.New("injected: no space left on device")
@@ -444,9 +449,10 @@ func (c countErrors) WithGroup(string) slog.Handler      { return c }
 // SR-08: a real failed write (the outbox's path is a non-empty directory, so the atomic rename fails, and every error
 // names another temporary file) is logged once and shown once, without the file name, however often it is tried.
 func TestOutboxWriteFailureLoggedOnce(t *testing.T) {
-	n := listenNotify(t)
+	t.Parallel()
+	n := ownNotify(t)
 	var logged atomic.Int64
-	h := newHarness(t, nil, nil)
+	h := newHarness(t, nil, n.use)
 	h.log = slog.New(countErrors{"not written to disk", &logged})
 	os.MkdirAll(filepath.Join(h.cfg.JournalDir, "progress-outbox-v2.json", "x"), 0o700)
 	r := runDaemon(h.build())

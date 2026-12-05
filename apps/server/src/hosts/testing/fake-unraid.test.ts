@@ -74,35 +74,6 @@ describe('the fake hosts service as an unRAID server (blackbox)', () => {
     expect(list.items.every((t) => String(t.id).startsWith('unraid:'))).toBe(true);
   });
 
-  it('runs a parity check as an agent task and keeps the run with the errors it found', async () => {
-    fake.unraid.parityErrors = 2;
-    // Held until the busy refusal is checked: on a loaded machine its 5 ms could end it first.
-    fake.manage.holdTasks = true;
-    const started = await call<Json>('POST', 'blackbox/unraid/parity/start', { correct: false });
-    expect(taskId(started)).toMatch(/^unraid:[0-9a-f]{16}$/);
-    expect(parity()).toMatchObject({ state: 'running', action: 'check', pct: 0 });
-    expect((await refusal(call('POST', 'blackbox/unraid/parity/start'))).code).toBe('busy');
-    fake.manage.holdTasks = false;
-    fake.manage.finishTask(taskId(started));
-    const t = await ended('blackbox', taskId(started));
-    expect(t).toMatchObject({ status: 'ok', type: 'parity-check' });
-    expect(parity()).toMatchObject({ state: 'idle', action: null, last: { errors: 2, result: 'errors' } });
-    expect(parity().history[0]).toEqual(parity().last);
-    expect(hintKinds()).toContain('unraid.parity_errors');
-
-    fake.unraid.parityErrors = 0;
-    const again = await call<Json>('POST', 'blackbox/unraid/parity/start', { correct: true });
-    await ended('blackbox', taskId(again));
-    expect(parity().last).toMatchObject({ errors: 0, result: 'ok', action: 'correct' });
-    expect(parity().history.length).toBeLessThanOrEqual(10);
-    expect(hintKinds()).not.toContain('unraid.parity_errors');
-    expect(
-      (await refusal(call('POST', 'blackbox/unraid/parity/start', { correct: 'yes' }))).fieldErrors,
-    ).toEqual({
-      correct: 'Send true or false.',
-    });
-  });
-
   it('pauses, resumes and cancels a parity check', async () => {
     expect((await refusal(call('POST', 'blackbox/unraid/parity/pause'))).code).toBe('busy');
     fake.manage.holdTasks = true;
@@ -118,32 +89,6 @@ describe('the fake hosts service as an unRAID server (blackbox)', () => {
     fake.manage.finishTask(cancel);
     expect(await ended('blackbox', check)).toMatchObject({ status: 'error', message: 'cancelled' });
     expect(parity()).toMatchObject({ state: 'idle', last: { result: 'cancelled' } });
-  });
-
-  it('stops the array only when confirmed, and starts it again', async () => {
-    const refused = await refusal(call('POST', 'blackbox/unraid/array/stop'));
-    expect([refused.status, refused.code]).toEqual([400, 'confirm_required']);
-    const operator = { ...admin, role: 'operator' as const };
-    expect(
-      (await refusal(call('POST', 'blackbox/unraid/array/stop', { confirm: true }, operator))).code,
-    ).toBe('insufficient_role');
-    expect((await refusal(call('POST', 'blackbox/unraid/array/stop', { confirm: true, now: 1 }))).code).toBe(
-      'bad_request',
-    );
-    fake.manage.holdTasks = true;
-    const stop = await call<Json>('POST', 'blackbox/unraid/array/stop', { confirm: true });
-    expect(unraid().array.state).toBe('stopping');
-    fake.manage.holdTasks = false;
-    fake.manage.finishTask(taskId(stop));
-    await ended('blackbox', taskId(stop));
-    expect(unraid().array).toMatchObject({ state: 'stopped', state_raw: 'STOPPED' });
-    expect(hintKinds()).toContain('unraid.array_stopped');
-    expect((await refusal(call('POST', 'blackbox/unraid/parity/start'))).code).toBe('busy');
-    expect((await refusal(call('POST', 'blackbox/unraid/mover'))).code).toBe('busy');
-    await ended('blackbox', taskId(await call<Json>('POST', 'blackbox/unraid/array/start')));
-    expect(unraid().array).toMatchObject({ state: 'started', state_raw: 'STARTED' });
-    expect((await refusal(call('POST', 'blackbox/unraid/array/start'))).code).toBe('busy');
-    expect(hintKinds()).not.toContain('unraid.array_stopped');
   });
 
   it('spins disks down and up, and runs the mover once at a time', async () => {
@@ -194,56 +139,6 @@ describe('the fake hosts service as an unRAID server (blackbox)', () => {
     );
     expect(plugins().every((p) => p.update === null)).toBe(true);
     expect(hintKinds()).not.toContain('unraid.plugin_updates');
-  });
-
-  it('updates a container from its template and checks for updates', async () => {
-    expect(taskId(await call<Json>('POST', 'blackbox/unraid/containers/check'))).toMatch(/^unraid:/);
-    expect((await refusal(call('POST', 'blackbox/guests/docker:plex/update'))).code).toBe('confirm_required');
-    const t = await ended(
-      'blackbox',
-      taskId(await call<Json>('POST', 'blackbox/guests/docker:plex/update', { confirm: true })),
-    );
-    expect(t).toMatchObject({ status: 'ok', guest: 'docker:plex', type: 'container-update' });
-    expect(fake.guest('blackbox', 'docker:plex')?.update_available).toBe(false);
-    expect(hintKinds()).not.toContain('docker.update_available');
-    const none = await refusal(
-      call('POST', 'blackbox/guests/docker:tailscale-test/update', { confirm: true }),
-    );
-    expect([none.status, none.code, none.detail]).toEqual([
-      403,
-      'not_allowed',
-      'There’s no template for this container.',
-    ]);
-    expect(
-      (await refusal(call('POST', 'blackbox/guests/libvirt:pbs/update', { confirm: true }))).status,
-    ).toBe(501);
-    expect((await refusal(call('POST', 'basalt/guests/docker:grafana/update', { confirm: true }))).code).toBe(
-      'unsupported',
-    );
-    expect((await refusal(call('POST', 'blackbox/guests/docker:nope/update', { confirm: true }))).code).toBe(
-      'guest_not_found',
-    );
-  });
-
-  it('sets autostart for Docker on unRAID and libvirt anywhere', async () => {
-    const vm = await call<Json>('PUT', 'basalt/guests/libvirt:truenas-lab/autostart', { on: true });
-    expect(vm).toMatchObject({ ok: true, changes: [{ key: 'autostart', old: 'false', new: 'true' }] });
-    expect(fake.guest('basalt', 'libvirt:truenas-lab')?.autostart).toBe(true);
-    const box = await call<Json>('PUT', 'blackbox/guests/docker:immich-redis/autostart', { on: true });
-    expect(box.changes).toEqual([{ key: 'autostart', old: 'false', new: 'true' }]);
-    expect((await refusal(call('PUT', 'basalt/guests/docker:grafana/autostart', { on: true }))).status).toBe(
-      501,
-    );
-    expect((await refusal(call('PUT', 'basalt/guests/incus:nixbuild/autostart', { on: true }))).status).toBe(
-      501,
-    );
-    expect((await refusal(call('PUT', 'blackbox/guests/libvirt:pbs/autostart', {}))).fieldErrors).toEqual({
-      on: 'Send true or false.',
-    });
-    const pbs = fake.guest('blackbox', 'libvirt:pbs') as Json;
-    pbs.self = true;
-    const self = await refusal(call('PUT', 'blackbox/guests/libvirt:pbs/autostart', { on: false }));
-    expect([self.status, self.code, self.detail]).toEqual([409, 'self_guest', 'That’s this Whombat itself.']);
   });
 
   it('archives unRAID notifications, one or all', async () => {

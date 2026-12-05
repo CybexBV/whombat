@@ -12,6 +12,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { addTestMember } from '../channels/testing';
 import { burrows, financeDossierDocuments, principals } from '../db/schema/index';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
+import { READ_IN_THREAD } from '../test/finance-read';
 import { useTestServer } from '../test/harness';
 import { minimalPdfPages } from '../test/pdf';
 import { sessionFor } from '../test/tokens';
@@ -150,7 +151,7 @@ beforeAll(async () => {
   const other = await call('POST', '/administrations', TRADING);
   expect(other.statusCode, other.body).toBe(201);
   trading = other.json().administration.id;
-  stop = startFinance(t.services);
+  stop = startFinance(t.services, READ_IN_THREAD);
 });
 
 afterAll(() => stop());

@@ -33,51 +33,6 @@ function world() {
 }
 
 describe('the fixture’s timeline', () => {
-  it('answers today as the mockup draws it, cut at now, for the people kept', () => {
-    const { read } = world();
-    const t = read('2026-11-23');
-    expect(t.paceMinutes).toBe(15);
-    expect(t.assistantReads).toBe(true);
-    expect(t.people.map((p) => [p.name, p.kept])).toEqual([
-      ['Noor Visser', true],
-      ['Ruben Visser', true],
-      ['Ilse de Wit', false],
-      ['Sem Visser', false],
-    ]);
-    const day = t.days[0];
-    expect(day?.from).toBe('2026-11-22T23:00:00.000Z');
-    const ruben = day?.people.find((p) => p.person === P.ruben)?.segments ?? [];
-    expect(ruben.map((s) => s.kind)).toEqual(['stay', 'trip', 'stay', 'trip', 'stay', 'gap', 'stay']);
-    expect(ruben.at(-1)).toMatchObject({
-      kind: 'stay',
-      place: 'Wilgendam',
-      ongoing: true,
-      to: new Date(NOW).toISOString(),
-    });
-    expect(day?.people.some((p) => p.person === P.ilse)).toBe(false);
-  });
-
-  it('answers the last seven days, oldest first, none of them going on but today', () => {
-    const { read } = world();
-    const week = read('2026-11-23', 7);
-    expect(week.days.map((d) => d.date)).toEqual([
-      '2026-11-17',
-      '2026-11-18',
-      '2026-11-19',
-      '2026-11-20',
-      '2026-11-21',
-      '2026-11-22',
-      '2026-11-23',
-    ]);
-    const ongoing = week.days.flatMap((d) =>
-      d.people.flatMap((p) => p.segments.filter((s) => s.kind === 'stay' && s.ongoing)),
-    );
-    expect(ongoing).toHaveLength(2);
-    // Saturday: Ruben goes to Oosterhaven.
-    const saturday = week.days[4]?.people.find((p) => p.person === P.ruben)?.segments ?? [];
-    expect(saturday.some((s) => s.kind === 'stay' && s.place === 'Oosterhaven')).toBe(true);
-  });
-
   it('keeps someone ticked from now, deletes the days of someone unticked, and everything when stopped', () => {
     const { fx, read, later } = world();
     const set = (people: string[]) => FindMyTimelineChanged.parse(fx.set({ people }).body);

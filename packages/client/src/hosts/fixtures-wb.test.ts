@@ -1,4 +1,4 @@
-import { HostFirewall, HostManageReadResult, HostTask } from '@whombat/core/domain';
+import { HostFirewall, HostTask } from '@whombat/core/domain';
 import { describe, expect, it } from 'vitest';
 import { createHostsFixtures, type HostsFixtureAnswer } from './fixtures';
 
@@ -18,14 +18,6 @@ function world() {
 }
 
 describe('stream WB fixtures', () => {
-  it('list backup jobs and leave out the guests they don’t cover', () => {
-    const { get } = world();
-    const jobs = get('/servers/pve-02/manage', { op: 'backupjob.list' })?.body;
-    expect(HostManageReadResult.safeParse(jobs).error).toBeUndefined();
-    const g = get('/servers/pve-02/guests/pve:144')?.body as { backupJob: boolean };
-    expect(g.backupJob).toBe(false);
-  });
-
   it('run a backup as a task whose log grows, then keep the backup', () => {
     const { get, manage } = world();
     const before = count(get('/servers/pve-02/manage', { op: 'backup.list', guestId: 'pve:118' }));

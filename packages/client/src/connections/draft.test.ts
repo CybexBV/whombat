@@ -5,6 +5,7 @@ import {
   type ConnectDraft,
   cardOAuthStartBody,
   codeShown,
+  connectBase,
   connectReturnTo,
   connectsHere,
   createBody,
@@ -261,5 +262,17 @@ describe('the connect form’s draft (CS-50, PC-04)', () => {
       access: 'read',
       returnTo: thread,
     });
+  });
+
+  it('never asks for or sends a field the check fills, such as Nextcloud’s user ID', () => {
+    const nextcloud = entry('nextcloud');
+    expect(nextcloud.fields.filter((f) => f.fromCheck !== undefined).map((f) => f.id)).toContain('userId');
+    for (const choice of signInChoices(nextcloud)) {
+      const shown = visibleFields(nextcloud, choice);
+      expect(shown.map((f) => f.id)).not.toContain('userId');
+      expect(
+        connectBase(nextcloud, shown, draft({ fields: { url: 'https://cloud.lan', userId: 'x' } })).fields,
+      ).toEqual({ url: 'https://cloud.lan' });
+    }
   });
 });

@@ -1,7 +1,14 @@
 import type { RunStatus } from '@whombat/core';
 import { run } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
-import { runActionToast, runControls, runLineControls, runLineText, runShowsAsLine } from './runs';
+import {
+  runActionToast,
+  runAttention,
+  runControls,
+  runLineControls,
+  runLineText,
+  runShowsAsLine,
+} from './runs';
 
 const quiet = { ...run, diff: { add: 0, del: 0, files: 0 }, prNumber: null };
 
@@ -85,6 +92,13 @@ describe('run controls on the web and the phone (AP-596, AP-711)', () => {
     expect(runControls('paused')).toEqual({ toggle: 'resume', takeOver: true, retry: false });
     expect(runControls('failed')).toEqual({ toggle: null, takeOver: false, retry: true });
     expect(runControls('done')).toEqual({ toggle: null, takeOver: false, retry: false });
+  });
+
+  it('shows the server’s attention sentence on a live run only', () => {
+    const text = 'Banjo stopped without finishing this run.';
+    expect(runAttention({ status: 'live', attention: text })).toBe(text);
+    expect(runAttention({ status: 'live', attention: '  ' })).toBeNull();
+    expect(runAttention({ status: 'failed', attention: text })).toBeNull();
   });
 
   it('names the agent after each, and the branch taken over', () => {

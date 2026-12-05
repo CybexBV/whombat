@@ -51,7 +51,7 @@ function renderThing(url: string, services: AppServices = fixtureServices({ host
 
 describe('a server’s page (mock 2)', () => {
   it('shows the header with its verdict, the figures in words, the busiest machines and the chat about it', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { location } = renderThing('/things/server%3Apve-02');
     expect(await screen.findByRole('heading', { level: 1, name: 'pve-02' })).toBeTruthy();
     // One badge (dashboards.md DS-01); its one hint, the warm CPU, is a heads-up and doesn't count
@@ -109,7 +109,7 @@ describe('a server’s page (mock 2)', () => {
   });
 
   it('opens a tab and a guest from the address', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { location } = renderThing('/things/server%3Apve-02');
     await user.click(await screen.findByRole('button', { name: 'See all' }));
     await waitFor(() => expect(location()).toContain('tab=guests'));
@@ -121,7 +121,7 @@ describe('a server’s page (mock 2)', () => {
 
 describe('a server’s Summary is the dashboard (dashboards.md DS-02, DS-03, DS-16; connections-page.md AP-2510)', () => {
   it('opens a figure’s charts with the range beside them and keeps both in the address', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { location } = renderThing('/things/server%3Apve-02?range=7d');
     const glance = await screen.findByRole('region', { name: 'At a glance' });
     // “Live, every 10 s” is a Technical detail, not words in the tab row.
@@ -158,7 +158,7 @@ describe('a server’s Summary is the dashboard (dashboards.md DS-02, DS-03, DS-
 
 describe('less is more on a server’s page (less-is-more.md AP-1755…AP-1767)', () => {
   it('shows guests’ kinds as icons with their words and finds guests by kind', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderThing('/things/server%3Athetitan?tab=guests');
     const guests = (await screen.findByRole('heading', { name: 'Machines' })).closest(
       'section',
@@ -182,7 +182,7 @@ describe('less is more on a server’s page (less-is-more.md AP-1755…AP-1767)'
   });
 
   it('folds the agent’s switches behind one line and lists the network on its own tab', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderThing('/things/server%3Athetitan?tab=system');
     const fold = (await screen.findByText('What Whombat may do here')).closest(
       'details',
@@ -204,7 +204,7 @@ describe('less is more on a server’s page (less-is-more.md AP-1755…AP-1767)'
   });
 
   it('opens the switches by themselves when the server blocks one', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderThing('/things/server%3Apve-01?tab=system');
     const fold = (await screen.findByText('What Whombat may do here')).closest(
       'details',
@@ -218,8 +218,10 @@ describe('less is more on a server’s page (less-is-more.md AP-1755…AP-1767)'
 });
 
 describe('a guest', () => {
-  it('changes memory through the review and shows it waits for a restart', { timeout: 20_000 }, async () => {
-    const user = userEvent.setup();
+  it('changes memory through the review, shows it waits for a restart, and asks before shutting it down', {
+    timeout: 20_000,
+  }, async () => {
+    const user = userEvent.setup({ delay: null });
     renderThing('/things/server%3Apve-02?guest=pve%3A131&gtab=hardware');
     await user.click(await screen.findByRole('button', { name: 'Change memory' }, { timeout: 5000 }));
     const field = await screen.findByLabelText('Memory (MiB)');
@@ -231,11 +233,7 @@ describe('a guest', () => {
     await user.click(screen.getByRole('button', { name: 'Apply' }));
     expect(await screen.findByText('A change applies at the next restart')).toBeTruthy();
     expect(await screen.findByText('Saved. homeassistant takes it at its next restart.')).toBeTruthy();
-  });
 
-  it('asks before shutting it down', async () => {
-    const user = userEvent.setup();
-    renderThing('/things/server%3Apve-02?guest=pve%3A131');
     await user.click(await screen.findByRole('button', { name: 'Power for homeassistant' }));
     await user.click(screen.getByRole('menuitem', { name: 'Shut down' }));
     const dialog = await screen.findByRole('dialog');

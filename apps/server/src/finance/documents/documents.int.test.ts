@@ -62,6 +62,7 @@ let memberId = '';
 let holding = '';
 let trading = '';
 let stop: () => void = () => {};
+let unhookReady: () => void = () => {};
 const ready: string[][] = [];
 
 const call = (method: string, path: string, payload?: unknown, who = owner) =>
@@ -244,12 +245,16 @@ beforeAll(async () => {
   expect(other.statusCode, other.body).toBe(201);
   trading = other.json().administration.id;
   stop = startFinance(t.services);
-  onFinanceHook('dossiersReady', async (_services, event) => {
+  // Taken off after the file: the test files of a worker share their modules, so a listener left on hears the next file.
+  unhookReady = onFinanceHook('dossiersReady', async (_services, event) => {
     ready.push(event.dossierIds);
   });
 });
 
-afterAll(() => stop());
+afterAll(() => {
+  stop();
+  unhookReady();
+});
 
 describe('documents Whombat can’t read', () => {
   it('makes a dossier that says why for a broken PDF or XML file, and never crashes', async () => {

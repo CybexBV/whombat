@@ -45,6 +45,7 @@ func install(t *testing.T, w *testworld.World, id string) {
 // keeps schema 11 able to read and write: floors 11/11). The database is at 12.
 func afterExpand(t *testing.T, writers12 int64, contract bool) (*testworld.World, devtuf.FakeRelease) {
 	w := testworld.New(t)
+	fast(w)
 	s11 := schemaRelease("rt-20-schema-11", "2.1.0", 11, 10, 10)
 	s12 := schemaRelease("rt-21-schema-12", "2.2.0", 12, 11, writers12)
 	s12.ContractMigration = contract

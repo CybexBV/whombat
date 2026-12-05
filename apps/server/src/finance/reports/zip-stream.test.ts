@@ -32,6 +32,10 @@ const python = tool('python3');
 const unzip = tool('unzip');
 const jar = tool('jar');
 
+const ZIP64_EOCD_SIG = 0x06064b50;
+const ZIP64_LOCATOR_SIG = 0x07064b50;
+const CENTRAL_SIG = 0x02014b50;
+
 const PY_CHECK = [
   'import sys, zipfile',
   'z = zipfile.ZipFile(sys.argv[1])',
@@ -161,11 +165,24 @@ describe('zip-stream', () => {
     const eocd = zip.length - 22;
     expect(zip.readUInt32LE(eocd)).toBe(EOCD_SIG);
     expect(zip.readUInt16LE(eocd + 10)).toBe(0xffff);
-    const parsed = readZipEntries(zip);
-    expect(parsed.size).toBe(COUNT);
-    expect(parsed.get('f/65535.txt')?.bytes.toString()).toBe('65535');
-    // Java's streaming reader goes entry by entry, which the mixed archive above already checks: the end records are
-    // what this one is about, and reading 65,536 entries through it costs seconds.
+    // The end records are what this is about: the ZIP64 record holds the real count and points at a central directory
+    // with that many entries. Entry by entry the strict reader checks the archives above; through it 65,536 entries
+    // cost seconds.
+    const locator = eocd - 20;
+    expect(zip.readUInt32LE(locator)).toBe(ZIP64_LOCATOR_SIG);
+    const z64 = Number(zip.readBigUInt64LE(locator + 8));
+    expect(zip.readUInt32LE(z64)).toBe(ZIP64_EOCD_SIG);
+    expect(zip.readBigUInt64LE(z64 + 32)).toBe(BigInt(COUNT));
+    const names: string[] = [];
+    for (let at = Number(zip.readBigUInt64LE(z64 + 48)); at < z64; ) {
+      if (zip.readUInt32LE(at) !== CENTRAL_SIG) throw new Error(`no central header at ${at}`);
+      const nameLen = zip.readUInt16LE(at + 28);
+      names.push(zip.toString('utf8', at + 46, at + 46 + nameLen));
+      at += 46 + nameLen + zip.readUInt16LE(at + 30) + zip.readUInt16LE(at + 32);
+    }
+    expect(names).toHaveLength(COUNT);
+    expect(names.at(-1)).toBe('f/65535.txt');
+    // Java's streaming reader goes entry by entry, which the mixed archive above already checks.
     const count = await checkWithReaders(zip, 'many', false);
     if (count !== null) expect(count).toBe(COUNT);
   }, 60_000);
@@ -191,15 +208,15 @@ describe('zip-stream', () => {
 
   it('sends its output in full pieces rather than many small writes', async () => {
     const parts: Buffer[] = [];
-    for (let i = 0; i < 2_000; i++) parts.push(randomBytes(500));
+    for (let i = 0; i < 400; i++) parts.push(randomBytes(500));
     const pieces: Uint8Array[] = [];
     for await (const p of streamZip([{ name: 'photo.jpg', data: parts, compress: false }], {
-      pieceBytes: 65_504,
+      pieceBytes: 16_376,
     }))
       pieces.push(p);
-    // About 1 MB in pieces of 65,504 bytes: every piece but the last is full.
-    expect(pieces.length).toBeLessThan(20);
-    for (const p of pieces.slice(0, -1)) expect(p.byteLength).toBe(65_504);
+    // About 200 kB in pieces of 16,376 bytes: every piece but the last is full.
+    expect(pieces.length).toBeLessThan(16);
+    for (const p of pieces.slice(0, -1)) expect(p.byteLength).toBe(16_376);
     const parsed = readZipEntries(Buffer.concat(pieces));
     expect(parsed.get('photo.jpg')?.bytes).toEqual(Buffer.concat(parts));
   });

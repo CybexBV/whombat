@@ -9,8 +9,10 @@ import { decideApproval } from '../commands/approvals';
 import { approvals } from '../db/schema/index';
 import { IDS, useAutomationWorld } from '../test/automations';
 import { runAutomationNow } from './commands';
+import { settleUntilQuiet } from './testing/settle';
 
 const w = useAutomationWorld();
+settleUntilQuiet(w);
 
 /** Asks for a yes, then works an hour (a `wait` takes its place as an agent would), then says it's done. */
 const ASK_THEN_WORK: AutomationDefinitionInput = {

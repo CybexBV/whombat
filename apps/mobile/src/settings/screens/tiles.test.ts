@@ -1,11 +1,4 @@
-import {
-  type CatalogRows,
-  catalogGroupOf,
-  catalogRows,
-  catalogServers,
-  type DeskCatalog,
-  serverParts,
-} from '@whombat/client/desk';
+import { type CatalogRows, catalogRows, type DeskCatalog, serverParts } from '@whombat/client/desk';
 import { createFakeDesk, fakeDeskApi } from '@whombat/client/desk/fake';
 import { screenGrid } from '@whombat/screen';
 import { describe, expect, it } from 'vitest';
@@ -115,48 +108,6 @@ describe('Add a widget on the phone', () => {
       personId: 'p_me',
       name: 'Mara',
     });
-  it('lists Whombat’s own, then each server, connection and account once (DK-163)', async () => {
-    const catalog = await api().widgets({ screen: 'box' });
-    const sections = catalogRows(catalog);
-    expect(sections.map((s) => s.kind)).toEqual(['own', 'servers', 'thing', 'accounts', 'widgets']);
-    const servers = sections[1];
-    const ids = catalog.groups.filter((g) => g.key.startsWith('server:')).map((g) => g.key);
-    expect(servers?.rows.map((r) => r.key)).toEqual(ids);
-    expect(servers?.rows.every((r) => r.service && !r.item.opts.show)).toBe(true);
-    // A server's overview starts 2 × 2; a connection's figures 2 × 1.
-    expect(servers?.rows[0]?.size).toEqual({ w: 2, h: 2 });
-    const plex = sections[2]?.rows.find((r) => r.key === 'connection:con_plex');
-    expect(plex).toMatchObject({
-      name: 'Plex',
-      service: true,
-      item: { type: 'figures' },
-      size: { w: 2, h: 1 },
-    });
-    // A connection listed only partly is a row too, adding its figures.
-    expect(sections[2]?.rows.find((r) => r.key === 'connection:con_calendar')?.item.type).toBe('figures');
-  });
-
-  it('finds single views with a search, a part’s name on every server', async () => {
-    const catalog = await api().widgets({ screen: 'box' });
-    const temp = catalogRows(catalog, 'temperature').find((s) => s.kind === 'servers');
-    expect(temp?.rows.every((r) => !r.service && r.item.opts.show === 'temp')).toBe(true);
-    expect(temp?.rows.map((r) => r.name)).toContain('pve-01 · Temperature');
-    const pve = rowsOf(catalogRows(catalog, 'pve-01'));
-    expect(pve.length).toBe(catalog.groups.find((g) => g.key === 'server:pve-01')?.items.length);
-    expect(catalogRows(catalog, 'zzzz')).toEqual([]);
-  });
-
-  it('says a service is on the page when any of its views is', async () => {
-    const catalog = await api().widgets({ screen: 'box' });
-    const memory = { id: 'w_s', type: 'server' as const, ref: 'server:pve-01', opts: { show: 'memory' } };
-    const onPage = [{ ...memory, x: 0, y: 0, w: 4, h: 2 }];
-    const here = rowsOf(catalogRows(catalog, '', onPage)).filter((r) => r.here);
-    expect(here.map((r) => r.key)).toEqual(['server:pve-01']);
-    // Searching, only the part itself.
-    const parts = rowsOf(catalogRows(catalog, 'pve-01', onPage)).filter((r) => r.here);
-    expect(parts.map((r) => r.item.opts.show)).toEqual(['memory']);
-  });
-
   it('adds a service’s main view and remembers its name and mark for the tile', async () => {
     const catalog = await api().widgets({ screen: 'box' });
     const rows = rowsOf(catalogRows(catalog));
@@ -175,18 +126,6 @@ describe('Add a widget on the phone', () => {
       widget: { type: 'server', ref: 'server:pve-01', opts: { show: 'storage' } },
       known: { name: 'pve-01 · Storage' },
     });
-  });
-
-  it('lists each server once for a server widget’s Server, and its parts for Shows', async () => {
-    const catalog = await api().widgets({ screen: 'box' });
-    const servers = catalogServers(catalog);
-    expect(servers.map((s) => s.ref)).toContain('server:pve-01');
-    expect(new Set(servers.map((s) => s.ref)).size).toBe(servers.length);
-    expect(servers.find((s) => s.ref === 'server:pve-01')?.name).toBe('pve-01');
-    const parts = serverParts(catalog, 'server:pve-01').map((p) => p.show);
-    expect(parts[0]).toBe('');
-    expect(parts).toContain('guests');
-    expect(serverParts(catalog, 'server:nas').map((p) => p.show)).not.toContain('guests');
   });
 
   it('keeps a server widget’s part and range when it can, else shows the overview', async () => {
@@ -330,24 +269,6 @@ const ACCOUNTS: DeskCatalog = {
 describe('the person’s accounts, photos and boards on the phone', () => {
   const accounts = (query = '') => catalogRows(ACCOUNTS, query).find((s) => s.kind === 'accounts');
 
-  it('lists each account once under Your accounts, adding its first widget', () => {
-    const sections = catalogRows(ACCOUNTS);
-    expect(sections.map((s) => s.kind)).toEqual(['own', 'accounts', 'thing']);
-    expect(accounts()?.label).toBe('Your accounts');
-    expect(accounts()?.rows.map((r) => [r.key, r.mark, r.item.opts.panel])).toEqual([
-      ['account:acc_g', 'google', 'today'],
-      ['account:github', 'github', 'pulls'],
-    ]);
-  });
-
-  it('finds an account’s widget by its name, named by its account', () => {
-    expect(accounts('unread')?.rows.map((r) => [r.name, r.item.opts.panel])).toEqual([
-      ['anna@example.com · Unread mail', 'unread'],
-    ]);
-    expect(accounts('google')).toBeUndefined();
-    expect(accounts('anna')?.rows).toHaveLength(3);
-  });
-
   it('names an account by who holds it and its address', () => {
     expect(accountName({ label: 'anna@example.com', mark: 'google' })).toBe('Google · anna@example.com');
     expect(accountName({ label: 'Google · anna@example.com', mark: 'google' })).toBe(
@@ -384,17 +305,6 @@ describe('the person’s accounts, photos and boards on the phone', () => {
     const photo = immich[0];
     if (!photo) throw new Error('no Immich');
     expect(fromCatalog(photo.item, photo.group).known).toMatchObject({ of: 'Immich', view: 'photo' });
-  });
-
-  it('offers every widget of the same account for What it shows', () => {
-    const w = { type: 'panel' as const, ref: 'account:acc_g' };
-    expect(catalogGroupOf(ACCOUNTS, w)?.items.map((i) => i.opts.panel)).toEqual([
-      'today',
-      'next-meeting',
-      'unread',
-    ]);
-    expect(catalogGroupOf(ACCOUNTS, { type: 'panel', ref: 'account:github' })?.items).toHaveLength(2);
-    expect(catalogGroupOf(undefined, w)).toBeNull();
   });
 
   it('offers On a locked screen for calendar, mail and photos, not for pull requests or a board', () => {

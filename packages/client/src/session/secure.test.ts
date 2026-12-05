@@ -1136,18 +1136,24 @@ describe('secure session: subscriptions', () => {
     await opened(session);
     const w = watch(session, ['conv:c1']);
     await until(() => w.ready.length === 1);
-    // The session's own time from here: the gaps measured are its waits, not this machine's load.
+    // The session's own time from here, moved only to its next timer and only once nothing else is pending: the frames
+    // in between take real time (their encryption), which must not count as part of a wait.
+    const realSetTimeout = globalThis.setTimeout;
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const overflowAt = Date.now();
     appliance.faults.repeatSnapshot(3);
     appliance.faults.overflow();
-    for (let i = 0; i < 1000 && w.ready.length < 2; i++) await vi.advanceTimersByTimeAsync(1);
+    for (let i = 0; i < 2000 && w.ready.length < 2; i++) {
+      if (vi.getTimerCount() > 0) await vi.advanceTimersToNextTimerAsync();
+      else await new Promise((r) => realSetTimeout(r, 1));
+    }
     vi.useRealTimers();
-    const at = appliance.stats().subscribes.map((s) => s.at);
-    expect(at).toHaveLength(5);
-    const gaps = at.slice(1).map((t, i) => t - (at[i] as number));
+    const subscribes = appliance.stats().subscribes;
+    expect(subscribes).toHaveLength(5);
+    const at = [overflowAt, ...subscribes.slice(1).map((s) => s.at)];
+    const waits = at.slice(1).map((t, i) => t - (at[i] as number));
     // The first `snapshot_required` is followed at once; each repeat waits longer (40, 80, 80 ms).
-    expect(gaps[0]).toBeLessThan(10);
-    expect(gaps.slice(1)).toEqual([40, 80, 80]);
+    expect(waits).toEqual([0, 40, 80, 80]);
     expect(w.snapshots).toEqual(['overflow', 'overflow', 'overflow', 'overflow']);
     appliance.publish('conv:c1', { type: 'x', n: 1 });
     await until(() => w.seen.length === 1);

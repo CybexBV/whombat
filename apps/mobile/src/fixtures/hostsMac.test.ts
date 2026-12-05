@@ -2,7 +2,7 @@
  * studio, the demo world's Mac (macos-servers.md MAC-34…MAC-36): its page, a picture of its screen, its password, and
  * its Find My with made-up people.
  */
-import { findMyView, findMyWords, macScreenView, serverDashboardSeries } from '@whombat/client/hosts';
+import { findMyView, findMyWords } from '@whombat/client/hosts';
 import { api } from '@whombat/core';
 import { at } from '@whombat/fixtures';
 import { createFixtureFetch } from '@whombat/fixtures/fetch';
@@ -26,26 +26,6 @@ function setup() {
 }
 
 describe('studio, a Mac in the demo world', () => {
-  it('reads as a Mac with its own facts and history', async () => {
-    const client = setup();
-    const d = await client.request(api.hosts.getServer, {
-      params: { burrow, serverId },
-      query: { range: '24h' },
-    });
-    if (d.status !== 'ok') throw new Error(d.status);
-    expect(d.data.server.platform).toBe('macos');
-    expect(d.data.server.os?.kernel).toContain('Darwin');
-    expect(d.data.macos?.chip).toBe('Apple M2 Ultra');
-    const series = await client.request(api.hosts.serverMetrics, {
-      params: { burrow, serverId },
-      query: { range: '24h', series: serverDashboardSeries(d.data).join(',') },
-    });
-    expect(series.status).toBe('ok');
-    const view = macScreenView(d.data, { name: serverId, owner: true, now: Date.parse(d.data.asOf) });
-    expect(view?.screen.can).toBe(true);
-    expect(view?.needsAccess).toBe(true);
-  });
-
   it('gives a picture of its screen and takes its password once', async () => {
     const client = setup();
     const look = await client.request(api.hosts.screenLook, {
@@ -110,43 +90,5 @@ describe('studio’s Find My in the demo world', () => {
     const picture = await client.request(api.hosts.findMyPicture, { params, query: { person } });
     if (picture.status !== 'ok') throw new Error(picture.status);
     expect(picture.data).toMatchObject({ person, format: 'png' });
-  });
-});
-
-describe('Find My’s timeline in the demo world', () => {
-  const params = { burrow, connectionId: 'con_findmy' };
-  const tz = 'Europe/Amsterdam';
-
-  it('keeps Noor and Ruben, draws a day’s map, and its assistant switch is the tool’s tier', async () => {
-    const client = setup();
-    const today = new Date(at('14:05')).toISOString().slice(0, 10);
-    const day = await client.request(api.connections.findMyTimeline, {
-      params,
-      query: { date: today, tz, days: 1 },
-    });
-    if (day.status !== 'ok') throw new Error(day.status);
-    expect(day.data.people.filter((p) => p.kept).map((p) => p.name)).toEqual(['Noor Visser', 'Ruben Visser']);
-    expect(day.data.assistantReads).toBe(true);
-    const ruben = day.data.people.find((p) => p.name === 'Ruben Visser')?.id ?? '';
-    const map = await client.request(api.connections.findMyTimelineMap, {
-      params,
-      query: { person: ruben, date: today, tz, w: 320, h: 224, dark: 'false' },
-    });
-    expect(map.status === 'ok' && map.data.points.length).toBeGreaterThan(0);
-
-    const off = await client.request(api.connections.setTool, {
-      params: { ...params, tool: 'findmy_timeline' },
-      body: { tier: 'off' },
-    });
-    expect(off.status === 'ok' && off.data.tools.find((t) => t.name === 'findmy_timeline')?.tier).toBe('off');
-    const after = await client.request(api.connections.findMyTimeline, {
-      params,
-      query: { date: today, tz, days: 7 },
-    });
-    expect(after.status === 'ok' && after.data.assistantReads).toBe(false);
-    expect(after.status === 'ok' && after.data.days).toHaveLength(7);
-
-    const stopped = await client.request(api.connections.findMyTimelineSet, { params, body: { people: [] } });
-    expect(stopped.status === 'ok' && stopped.data.people.some((p) => p.kept)).toBe(false);
   });
 });

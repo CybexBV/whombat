@@ -32,6 +32,7 @@ import { runApiHandler } from '../../managed/dispatcher';
 import { rootAnswer } from '../../managed/root-socket';
 import { ROUTES } from '../../routes/index';
 import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
+import { READ_IN_THREAD } from '../../test/finance-read';
 import { useTestServer } from '../../test/harness';
 import { minimalPdf } from '../../test/pdf';
 import { matchStoredBankLines } from '../booking/bank-lines';
@@ -122,7 +123,7 @@ async function readReceipt(
 
 beforeAll(async () => {
   await setup({ name: 'VolgCo' });
-  stop = startFinance(t.services);
+  stop = startFinance(t.services, READ_IN_THREAD);
 });
 
 afterAll(() => stop());
@@ -705,7 +706,7 @@ describe('a receipt’s fields', () => {
       expect(unread.statusCode).toBe(409);
       expect(unread.json().error.details).toMatchObject({ reason: 'still_reading' });
     } finally {
-      stop = startFinance(t.services);
+      stop = startFinance(t.services, READ_IN_THREAD);
     }
   });
 

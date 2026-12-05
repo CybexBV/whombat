@@ -1,7 +1,7 @@
 /**
  * The engine's lock dies with its session (docs/decisions/command-safety.md CS-11): when the server ends the session
- * holding it (a failover, a restart, `pg_terminate_backend`), the active engine steps down at once and another takes
- * over — never both active.
+ * holding it (a failover, a restart, `pg_terminate_backend`), the active engine steps down at once and one engine, on a
+ * new session, takes over — never both active.
  */
 import { afterAll, describe, expect, it } from 'vitest';
 import { BUSY_POOL_SIZE } from '../test/db';
@@ -29,7 +29,7 @@ async function lockHolder(): Promise<number | null> {
 }
 
 describe('the automations engine’s lock (CS-11)', () => {
-  it('steps down when its session ends; a second engine takes over without overlap', async () => {
+  it('steps down when its session ends; one engine takes over without overlap', async () => {
     // The same lock options on both, as on every process.
     const a = new AutomationEngine(t.services, { tickMs: 20, lockCheckMs: 20, lockRetryMs: 30 });
     const b = new AutomationEngine(t.services, { tickMs: 20, lockCheckMs: 20, lockRetryMs: 30 });
@@ -47,15 +47,16 @@ describe('the automations engine’s lock (CS-11)', () => {
     try {
       await t.services.sql`select pg_terminate_backend(${holder})`;
       await expect.poll(() => a.isActive, { timeout: 2_000, interval: 5 }).toBe(false);
-      await expect.poll(() => b.isActive, { timeout: 5_000, interval: 5 }).toBe(true);
-      // A tries again (every 30 ms), and stays passive while B holds the lock.
+      // Another session takes the lock over. Both engines try again every 30 ms, so which one gets it is a race: B
+      // waited all along, but A, stepped down, may ask first.
+      await expect.poll(() => a.isActive || b.isActive, { timeout: 5_000, interval: 5 }).toBe(true);
+      // The other keeps trying, and stays passive while the lock is held.
       await new Promise((resolve) => setTimeout(resolve, 300));
     } finally {
       clearInterval(sampler);
     }
     expect(overlap).toBe(false);
-    expect(a.isActive).toBe(false);
-    expect(b.isActive).toBe(true);
+    expect([a.isActive, b.isActive].filter(Boolean)).toHaveLength(1);
     const next = await lockHolder();
     expect(next).not.toBeNull();
     expect(next).not.toBe(holder);

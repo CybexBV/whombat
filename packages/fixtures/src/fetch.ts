@@ -1147,7 +1147,8 @@ export function createFixtureFetch(options: FixtureFetchOptions = {}): typeof fe
   };
 }
 
-const IMPLEMENTED = new Set([
+/** The endpoints `createFixtureFetch()` answers; its tests read every one of them against its contract. */
+export const IMPLEMENTED: ReadonlySet<string> = new Set([
   'conversations.bootstrap',
   'conversations.get',
   'conversations.list',

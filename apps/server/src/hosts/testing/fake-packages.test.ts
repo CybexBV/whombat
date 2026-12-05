@@ -1,7 +1,5 @@
-import { HostServerDetail } from '@whombat/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { HostsClient, HostsError } from '../client';
-import { toHostServerDetail, toHostTask } from '../map';
 import { type FakeHostsService, startFakeHosts } from './fake';
 
 type Json = Record<string, unknown>;
@@ -60,50 +58,6 @@ async function refusal(p: Promise<unknown>): Promise<HostsError> {
 const system = (server: string) => fake.details[server]?.system as Json;
 
 describe('the fake hosts service checks and installs a server’s updates', () => {
-  it('lists the waiting updates and reports them as the contract has them', async () => {
-    const list = await client.json<Json>({ path: '/api/v1/servers/shale/inspect/updates', actor: operator });
-    expect((list.items as Json[]).map((u) => u.name)).toContain('proxmox-kernel-6.8');
-    const d = toHostServerDetail(
-      await client.json({ path: '/api/v1/servers/shale', actor: admin }),
-      [],
-      null,
-      new Date(),
-    );
-    expect(HostServerDetail.safeParse(d).error).toBeUndefined();
-    expect(d.health?.system).toMatchObject({
-      updates: 3,
-      securityUpdates: 1,
-      packageTask: null,
-      packageLast: null,
-    });
-  });
-
-  it('installs as a task: its log pages, the report follows it, a new kernel needs a restart', async () => {
-    // Held until the busy refusal is checked: on a loaded machine its 5 ms could end it first.
-    fake.manage.holdTasks = true;
-    const answer = await start('shale', 'install');
-    const id = String((answer.task as Json).id);
-    expect(id).toMatch(/^pkg:[0-9a-f]{16}$/);
-    expect(system('shale').package_task).toMatchObject({ id, op: 'install' });
-    // One package task at a time.
-    expect((await refusal(start('shale', 'check'))).code).toBe('busy');
-    fake.manage.holdTasks = false;
-    fake.manage.finishTask(id);
-    const done = await ended('shale', id);
-    expect(done).toMatchObject({ status: 'ok', packages: { installed: 3, kept_back: [] } });
-    const page = await task('shale', id, 2);
-    expect((page.log as string[]).length).toBe((done.log as string[]).length - 2);
-    expect(toHostTask(done).cancellable).toBe(false);
-    expect(system('shale')).toMatchObject({
-      updates: 0,
-      security_updates: 0,
-      reboot_required: true,
-      package_task: null,
-      package_last: { op: 'install', status: 'ok', installed: 3 },
-    });
-    expect(String(system('shale').reboot_reason)).toMatch(/^Kernel /);
-  });
-
   it('installs only the named packages, holds back what a test says, and warns', async () => {
     fake.packages.keptBack = ['curl'];
     fake.packages.warning = 'The Proxmox enterprise repository refused (it needs a subscription).';

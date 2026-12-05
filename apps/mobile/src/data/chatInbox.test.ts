@@ -3,7 +3,7 @@
  * menu by its state, the filters' empty words, the “New” line in a thread and how
  * tall the message box grows.
  */
-import { INBOX_WORDS, type InboxRow, inboxCounts, inboxFiltered, inboxRows } from '@whombat/client';
+import { INBOX_WORDS, type InboxRow, inboxRows } from '@whombat/client';
 import type { ChatThread, Message } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import {
@@ -133,24 +133,6 @@ describe('the swipes and the menu by the row’s state', () => {
     ]);
     expect(parseInboxAction('mark_unread')).toBe('mark_unread');
     expect(parseInboxAction('delete')).toBeNull();
-  });
-});
-
-describe('the filters', () => {
-  const rows = rowsOf(
-    [
-      thread({ rootId: 'msg_a', waiting: true }),
-      thread({ rootId: 'msg_b' }),
-      thread({ rootId: 'msg_c', working: true, authorId: ME, last: undefined, replyCount: 0 }),
-    ],
-    [['msg_b', 1]],
-  );
-
-  it('counts the unread, waiting and working rows and shows each filter’s', () => {
-    expect(inboxCounts(rows)).toEqual({ unread: 1, waiting: 1, working: 1, done: 0 });
-    expect(inboxFiltered(rows, 'working').map((r) => r.rootId)).toEqual(['msg_c']);
-    expect(inboxFiltered(rows, 'unread').map((r) => r.rootId)).toEqual(['msg_b']);
-    expect(inboxFiltered(rows, 'waiting').map((r) => r.rootId)).toEqual(['msg_a']);
   });
 });
 

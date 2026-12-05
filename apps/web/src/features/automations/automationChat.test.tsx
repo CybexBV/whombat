@@ -3,7 +3,7 @@
  * automations and plans (`automationFixtures.ts`): the overview and what each row sends, and the read-only page. The
  * plan card: `cards/automationPlanCard.test.tsx`.
  */
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { burrow } from '@whombat/fixtures';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
@@ -56,7 +56,7 @@ describe('the overview', () => {
     await waitFor(() => expect(app.location()).toMatch(/^\/chat\?thread=msg_/));
   });
 
-  it('a row is the name and one line of how it is doing, and opens its page', async () => {
+  it('a row is the name and one line of how it is doing, and opens its read-only page', async () => {
     const user = userEvent.setup();
     const app = renderApp('/automations', mockedServices(world().fetch));
     expect(await screen.findByRole('heading', { name: /^Automations \d+$/ })).toBeTruthy();
@@ -75,6 +75,26 @@ describe('the overview', () => {
     expect(screen.queryByRole('button', { name: /^Talk about it: / })).toBeNull();
     await user.click(billing);
     await waitFor(() => expect(app.location()).toBe('/automations/aut_assess-billing'));
+
+    // The page is read-only: what happens step by step, what it asks first, its limits and runs; no editor.
+    expect(await screen.findByRole('heading', { level: 1, name: BILLING })).toBeTruthy();
+    const happens = screen.getByRole('heading', { name: 'WHAT HAPPENS' }).closest('section') as HTMLElement;
+    const steps = within(happens).getAllByRole('listitem');
+    expect(steps[0]?.getAttribute('data-flow-step')).toBe('when');
+    expect(within(steps[0] as HTMLElement).getByText('A new issue on whombat/billing')).toBeTruthy();
+    expect(within(happens).getByText('Comments on GitHub')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'ASKS YOU FIRST' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'LIMITS' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'RECENT RUNS' })).toBeTruthy();
+    expect(screen.getByText(`What ${ASSISTANT_NAME} is asked`)).toBeTruthy();
+    for (const gone of ['Steps', 'JSON', 'Keys and webhook'])
+      expect(screen.queryByRole('tab', { name: gone })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Publish|Save draft|Export/ })).toBeNull();
+    // A change waits for the person's yes: Open goes to its thread.
+    const state = document.querySelector('[data-automation-state]') as HTMLElement;
+    expect(state.dataset.automationState).toBe('waiting');
+    await user.click(within(state).getByRole('button', { name: /Open$/ }));
+    await waitFor(() => expect(app.location()).toBe(`/chat?thread=${PLAN_THREADS.billing}`));
   });
 
   it('lists the agent’s schedules as only telling you; the switch pauses one, Remove asks first', async () => {
@@ -122,10 +142,10 @@ describe('the agent’s schedules that didn’t load', () => {
   const onlyTellsYou = () =>
     screen.getByRole('heading', { name: 'Only tells you' }).closest('section') as HTMLElement;
 
-  it('says so under Only tells you beside the automations, and Retry reads them again', async () => {
+  it('says so under Only tells you, Retry reads them again, and a failed refresh keeps what was read', async () => {
     const user = userEvent.setup();
     const failing = { on: true };
-    renderApp('/automations', mockedServices(failingWorld(failing).fetch));
+    const app = renderApp('/automations', mockedServices(failingWorld(failing).fetch));
     await rowOf(BILLING);
     const note = await screen.findByText(LOAD_FAILED);
     expect(onlyTellsYou().contains(note)).toBe(true);
@@ -134,12 +154,7 @@ describe('the agent’s schedules that didn’t load', () => {
     await user.click(within(onlyTellsYou()).getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(scheduleRows().length).toBeGreaterThan(0));
     expect(screen.queryByText(LOAD_FAILED)).toBeNull();
-  });
 
-  it('a refresh that failed keeps the schedules already read', async () => {
-    const failing = { on: false };
-    const app = renderApp('/automations', mockedServices(failingWorld(failing).fetch));
-    await waitFor(() => expect(scheduleRows().length).toBeGreaterThan(0));
     const read = scheduleRows().length;
     failing.on = true;
     await app.services.queryClient.refetchQueries({ queryKey: ['whombat', 'schedules.list'] });
@@ -173,29 +188,6 @@ describe('the agent’s schedules that didn’t load', () => {
 });
 
 describe('an automation’s page', () => {
-  it('is read-only: what happens step by step, what it asks first, its limits and runs; no editor', async () => {
-    const user = userEvent.setup();
-    const app = renderApp('/automations/aut_assess-billing', mockedServices(world().fetch));
-    expect(await screen.findByRole('heading', { level: 1, name: BILLING })).toBeTruthy();
-    const happens = screen.getByRole('heading', { name: 'WHAT HAPPENS' }).closest('section') as HTMLElement;
-    const steps = within(happens).getAllByRole('listitem');
-    expect(steps[0]?.getAttribute('data-flow-step')).toBe('when');
-    expect(within(steps[0] as HTMLElement).getByText('A new issue on whombat/billing')).toBeTruthy();
-    expect(within(happens).getByText('Comments on GitHub')).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'ASKS YOU FIRST' })).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'LIMITS' })).toBeTruthy();
-    expect(await screen.findByRole('heading', { name: 'RECENT RUNS' })).toBeTruthy();
-    expect(screen.getByText(`What ${ASSISTANT_NAME} is asked`)).toBeTruthy();
-    for (const gone of ['Steps', 'JSON', 'Keys and webhook'])
-      expect(screen.queryByRole('tab', { name: gone })).toBeNull();
-    expect(screen.queryByRole('button', { name: /Publish|Save draft|Export/ })).toBeNull();
-    // A change waits for the person's yes: Open goes to its thread.
-    const state = document.querySelector('[data-automation-state]') as HTMLElement;
-    expect(state.dataset.automationState).toBe('waiting');
-    await user.click(within(state).getByRole('button', { name: /Open$/ }));
-    await waitFor(() => expect(app.location()).toBe(`/chat?thread=${PLAN_THREADS.billing}`));
-  });
-
   it('a run waiting for a yes opens from the page', async () => {
     const user = userEvent.setup();
     const app = renderApp('/automations/aut_tracker-dev', mockedServices(world().fetch));
@@ -216,18 +208,16 @@ describe('an automation’s page', () => {
     await waitFor(() => expect(app.location()).toMatch(/^\/automation-runs\/\d+$/));
   });
 
-  it('Talk about it without a thread opens Chat with the automation’s name in the box', async () => {
-    const user = userEvent.setup();
-    const app = renderApp('/automations/aut_suspected-bug', mockedServices(world().fetch));
-    await user.click(await screen.findByRole('button', { name: 'Talk about it' }));
-    await waitFor(() => expect(app.location()).toBe('/chat?new=1'));
-    expect(await screen.findByDisplayValue('About “Suspected bug”:')).toBeTruthy();
-  });
-
-  it('switches off and deletes without the agent, then the list has it no more', async () => {
+  it('Talk about it opens Chat with its name; it switches off and deletes without the agent', async () => {
     const user = userEvent.setup();
     const { fetch, calls } = world();
     const app = renderApp('/automations/aut_suspected-bug', mockedServices(fetch));
+    // Without a thread, Talk about it opens a new chat with the automation's name in the box.
+    await user.click(await screen.findByRole('button', { name: 'Talk about it' }));
+    await waitFor(() => expect(app.location()).toBe('/chat?new=1'));
+    expect(await screen.findByDisplayValue('About “Suspected bug”:')).toBeTruthy();
+    act(() => app.history.back());
+
     const toggle = await screen.findByRole('switch', { name: 'Suspected bug' });
     await user.click(toggle);
     await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('false'));

@@ -3,12 +3,14 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, wri
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import { verifySums } from '@whombat/cli/release';
 import { DIGGER_PROTOCOL_VERSION } from '@whombat/core';
 import * as esbuild from 'esbuild';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { PDF_WORKER_ROLE } from '../../../apps/server/src/connectors/pdf-worker';
+import { ShotPool } from '../../../apps/server/src/council/shots-pool';
 import { minimalPdf } from '../../../apps/server/src/test/pdf';
 import {
   APP_FILES,
@@ -48,36 +50,37 @@ describe('the release bundles load (MR-72, MR-76)', () => {
   // A bundle that fails while loading its modules (a native addon it can't find, an export read before esbuild's lazy
   // initialiser ran) fails every start. Each entry point must get as far as its own configuration check.
   it('server, runner, CLI and Digger get past their imports', async () => {
-    for (const app of ['server', 'runner', 'cli', 'agent-net', 'digger'] as const)
-      await esbuild.build({
-        ...bundleOptions(ENTRIES[app], join(dir, 'app', `${app}.mjs`), build),
-        logLevel: 'error',
-      });
-    const run = (app: string, args: string[], env: Record<string, string>) =>
-      spawnSync(process.execPath, [join(dir, 'app', `${app}.mjs`), ...args], {
-        cwd: dir,
-        env: { PATH: process.env.PATH ?? '/usr/bin:/bin', ...env },
-        encoding: 'utf8',
-        timeout: 60_000,
-      });
-    const server = run('server', [], { NODE_ENV: 'production', WHOMBAT_MODE: 'managed' });
-    expect(server.stderr).toMatch(/Invalid server configuration/);
-    const runner = run('runner', [], { RUNNER_TOKEN_FILE: 'runner-token' });
-    expect(runner.stderr).toMatch(/Invalid runner configuration/);
-    // The commands' network daemon (one-person.md OP-S106): a socket that isn't a full path stops it at once.
-    const agentNet = run('agent-net', [], { WHOMBAT_AGENT_NET_SOCKET: 'relative.sock' });
-    expect(agentNet.stderr).toMatch(/WHOMBAT_AGENT_NET_SOCKET/);
-    // Digger engine bundle: starts standalone, with no node_modules beside it, and answers hello with ready.
-    await diggerHello(join(dir, 'app', 'digger.mjs'));
+    // Built and started side by side: esbuild and the child processes run in parallel, the test only waits.
+    await Promise.all(
+      (['server', 'runner', 'cli', 'agent-net', 'digger'] as const).map((app) =>
+        esbuild.build({
+          ...bundleOptions(ENTRIES[app], join(dir, 'app', `${app}.mjs`), build),
+          logLevel: 'error',
+        }),
+      ),
+    );
+    const env = (more: Record<string, string>) => ({ PATH: process.env.PATH ?? '/usr/bin:/bin', ...more });
+    const run = (app: string, more: Record<string, string>) =>
+      started(process.execPath, [join(dir, 'app', `${app}.mjs`)], env(more));
     // `bin/whombat --help` through the bundle's launcher: the appliance's Nix build checks for this line.
     mkdirSync(join(dir, 'bin'));
     writeFileSync(join(dir, 'bin', 'whombat'), launcher('whombat', LAUNCHERS.whombat));
-    const cli = spawnSync('sh', [join(dir, 'bin', 'whombat'), '--help'], {
-      cwd: dir,
-      env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: dir, WHOMBAT_NODE: process.execPath },
-      encoding: 'utf8',
-      timeout: 60_000,
-    });
+    const [server, runner, agentNet, cli] = await Promise.all([
+      run('server', { NODE_ENV: 'production', WHOMBAT_MODE: 'managed' }),
+      run('runner', { RUNNER_TOKEN_FILE: 'runner-token' }),
+      // The commands' network daemon (one-person.md OP-S106): a socket that isn't a full path stops it at once.
+      run('agent-net', { WHOMBAT_AGENT_NET_SOCKET: 'relative.sock' }),
+      started(
+        'sh',
+        [join(dir, 'bin', 'whombat'), '--help'],
+        env({ HOME: dir, WHOMBAT_NODE: process.execPath }),
+      ),
+      // Digger engine bundle: starts standalone, with no node_modules beside it, and answers hello with ready.
+      diggerHello(join(dir, 'app', 'digger.mjs')),
+    ]);
+    expect(server.stderr).toMatch(/Invalid server configuration/);
+    expect(runner.stderr).toMatch(/Invalid runner configuration/);
+    expect(agentNet.stderr).toMatch(/WHOMBAT_AGENT_NET_SOCKET/);
     expect(cli.status, cli.stderr).toBe(0);
     expect(cli.stdout).toMatch(/Usage: whombat/);
     // Every file a bundle opens next to itself is shipped there (MR-77: the runner's sandbox shim was not, and every
@@ -159,6 +162,28 @@ describe('the PDF reader in the release', () => {
   }, 120_000);
 });
 
+describe('the council’s picture worker in the release', () => {
+  // The worker's own message loop, as a box runs it: its bundle, started by the server's pool with nothing beside it.
+  it('reads a picture’s size and refuses what isn’t one', async () => {
+    const out = join(dir, 'app', 'shots-worker.mjs');
+    await esbuild.build({ ...bundleOptions(ENTRIES['shots-worker'], out, build), logLevel: 'error' });
+    const pool = new ShotPool({ url: pathToFileURL(out), execArgv: [] });
+    try {
+      // A 3 × 2 PNG.
+      const png = Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAYAAACddGYaAAAAEklEQVR4nGM4ceLEfxhmQOYAAAK8FAsy83glAAAAAElFTkSuQmCC',
+        'base64',
+      );
+      await expect(pool.runner.check(png, 'image/png')).resolves.toEqual({ width: 3, height: 2 });
+      await expect(pool.runner.check(Buffer.from('not a picture'), 'image/png')).rejects.toMatchObject({
+        kind: 'refused',
+      });
+    } finally {
+      await pool.close();
+    }
+  }, 120_000);
+});
+
 describe('the 1Password worker in the release (onepassword-sync.md)', () => {
   // The SDK's core reads its WASM from beside itself: bundled, it couldn't find it. Shipped in node_modules next to the
   // bundles, the worker loads it with no network at all (a `probe` only loads the SDK).
@@ -193,6 +218,27 @@ describe('the 1Password worker in the release (onepassword-sync.md)', () => {
     });
   }, 120_000);
 });
+
+/** Runs a command in the test's folder to its end without blocking the others, with a minute's limit. */
+function started(
+  command: string,
+  args: string[],
+  env: Record<string, string>,
+): Promise<{ status: number | null; stdout: string; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'], timeout: 60_000 });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk: Buffer) => {
+      stdout += chunk.toString('utf8');
+    });
+    child.stderr.on('data', (chunk: Buffer) => {
+      stderr += chunk.toString('utf8');
+    });
+    child.once('error', reject);
+    child.once('close', (status) => resolve({ status, stdout, stderr }));
+  });
+}
 
 /** Starts the bundled Digger on a socket of its own and checks it answers hello with ready. */
 async function diggerHello(out: string): Promise<void> {

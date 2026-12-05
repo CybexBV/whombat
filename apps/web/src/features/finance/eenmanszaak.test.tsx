@@ -88,7 +88,7 @@ function open(
 
 describe('Eenmanszaak BusinessStrip (RolesStep)', () => {
   it('shows private roles, private run-on note, 0700 balance note, and offers Add 0560 / Add 0570 on a combined-Privé chart', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const rolesStrip: FinanceTodoStrip = {
       administrationId: HOLD,
       name: 'Studio Eenmanszaak',
@@ -256,7 +256,7 @@ describe('Eenmanszaak BusinessStrip (RolesStep)', () => {
   });
 
   it('reserves generated add_new codes across rows when 0560–0570 are all taken', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const rolesStrip: FinanceTodoStrip = {
       administrationId: HOLD,
       name: 'Studio Full Equity',
@@ -357,7 +357,7 @@ describe('Eenmanszaak BusinessStrip (RolesStep)', () => {
   });
 
   it('keeps a chosen add_new code across refresh while still free, and clears + disables Save when it is taken', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     let missingRoles: FinanceTodoStrip['missingRoles'] = ['private_withdrawals', 'private_deposits'];
     let chartVersion = 12;
     let extraTaken: FinanceAccount[] = [];
@@ -540,7 +540,7 @@ describe('Eenmanszaak BusinessStrip (RolesStep)', () => {
   });
 
   it('keeps a cleared strip selection blank on refresh even when an exact template match becomes available', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     let chartVersion = 20;
     let renamed0570 = false;
     let taken0572 = false;
@@ -722,7 +722,7 @@ describe('Eenmanszaak BusinessStrip (RolesStep)', () => {
 
 describe('Eenmanszaak settings: BusinessForm, FinanceSettingsPage, and AccountsModal', () => {
   it('offers only the chosen form’s template plus empty in BusinessForm, saves the chosen chart, and gates minor 40', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { app, calls } = open('/settings?tab=finance&admin=new', {
       protocolMinor: FINANCE_EENMANSZAAK_MINOR,
     });
@@ -772,7 +772,7 @@ describe('Eenmanszaak settings: BusinessForm, FinanceSettingsPage, and AccountsM
   });
 
   it('shows private roles and applies nl_eenmanszaak in AccountsModal at minor 43, keeping odd stored 0700 role, and gates minor 40', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { app, calls } = open('/settings?tab=finance', {
       protocolMinor: FINANCE_EENMANSZAAK_MINOR,
       answer: async (call, res) => {
@@ -914,7 +914,7 @@ describe('Eenmanszaak settings: BusinessForm, FinanceSettingsPage, and AccountsM
 
 describe('Eenmanszaak BankAnswerModal, AccountantReport, Overview, and draft subtitle', () => {
   it('shows Money to you first on tax-office lines, Payroll eenmanszaak note, and submits money_to_you', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const lineId = newId('financeBankLine');
     const bankLine: FinanceBankLine = {
       id: lineId,
@@ -1075,7 +1075,7 @@ describe('Eenmanszaak BankAnswerModal, AccountantReport, Overview, and draft sub
   });
 
   it('renders BankAnswerModal on an incoming line and submits money_from_you, formats draftOriginSubtitle, renders AccountantReport private_movement, and shows or hides beforeCorporateTax on Overview', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const inLineId = newId('financeBankLine');
     const inBankLine: FinanceBankLine = {
       id: inLineId,
@@ -1332,7 +1332,7 @@ describe('Eenmanszaak BankAnswerModal, AccountantReport, Overview, and draft sub
   });
 
   it('words the own-account refusal apart for the picker, the approval and the To do row', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     // Short phrases that tell the refusals apart: a draft must be rejected first, an answer only needs another choice.
     const tc = {
       pickerExpected: 'Own transfer',

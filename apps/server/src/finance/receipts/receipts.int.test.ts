@@ -26,6 +26,7 @@ import {
   financeProposals,
 } from '../../db/schema/index';
 import { TEST_BURROW_ID } from '../../seed/test-world';
+import { READ_IN_THREAD } from '../../test/finance-read';
 import { useTestServer } from '../../test/harness';
 import { startFinance } from '../start';
 import { bookedEntryOf } from './items';
@@ -66,7 +67,7 @@ const HEIC = Buffer.concat([
 
 beforeAll(async () => {
   await setup();
-  stop = startFinance(t.services);
+  stop = startFinance(t.services, READ_IN_THREAD);
 });
 
 afterAll(() => stop());

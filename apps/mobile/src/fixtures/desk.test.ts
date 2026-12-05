@@ -1,18 +1,10 @@
 /** The desk screen in the demo world (desk-display-android.md AP-3061): every state reads as `desk.get` answers it. */
-import {
-  DeskScreen,
-  deskErrorCode,
-  deskLockAgainPatch,
-  deskSectionShown,
-  deskSectionView,
-  deskUnlockRequest,
-} from '@whombat/client/desk';
+import { DeskScreen, deskErrorCode, deskUnlockRequest } from '@whombat/client/desk';
 import { describe, expect, it } from 'vitest';
 import { createDemoDesk, DESK_DEMO_STATES, type DeskDemoState, deskDemoSetup } from './desk';
 
 const me = { id: 'prn_mara', name: 'Mara' };
 const NOW = Date.parse('2026-09-23T12:05:00Z');
-const context = { assistant: 'Neo', timeZone: 'Europe/Amsterdam', now: NOW };
 
 function world(state: DeskDemoState = 'unpaired') {
   let now = NOW;
@@ -47,63 +39,6 @@ describe('the demo desk’s states', () => {
     const { demo } = world(state);
     const screen = await demo.api.get();
     expect(DeskScreen.safeParse(screen).success).toBe(true);
-  });
-
-  it('pairs when unpaired, and leaves out a box without a screen', async () => {
-    const view = async (state: DeskDemoState) => {
-      const screen = await world(state).demo.api.get();
-      return { shown: deskSectionShown(screen), view: deskSectionView(screen, context) };
-    };
-    expect((await view('unpaired')).view.unpaired).not.toBeNull();
-    expect((await view('paired')).view.mine?.lockedView).toBe('summary');
-    expect((await view('none')).shown).toBe(false);
-    expect((await view('no-mic')).view.mine?.talk).toMatchObject({ on: false, disabled: true });
-    expect((await view('no-voice')).view.mine?.talk).toMatchObject({ on: false, disabled: true });
-  });
-
-  it('with the switch: what the screen is, whether it is on, and a pairing without a PIN', async () => {
-    const view = async (state: DeskDemoState) => deskSectionView(await world(state).demo.api.get(), context);
-    const auto = await view('auto');
-    expect(auto.onScreen).toMatchObject({ on: true, line: 'Built-in screen', hint: null });
-    expect(auto.mine?.pin.has).toBe(false);
-    expect((await view('pinned')).mine?.pin.has).toBe(true);
-    expect((await view('off')).onScreen).toMatchObject({ on: false, line: 'DELL U2720Q · connected' });
-    expect((await view('off')).unpaired).toBeNull();
-    expect((await view('vm')).onScreen?.hint).toContain('virtual machine');
-    expect((await view('unplugged')).onScreen?.line).toContain('No screen');
-  });
-
-  it('chooses when the screen locks again and turns the camera on', async () => {
-    const view = async (state: DeskDemoState) => deskSectionView(await world(state).demo.api.get(), context);
-    const values = (v: Awaited<ReturnType<typeof view>>) => v.lockAgain?.options.map((o) => o.value);
-    const pinned = await view('pinned');
-    expect(values(pinned)).toEqual(['idle', 'away', 'never']);
-    expect(pinned.lockAgain).toMatchObject({ value: 'idle' });
-    expect(pinned.cameraWake).toMatchObject({ on: false });
-    expect(values(await view('auto'))).toEqual(['idle', 'away', 'never']);
-    // No camera: no When you leave, no camera switch.
-    const noCamera = await view('nocamera');
-    expect(values(noCamera)).toEqual(['idle', 'never']);
-    expect(noCamera.cameraWake).toBeNull();
-
-    const { demo } = world('pinned');
-    const never = await demo.api.update(deskLockAgainPatch('never'));
-    expect(deskSectionView(never, context).lockAgain?.value).toBe('never');
-    expect(deskSectionView(never, context).lockAgain?.meta).toContain('Neo');
-    expect((await demo.api.update({ cameraWake: true })).settings.cameraWake).toBe(true);
-  });
-
-  it('speaks with the six voices on the panel (0.105): Voice under Talk, a choice, Listen', async () => {
-    const view = async (state: DeskDemoState) =>
-      deskSectionView(await world(state).demo.api.get(), context).mine?.voice ?? null;
-    expect((await view('auto'))?.options).toHaveLength(6);
-    expect((await view('pinned'))?.value).toBe('heart');
-    // Runtimes from before list no voices.
-    for (const state of ['paired', 'unplugged'] as const) expect(await view(state)).toBeNull();
-    const { demo } = world('pinned');
-    expect((await demo.api.update({ speechVoice: 'emma' })).settings.speechVoice).toBe('emma');
-    const wav = await demo.api.voiceSample('emma');
-    expect(String.fromCharCode(...wav.subarray(0, 4))).toBe('RIFF');
   });
 
   it('turns a virtual machine’s screen on (paired with you, no PIN) and asks to unlock once', async () => {

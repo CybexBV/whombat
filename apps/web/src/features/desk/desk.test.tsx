@@ -69,15 +69,6 @@ const rows = () =>
   [...document.querySelectorAll('[data-settings-row]')].map((r) => r.getAttribute('data-settings-row'));
 
 describe('Settings → Screens (AP-5830…)', () => {
-  it('is a page of This Whombat, after Updates, on a box with a screen', async () => {
-    renderApp(SCREEN, world('pinned').services);
-    await tab();
-    expect(screen.getByRole('heading', { level: 1, name: 'Screens' })).toBeTruthy();
-    const order = rows();
-    expect(order.indexOf('screens')).toBe(order.indexOf('updates') + 1);
-    expect(rowOf('screens')?.getAttribute('aria-current')).toBe('page');
-  });
-
   it('isn’t there without a screen, and its old address opens the list', async () => {
     const app = renderApp('/settings?tab=screen', fixtureServices({ host: true }));
     await waitFor(() => expect(app.location()).toBe(SCREEN), { timeout: 5000 });
@@ -99,7 +90,7 @@ describe('Settings → Screens (AP-5830…)', () => {
   });
 
   it('pairs the screen: its letters and a PIN of 4 to 6 digits typed twice, never one too easy to guess', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { services, desk } = world('unpaired');
     renderApp(SCREEN, services);
     const s = await tab();
@@ -147,7 +138,7 @@ describe('Settings → Screens (AP-5830…)', () => {
   });
 
   it('gives the paired person their PIN, what a locked screen shows, quiet hours and Talk, in their parts', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { services, desk } = world('paired');
     renderApp(SCREEN, services);
     const s = await tab();
@@ -199,7 +190,7 @@ describe('Settings → Screens (AP-5830…)', () => {
 
 describe('the switch (AP-3100…AP-3109)', () => {
   it('a virtual machine’s screen reads off; turning it on pairs it to you, and you choose a PIN', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { services, desk } = world('vm');
     renderApp(SCREEN, services);
     const s = await tab();
@@ -227,7 +218,7 @@ describe('the switch (AP-3100…AP-3109)', () => {
   });
 
   it('a screen that paired itself has your choices; turning it off asks first, then says what off means', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { services, desk } = world('auto');
     renderApp(SCREEN, services);
     const s = await tab();
@@ -279,8 +270,9 @@ describe('the screen’s voice (AP-3400…)', () => {
   }
   afterEach(() => vi.restoreAllMocks());
 
-  it('offers the voices under Talk and saves a choice at once; none while Talk is off', async () => {
-    const user = userEvent.setup();
+  it('offers the voices under Talk and saves a choice at once; Listen plays one sample at a time; none while Talk is off', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { played, revoke } = stubAudio();
     const { services, desk } = world('pinned');
     renderApp(`${SCREEN}&part=talk`, services);
     const s = await tab();
@@ -294,16 +286,7 @@ describe('the screen’s voice (AP-3400…)', () => {
     await waitFor(() => expect(desk.snapshot().settings.speechVoice).toBe('george'));
     expect(within(group).getByRole('radio', { name: 'George' })).toHaveProperty('checked', true);
 
-    await user.click(within(s).getByRole('switch', { name: /^Talk to / }));
-    await waitFor(() => expect(within(s).queryByRole('group', { name: DESK_TEXT.voice })).toBeNull());
-  });
-
-  it('Listen plays the box’s sample as audio/wav, “Playing…” until it ends, one at a time', async () => {
-    const user = userEvent.setup();
-    const { played, revoke } = stubAudio();
-    renderApp(`${SCREEN}&part=talk`, world('pinned').services);
-    const s = await tab();
-    const group = await within(s).findByRole('group', { name: DESK_TEXT.voice });
+    // Listen plays the box's sample as audio/wav, “Playing…” until it ends.
     await user.click(within(group).getByRole('button', { name: 'Listen Bella' }));
     await waitFor(() => expect(played).toHaveLength(1));
     expect(played[0]?.blob.type).toBe('audio/wav');
@@ -320,10 +303,13 @@ describe('the screen’s voice (AP-3400…)', () => {
       expect(within(group).getByRole('button', { name: /Emma$/ }).textContent).toBe(DESK_TEXT.listen),
     );
     expect(revoke).toHaveBeenCalledTimes(2);
+
+    await user.click(within(s).getByRole('switch', { name: /^Talk to / }));
+    await waitFor(() => expect(within(s).queryByRole('group', { name: DESK_TEXT.voice })).toBeNull());
   });
 
   it('says when the voice couldn’t play', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     stubAudio(() => Promise.reject(new DOMException('No sound', 'NotAllowedError')));
     renderApp(`${SCREEN}&part=talk`, world('pinned').services);
     const s = await tab();
@@ -335,9 +321,11 @@ describe('the screen’s voice (AP-3400…)', () => {
 });
 
 describe('Lock again and the camera to see when you’re here (AP-3600…)', () => {
-  it('chooses when the screen locks again in Lock and PIN, and turns the camera on in Night', async () => {
-    const user = userEvent.setup();
+  it('chooses when the screen locks again in Lock and PIN, puts a refused choice back, and turns the camera on in Night', async () => {
+    const user = userEvent.setup({ delay: null });
     const { services, desk } = world('pinned');
+    const update = vi.spyOn(services.desk as NonNullable<AppServices['desk']>, 'update');
+    update.mockRejectedValueOnce(new Error('offline'));
     renderApp(`${SCREEN}&part=lock`, services);
     const s = await tab();
     const group = await within(s).findByRole('group', { name: DESK_TEXT.lockAgain });
@@ -352,6 +340,14 @@ describe('Lock again and the camera to see when you’re here (AP-3600…)', () 
     // The chosen one's hint, under the title, describes the group.
     const hint = document.getElementById(group.getAttribute('aria-describedby') as string);
     expect(hint?.textContent).toContain('2 minutes');
+
+    // The Whombat refuses the first choice: it is put back, and the page says why.
+    await user.click(within(group).getByRole('radio', { name: 'When you press Lock' }));
+    expect(await screen.findByText(DESK_TEXT.errors.failed)).toBeTruthy();
+    expect((within(group).getByRole('radio', { name: 'After 2 minutes' }) as HTMLInputElement).checked).toBe(
+      true,
+    );
+    expect(desk.snapshot().settings.stayUnlocked).toBe(false);
 
     await user.click(within(group).getByRole('radio', { name: 'When you press Lock' }));
     await waitFor(() =>
@@ -371,24 +367,8 @@ describe('Lock again and the camera to see when you’re here (AP-3600…)', () 
     await waitFor(() => expect(desk.snapshot().settings.cameraWake).toBe(true));
   });
 
-  it('puts the choice back and says why when the Whombat refuses it', async () => {
-    const user = userEvent.setup();
-    const { services, desk } = world('pinned');
-    const update = vi.spyOn(services.desk as NonNullable<AppServices['desk']>, 'update');
-    update.mockRejectedValueOnce(new Error('offline'));
-    renderApp(`${SCREEN}&part=lock`, services);
-    const s = await tab();
-    const group = await within(s).findByRole('group', { name: DESK_TEXT.lockAgain });
-    await user.click(within(group).getByRole('radio', { name: 'When you press Lock' }));
-    expect(await screen.findByText(DESK_TEXT.errors.failed)).toBeTruthy();
-    expect((within(group).getByRole('radio', { name: 'After 2 minutes' }) as HTMLInputElement).checked).toBe(
-      true,
-    );
-    expect(desk.snapshot().settings.stayUnlocked).toBe(false);
-  });
-
   it('without a camera: no When you leave and no camera switch', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderApp(`${SCREEN}&part=lock`, world('nocamera').services);
     const s = await tab();
     const group = await within(s).findByRole('group', { name: DESK_TEXT.lockAgain });
@@ -405,11 +385,16 @@ describe('What it shows (AP-5835…)', () => {
   /** The preview's picture: its label says what the screen would say. */
   const preview = (s: HTMLElement) => within(s).findByRole('img', { name: /^Preview: / });
 
-  it('saves a choice at once, and the preview draws the page’s choices', async () => {
-    const user = userEvent.setup();
+  it('is a page of This Whombat after Updates; saves a choice at once, orders the servers, and previews a scenario to try', async () => {
+    const user = userEvent.setup({ delay: null });
     const { services, desk } = world('pinned');
     renderApp(SCREEN, services);
     const s = await tab();
+    expect(screen.getByRole('heading', { level: 1, name: 'Screens' })).toBeTruthy();
+    const order = rows();
+    expect(order.indexOf('screens')).toBe(order.indexOf('updates') + 1);
+    expect(rowOf('screens')?.getAttribute('aria-current')).toBe('page');
+
     expect((await preview(s)).getAttribute('aria-label')).toContain('All fine');
     const plex = within(s).getByRole('radiogroup', { name: 'Plex' });
     expect(within(plex).getByRole('radio', { name: W.levels.matters })).toHaveProperty('checked', true);
@@ -430,25 +415,8 @@ describe('What it shows (AP-5835…)', () => {
     const clock = within(s).getByRole('radiogroup', { name: W.clock.name });
     await user.click(within(clock).getByRole('radio', { name: W.clocks.small }));
     await waitFor(() => expect(desk.snapshot().settings.show.clock).toBe('small'));
-  });
 
-  it('previews a scenario and tries it on the screen for a minute', async () => {
-    const user = userEvent.setup();
-    renderApp(SCREEN, world('pinned').services);
-    const s = await tab();
-    await preview(s);
-    const scenarios = within(s).getByRole('group', { name: W.preview });
-    await user.click(within(scenarios).getByRole('radio', { name: W.scenarios.wrong }));
-    await waitFor(async () => expect((await preview(s)).getAttribute('aria-label')).toMatch(/wrong/));
-    await user.click(within(s).getByRole('button', { name: /^Try “Something’s wrong”/ }));
-    expect(await within(s).findByText(W.trying)).toBeTruthy();
-  });
-
-  it('orders the servers with Move up and Move down, keeping focus on the button', async () => {
-    const user = userEvent.setup();
-    const { services, desk } = world('pinned');
-    renderApp(SCREEN, services);
-    const s = await tab();
+    // The servers' order: Move down keeps focus on the button; at the top, Move up does nothing.
     const down = await within(s).findByRole('button', { name: 'Move pve-01 down' });
     await user.click(down);
     await waitFor(() =>
@@ -457,9 +425,15 @@ describe('What it shows (AP-5835…)', () => {
     expect(document.activeElement).toBe(down);
     const servers = [...s.querySelectorAll('[data-row^="server:"]')].map((r) => r.getAttribute('data-row'));
     expect(servers.slice(0, 2)).toEqual(['server:pve-02', 'server:pve-01']);
-    // At the top, Move up does nothing.
     await user.click(within(s).getByRole('button', { name: 'Move pve-02 up' }));
     expect(desk.snapshot().settings.show.order.slice(0, 2)).toEqual(['pve-02', 'pve-01']);
+
+    // A scenario previews, and is tried on the screen for a minute.
+    const scenarios = within(s).getByRole('group', { name: W.preview });
+    await user.click(within(scenarios).getByRole('radio', { name: W.scenarios.wrong }));
+    await waitFor(async () => expect((await preview(s)).getAttribute('aria-label')).toMatch(/wrong/));
+    await user.click(within(s).getByRole('button', { name: /^Try “Something’s wrong”/ }));
+    expect(await within(s).findByText(W.trying)).toBeTruthy();
   });
 });
 
@@ -484,7 +458,7 @@ describe('the Whombat’s name on the screen (AP-5840…)', () => {
 
 describe('the unlock request (AP-3008, AP-3009)', () => {
   it('asks above every screen, and as NEEDS YOU on How it’s doing', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { services, desk } = world('paired');
     desk.requestUnlock();
     const app = renderApp('/settings', services);
@@ -504,7 +478,7 @@ describe('the unlock request (AP-3008, AP-3009)', () => {
   });
 
   it('keeps the screen locked on No', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { services, desk } = world('paired');
     desk.requestUnlock();
     renderApp('/settings', services);

@@ -17,6 +17,7 @@ import (
 func TestFailingHostRollbackBacksOff(t *testing.T) {
 	t.Parallel()
 	w := testworld.New(t)
+	fast(w)
 	bad := devtuf.StandardRelease("rt-30-host-bad", "26.05.4", "1.4.0-bad")
 	bad.RuntimeHealth = "bad"
 	publish(t, w, bad)

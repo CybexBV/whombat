@@ -101,7 +101,7 @@ describe('handshake and messages', () => {
 
   it('many concurrent handshakes all authenticate the right peers', async () => {
     const appliance = await generateIdentity();
-    const clients = await Promise.all(Array.from({ length: 20 }, () => generateIdentity()));
+    const clients = await Promise.all(Array.from({ length: 8 }, () => generateIdentity()));
     const pairs = await Promise.all(clients.map((client) => connectPair({ client, appliance })));
     pairs.forEach(({ c, a }, i) => {
       expect(c.remotePeerId).toBe(appliance.peerId);

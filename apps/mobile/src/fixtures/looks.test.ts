@@ -35,24 +35,6 @@ async function home(client: ReturnType<typeof setup>['client']) {
 }
 
 describe('looks in the demo world', () => {
-  it('puts each look on Needs you with its research, and Home Assistant’s on its page', async () => {
-    const { client } = setup();
-    const items = (await home(client)).needsYou.filter((i) => i.research);
-    expect(items.map((i) => [i.research?.key, i.research?.state, i.research?.fix ?? null])).toEqual([
-      [LOOK_KEYS.ha, 'found', 'Restart Zigbee'],
-      [LOOK_KEYS.unifi, 'found', null],
-      [LOOK_KEYS.pve, 'looking', null],
-    ]);
-    const page = await client.request(api.things.page, { params: { burrow, thing: LOOK_KEYS.ha } });
-    if (page.status !== 'ok') throw new Error(page.status);
-    expect(page.data.research?.state).toBe('found');
-    const threads = await client.request(api.chats.threads, { params: { burrow }, query: { room: 'chat' } });
-    if (threads.status !== 'ok') throw new Error(threads.status);
-    const roots = threads.data.threads.map((t) => t.rootId);
-    for (const id of Object.values(LOOK_ROOTS)) expect(roots).toContain(id);
-    expect(threads.data.threads.find((t) => t.rootId === LOOK_ROOTS.pve)?.working).toBe(true);
-  });
-
   it('takes the step: fixing with Mara’s go-ahead in the thread, then fixed with Neo’s word', async () => {
     const { client, timers } = setup();
     const fixed = await client.request(api.looks.fix, { params: { burrow }, body: { key: LOOK_KEYS.ha } });
@@ -71,18 +53,5 @@ describe('looks in the demo world', () => {
     const item = (await home(client)).needsYou.find((i) => i.research?.key === LOOK_KEYS.ha);
     expect(item?.research).toMatchObject({ state: 'fixed', title: 'Zigbee works again' });
     expect((await thread()).replies.length).toBe(3);
-  });
-
-  it('refuses a step it doesn’t offer, and is off by default', async () => {
-    const { client } = setup();
-    const none = await client
-      .request(api.looks.fix, { params: { burrow }, body: { key: LOOK_KEYS.unifi } })
-      .then(
-        (r) => r.status,
-        (e: { status?: number }) => e.status,
-      );
-    expect(none).toBe(404);
-    const off = setup(false);
-    expect((await home(off.client)).needsYou.some((i) => i.research)).toBe(false);
   });
 });

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -51,13 +52,18 @@ func child(t *testing.T, dir, killAt, target string) error {
 }
 
 // TestKillAtEveryTransition kills the manager process for real (SIGKILL) at every persisted
-// transition and every effect of a runtime update and of a bad-runtime rollback, then restarts it
-// in a new process and checks the appliance converges.
+// transition and every effect of a runtime update and of a bad-runtime rollback from the drain on,
+// then restarts it in a new process and checks the appliance converges. The crash matrices crash
+// at every point in-process; what only a real kill adds is that the runtime and the helper lose
+// what they held in memory, and before the drain the runtime holds nothing of the update. Each
+// kill costs two child processes, so a point is killed once: the rollback's points that the update
+// has too are killed in the update.
 func TestKillAtEveryTransition(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
 		t.Skip("spawns processes")
 	}
+	killed := map[string]bool{} // by an earlier scenario (they run in order: their subtests wait inside them)
 	for _, sc := range []struct {
 		name, release, target string
 		check                 func(t *testing.T, w *testworld.World)
@@ -81,11 +87,14 @@ func TestKillAtEveryTransition(t *testing.T) {
 			d.Run(600, func(st *update.State) bool {
 				return st.Steady() && st.Candidate == nil || st.Phase == update.Quarantined || testworld.AwaitsControl(st)
 			})
-			seen := map[string]bool{}
+			drain := slices.Index(d.Points, "effect:drain")
+			if drain < 0 {
+				t.Fatalf("no drain: %v", d.Points)
+			}
 			var points []string
-			for _, p := range d.Points {
-				if !seen[p] && !strings.Contains(p, "Verifying->Verifying") {
-					seen[p] = true
+			for _, p := range d.Points[drain:] {
+				if !killed[p] && !strings.Contains(p, "Verifying->Verifying") {
+					killed[p] = true
 					points = append(points, p)
 				}
 			}

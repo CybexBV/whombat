@@ -37,6 +37,7 @@ func runtimePath(v string) string { return devtuf.FakeStorePath("whombat-runtime
 func TestStoreCollectedAfterEachHealthyUpdate(t *testing.T) {
 	t.Parallel()
 	w := testworld.New(t)
+	fast(w)
 	var logs bytes.Buffer
 	w.Engine.Log = slog.New(slog.NewTextHandler(&logs, nil))
 	install(t, w, testworld.RuntimeGood) // 1.1.0
@@ -81,6 +82,7 @@ func TestStoreCollectedAfterEachHealthyUpdate(t *testing.T) {
 func TestStoreCollectedBeforeAQueuedUpdateIsStaged(t *testing.T) {
 	t.Parallel()
 	w := testworld.New(t)
+	fast(w)
 	mustOffer(t, w, testworld.RuntimeGood, update.DecisionStarted)
 	w.Run(200, testworld.PhaseIs(update.Verifying))
 	mustOffer(t, w, testworld.RuntimeNext, update.DecisionQueued)
@@ -100,6 +102,7 @@ func TestStoreCollectedBeforeAQueuedUpdateIsStaged(t *testing.T) {
 func TestStoreCollectionFailureNeverFailsTheUpdate(t *testing.T) {
 	t.Parallel()
 	w := testworld.New(t)
+	fast(w)
 	var logs bytes.Buffer
 	w.Engine.Log = slog.New(slog.NewTextHandler(&logs, nil))
 	w.Helper.SetFail("list-runtime-generations", errors.New("profile unreadable"))
@@ -130,6 +133,7 @@ func TestStoreCollectedAtMostOncePerUpdate(t *testing.T) {
 		"effect:collect-garbage": 1} {
 		t.Run(point, func(t *testing.T) {
 			w := testworld.New(t)
+			fast(w)
 			mustOffer(t, w, testworld.RuntimeGood, update.DecisionStarted)
 			w.CrashAt, w.CrashN = point, 1
 			if err := w.Run(400, testworld.PhaseIs(update.Healthy)); !errors.Is(err, testworld.ErrCrash) {
@@ -170,6 +174,7 @@ func (s slowCollect) Do(ctx context.Context, req proto.Request) (*proto.Result, 
 func TestStoreCollectionKeepsTheWatchdogFed(t *testing.T) {
 	t.Parallel()
 	w := testworld.New(t)
+	fast(w)
 	var beats, late atomic.Int64
 	var returned atomic.Bool
 	release := make(chan struct{})

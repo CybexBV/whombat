@@ -44,6 +44,7 @@ import { useLocalModelNetForTests } from '../../local-model/check';
 import { runApiHandler } from '../../managed/dispatcher';
 import { ROUTES } from '../../routes/index';
 import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
+import { READ_IN_THREAD } from '../../test/finance-read';
 import { useTestServer } from '../../test/harness';
 import { mcpClient } from '../../test/mcp';
 import { minimalPdfPages } from '../../test/pdf';
@@ -416,7 +417,7 @@ beforeAll(async () => {
   });
   await setLocalModel('http://10.100.0.12:11434/v1');
 
-  stop = startFinance(t.services);
+  stop = startFinance(t.services, READ_IN_THREAD);
   expect((await call('PUT', '/enabled', { enabled: true })).statusCode).toBe(200);
 
   const mkAdmin = async (name: string, legalName: string, reg: string, vat: string) => {

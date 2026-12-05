@@ -28,7 +28,7 @@ const sidebar = () => screen.findByRole('complementary', { name: 'Sidebar' });
 const room = () => screen.findByRole('region', { name: 'Chat' });
 
 describe('the Chat shell’s sidebar and routes (AP-2401, AP-2403)', () => {
-  it('opens Chat at /, with Chat · Inbox · Connections · Automations and no conversations or Ask button', async () => {
+  it('opens Chat at /: Chat · Inbox · Connections · Automations, no conversations or Ask button, each question a row', async () => {
     const app = renderApp('/', chatShell());
     await waitFor(() => expect(app.location()).toBe('/chat'));
     const side = await sidebar();
@@ -42,7 +42,23 @@ describe('the Chat shell’s sidebar and routes (AP-2401, AP-2403)', () => {
     expect(within(side).queryByRole('link', { name: /^Feedback/ })).toBeNull();
     expect(within(side).queryByRole('heading', { name: 'Conversations' })).toBeNull();
     expect(within(side).queryByRole('link', { name: 'Ask Neo' })).toBeNull();
-    expect(await room()).toBeTruthy();
+
+    // Each question a row: who answered last, what waits and the one Neo is working on.
+    const chat = await room();
+    const row = (title: RegExp) => within(chat).findByRole('link', { name: title });
+    const pve = await row(/^Why is pve-02 using so much memory\?/);
+    expect(pve.getAttribute('href')).toBe(`/chat?thread=${PVE_THREAD}`);
+    expect(within(pve).getByText('Waiting for you')).toBeTruthy();
+    expect(within(pve).getByText(/^Neo/)).toBeTruthy();
+    // No subject chip, card or button in a row: they are in the thread.
+    expect(pve.querySelector('[data-subject-chip], [data-message-card], button')).toBeNull();
+    const firmware = await row(/^Is there new firmware for the access points\?/);
+    // Working is the turning ring on its icon, and a word in its name.
+    expect(firmware.querySelector('[data-thread-working]')).toBeTruthy();
+    expect(firmware.getAttribute('aria-label')).toMatch(/, Neo is working$/);
+    // The list has no message box: New chat opens it.
+    expect(within(chat).getByRole('button', { name: 'New chat' })).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: 'Ask Neo anything' })).toBeNull();
   });
 
   it('sends the old chat addresses to the room they are in now', async () => {
@@ -87,26 +103,8 @@ describe('the Chat shell’s sidebar and routes (AP-2401, AP-2403)', () => {
 describe('Chat (AP-2404…AP-2406; chat-inbox-web.md)', () => {
   const row = (chat: HTMLElement, title: RegExp) => within(chat).findByRole('link', { name: title });
 
-  it('lists each question as a row: who answered last, what waits and the one Neo is working on', async () => {
-    renderApp('/chat', chatShell());
-    const chat = await room();
-    const pve = await row(chat, /^Why is pve-02 using so much memory\?/);
-    expect(pve.getAttribute('href')).toBe(`/chat?thread=${PVE_THREAD}`);
-    expect(within(pve).getByText('Waiting for you')).toBeTruthy();
-    expect(within(pve).getByText(/^Neo/)).toBeTruthy();
-    // No subject chip, card or button in a row: they are in the thread.
-    expect(pve.querySelector('[data-subject-chip], [data-message-card], button')).toBeNull();
-    const firmware = await row(chat, /^Is there new firmware for the access points\?/);
-    // Working is the turning ring on its icon, and a word in its name.
-    expect(firmware.querySelector('[data-thread-working]')).toBeTruthy();
-    expect(firmware.getAttribute('aria-label')).toMatch(/, Neo is working$/);
-    // The list has no message box: New chat opens it.
-    expect(within(chat).getByRole('button', { name: 'New chat' })).toBeTruthy();
-    expect(screen.queryByRole('textbox', { name: 'Ask Neo anything' })).toBeNull();
-  });
-
   it('opens a thread full width over Chat, with its subject, its replies and Yes, tonight (at 03:00) on its card', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const app = renderApp('/chat', chatShell());
     const chat = await room();
     await user.click(await row(chat, /^Why is pve-02 using so much memory\?/));
@@ -135,7 +133,7 @@ describe('Chat (AP-2404…AP-2406; chat-inbox-web.md)', () => {
   });
 
   it('opens a new question’s thread as soon as it is sent', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const app = renderApp('/chat', chatShell());
     const chat = await room();
     await user.click(within(chat).getByRole('button', { name: 'New chat' }));
@@ -170,7 +168,7 @@ describe('Feedback (AP-2410)', () => {
 
 describe('a thing page’s Ask pane in the Chat shell (AP-2412)', () => {
   it('shows the newest thread about the thing, and its box starts a new one about it', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const app = renderApp('/things/server%3Apve-02?ask=1', fixtureServices({ hosts: true }));
     const pane = await screen.findByRole('complementary', { name: 'Ask about pve-02' });
     expect(await within(pane).findByText('Why is pve-02 using so much memory?')).toBeTruthy();

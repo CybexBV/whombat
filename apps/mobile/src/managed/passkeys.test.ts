@@ -1,10 +1,4 @@
-import {
-  ControlError,
-  PasskeyCancelled,
-  passkeyCopy,
-  passkeyErrorOf,
-  passkeyErrorText,
-} from '@whombat/client/managed';
+import { PasskeyCancelled } from '@whombat/client/managed';
 import { toBase64url } from '@whombat/core/backup';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -36,12 +30,6 @@ describe('passkeys through Credential Manager (AP-798)', () => {
     expect(await p.supportsConditional()).toBe(false);
     expect(await p.create({ challenge: 'c' } as never)).toEqual({ made: { challenge: 'c' } });
     await expect(p.get({ challenge: 'c' })).rejects.toBeInstanceOf(PasskeyCancelled);
-  });
-
-  it('a passkey kept for a retired Whombat’s kit says so (and is no `gone`, which alone is forgotten)', () => {
-    const kept = new ControlError('passkey_invalid', 'Kept.', {}, 'passkey_kept_for_kit');
-    expect(passkeyErrorOf(kept)).toBe('kept');
-    expect(passkeyErrorText(kept)).toBe(passkeyCopy('en').errors.kept);
   });
 });
 

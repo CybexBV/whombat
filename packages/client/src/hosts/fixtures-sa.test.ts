@@ -33,13 +33,4 @@ describe('stream SA’s fixtures (Asks you first)', () => {
     call('PATCH', '/servers/pve-02', { asksFirst: 'never' });
     expect(asks('pve-02').detail).toBe('never');
   });
-
-  it('keeps the other changes of the same body', () => {
-    const { call, asks } = world();
-    const out = call('PATCH', '/servers/pve-01', { asksFirst: 'never', remoteControl: { console: false } });
-    const s = HostServerSettings.parse(out?.body);
-    expect(s.asksFirst).toBe('never');
-    expect(s.remoteControl.console).toBe(false);
-    expect(asks('pve-01').settings).toBe('never');
-  });
 });

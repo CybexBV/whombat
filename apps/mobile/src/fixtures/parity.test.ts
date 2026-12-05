@@ -6,7 +6,6 @@
 import { api } from '@whombat/core';
 import { createFixtureFetch } from '@whombat/fixtures/fetch';
 import { describe, expect, it } from 'vitest';
-import { deployBoard } from '../data/deploys';
 import { scheduleRows } from '../data/schedules';
 import { serviceRows } from '../data/services';
 import { demoClient } from '../demo/session';
@@ -78,19 +77,5 @@ describe('Settings → Agent’s parts in the demo world', () => {
       params: { burrow, allowanceId: 'cma_staging' },
     });
     expect(after.status === 'ok' && after.data.allowances).toEqual([]);
-  });
-
-  it('serves a canvas’s text and the deploys board (contracts 0.55)', async () => {
-    const client = setup();
-    const canvases = await client.request(api.canvases.list, { params: { burrow } });
-    if (canvases.status !== 'ok') throw new Error(canvases.status);
-    const slug = canvases.data.canvases[0]?.slug ?? '';
-    const content = await client.request(api.canvases.content, { params: { burrow, slug } });
-    expect(content.status === 'ok' && content.data.markdown.length).toBeGreaterThan(0);
-    const envs = await client.request(api.deployments.environments, { params: { burrow } });
-    if (envs.status !== 'ok') throw new Error(envs.status);
-    expect(deployBoard(envs.data.environments, worldContext()).map((e) => e.environment)).toContain(
-      'production',
-    );
   });
 });

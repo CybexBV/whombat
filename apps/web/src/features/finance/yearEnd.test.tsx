@@ -157,7 +157,7 @@ const cachedVersions = (services: AppServices) =>
 describe('the year-end checklist', () => {
   it('names each business’s open year on To do once it is over, and opens it in Reports', async () => {
     vi.setSystemTime(new Date('2027-01-04T09:22:00.000Z'));
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     open('/finance/todo');
     const row = await waitFor(() => {
       const el = document.querySelector(`[data-todo-row="year_end:${HOLD}:2026"]`);
@@ -190,7 +190,7 @@ describe('the year-end checklist', () => {
   });
 
   it('asks a BV’s questions, saves the owner’s changes with the version read, and hands it over', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { calls } = open(REPORTS);
     const card = await card2026();
     expect(card.querySelector('[data-year-end-field="dgaSalary"]')).not.toBeNull();
@@ -239,7 +239,7 @@ describe('the year-end checklist', () => {
   });
 
   it('keeps the owner’s typing when another device saved first, says so, and saves only their change', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { calls, services } = open(REPORTS);
     const card = await card2026();
     await user.type(field(card, 'note'), 'Moved office in May');
@@ -284,7 +284,7 @@ describe('the year-end checklist', () => {
 
   it('keeps a Dutch “122,5” as typed and says it isn’t a whole number; a hidden amount never blocks a save', async () => {
     sessionStorage.setItem(LOCALE_OVERRIDE_KEY, 'nl-NL');
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { calls } = open(REPORTS);
     const card = await card2026();
     await user.click(choose(card, 'car', 'business'));
@@ -318,7 +318,7 @@ describe('the year-end checklist', () => {
   });
 
   it('never takes a late save’s answer over a newer checklist read meanwhile', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const replying = held();
     const reading = held();
     let holdReads = false;
@@ -373,7 +373,7 @@ describe('the year-end checklist', () => {
   });
 
   it('keeps a read made after a save over its late answer of the same version, in the list and the form', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const replying = held();
     let posts = 0;
     const { calls, services } = open(REPORTS, FINANCE_YEAR_END_MINOR, {
@@ -417,7 +417,7 @@ describe('the year-end checklist', () => {
   });
 
   it('keeps the inputs read-only while a handover is on its way, so nothing typed leaves with the card', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const handing = held();
     const reading = held();
     let holdReads = false;
@@ -453,7 +453,7 @@ describe('the year-end checklist', () => {
   });
 
   it('names a currency changed elsewhere and sends an amount typed before it only once it is typed again', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { calls, services } = open(REPORTS);
     const card = await card2026();
     await user.type(field(card, 'dgaSalary'), '58000');
@@ -478,7 +478,7 @@ describe('the year-end checklist', () => {
   });
 
   it('names a fiscal year changed elsewhere with its old and new days, and sends a figure typed before it once kept', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { calls, services } = open(REPORTS);
     const card = await card2026();
     await user.type(field(card, 'dgaSalary'), '58000');
@@ -501,7 +501,7 @@ describe('the year-end checklist', () => {
   });
 
   it('keeps a checklist being typed in when a changed fiscal year takes it off the list, and says why', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { calls, services } = open(REPORTS);
     const card = await card2026();
     await user.type(field(card, 'note'), 'Moved office in May');
@@ -523,7 +523,7 @@ describe('the year-end checklist', () => {
   });
 
   it('keeps a checklist being typed in when it goes to the accountant elsewhere, and saves it to that year', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     // The third quarter: the open checklist shows, and leaves this list once handed over.
     const { calls, services } = open(REPORTS.replace('%222026%22', '%222026-Q3%22'));
     const card = await card2026();
@@ -558,7 +558,7 @@ describe('the year-end checklist', () => {
   });
 
   it('names a typed salary an eenmanszaak isn’t asked, keeps it on screen, and leaves it out of the next save', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { calls, services } = open(REPORTS);
     const card = await card2026();
     await user.type(field(card, 'dgaSalary'), '58000');
@@ -581,7 +581,7 @@ describe('the year-end checklist', () => {
   });
 
   it('keeps a changed dividend amount on screen under its Yes when the legal form changes, until a save leaves it out', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { calls, services } = open(REPORTS);
     const card = await card2026();
     // The dividend was answered earlier, on another device.
@@ -621,7 +621,7 @@ describe('the year-end checklist', () => {
   });
 
   it('keeps the questions the owner is typing in when the legal form changes elsewhere and the list is read again', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { calls, services } = open(REPORTS);
     const card = await card2026();
     await user.type(field(card, 'dgaSalary'), '58000');
@@ -643,7 +643,7 @@ describe('the year-end checklist', () => {
   });
 
   it('names answers kept from an earlier legal form and clears them, keeping what is typed', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { calls, services } = open(REPORTS);
     const card = await card2026();
     // As an eenmanszaak for a while, the owner gave their hours elsewhere; then the business was a BV again.
@@ -687,7 +687,7 @@ describe('the year-end checklist', () => {
   });
 
   it('names in Settings the year whose answers keep its fiscal year, and that some came from another legal form', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const refusal = {
       error: {
         code: 'conflict',
@@ -737,7 +737,7 @@ describe('the year-end checklist', () => {
       },
     };
     vi.setSystemTime(new Date('2027-01-10T10:00:00.000Z'));
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { calls } = open(REPORTS, FINANCE_YEAR_END_MINOR, withoutAccount);
     const card = await card2026();
     await user.click(choose(card, 'currentAccountEnd', 'owner_owes'));
@@ -768,7 +768,7 @@ describe('the year-end checklist', () => {
           : b;
       },
     };
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { calls } = open(REPORTS, FINANCE_YEAR_END_MINOR, beforeBooks);
     const card = await card2026();
     expect(card.querySelector('[data-year-end-balance-unknown]')).not.toBeNull();

@@ -13,7 +13,7 @@
  * A key computed entirely at run time (`styles[name]`) is skipped. Unused classes are not this check's business.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import { parseSync, preprocessCSS, resolveConfig } from 'vite';
 
 /**
@@ -231,7 +231,13 @@ function keyLookups(key: Node): ({ name: string } | { prefix: string })[] {
 /** Each module's class names as the build exports them (`camelCaseOnly`, as the apps' Vite configs set). */
 async function moduleClasses(root: string, files: string[]): Promise<Map<string, Set<string>>> {
   const config = await resolveConfig(
-    { configFile: false, logLevel: 'silent', root, css: { modules: { localsConvention: 'camelCaseOnly' } } },
+    {
+      configFile: false,
+      logLevel: 'silent',
+      root,
+      // Only the names matter here, not the build's hashed ones, which cost a third of the run to make.
+      css: { modules: { localsConvention: 'camelCaseOnly', generateScopedName: (name: string) => name } },
+    },
     'build',
   );
   const entries = await Promise.all(
@@ -281,6 +287,8 @@ export async function findUndefinedClasses(root: string, dirs: string[] = SOURCE
   const pendingNamed: { file: string; at: number; css: string; name: string }[] = [];
 
   for (const file of code) {
+    // Parsing is most of the cost: a file that never names a stylesheet module imports none.
+    if (!(sources.get(file) as string).includes('.module.css')) continue;
     const holders = new Map<string, Holder>();
     for (const statement of programOf(file).body as Node[]) {
       const declaration =
@@ -338,7 +346,10 @@ export async function findUndefinedClasses(root: string, dirs: string[] = SOURCE
   const enqueueImportersOf = (exporter: string) => {
     const exported = exportsByFile.get(exporter);
     if (!exported) return;
+    // An import of `./Frame` names `Frame`: a file without it isn't parsed. An index can be imported as `.`.
+    const named = basename(exporter).replace(/\.[^.]*$/, '');
     for (const file of code) {
+      if (named !== 'index' && !(sources.get(file) as string).includes(named)) continue;
       const holders = holdersByFile.get(file) ?? new Map<string, Holder>();
       let added = false;
       for (const statement of programOf(file).body as Node[]) {

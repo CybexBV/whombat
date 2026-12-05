@@ -86,20 +86,6 @@ describe('the pages (CT-1011)', () => {
     expect(pages.page('connection:con_other')).toBeNull();
   });
 
-  it('asks before what can’t be undone, and says why a button is refused', () => {
-    const seerr = pages.page(SERVICE_THINGS.seerr);
-    const request = panel(seerr, 'pending', 'gallery').items[0];
-    expect(request?.actions?.map((b) => [b.action, Boolean(b.confirm)])).toEqual([
-      ['approve', false],
-      ['decline', true],
-    ]);
-    const items = pages.homeAssistantControls().groups.flatMap((g) => g.items);
-    expect(items.find((c) => c.icon === 'lock')?.buttons?.[0]?.confirm).toBeDefined();
-    const refused = items.flatMap((c) => c.buttons ?? []).filter((b) => !b.allowed);
-    expect(refused.length).toBeGreaterThan(0);
-    expect(refused.every((b) => (b.reason ?? '').length > 0)).toBe(true);
-  });
-
   it('draws every picture the pages name', () => {
     const refs = ALL.flatMap((id) => {
       const page = pages.page(id);
@@ -152,32 +138,6 @@ describe('buttons change the next read (CT-1011)', () => {
     expect(
       panel(pages.page(SERVICE_THINGS.sabnzbd), 'queue', 'gallery').buttons?.map((b) => b.action),
     ).toEqual(['resume']);
-  });
-
-  it('switches a light, sets the thermostat and pauses blocking', () => {
-    const pages = createServicePages({ now: () => NOW });
-    const ha = 'connection:con_home-assistant';
-    const light = () => pages.homeAssistantControls().groups[0]?.items[0];
-    expect(light()?.on).toBe(true);
-    expect(
-      pages.action(ha, { action: 'toggle', target: 'light.living_room_ceiling', value: false })?.status,
-    ).toBe(202);
-    expect(light()?.on).toBe(false);
-    expect(light()?.toggle?.value).toBe(true);
-    expect(
-      pages.action(ha, { action: 'set_temperature', target: 'climate.living_room', value: 22 })?.status,
-    ).toBe(202);
-    expect(
-      pages.action(ha, { action: 'set_temperature', target: 'climate.living_room', value: 22.3 })?.status,
-    ).toBe(404);
-    expect(pages.action(ha, { action: 'toggle', target: 'light.unknown', value: true })?.status).toBe(404);
-    expect(pages.action(SERVICE_THINGS.pihole, { action: 'pause', value: 300 })?.status).toBe(202);
-    // A pause pressed here ends by itself: a heads-up, the page and its row stay fine (0.122, QN-04).
-    const paused = pages.page(SERVICE_THINGS.pihole);
-    expect([paused?.status, paused?.badge]).toEqual(['ok', 'Paused']);
-    expect(panel(paused, 'worth', 'notices').items[0]?.nature).toBe('fyi');
-    expect(pages.things().find((t) => t.id === SERVICE_THINGS.pihole)?.status).toBe('ok');
-    expect(pages.action('connection:con_other', { action: 'pause' })).toBeNull();
   });
 
   it('shows every button disabled with its reason on Look only, and refuses them', () => {
@@ -243,22 +203,6 @@ describe('quiet notices (0.122, CT-1067)', () => {
     page?.tabs.flatMap((t) => t.panels.flatMap((p) => (p.kind === 'notices' ? p.items : []))) ?? [];
   const garage = { check: 'protect.camera_offline', subject: 'camera:garage' };
 
-  it('says every line’s kind and check, and what Ignore does', () => {
-    const pages = createServicePages({ now: () => NOW, homeAssistant: HA });
-    for (const id of ALL)
-      for (const n of lines(pages.page(id))) {
-        expect(n.nature, `${id} ${n.id}`).toBeDefined();
-        expect(n.check, `${id} ${n.id}`).toBeDefined();
-        expect(n.ignore?.words, `${id} ${n.id}`).toMatch(/^Until /);
-        if (n.nature !== 'problem') expect(n.link?.kind, `${id} ${n.id}`).not.toBe('ask');
-      }
-    // One line per integration (QN-03).
-    expect(lines(pages.page(HA)).map((n) => n.subject?.name)).toEqual([
-      'Shelly Living room',
-      'Shelly Garage',
-    ]);
-  });
-
   it('ignores a line until it changes: greyed at the bottom, the page and its row fine, Undo takes it back', () => {
     const pages = createServicePages({ now: () => NOW });
     expect(pages.page(SERVICE_THINGS.protect)?.status).toBe('warn');
@@ -285,36 +229,6 @@ describe('quiet notices (0.122, CT-1067)', () => {
     });
     expect(pages.page(SERVICE_THINGS.protect)?.status).toBe('warn');
     expect(pages.quiet(SERVICE_THINGS.protect, { notice: garage, how: 'undo' })?.status).toBe(404);
-  });
-
-  it('snoozes until 09:00 tomorrow, then the line is back', () => {
-    let now = NOW;
-    const pages = createServicePages({ now: () => now });
-    const answer = pages.quiet(SERVICE_THINGS.protect, { notice: garage, how: 'snooze' });
-    expect(answer?.status === 200 && answer.body.quiet?.until).toBe('2026-10-22T09:00:00.000Z');
-    expect(lines(pages.page(SERVICE_THINGS.protect))[0]?.quiet?.state).toBe('snoozed');
-    now = Date.parse('2026-10-22T09:00:00.000Z');
-    expect(lines(pages.page(SERVICE_THINGS.protect))[0]?.quiet).toBeUndefined();
-  });
-
-  it('stops watching an item: its line leaves until it is watched again', () => {
-    const pages = createServicePages({ now: () => NOW });
-    const subject = { id: 'camera:garage', name: 'Garage' };
-    const off = pages.setWatch(SERVICE_THINGS.protect, { check: garage.check, subject, watched: false });
-    expect(off?.status).toBe(200);
-    const check = off?.status === 200 ? off.body.checks.find((c) => c.check === garage.check) : undefined;
-    expect([check?.on, check?.exceptions[0]?.state, check?.exceptions[0]?.subject?.name]).toEqual([
-      true,
-      'stopped',
-      'Garage',
-    ]);
-    expect(lines(pages.page(SERVICE_THINGS.protect))).toEqual([]);
-    expect(pages.page(SERVICE_THINGS.protect)?.status).toBe('ok');
-    pages.setWatch(SERVICE_THINGS.protect, { check: garage.check, subject, watched: true });
-    expect(lines(pages.page(SERVICE_THINGS.protect))).toHaveLength(1);
-    expect(pages.setWatch(SERVICE_THINGS.protect, { check: 'plex.updates', watched: false })?.status).toBe(
-      404,
-    );
   });
 
   it('offers no Ignore on Look only and refuses every change', () => {

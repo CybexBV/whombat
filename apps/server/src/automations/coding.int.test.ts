@@ -18,9 +18,11 @@ import { authorizeGit } from '../runtime/git';
 import { IDS, useAutomationWorld } from '../test/automations';
 import { waitFor } from '../test/runner';
 import { controlAutomationRun } from './commands';
+import { settleUntilQuiet } from './testing/settle';
 import { approvedPushFor } from './workspace';
 
 const w = useAutomationWorld();
+settleUntilQuiet(w);
 const BILLING = IDS.billing;
 const REPO = 'whombat/billing';
 

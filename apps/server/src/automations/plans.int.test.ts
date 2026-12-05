@@ -18,8 +18,10 @@ import type { TestDispatchOptions } from '../test/tokens';
 import { publishAutomationDraft, saveAutomationDraft } from './commands';
 import { acceptAutomationPlan, declineAutomationPlan, proposeAutomationPlan } from './plans';
 import { loadAutomationRow, toAutomation } from './store';
+import { settleUntilQuiet } from './testing/settle';
 
 const w = useAutomationWorld();
+settleUntilQuiet(w);
 const CHAT = IDS.dmDusty;
 const REPO = 'whombat/billing';
 

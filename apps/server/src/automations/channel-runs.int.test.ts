@@ -19,8 +19,10 @@ import { IDS, useAutomationWorld } from '../test/automations';
 import type { TestServer } from '../test/harness';
 import { controlAutomationRun, createAutomation, runAutomationNow } from './commands';
 import { proposeAutomationPlan } from './plans';
+import { settleUntilQuiet } from './testing/settle';
 
 const w = useAutomationWorld();
+settleUntilQuiet(w);
 let work: string;
 
 beforeAll(async () => {

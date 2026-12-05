@@ -38,15 +38,21 @@ function world() {
 
 async function openVault(url = `/vault`) {
   const w = world();
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   const app = renderApp(url, mockedServices(w.fetch));
   await screen.findByRole('list', { name: 'YOUR ENTRIES' });
   return { ...w, user, app };
 }
 
 describe('The Vault', () => {
-  it('says what Neo can use, each entry’s check and last use, and only a failing one loud', async () => {
-    const { user } = await openVault();
+  it('is a page of its own that the old Settings tab opens, saying what Neo can use and only a failing entry loud', async () => {
+    const { app } = await openVault(`/settings?tab=vault&entry=vlt_grafana`);
+    await waitFor(() => expect(app.location()).toBe(`/vault?entry=vlt_grafana`));
+    expect(screen.getByRole('heading', { level: 1, name: 'Vault' })).toBeTruthy();
+    const row = screen.getByRole('link', { name: 'Vault' });
+    expect(row.getAttribute('href')).toBe('/vault');
+    expect(row.getAttribute('aria-current')).toBe('page');
+    expect(screen.queryByRole('tab', { name: 'Vault' })).toBeNull();
     expect(screen.getByText(/^Sign-ins and secrets Neo can use/)).toBeTruthy();
     expect(screen.getByText('Sign-in reached · Last used 09:12')).toBeTruthy();
     expect(screen.getByText('Secret · Neo is off')).toBeTruthy();
@@ -57,7 +63,6 @@ describe('The Vault', () => {
     expect(screen.queryByText(/MCP server|API token|Basic auth/)).toBeNull();
     // What it is and where it points, once it is open.
     const grafana = screen.getByText('Grafana').closest('li') as HTMLElement;
-    await user.click(within(grafana).getByRole('button', { expanded: false }));
     expect(await within(grafana).findByText('grafana.example.com')).toBeTruthy();
     expect(within(grafana).getByText(/^Sign-in key/)).toBeTruthy();
     // The home network ranges are left to What Neo may do, with one line here.
@@ -65,16 +70,6 @@ describe('The Vault', () => {
     expect(screen.getByRole('link', { name: 'See home network ranges' }).getAttribute('href')).toBe(
       '/settings?tab=may#local-network',
     );
-  });
-
-  it('is a page of its own in the sidebar, and the old Settings tab’s address opens it (AP-671)', async () => {
-    const { app } = await openVault(`/settings?tab=vault&entry=vlt_grafana`);
-    await waitFor(() => expect(app.location()).toBe(`/vault?entry=vlt_grafana`));
-    expect(screen.getByRole('heading', { level: 1, name: 'Vault' })).toBeTruthy();
-    const row = screen.getByRole('link', { name: 'Vault' });
-    expect(row.getAttribute('href')).toBe('/vault');
-    expect(row.getAttribute('aria-current')).toBe('page');
-    expect(screen.queryByRole('tab', { name: 'Vault' })).toBeNull();
   });
 
   it('opens an entry from the URL and changes its tools', async () => {
@@ -235,7 +230,7 @@ describe('The Vault', () => {
 
   it('adds a home network under the local network switch while it is off, refusing what can’t be listed first', async () => {
     const w = world();
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderApp('/settings?tab=may', mockedServices(w.fetch));
     const calls = w.calls;
     const lan = await screen.findByRole('switch', { name: 'Neo may reach your local network' });
@@ -391,7 +386,7 @@ function assistantWorld() {
 
 async function openAssistantEntry(entryId: string, name: string) {
   const w = assistantWorld();
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   const app = renderApp(`/vault?entry=${entryId}`, mockedServices(w.fetch, {}));
   const card = (await screen.findByText(name)).closest('li') as HTMLElement;
   const entry = within(card);

@@ -15,12 +15,13 @@ import { fixtureServices, renderApp } from '../../test/renderApp';
 const T = backupOptionsText('en');
 
 const PATH = '/settings?tab=appliance&section=backups';
-const hero = () => screen.findByRole('region', { name: T.backedUp('2 hours ago') }, { timeout: 5000 });
+const hero = () => screen.findByRole('region', { name: T.backedUp('2 hours ago') });
 const list = () => document.querySelector('[data-backup-list]') as HTMLElement;
 const rows = () => list().querySelectorAll('[data-backup]').length;
 
 describe('Backups', () => {
-  it('answers “am I safe?” in the top card, with the settings as chips and the way back', async () => {
+  it('answers “am I safe?” in the top card, with the settings as chips and the way back, the rest behind Details', async () => {
+    const user = userEvent.setup({ delay: null });
     renderApp(PATH, fixtureServices());
     const card = await hero();
     expect(card.getAttribute('data-state')).toBe('ok');
@@ -36,20 +37,30 @@ describe('Backups', () => {
     expect(within(card).queryByRole('button', { name: /to fix it$/ })).toBeNull();
     // No line about older backups on another place when there were none.
     expect(list().querySelector('[data-backup-earlier]')).toBeNull();
+
+    // Who clears, the place and checking the newest wait behind Details.
+    const details = document.querySelector('[data-backup-details]') as HTMLElement;
+    expect(within(details).queryByText(T.details.noDelete, { exact: false })).toBeNull();
+    await user.click(within(details).getByRole('button', { name: T.details.show }));
+    expect(within(details).getByText(T.details.where('blackbox'))).toBeTruthy();
+    expect(within(details).getByText(T.details.clears.place('blackbox'))).toBeTruthy();
+    expect(within(details).getByText(`${T.details.noDelete}.`)).toBeTruthy();
+    await user.click(within(details).getByRole('button', { name: T.details.checkNewest }));
+    expect(await within(details).findByText(T.detail.checkQueued)).toBeTruthy();
   });
 
   it('says “Backed up just now” once Back up now made the backup', async () => {
-    const user = userEvent.setup();
-    renderApp(PATH, fixtureServices());
+    const user = userEvent.setup({ delay: null });
+    renderApp(PATH, fixtureServices({ backupFake: { runNowMs: 150 } }));
     const card = await hero();
     await user.click(within(card).getByRole('button', { name: T.backUpNow }));
     expect(await screen.findByRole('region', { name: T.running })).toBeTruthy();
-    const done = await screen.findByRole('region', { name: T.justNow }, { timeout: 5000 });
+    const done = await screen.findByRole('region', { name: T.justNow });
     expect(done.getAttribute('data-state')).toBe('justNow');
   });
 
   it('lists the first backups by day, Show all the rest, and opens one with what’s in it', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderApp(PATH, fixtureServices());
     await hero();
     expect(rows()).toBe(9);
@@ -73,22 +84,8 @@ describe('Backups', () => {
     expect(within(page).queryByRole('button', { name: /as files/ })).toBeNull();
   });
 
-  it('keeps who clears, the place and checking the newest behind Details', async () => {
-    const user = userEvent.setup();
-    renderApp(PATH, fixtureServices());
-    await hero();
-    const details = document.querySelector('[data-backup-details]') as HTMLElement;
-    expect(within(details).queryByText(T.details.noDelete, { exact: false })).toBeNull();
-    await user.click(within(details).getByRole('button', { name: T.details.show }));
-    expect(within(details).getByText(T.details.where('blackbox'))).toBeTruthy();
-    expect(within(details).getByText(T.details.clears.place('blackbox'))).toBeTruthy();
-    expect(within(details).getByText(`${T.details.noDelete}.`)).toBeTruthy();
-    await user.click(within(details).getByRole('button', { name: T.details.checkNewest }));
-    expect(await within(details).findByText(T.detail.checkQueued)).toBeTruthy();
-  });
-
   it('removes the older backups on this Whombat after its confirm', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderApp(PATH, fixtureServices());
     await hero();
     const needs = document.querySelector('[data-needs="local"]') as HTMLElement;
@@ -101,7 +98,7 @@ describe('Backups', () => {
   });
 
   it('saves the options all at once, and the card says them', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderApp(PATH, fixtureServices());
     const card = await hero();
     await user.click(within(card).getByRole('button', { name: T.options }));
@@ -123,7 +120,7 @@ describe('Backups', () => {
 
   it('stays on this page while the backup service isn’t answering, says so and offers Ask to fix it', async () => {
     renderApp(PATH, fixtureServices({ backupFake: { serviceDown: true } }));
-    await waitFor(() => expect(document.querySelector('[data-backup-hero]')).toBeTruthy(), { timeout: 5000 });
+    await waitFor(() => expect(document.querySelector('[data-backup-hero]')).toBeTruthy());
     const card = document.querySelector('[data-backup-hero]') as HTMLElement;
     expect(card.getAttribute('data-state')).toBe('unknown');
     expect(within(card).getByText(/backup service isn’t answering/)).toBeTruthy();
@@ -143,7 +140,7 @@ describe('Backups', () => {
 
   it('shows what it showed before on a box from before', async () => {
     renderApp(PATH, fixtureServices({ backupOptions: false }));
-    await screen.findByRole('heading', { name: 'On your network' }, { timeout: 5000 });
+    await screen.findByRole('heading', { name: 'On your network' });
     expect(document.querySelector('[data-backup-hero]')).toBeNull();
     expect(document.querySelector('[data-backup-list]')).toBeNull();
     // Nor a copy somewhere else.

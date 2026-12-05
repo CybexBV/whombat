@@ -1,12 +1,5 @@
-import type { Grant } from '@whombat/core';
-import {
-  ALL_KEY_OPTIONS,
-  configureGrants,
-  configureKeyState,
-  configureKeyTiers,
-  keyRowTier,
-  RISK_KEY_OPTIONS,
-} from '@whombat/core/keys';
+/** The agent's KEYS rows as Settings → Agent shows them on the web and the phone. How grants are written is core's. */
+import { ALL_KEY_OPTIONS, RISK_KEY_OPTIONS } from '@whombat/core/keys';
 import { describe, expect, it } from 'vitest';
 import {
   allKeyOptions,
@@ -16,7 +9,7 @@ import {
   ownKeyOptions,
   selectedKeys,
   tierKeyRows,
-} from './liveKeys';
+} from './agentKeys';
 
 const row = (rows: ReturnType<typeof liveKeyRows>, keyId: string) =>
   rows.find((r) => r.option.keyId === keyId);
@@ -77,55 +70,6 @@ describe('Keys by risk: six rows, Off · Ask · On (RA-01, RA-02; AP-678)', () =
     expect(hint(false)).toEqual(['No deploy workflow is set up on this Whombat yet.', ...none.slice(1)]);
     expect(hint(true)).toEqual(none);
     expect(hint(undefined)).toEqual(none);
-  });
-
-  it('round-trips a stale `merge.main: cannot`: reads Off, writes the row at Ask, reads Ask', () => {
-    const options = [...RISK_KEY_OPTIONS, ...ALL_KEY_OPTIONS];
-    // An agent that still holds the narrow `merge.main` at `cannot` (from before 0.44).
-    const held: Grant[] = [{ agentId: 'agt_neo', keyId: 'merge.main', tier: 'cannot' }];
-    const baseTiers = configureKeyTiers(held, options);
-    expect(baseTiers).toEqual({
-      deploy: 'cannot',
-      merge: 'cannot',
-      'branch.main.push': 'cannot',
-      'commands.destructive': 'cannot',
-      'messages.external': 'cannot',
-      'refunds.issue': 'cannot',
-      // Trashing mail and files (accounts.md ACC-04) and “Change things in connected services” (CT-270): three states.
-      'settings.change': 'cannot',
-      'mail.delete': 'cannot',
-      'files.delete': 'cannot',
-      'connections.write': 'cannot',
-    });
-    const keys = configureKeyState(held, ALL_KEY_OPTIONS);
-    const edit = { baseKeys: keys, keys, baseTiers };
-    expect(configureGrants(held, { ...edit, tiers: baseTiers }, options)).toBeNull();
-
-    const saved = configureGrants(held, { ...edit, tiers: { ...baseTiers, merge: 'ask' } }, options);
-    expect(saved).toContainEqual({ keyId: 'merge.main', tier: 'ask' });
-    expect(saved).toContainEqual({ keyId: 'merge', tier: 'ask' });
-    const after = (saved ?? []).map((g) => ({ ...g, agentId: 'agt_neo' }));
-    expect(configureKeyTiers(after, options)).toEqual({ ...baseTiers, merge: 'ask' });
-    // On without the narrower grant aligned would still read Off: the row is what decides.
-    expect(keyRowTier([...held, { agentId: 'agt_neo', keyId: 'merge', tier: 'can' }], 'merge')).toBe(
-      'cannot',
-    );
-  });
-
-  it('writes both of Money’s keys, and Change things in connected services as a key of its own', () => {
-    const options = [...RISK_KEY_OPTIONS, ...ALL_KEY_OPTIONS];
-    const held: Grant[] = [];
-    const baseTiers = configureKeyTiers(held, options);
-    const keys = configureKeyState(held, ALL_KEY_OPTIONS);
-    const edit = { baseKeys: keys, keys, baseTiers };
-    const saved = configureGrants(
-      held,
-      { ...edit, tiers: { ...baseTiers, 'refunds.issue': 'can', 'connections.write': 'ask' } },
-      options,
-    );
-    expect(saved).toContainEqual({ keyId: 'refunds.issue', tier: 'can' });
-    expect(saved).toContainEqual({ keyId: 'billing.write', tier: 'can' });
-    expect(saved).toContainEqual({ keyId: 'connections.write', tier: 'ask' });
   });
 });
 

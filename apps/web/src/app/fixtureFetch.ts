@@ -107,6 +107,8 @@ export interface WebFixtureOptions {
   backupFake?: FakeBackupPatch;
   /** How long setting up a backup place and moving the backups take (tests make them short). */
   backupPlacesMs?: { setupMs: number; moveMs: number };
+  /** How long a backup takes to open for bringing things back (tests make it short). */
+  backupLookOpenMs?: number;
   /**
    * A Whombat just claimed (Whombat first-day.md): Chat holds only the welcome — with what the network scan found
    * (`found`) or while it still looks (`looking`) — and Needs you only the backup proposal. Default:

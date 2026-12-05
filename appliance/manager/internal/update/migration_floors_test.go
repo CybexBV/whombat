@@ -31,6 +31,7 @@ func noCheckpointTaken(t *testing.T, w *testworld.World) {
 func TestExpandWithFloorsMigratesWithoutCheckpoint(t *testing.T) {
 	t.Parallel()
 	w := testworld.New(t)
+	fast(w)
 	w.Checkpoints.Fail = errUnprotected
 	mustOffer(t, w, testworld.ExpandFloors, update.DecisionStarted)
 	w.Run(400, func(st *update.State) bool {
@@ -54,6 +55,7 @@ func TestExpandWithFloorsMigratesWithoutCheckpoint(t *testing.T) {
 func TestExpandWithFloorsBadRollsBackReadWrite(t *testing.T) {
 	t.Parallel()
 	w := testworld.New(t)
+	fast(w)
 	w.Checkpoints.Fail = errUnprotected
 	mustOffer(t, w, testworld.ExpandFloorsBad, update.DecisionStarted)
 	w.Run(400, testworld.PhaseIs(update.RolledBack))
@@ -77,6 +79,7 @@ func TestExpandWithFloorsBadRollsBackReadWrite(t *testing.T) {
 func TestContractWithFloorsWaitsForCheckpoint(t *testing.T) {
 	t.Parallel()
 	w := testworld.New(t)
+	fast(w)
 	w.Checkpoints.Fail = errUnprotected
 	mustOffer(t, w, testworld.ContractFloors, update.DecisionStarted)
 	w.Run(80, func(st *update.State) bool {
@@ -108,6 +111,7 @@ func TestContractWithFloorsWaitsForCheckpoint(t *testing.T) {
 func TestFloorsPastInstalledNeedCheckpoint(t *testing.T) {
 	t.Parallel()
 	w := testworld.New(t)
+	fast(w)
 	w.Checkpoints.Fail = errUnprotected
 	mustOffer(t, w, testworld.PastFloors, update.DecisionStarted)
 	w.Run(80, func(st *update.State) bool {
@@ -129,6 +133,7 @@ func TestFloorsPastInstalledNeedCheckpoint(t *testing.T) {
 func TestKnownGoodCheckUnavailableFallsBackToFloors(t *testing.T) {
 	t.Parallel()
 	w := testworld.New(t)
+	fast(w)
 	mustOffer(t, w, testworld.ExpandFloorsBad, update.DecisionStarted)
 	w.Run(400, testworld.PhaseIs(update.Verifying))
 	w.Helper.SetFail("schema-check", errors.New("schema-check: node exited"))

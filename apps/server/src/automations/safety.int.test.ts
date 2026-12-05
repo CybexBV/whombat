@@ -21,6 +21,7 @@ import {
 } from './commands';
 import { acceptAutomationPlan, proposeAutomationPlan } from './plans';
 import { STEP_IN_FLIGHT_MS, stepsInFlight } from './store';
+import { settleUntilQuiet } from './testing/settle';
 import { NO_WEBHOOK_TRIGGER_TEXT } from './webhook-trigger';
 
 // A stand-in for the receiver of `http_callback` steps: when a test sets `answer`, the engine's call gets it instead
@@ -48,6 +49,7 @@ const answered = (status: number): Promise<OutboundResponse> =>
   Promise.resolve({ status, headers: {}, body: Buffer.from('{}') });
 
 const w = useAutomationWorld();
+settleUntilQuiet(w);
 const BILLING = IDS.billing;
 
 const def = (steps: AutomationDefinitionInput['steps'], extra: Partial<AutomationDefinitionInput> = {}) =>

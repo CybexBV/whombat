@@ -2,15 +2,20 @@ import { catalogEntry } from '@whombat/core/domain';
 import { describe, expect, it } from 'vitest';
 import { ApiError, InvalidRequestError } from '../http/errors';
 import {
+  connectableEntry,
   connectButtonText,
   connectionState,
   connectionStateKind,
   connectProblem,
   httpWarning,
   SESSION_CHECK_FAILED,
+  sessionSecret,
   signInChoices,
   signsInForSession,
   switchText,
+  usedByAgents,
+  usedByAutomations,
+  usedByGateway,
   visibleFields,
 } from './form';
 
@@ -273,5 +278,43 @@ describe('a connection’s state', () => {
       tone: 'warn',
       text: expect.stringContaining('app password'),
     });
+  });
+});
+
+describe('whose a connection is, and what may connect', () => {
+  it('marks Fusebox and the AI gateway as the gateway’s, a tracker as automations’, the rest as agents’', () => {
+    for (const id of ['fusebox', 'ai_gateway']) {
+      expect(usedByGateway(id)).toBe(true);
+      expect(usedByAutomations(id)).toBe(false);
+      expect(usedByAgents(id)).toBe(false);
+    }
+    expect(usedByGateway('homeassistant')).toBe(false);
+    expect(usedByAgents('homeassistant')).toBe(true);
+    expect(usedByAutomations('tracker')).toBe(true);
+    expect(usedByAutomations(entry('homeassistant'))).toBe(false);
+    // An id this app doesn't know is the agent's entry.
+    expect(usedByAutomations('newer_service')).toBe(false);
+  });
+
+  it('says what a gateway’s refusals mean: one per Whombat, and a Fusebox too old', () => {
+    const served = 'This Whombat already sends its AI through Fusebox. Remove that connection first.';
+    expect(connectProblem(apiError(409, 'conflict', { code: 'gateway_exists' }, served)).message).toBe(
+      served,
+    );
+    expect(connectProblem(apiError(409, 'conflict', { code: 'gateway_too_old' })).message).toBe(
+      'This Fusebox is too old to add a client key for Whombat. Update Fusebox and connect again.',
+    );
+  });
+
+  it('opens connect pages only for connectable entries, and names a session sign-in’s secret', () => {
+    expect(connectableEntry('homeassistant')?.name).toBe('Home Assistant');
+    expect(connectableEntry('github')).toBeNull();
+    expect(connectableEntry('nope')).toBeNull();
+    expect(connectableEntry(undefined)).toBeNull();
+    expect([sessionSecret(entry('pihole')), sessionSecret(entry('nginx_proxy_manager'))]).toEqual([
+      'app password',
+      'password',
+    ]);
+    expect(sessionSecret(entry('homeassistant'))).toBeNull();
   });
 });

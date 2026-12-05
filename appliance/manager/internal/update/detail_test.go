@@ -38,6 +38,7 @@ func reportable(t *testing.T, st *update.State) *release.UpdateFailureDetail {
 func TestFailureDetailOfASchemaRefusal(t *testing.T) {
 	t.Parallel()
 	w := testworld.New(t)
+	fast(w)
 	mustOffer(t, w, testworld.NoFloors, update.DecisionStarted)
 	w.Run(100, testworld.PhaseIs(update.Failed))
 	d := reportable(t, w.State())
@@ -78,6 +79,7 @@ func TestFailureDetailOfASchemaRefusal(t *testing.T) {
 func TestFailureDetailOfARollback(t *testing.T) {
 	t.Parallel()
 	w := testworld.New(t)
+	fast(w)
 	mustOffer(t, w, testworld.RuntimeBad, update.DecisionStarted)
 	w.Run(400, func(st *update.State) bool { return st.Candidate != nil && st.Candidate.Rollback != nil })
 	d := reportable(t, w.State())
@@ -105,6 +107,7 @@ func TestFailureDetailOfARollback(t *testing.T) {
 func TestWaitingOf(t *testing.T) {
 	t.Parallel()
 	w := testworld.New(t)
+	fast(w)
 	if update.WaitingOf(w.State()) != nil {
 		t.Fatal("waiting without a candidate")
 	}
@@ -159,6 +162,7 @@ func TestWaitingOf(t *testing.T) {
 func TestFailureDetailOfABootFallback(t *testing.T) {
 	t.Parallel()
 	w := testworld.New(t)
+	fast(w)
 	mustOffer(t, w, testworld.HostNoBoot, update.DecisionStarted)
 	w.Run(600, testworld.PhaseIs(update.RolledBack))
 	if d := reportable(t, w.State()); d.Code != "boot_fallback" || strings.Join(d.FailedChecks, ",") != "boot" || d.Release != testworld.HostNoBoot {

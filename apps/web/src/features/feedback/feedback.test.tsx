@@ -147,7 +147,7 @@ describe('Settings → Feedback', () => {
     expect(await navigator.clipboard.readText()).toBe(code);
   });
 
-  it('opens the integration’s page with the default installation, and copies one neutral custom example', async () => {
+  it('opens the integration’s page with the default installation, copies one neutral custom example, and switches intake and assessment around unsaved edits', async () => {
     const { user, page, root, location } = await openIntegration();
     expect(location()).toBe(`/settings/feedback/${feedbackIntegration.id}`);
     const snippets = feedbackSnippets(feedbackIntegration);
@@ -174,6 +174,23 @@ describe('Settings → Feedback', () => {
     expect(await navigator.clipboard.readText()).toBe(codes[0]);
     await user.selectOptions(page.getByRole('combobox', { name: 'INSTALLATION METHOD' }), 'floating');
     expect([...root.querySelectorAll('pre')].map((p) => p.textContent)).toEqual([snippets.basic]);
+
+    // Turning intake off and pausing assessment keeps unsaved edits meanwhile, and Discard puts them back.
+    const name = page.getByLabelText('NAME') as HTMLInputElement;
+    await user.clear(name);
+    await user.type(name, 'Billing');
+    const intake = page.getByRole('switch', { name: 'Accept reports' });
+    await user.click(intake);
+    await waitFor(() => expect(intake.getAttribute('aria-checked')).toBe('false'));
+    expect(await screen.findByText('Billing portal stopped accepting reports.')).toBeTruthy();
+    const assess = page.getByRole('switch', { name: 'Assess new reports' });
+    await user.click(assess);
+    await waitFor(() => expect(assess.getAttribute('aria-checked')).toBe('false'));
+    expect(await page.findByText(/Intake is off/)).toBeTruthy();
+    expect(name.value).toBe('Billing');
+    await user.click(page.getByRole('button', { name: 'Discard' }));
+    expect(name.value).toBe('Billing portal');
+    expect(page.queryByText('Unsaved changes')).toBeNull();
   });
 
   it('on a managed Whombat, says website feedback isn’t available instead of the snippets (AP-102)', async () => {
@@ -279,25 +296,6 @@ describe('Settings → Feedback', () => {
     });
   });
 
-  it('turns intake off and pauses assessment, keeps unsaved edits meanwhile, and Discard puts them back', async () => {
-    const { user, page } = await openIntegration();
-    const name = page.getByLabelText('NAME') as HTMLInputElement;
-    await user.clear(name);
-    await user.type(name, 'Billing');
-    const intake = page.getByRole('switch', { name: 'Accept reports' });
-    await user.click(intake);
-    await waitFor(() => expect(intake.getAttribute('aria-checked')).toBe('false'));
-    expect(await screen.findByText('Billing portal stopped accepting reports.')).toBeTruthy();
-    const assess = page.getByRole('switch', { name: 'Assess new reports' });
-    await user.click(assess);
-    await waitFor(() => expect(assess.getAttribute('aria-checked')).toBe('false'));
-    expect(await page.findByText(/Intake is off/)).toBeTruthy();
-    expect(name.value).toBe('Billing');
-    await user.click(page.getByRole('button', { name: 'Discard' }));
-    expect(name.value).toBe('Billing portal');
-    expect(page.queryByText('Unsaved changes')).toBeNull();
-  });
-
   it('loads the other version when someone saved in between (409)', async () => {
     const { services } = servicesWith((method) =>
       method === 'PUT'
@@ -313,7 +311,7 @@ describe('Settings → Feedback', () => {
     expect(name.value).toBe('Billing portal');
   });
 
-  it('checks each step before the next, live after the first try, with the origins checked line by line', async () => {
+  it('checks each step before the next, live after the first try, with the origins checked line by line; creates at the end of Widget and shows Install', async () => {
     const { user, location } = await openNew();
     expect(location()).toBe(`/settings/feedback/new`);
     expect(screen.getByRole('navigation', { name: 'Setup steps' })).toBeTruthy();
@@ -345,6 +343,26 @@ describe('Settings → Feedback', () => {
     // The agent assesses and builds the fix: shown, not picked (one-agent.md AP-4935).
     expect(await screen.findByRole('group', { name: 'ASSESSED BY' })).toBeTruthy();
     expect(screen.queryByLabelText('ASSESSMENT AGENT')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+
+    // Widget: privacy and limits stay folded until opened. It creates at the end, then shows Install with the
+    // snippets; Done goes back to the list.
+    const more = await screen.findByRole('button', { name: /Privacy and limits/ });
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByLabelText('REPORTS PER HOUR')).toBeNull();
+    await user.click(more);
+    expect(screen.getByLabelText('REPORTS PER HOUR')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Create integration' }));
+    expect(await screen.findByText('Docs created.')).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Install', level: 2 })).toBeTruthy();
+    expect(location()).toMatch(/^\/settings\/feedback\/fbi_[^?]+\?step=install$/);
+    const page = document.querySelector<HTMLElement>('[data-screen="feedback-integration"]');
+    expect(page?.querySelectorAll('pre').length).toBe(1);
+    expect(screen.getByRole('link', { name: 'Open https://docs.example.com' })).toBeTruthy();
+    await user.click(screen.getByRole('link', { name: 'Done' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Website feedback' })).toBeTruthy();
+    await waitFor(() => expect(location()).toBe(FEEDBACK_SETTINGS));
+    expect(await screen.findByText('Docs')).toBeTruthy();
   });
 
   it('a refused Next focuses the first field to fix, unless the person already clicked into another', async () => {
@@ -377,33 +395,18 @@ describe('Settings → Feedback', () => {
     await waitFor(() => expect(location()).toBe(`/settings/feedback/new`));
   });
 
-  it('creates at the end of Widget, then shows Install with the snippets; Done goes back to the list', async () => {
-    const { user, location } = await openNew();
-    await fillSite(user);
-    await user.click(screen.getByRole('button', { name: 'Next' }));
-    await user.click(await screen.findByRole('button', { name: 'Next' }));
-    // Privacy and limits stay folded until opened.
-    const more = await screen.findByRole('button', { name: /Privacy and limits/ });
-    expect(more.getAttribute('aria-expanded')).toBe('false');
-    expect(screen.queryByLabelText('REPORTS PER HOUR')).toBeNull();
-    await user.click(more);
-    expect(screen.getByLabelText('REPORTS PER HOUR')).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Create integration' }));
-    expect(await screen.findByText('Docs created.')).toBeTruthy();
-    expect(await screen.findByRole('heading', { name: 'Install', level: 2 })).toBeTruthy();
-    expect(location()).toMatch(/^\/settings\/feedback\/fbi_[^?]+\?step=install$/);
-    const page = document.querySelector<HTMLElement>('[data-screen="feedback-integration"]');
-    expect(page?.querySelectorAll('pre').length).toBe(1);
-    expect(screen.getByRole('link', { name: 'Open https://docs.example.com' })).toBeTruthy();
-    await user.click(screen.getByRole('link', { name: 'Done' }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Website feedback' })).toBeTruthy();
-    await waitFor(() => expect(location()).toBe(FEEDBACK_SETTINGS));
-    expect(await screen.findByText('Docs')).toBeTruthy();
-  });
-
-  it('goes back to the step the server refused, with its field errors', async () => {
-    const { services } = servicesWith((method, path) =>
-      method === 'POST' && path.endsWith('/feedback/integrations')
+  it('goes back to the step the server refused with its field errors, and shows a managed Whombat’s reason, not a bare status', async () => {
+    // The secure session's answer to the runtime's refusal: the app code `managed.feedback_intake` in `error.code`.
+    const managedRefusal = errorResponse('req_1', {
+      code: 'not_allowed',
+      message: FEEDBACK_DROP_TEXT.unsupported,
+      details: { code: 'managed.feedback_intake', managed: true, reason: 'feedbackIntake' },
+    });
+    let posts = 0;
+    const { services } = servicesWith((method, path) => {
+      if (method !== 'POST' || !path.endsWith('/feedback/integrations')) return null;
+      posts += 1;
+      return posts === 1
         ? json(
             {
               error: {
@@ -414,8 +417,8 @@ describe('Settings → Feedback', () => {
             },
             400,
           )
-        : null,
-    );
+        : json(managedRefusal.body, managedRefusal.status);
+    });
     const { user, location } = await openNew(services);
     await fillSite(user);
     await user.click(screen.getByRole('button', { name: 'Next' }));
@@ -427,24 +430,8 @@ describe('Settings → Feedback', () => {
     expect(screen.getByRole('heading', { name: 'Where reports go', level: 2 })).toBeTruthy();
     expect(location()).toBe(`/settings/feedback/new?step=reports`);
     expect(screen.getByRole('alert').textContent).toBe('Neo can’t assess these reports.');
-  });
 
-  it('shows the runtime’s reason when a managed Whombat refuses a new integration, not a bare status', async () => {
-    // The secure session's answer to the runtime's refusal: the app code `managed.feedback_intake` in `error.code`.
-    const refusal = errorResponse('req_1', {
-      code: 'not_allowed',
-      message: FEEDBACK_DROP_TEXT.unsupported,
-      details: { code: 'managed.feedback_intake', managed: true, reason: 'feedbackIntake' },
-    });
-    const { services } = servicesWith((method, path) =>
-      method === 'POST' && path.endsWith('/feedback/integrations')
-        ? json(refusal.body, refusal.status)
-        : null,
-    );
-    const { user } = await openNew(services);
-    await fillSite(user);
     await user.click(screen.getByRole('button', { name: 'Next' }));
-    await user.click(await screen.findByRole('button', { name: 'Next' }));
     await user.click(await screen.findByRole('button', { name: 'Create integration' }));
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(FEEDBACK_DROP_TEXT.unsupported));
   });

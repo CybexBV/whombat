@@ -55,8 +55,9 @@ async function addDevice(s: HTMLElement) {
 const polled = { timeout: 3000 };
 
 describe('BLUETOOTH (AP-3711…AP-3716)', () => {
-  it('lists the paired devices, connected first, on Voice and devices', async () => {
-    const { services } = world('z13');
+  it('lists the paired devices, connected first, on Voice and devices; connects, disconnects and removes', async () => {
+    const user = userEvent.setup();
+    const { services, fake } = world('z13');
     renderApp('/settings?tab=hardware', {
       ...services,
       network: fixtureServices({ machine: 'z13' }).network,
@@ -73,10 +74,29 @@ describe('BLUETOOTH (AP-3711…AP-3716)', () => {
       (h) => h.textContent,
     );
     expect(labels.indexOf('BLUETOOTH')).toBe(labels.indexOf('VOICE TYPING') + 1);
+
+    // A device's menu connects, disconnects and removes it.
+    await user.click(await within(s).findByRole('button', { name: 'Actions for WH-1000XM5' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Connect' }));
+    await waitFor(() => expect(within(s).getAllByText(/^Connected/)).toHaveLength(2));
+
+    await user.click(within(s).getByRole('button', { name: 'Actions for Keychron K3' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Disconnect' }));
+    await waitFor(() =>
+      expect(fake.snapshot().devices.find((d) => d.name === 'Keychron K3')?.connected).toBe(false),
+    );
+
+    await user.click(within(s).getByRole('button', { name: 'Actions for Keychron K3' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Remove…' }));
+    const ask = await screen.findByRole('dialog', { name: 'Remove Keychron K3?' });
+    expect(within(ask).getByText(/pair it again/)).toBeTruthy();
+    await user.click(within(ask).getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(within(s).queryByText('Keychron K3')).toBeNull());
+    expect(fake.snapshot().devices.map((d) => d.name)).toEqual(['WH-1000XM5']);
   });
 
-  it('pairs a mouse without a code: the list without the phone, Pairing…, ready, its row', async () => {
-    const { services, clock } = world('z13');
+  it('pairs a mouse without a code; shows a keyboard’s code with the digits typed, and closing cancels', async () => {
+    const { services, fake, clock } = world('z13');
     renderApp('/settings?tab=hardware', services);
     const s = await section();
     const { user, dialog } = await addDevice(s);
@@ -101,28 +121,24 @@ describe('BLUETOOTH (AP-3711…AP-3716)', () => {
     expect(await within(dialog).findByText('MX Master 3S is ready.', {}, polled)).toBeTruthy();
     await user.click(within(dialog).getByRole('button', { name: 'Done' }));
     expect(await within(s).findByText('MX Master 3S')).toBeTruthy();
-  });
 
-  it('shows a keyboard’s code with the digits typed, and closing cancels the pairing', async () => {
-    const { services, fake, clock } = world('z13');
-    renderApp('/settings?tab=hardware', services);
-    const s = await section();
-    const { user, dialog } = await addDevice(s);
-    await user.click(await within(dialog).findByRole('button', { name: /^Magic Keyboard/ }));
+    // A keyboard shows its code with the digits typed so far, and closing the dialog cancels the pairing.
+    const keyboard = (await addDevice(s)).dialog;
+    await user.click(await within(keyboard).findByRole('button', { name: /^Magic Keyboard/ }));
     clock.t += 3_000;
     expect(
-      await within(dialog).findByText(
+      await within(keyboard).findByText(
         `Type ${FAKE_BLUETOOTH_CODE} on Magic Keyboard, then press Enter.`,
         {},
         polled,
       ),
     ).toBeTruthy();
-    const digits = dialog.querySelectorAll('[data-code] > span');
+    const digits = keyboard.querySelectorAll('[data-code] > span');
     expect([...digits].map((d) => d.textContent).join('')).toBe(FAKE_BLUETOOTH_CODE);
     expect([...digits].filter((d) => d.className.includes('typed'))).toHaveLength(2);
 
-    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await user.click(within(keyboard).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('keyboard')).toBeNull());
     await waitFor(() => {
       const told = fake.call('host.bluetooth', {}).body as {
         bluetooth: { pairing: { phase: string; failure?: string } };
@@ -131,7 +147,7 @@ describe('BLUETOOTH (AP-3711…AP-3716)', () => {
     });
   });
 
-  it('asks about the number: No goes back to the list, Yes pairs', async () => {
+  it('asks about the number: No goes back to the list, Yes pairs; says why a pairing didn’t work, and Try again looks again', async () => {
     const { services, clock } = world('z13');
     renderApp('/settings?tab=hardware', services);
     const s = await section();
@@ -148,44 +164,16 @@ describe('BLUETOOTH (AP-3711…AP-3716)', () => {
     await within(dialog).findByText(question, {}, polled);
     await user.click(within(dialog).getByRole('button', { name: 'Yes' }));
     expect(await within(dialog).findByText('Pebble Keys 2 is ready.', {}, polled)).toBeTruthy();
-  });
+    await user.click(within(dialog).getByRole('button', { name: 'Done' }));
 
-  it('says why a pairing didn’t work, and Try again looks again', async () => {
-    const { services, clock } = world('z13');
-    renderApp('/settings?tab=hardware', services);
-    const s = await section();
-    const { user, dialog } = await addDevice(s);
-    await user.click(await within(dialog).findByRole('button', { name: /^Xbox Wireless Controller/ }));
+    const again = (await addDevice(s)).dialog;
+    await user.click(await within(again).findByRole('button', { name: /^Xbox Wireless Controller/ }));
     clock.t += 1_000;
-    expect(await within(dialog).findByText(/didn’t accept the pairing/, {}, polled)).toBeTruthy();
-    await user.click(within(dialog).getByRole('button', { name: 'Try again' }));
-    expect(await within(dialog).findByRole('button', { name: /^Xbox Wireless Controller/ })).toBeTruthy();
-    await user.click(within(dialog).getByRole('button', { name: /^JBL Flip 6/ }));
-    expect(await within(dialog).findByText('Pairing with JBL Flip 6…')).toBeTruthy();
-  });
-
-  it('connects, disconnects and removes from a device’s menu', async () => {
-    const user = userEvent.setup();
-    const { services, fake } = world('z13');
-    renderApp('/settings?tab=hardware', services);
-    const s = await section();
-    await user.click(await within(s).findByRole('button', { name: 'Actions for WH-1000XM5' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Connect' }));
-    await waitFor(() => expect(within(s).getAllByText(/^Connected/)).toHaveLength(2));
-
-    await user.click(within(s).getByRole('button', { name: 'Actions for Keychron K3' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Disconnect' }));
-    await waitFor(() =>
-      expect(fake.snapshot().devices.find((d) => d.name === 'Keychron K3')?.connected).toBe(false),
-    );
-
-    await user.click(within(s).getByRole('button', { name: 'Actions for Keychron K3' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Remove…' }));
-    const ask = await screen.findByRole('dialog', { name: 'Remove Keychron K3?' });
-    expect(within(ask).getByText(/pair it again/)).toBeTruthy();
-    await user.click(within(ask).getByRole('button', { name: 'Remove' }));
-    await waitFor(() => expect(within(s).queryByText('Keychron K3')).toBeNull());
-    expect(fake.snapshot().devices.map((d) => d.name)).toEqual(['WH-1000XM5']);
+    expect(await within(again).findByText(/didn’t accept the pairing/, {}, polled)).toBeTruthy();
+    await user.click(within(again).getByRole('button', { name: 'Try again' }));
+    expect(await within(again).findByRole('button', { name: /^Xbox Wireless Controller/ })).toBeTruthy();
+    await user.click(within(again).getByRole('button', { name: /^JBL Flip 6/ }));
+    expect(await within(again).findByText('Pairing with JBL Flip 6…')).toBeTruthy();
   });
 
   it('offers Add a device on its own row when nothing is paired yet', async () => {

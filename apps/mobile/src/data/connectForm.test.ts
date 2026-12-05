@@ -1,15 +1,11 @@
 /** Connect {Name}'s model (phone-connect.md PC-03, PC-05; AP-2903…): gates, steps, buttons a refusal brings. */
 import { ApiError } from '@whombat/client';
 import {
-  type ConnectDraft,
-  connectBase,
   connectionWords,
   connectProblem,
   NO_PROBLEM,
   type SignInChoice,
   signInChoices,
-  signInNote,
-  visibleFields,
 } from '@whombat/client/connections';
 import { type CatalogEntry, catalogEntry } from '@whombat/core';
 import type { StartServiceLoginResponse } from '@whombat/core/contracts';
@@ -217,19 +213,6 @@ describe('the “‹ …” label when a link opened it', () => {
 
 /* Connections that sign in properly (connection-signin-android.md AP-3950…) -------------------------------------- */
 
-const draft = (over: Partial<ConnectDraft> = {}): ConnectDraft => ({
-  fields: {},
-  secret: '',
-  account: '',
-  password: '',
-  code: '',
-  codeAsked: false,
-  authName: '',
-  label: '',
-  access: 'manage',
-  ...over,
-});
-
 const choiceOf = (e: CatalogEntry, kind: string): SignInChoice => {
   const c = signInChoices(e).find((x) => x.kind === kind);
   if (!c) throw new Error(`${e.id} ${kind}`);
@@ -245,12 +228,9 @@ const FLOW: StartServiceLoginResponse = {
 };
 
 describe('signing in with Plex on its own page (AP-3950…AP-3953)', () => {
-  it('offers Sign in with Plex first, then its token', () => {
+  it('names the button Sign in with Plex, and waits here while the browser signs in', () => {
     const plex = entry('plex');
-    expect(signInChoices(plex).map((c) => c.kind)).toEqual(['service_login', 'token']);
     const login = choiceOf(plex, 'service_login');
-    // The card's line is the entry's note; the button its label.
-    expect(signInNote(plex, login.method)).toContain('allow Whombat');
     expect(submitLabel(plex, login, true)).toBe('Sign in with Plex');
     expect(submitLabel(plex, login, false)).toBe('Continue');
     // It leaves for the browser and this screen waits for it, on a managed and a self-hosted Whombat alike.
@@ -317,22 +297,5 @@ describe('UniFi’s code goes back with its challenge (AP-3955)', () => {
     );
     expect(keptChallenge(plain, 'sealed-1')).toBe('sealed-1');
     expect(keptChallenge(connectProblem(new Error('offline')), 'sealed-1')).toBe('sealed-1');
-  });
-});
-
-describe('fields filled from the check are never asked (AP-3960)', () => {
-  it('leaves Nextcloud’s user ID out of every sign-in’s fields and of what is sent', () => {
-    const nextcloud = entry('nextcloud');
-    const filled = nextcloud.fields.filter((f) => f.fromCheck !== undefined).map((f) => f.id);
-    expect(filled).toContain('userId');
-    for (const choice of signInChoices(nextcloud)) {
-      const shown = visibleFields(nextcloud, choice);
-      expect(shown.map((f) => f.id)).not.toContain('userId');
-      expect(
-        connectBase(nextcloud, shown, draft({ fields: { url: 'https://cloud.lan', userId: 'x' } })).fields,
-      ).toEqual({
-        url: 'https://cloud.lan',
-      });
-    }
   });
 });

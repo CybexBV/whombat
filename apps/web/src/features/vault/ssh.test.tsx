@@ -56,7 +56,7 @@ function world() {
 
 async function openEntry() {
   const w = world();
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   const app = renderApp(`/vault?entry=vlt_deploykey`, mockedServices(w.fetch));
   const card = (await screen.findByText('Deploy key')).closest('li') as HTMLElement;
   const entry = within(card);
@@ -74,7 +74,7 @@ async function openKeyDetails(user: ReturnType<typeof userEvent.setup>, card: HT
 describe('The Vault, an SSH key', () => {
   it('lists the key as a server key, with its servers on a quieter line and no algorithm', async () => {
     const w = world();
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderApp(`/vault`, mockedServices(w.fetch));
     const row = (await screen.findByText('Deploy key')).closest('li') as HTMLElement;
     await user.click(within(row).getByRole('button', { expanded: false }));
@@ -364,7 +364,7 @@ describe('The Vault, an SSH key', () => {
 describe('the agent’s row on an SSH key (VS-03; AP-4002)', () => {
   it('has no servers chooser: a key from before on some servers says so, and a change covers All servers', async () => {
     const w = recordingWorld({ vaultSsh: true });
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const app = renderApp(`/vault?entry=vlt_deploykey`, mockedServices(w.fetch, {}));
     const card = (await screen.findByText('Deploy key')).closest('li') as HTMLElement;
     const entry = within(card);
@@ -401,7 +401,7 @@ describe('the agent’s row on an SSH key (VS-03; AP-4002)', () => {
 describe('Add to Vault → a server key', () => {
   it('makes a new key when Advanced chooses a server key, without a check, and opens it on its servers', async () => {
     const w = world();
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const app = renderApp(`/vault`, mockedServices(w.fetch));
     await user.click(await screen.findByRole('button', { name: 'Add to Vault' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'Add to Vault' }));
@@ -430,7 +430,7 @@ describe('Add to Vault → a server key', () => {
 
   it('imports your key, and refuses what isn’t a private key before sending', async () => {
     const w = world();
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderApp(`/vault`, mockedServices(w.fetch));
     await user.click(await screen.findByRole('button', { name: 'Add to Vault' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'Add to Vault' }));

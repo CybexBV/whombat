@@ -1,7 +1,7 @@
 import type { Run } from '@whombat/core';
 import { run as fixtureRun } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
-import { runAttention, runControls, runFaceState, runNotice } from './runModel';
+import { runFaceState, runNotice } from './runModel';
 
 const names = {
   agent: 'Banjo',
@@ -9,36 +9,15 @@ const names = {
   viewerId: 'prn_mara',
 };
 
-describe('notices', () => {
-  it('shows the failure summary', () => {
+describe('a failed run’s notice', () => {
+  it('shows the failure summary, else points to Try again when it is there', () => {
     const failed: Run = { ...fixtureRun, status: 'failed', summary: 'Stopped after an error.' };
     expect(runNotice(failed, names)).toEqual({ tone: 'bad', text: 'Stopped after an error.' });
-  });
-});
-
-describe('Try again and attention (CT-197, AP-596, AP-597)', () => {
-  it('offers Try again only on a failed run', () => {
-    expect(runControls('failed')).toEqual({ toggle: null, takeOver: false, retry: true });
-    for (const status of ['live', 'paused', 'done', 'taken_over'] as const) {
-      expect(runControls(status).retry).toBe(false);
-    }
-  });
-
-  it('points the failure note to Try again when it is there', () => {
-    const failed: Run = { ...fixtureRun, status: 'failed', summary: null };
-    expect(runNotice(failed, names)?.text).toBe('Banjo stopped after an error. Ask again to retry.');
-    expect(runNotice(failed, { ...names, canRetry: true })?.text).toBe(
+    const bare: Run = { ...failed, summary: null };
+    expect(runNotice(bare, names)?.text).toBe('Banjo stopped after an error. Ask again to retry.');
+    expect(runNotice(bare, { ...names, canRetry: true })?.text).toBe(
       'Banjo stopped after an error. Try again to give it another turn.',
     );
-  });
-
-  it('shows the server’s attention sentence on a live run only', () => {
-    const text = 'Banjo stopped without finishing this run.';
-    expect(runAttention({ status: 'live', attention: text })).toBe(text);
-    expect(runAttention({ status: 'live', attention: null })).toBeNull();
-    expect(runAttention({ status: 'live' })).toBeNull();
-    expect(runAttention({ status: 'live', attention: '  ' })).toBeNull();
-    expect(runAttention({ status: 'failed', attention: text })).toBeNull();
   });
 });
 

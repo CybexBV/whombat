@@ -26,8 +26,10 @@ import { sessionFor } from '../test/tokens';
 import { publishAutomationDraft, runAutomationNow, saveAutomationDraft } from './commands';
 import { acceptAutomationPlan, proposeAutomationPlan } from './plans';
 import { loadAutomationRow, loadRunRow, toAutomation } from './store';
+import { settleUntilQuiet } from './testing/settle';
 
 const w = useAutomationWorld();
+settleUntilQuiet(w);
 const srv = inProcessApi(() => w.services);
 /** Every frame the bus published (the session event log's source, `managed/events.ts`). */
 const published: BusFrame[] = [];

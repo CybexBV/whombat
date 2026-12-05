@@ -71,7 +71,7 @@ async function request<E extends Parameters<AppServices['client']['request']>[0]
 
 describe('a business’s addresses', () => {
   it('keeps the other addresses when the first is cleared', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const sent = await formWith([FIRST, SECOND]);
     // The first address's fields come first; the others have their own rows below.
     for (const label of ['Postcode', 'House number'])
@@ -82,7 +82,7 @@ describe('a business’s addresses', () => {
   });
 
   it('shows a Dutch address as its postcode and house number, and fills in the rest from them', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const sent = await formWith([FIRST]);
     expect(value(await screen.findByLabelText('Postcode'))).toBe('1234 AB');
     expect(value(screen.getByLabelText('House number'))).toBe('1');
@@ -102,7 +102,7 @@ describe('a business’s addresses', () => {
   });
 
   it('says when the register has no address there, and lets the owner type it', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     await formWith([FIRST]);
     await user.clear(await screen.findByLabelText('Postcode'));
     await user.type(screen.getByLabelText('Postcode'), '9999 ZZ');
@@ -114,7 +114,7 @@ describe('a business’s addresses', () => {
   });
 
   it('keeps the spaces typed in the street, the town and the note', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const sent = await formWith([FIRST]);
     await user.click(await screen.findByRole('button', { name: 'Type the address yourself' }));
     await user.clear(screen.getByLabelText('Street and number'));
@@ -151,7 +151,7 @@ describe('a business’s addresses', () => {
 
 describe('a new business', () => {
   it('needs only the legal name: the short name is the legal name without its legal form', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const services = fixtureServices({ finance: 'seeded' });
     const sent: Record<string, unknown>[] = [];
     const session = services.client.session;

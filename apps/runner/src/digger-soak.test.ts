@@ -1,8 +1,8 @@
 /**
  * Phase 2 runner and pod soak + security tests for Digger:
- * - Soak 3: Real SIGKILL crash recovery at every phase (pre-model, mid-stream, mid-read-tool,
- *   post-write before final answer, mid-write uncertain write) through `Runner` -> `DiggerProvider`
- *   -> `PodManager` -> `pod-init.mjs` -> `DiggerServer` + `DiggerTurnRunner`.
+ * - Soak 3: Real SIGKILL crash recovery around a write (post-write before the final answer, mid-write uncertain
+ *   write) through `Runner` -> `DiggerProvider` -> `PodManager` -> `pod-init.mjs` -> `DiggerServer` +
+ *   `DiggerTurnRunner`.
  * - Soak 5: Four concurrent Digger turns (`WHOMBAT_POD_DIGGER_TURNS=4`, `diggerCap: 4`) on one warm
  *   pod and one Digger process with isolated sessions, MCP bearer tokens, `GatewayForwarder` tokens,
  *   and concurrent keyed asks.
@@ -32,7 +32,6 @@ import {
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import {
   DiggerProvider,
   podRequest,
@@ -56,13 +55,10 @@ import { DIGGER_ATTEMPT_REF_PREFIX, PodManager, type PodShape, type PodTurnRoute
 import { createRegistry } from './registry';
 import { Runner } from './runner';
 import { testContext } from './test-context';
+import { diggerEnv } from './test-digger';
 import { testPolicy, unwalledSandbox } from './test-sandbox';
 import { toolAsker } from './tool-asks';
 import type { TurnDeps, TurnOutcome } from './turn';
-
-const SOAK_ENGINE_TS = fileURLToPath(
-  new URL('../../../packages/digger/src/testing/soak-engine.ts', import.meta.url),
-);
 
 async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = [];
@@ -100,12 +96,6 @@ async function startSoakMcpServer(opts: {
   let midWriteCount = 0;
 
   const tools = [
-    {
-      name: 'crash_read',
-      description: 'Read tool whose handler kills the Digger process mid-tool.',
-      inputSchema: { type: 'object', properties: { item: { type: 'string' } }, required: ['item'] },
-      annotations: { readOnlyHint: true },
-    },
     {
       name: 'write_once',
       description: 'Write tool that succeeds and counts invocations.',
@@ -174,11 +164,6 @@ async function startSoakMcpServer(opts: {
       const args = params.arguments ?? {};
       calls.push({ name, args, token });
 
-      if (name === 'crash_read') {
-        killDigger();
-        res.destroy();
-        return;
-      }
       if (name === 'write_once') {
         writeOnceCount += 1;
         const out = { ok: true, id: args.id, count: writeOnceCount };
@@ -340,7 +325,7 @@ describe('Digger Phase 2 runner & pod soak and security tests', () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  it('Soak 3: recovers from real SIGKILL at every phase (pre-model, mid-stream, mid-read, post-write, mid-write)', async () => {
+  it('Soak 3: recovers from a real SIGKILL after a write and in the middle of one: never twice, uncertain refused', async () => {
     const hermesRoot = join(root, 'hermes');
     const pidFile = join(hermesRoot, '.soak-pid');
     const pidsLog = join(hermesRoot, '.soak-pids');
@@ -356,7 +341,7 @@ describe('Digger Phase 2 runner & pod soak and security tests', () => {
       ],
     });
 
-    const podEnv = { ...process.env, WHOMBAT_DIGGER_ENTRY: SOAK_ENGINE_TS };
+    const podEnv = await diggerEnv('testing/soak-engine');
     const tasks: SandboxTask[] = [];
     const baseSandbox = unwalledSandbox();
     const sandboxes = {
@@ -443,31 +428,11 @@ describe('Digger Phase 2 runner & pod soak and security tests', () => {
       digger: { up: true, starts: 1 },
     });
 
-    // Phase A: SIGKILL before the model emits any token -> supervisor restarts, retry resumes cleanly.
-    const pre1 = await runAndWait('dsp_crash_pre_model', { providerSessionId: sessionId, attempts: 1 });
-    expect(pre1.outcome).toBe('failed');
-    const pre2 = await runAndWait('dsp_crash_pre_model', { providerSessionId: sessionId, attempts: 2 });
-    expect({ outcome: pre2.outcome, error: pre2.error }).toEqual({ outcome: 'done' });
-    expect(fallbackMcp.posts.at(-1)?.text).toContain('Recovered after pre-model crash.');
-    assertValidSessionJsonl(hermesRoot, sessionId);
+    // A kill before the model, mid-stream or mid-read only needs the session carried on, which Digger's own tests prove
+    // with real kills (`loop/crash-recovery.test.ts`, the session store's torn last line); here the two writes, whose
+    // outcome must reach the server through the runner, and the pod's supervisor restarting Digger after each kill.
 
-    // Phase B: SIGKILL mid-stream -> supervisor restarts, valid JSONL with no half-written line, retry completes.
-    const stream1 = await runAndWait('dsp_crash_mid_stream', { providerSessionId: sessionId, attempts: 1 });
-    expect(stream1.outcome).toBe('failed');
-    const stream2 = await runAndWait('dsp_crash_mid_stream', { providerSessionId: sessionId, attempts: 2 });
-    expect({ outcome: stream2.outcome, error: stream2.error }).toEqual({ outcome: 'done' });
-    expect(fallbackMcp.posts.at(-1)?.text).toContain('Recovered after mid-stream crash.');
-    assertValidSessionJsonl(hermesRoot, sessionId);
-
-    // Phase C: SIGKILL mid-read-tool -> supervisor restarts, retry closes dangling tool call and completes.
-    const read1 = await runAndWait('dsp_crash_mid_read', { providerSessionId: sessionId, attempts: 1 });
-    expect(read1.outcome).toBe('failed');
-    const read2 = await runAndWait('dsp_crash_mid_read', { providerSessionId: sessionId, attempts: 2 });
-    expect({ outcome: read2.outcome, error: read2.error }).toEqual({ outcome: 'done' });
-    expect(fallbackMcp.posts.at(-1)?.text).toContain('Recovered after mid-read crash.');
-    assertValidSessionJsonl(hermesRoot, sessionId);
-
-    // Phase D: SIGKILL after a completed write, before final answer -> supervisor restarts, retry deduplicates write.
+    // SIGKILL after a completed write, before the final answer: supervisor restarts, the retry never writes twice.
     const post1 = await runAndWait('dsp_crash_post_write', { providerSessionId: sessionId, attempts: 1 });
     expect(post1.outcome).toBe('failed');
     expect(mcpServer.writeOnceCount).toBe(1);
@@ -477,7 +442,7 @@ describe('Digger Phase 2 runner & pod soak and security tests', () => {
     expect(fallbackMcp.posts.at(-1)?.text).toContain('Recovered after post-write crash (deduplicated).');
     assertValidSessionJsonl(hermesRoot, sessionId);
 
-    // Phase E: SIGKILL mid-write -> supervisor restarts, retry refuses BEFORE calling model with `provider.uncertain_write`.
+    // SIGKILL mid-write: supervisor restarts, the retry refuses with `provider.uncertain_write` before calling the model.
     const mid1 = await runAndWait('dsp_crash_mid_write', { providerSessionId: sessionId, attempts: 1 });
     expect(mid1.outcome).toBe('failed');
     expect(mcpServer.midWriteCount).toBe(1);
@@ -494,21 +459,21 @@ describe('Digger Phase 2 runner & pod soak and security tests', () => {
     expect(mcpServer.midWriteCount).toBe(1);
     expect(existsSync(join(hermesRoot, '.soak-unexpected-model'))).toBe(false);
 
-    // One pod stayed up across all 5 crashes while pod-init supervised 6 Digger process starts (initial + 5 restarts).
+    // One pod stayed up across both kills while pod-init supervised 3 Digger process starts (initial + 2 restarts).
     expect(tasks).toHaveLength(1);
     const startedPids = readFileSync(pidsLog, 'utf8').trim().split('\n').filter(Boolean);
-    expect(startedPids.length).toBe(6);
-    expect(new Set(startedPids).size).toBe(6);
+    expect(startedPids.length).toBe(3);
+    expect(new Set(startedPids).size).toBe(3);
     expect(await podRequest(podSocket, 'status')).toMatchObject({
       ok: true,
-      digger: { up: true, starts: 6 },
+      digger: { up: true, starts: 3 },
     });
   }, 60_000);
 
   it('Soak 5: runs 4 concurrent turns on one warm pod (diggerCap=4) with zero cross-talk of sessions, MCP tokens, gateway tokens, or asks', async () => {
     const hermesRoot = join(root, 'hermes');
     const hermesBin = await scriptedHermesLauncher(join(root, 'bin'), { thinkMs: 0 });
-    const podEnv = { ...process.env, WHOMBAT_DIGGER_ENTRY: SOAK_ENGINE_TS };
+    const podEnv = await diggerEnv('testing/soak-engine');
     const workDir = join(root, 'workspaces', 'c4');
     mkdirSync(workDir, { recursive: true });
 
@@ -714,7 +679,7 @@ describe('Digger Phase 2 runner & pod soak and security tests', () => {
   it('Security 6: real toolAsker timeout (injected clock) fails closed through DiggerProvider and never runs the tool', async () => {
     const hermesRoot = join(root, 'hermes');
     const hermesBin = await scriptedHermesLauncher(join(root, 'bin'), { thinkMs: 0 });
-    const podEnv = { ...process.env, WHOMBAT_DIGGER_ENTRY: SOAK_ENGINE_TS };
+    const podEnv = await diggerEnv('testing/soak-engine');
     const workDir = join(root, 'workspaces', 'ask-timeout');
     mkdirSync(workDir, { recursive: true });
     const mcpServer = await startSoakMcpServer({});
@@ -873,7 +838,7 @@ describe('Digger Phase 2 runner & pod soak and security tests', () => {
 
   it('Security 10: old Hermes-only backup restores cleanly for Digger and dual-engine backup restores and resumes Digger sessions', async () => {
     const hermesBin = await scriptedHermesLauncher(join(root, 'bin'), { thinkMs: 0 });
-    const podEnv = { ...process.env, WHOMBAT_DIGGER_ENTRY: SOAK_ENGINE_TS };
+    const podEnv = await diggerEnv('testing/soak-engine');
     const workDir = join(root, 'workspaces', 'backup');
     mkdirSync(workDir, { recursive: true });
     const mcpServer = await startSoakMcpServer({});
@@ -1114,7 +1079,7 @@ process.stdout.write(JSON.stringify({ ok: true, expiresAt: '2026-12-01T00:00:00Z
       'utf8',
     );
 
-    const podEnv = { ...process.env, WHOMBAT_DIGGER_ENTRY: SOAK_ENGINE_TS };
+    const podEnv = await diggerEnv('testing/soak-engine');
     const provider = new DiggerProvider({
       kind: 'codex',
       root: hermesRoot,

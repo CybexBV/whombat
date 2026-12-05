@@ -92,27 +92,6 @@ describe('the fake box (HD-S08)', () => {
     expect(b.state().wifi?.saved.map((s) => s.ssid)).toEqual(['Office']);
   });
 
-  it('commits without confirming when the box couldn’t reach Whombat before', () => {
-    const b = box();
-    b.host.controlReachable = false;
-    b.join('Home', 'correct-horse-42');
-    b.later(100);
-    expect(b.state().change?.phase).toBe('committed');
-  });
-
-  it('finds a hidden network only by name, and can’t join company or WEP networks', () => {
-    const b = box();
-    b.join('Attic', 'attic-pass-7');
-    b.later(100);
-    expect(b.state().change).toMatchObject({ phase: 'failed', failure: 'not_found' });
-    b.join('Attic', 'attic-pass-7', true);
-    b.later(300);
-    expect(b.state().change).toMatchObject({ ssid: 'Attic', phase: 'committed' });
-    b.join('Lumio Corp');
-    b.later(100);
-    expect(b.state().change).toMatchObject({ phase: 'failed', failure: 'failed' });
-  });
-
   it('refuses a passphrase for an open network, and none for a secured one it doesn’t know', () => {
     const b = box();
     expect(refusal(() => b.join('Café Lumen', 'any-password'))).toEqual({

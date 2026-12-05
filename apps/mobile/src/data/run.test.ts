@@ -119,11 +119,10 @@ describe('run controls on the phone (AP-711)', () => {
   const actions = (status: RunDetail['run']['status']) =>
     runControlButtons({ ...run, status }, 'Dusty').map((b) => b.label);
 
-  it('the web’s rules: Pause while live, Resume while paused, Take over while it holds the branch, Try again once failed', () => {
+  it('labels the shared rules’ buttons: Pause and Take over while live, Try again once failed', () => {
+    // Which button each status gets is `runControls`', tested in @whombat/client.
     expect(actions('live')).toEqual(['Pause', 'Take over']);
     expect(actions('paused')).toEqual(['Resume', 'Take over']);
-    expect(actions('done')).toEqual([]);
-    expect(actions('taken_over')).toEqual([]);
     expect(actions('failed')).toEqual(['Try again']);
   });
 

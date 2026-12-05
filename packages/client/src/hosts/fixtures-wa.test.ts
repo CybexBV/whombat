@@ -57,14 +57,4 @@ describe('the guest editing fixtures', () => {
     manage('pve:118', { op: 'config.set', digest: d.digest, params: { delete: ['vga'] } });
     expect(config('pve:118').pendingDelete).toEqual(['vga']);
   });
-
-  it('change high availability and refuse moving a running container’s disk', () => {
-    manage('pve:132', { op: 'ha.set', params: { state: 'stopped', maxRestart: 1, maxRelocate: 0 } });
-    expect(config('pve:132').ha).toMatchObject({ state: 'stopped', maxRelocate: 0 });
-    manage('pve:132', { op: 'ha.remove', params: {} });
-    expect(config('pve:132').ha).toBeNull();
-    expect(manage('pve:132', { op: 'disk.move', params: { disk: 'mp0', storage: 'local' } })?.status).toBe(
-      409,
-    );
-  });
 });

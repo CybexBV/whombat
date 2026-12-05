@@ -14,7 +14,6 @@ import { MAIL_FOLDER_INBOX, MAIL_FOLDER_RECEIVED } from '@whombat/core/finance';
 import { and, count, eq, sql } from 'drizzle-orm';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { addTestMember } from '../../channels/testing';
-import { readPdf } from '../../connectors/pdf-read';
 import { storeGoogleConnection } from '../../connectors/store';
 import { GoogleApiError } from '../../connectors/types';
 import type { FakeGoogleWorkspace } from '../../connectors/workspace-fake';
@@ -31,6 +30,7 @@ import {
 import { ApiError } from '../../lib/errors';
 import { sweepMail } from '../../looks-ahead/mail';
 import { IDS } from '../../seed/test-world';
+import { READ_IN_THREAD, readPdfInThread } from '../../test/finance-read';
 import { useTestServer } from '../../test/harness';
 import { minimalPdf, minimalPdfPages } from '../../test/pdf';
 import { FAKE_ACCESS_TOKEN, FAKE_REFRESH_TOKEN } from '../../test/personal';
@@ -38,7 +38,7 @@ import { sessionFor } from '../../test/tokens';
 import { financeArchive, onFinanceDocumentStored } from '../archive';
 import { financeMailSetState } from '../commands/mail';
 import { readStoredDocument, readWaitingDocuments } from '../documents/process';
-import { FinanceMailIntake, financeMailIntakeFor } from './intake';
+import { FinanceMailIntake } from './intake';
 
 const t = useTestServer({ seed: true, app: true });
 const BASE = '/api/v1/burrows/burrow-hq/finance';
@@ -53,6 +53,13 @@ let label = '';
 let administrationId = '';
 let sourceId = '';
 const activeFrom = new Date(Date.now() - 30 * DAY).toISOString().slice(0, 10);
+
+// One reader for the whole file, as the box keeps one per server; it reads PDFs in this thread.
+let intakeOnce: FinanceMailIntake | undefined;
+const mailIntake = () => {
+  intakeOnce ??= new FinanceMailIntake(t.services, { read: READ_IN_THREAD });
+  return intakeOnce;
+};
 
 const call = (method: string, path: string, payload?: unknown, who = owner) =>
   t.api.inject({
@@ -134,15 +141,15 @@ function deliver(
 
 /** Reads the source until it has nothing more to do (each run reads a few pages at most). */
 async function readMail(): Promise<void> {
-  for (let i = 0; i < 4; i++) await financeMailIntakeFor(t.services).syncSource(sourceId);
+  for (let i = 0; i < 4; i++) await mailIntake().syncSource(sourceId);
   await t.services.background.settle();
 }
 
 /** Reads every source (the inbox and all received mail too, once added), then each stored document into a dossier. */
 async function readAllSources(): Promise<void> {
-  for (let i = 0; i < 4; i++) await financeMailIntakeFor(t.services).pollOnce();
+  for (let i = 0; i < 4; i++) await mailIntake().pollOnce();
   await t.services.background.settle();
-  while ((await readWaitingDocuments(t.services)).read > 0);
+  while ((await readWaitingDocuments(t.services, READ_IN_THREAD)).read > 0);
 }
 
 /** How many documents Finance stored from a message, over every source. */
@@ -370,7 +377,7 @@ describe('reading the label', () => {
       }
       return commit(command as never, input, options);
     });
-    await financeMailIntakeFor(t.services).syncSource(sourceId);
+    await mailIntake().syncSource(sourceId);
     expect(stopped).toBe(true);
     expect((await item('m-crash'))?.status).toBe('stored');
     vi.restoreAllMocks();
@@ -503,7 +510,7 @@ describe('reading the label', () => {
       new GoogleApiError(401, 'Invalid credentials', 'unauthorized'),
     );
     const signIn = vi.spyOn(t.services.google.tokens, 'accessFor');
-    await financeMailIntakeFor(t.services).syncSource(sourceId);
+    await mailIntake().syncSource(sourceId);
     expect(await item('m-signed-out')).toMatchObject({ status: 'stored', attempts: 0 });
     expect(signIn).toHaveBeenCalledWith(accountId, 'google', { forceRefresh: true });
   });
@@ -650,7 +657,7 @@ describe('around the intake', () => {
     deliver('m-restarted', { labels: [now.folderId] });
     const earlier = new Date(Date.now() - 40 * DAY).toISOString().slice(0, 10);
     duringRead(() => save({ activeFrom: earlier }));
-    await financeMailIntakeFor(t.services).syncSource(sourceId);
+    await mailIntake().syncSource(sourceId);
     vi.restoreAllMocks();
     expect(await item('m-restarted')).toBeUndefined();
     // To another folder and back while the message is read: the same folder, but not the same reading.
@@ -660,13 +667,13 @@ describe('around the intake', () => {
       await save({ folderId: elsewhere, folderName: 'Elsewhere' });
       await save({});
     });
-    await financeMailIntakeFor(t.services).syncSource(sourceId);
+    await mailIntake().syncSource(sourceId);
     vi.restoreAllMocks();
     expect(await item('m-back')).toBeUndefined();
     // Switched off while the message is read.
     deliver('m-paused', { labels: [now.folderId] });
     duringRead(() => save({ enabled: false }));
-    await financeMailIntakeFor(t.services).syncSource(sourceId);
+    await mailIntake().syncSource(sourceId);
     vi.restoreAllMocks();
     expect(await item('m-paused')).toBeUndefined();
     // Switched on again, each message is read as it should be.
@@ -712,7 +719,7 @@ describe('the inbox as a source', () => {
     expect(before).not.toContain('m-inbox-invoice');
     expect(before).not.toContain('m-inbox-note');
 
-    for (let i = 0; i < 4; i++) await financeMailIntakeFor(t.services).syncSource(inboxId);
+    for (let i = 0; i < 4; i++) await mailIntake().syncSource(inboxId);
     await t.services.background.settle();
     const status = async (messageId: string) =>
       (
@@ -743,7 +750,7 @@ describe('the inbox as a source', () => {
     const receivedId = res.json().source.id as string;
     deliver('m-archived', { labels: ['CATEGORY_UPDATES'] });
     deliver('m-sent', { labels: ['SENT'] });
-    for (let i = 0; i < 4; i++) await financeMailIntakeFor(t.services).syncSource(receivedId);
+    for (let i = 0; i < 4; i++) await mailIntake().syncSource(receivedId);
     await t.services.background.settle();
     const rows = await t.services.db
       .select({ messageId: financeMailItems.messageId })
@@ -973,11 +980,11 @@ describe('invoices that wait for a business', () => {
       pdfBytes: letterBytes,
     });
 
-    const spy = vi.fn((bytes: Uint8Array, maxChars: number) => readPdf(bytes, maxChars));
-    const intake = new FinanceMailIntake(t.services, { read: { readPdf: spy } });
+    const spy = vi.fn(readPdfInThread);
+    const reader = new FinanceMailIntake(t.services, { read: { readPdf: spy } });
     const stop = onFinanceDocumentStored(readStoredDocument({ readPdf: spy }));
     try {
-      for (let i = 0; i < 4; i++) await intake.syncSource(inboxId);
+      for (let i = 0; i < 4; i++) await reader.syncSource(inboxId);
       await t.services.background.settle();
       // Catch-up finds nothing unread and reads nothing again.
       const catchUp = await readWaitingDocuments(t.services, { readPdf: spy });

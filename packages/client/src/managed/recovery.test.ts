@@ -1,23 +1,9 @@
 /**
- * The recovery ceremony of `@whombat/client/managed` (AP-41; here because it reads the vectors with Node): the statement a kit signs for `recovery.enroll`, checked against the contract's
- * own schema and strict verifier (the contracts' canonical-JSON and Ed25519 vectors themselves run in
- * contracts/conformance). With the kit no longer the only way back
- * (BX-01), the screen sign-in's exchange is checked here against the release's fixed runs too (CT-621).
+ * Recovery and sign-in against the contracts: the statement a kit signs for `recovery.enroll`, checked with the
+ * contract's own schema and strict verifier (the canonical-JSON and Ed25519 vectors themselves run in
+ * contracts/conformance), diagnostic bundles against their vectors, and the screen sign-in's exchange against the
+ * release's fixed runs. The kit file's text is pin.test.ts's.
  */
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import {
-  checkDownload,
-  checkPreview,
-  DiagnosticsIntegrityError,
-  kitText,
-  newRecoveryKit,
-  readKitFile,
-  recoveryEnrollRequest,
-  recoveryErrorKey,
-  screenSignInSubmit,
-} from '@whombat/client/managed';
-import { type ApplianceSession, OperationError } from '@whombat/client/session';
 import {
   canonicalJson,
   deriveSeedKeypair,
@@ -33,12 +19,14 @@ import {
   verifyRecoveryStatement,
 } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
-
 // The contracts' conformance vectors, from this repository's contracts/vectors.
-const vectors = (name: string) =>
-  JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../contracts/vectors', name), 'utf8'));
-const session = vectors('session.json');
-const cpace = vectors('cpace.json');
+import cpace from '../../../../contracts/vectors/cpace.json';
+import session from '../../../../contracts/vectors/session.json';
+import { OperationError } from '../session/managed-ops';
+import type { ApplianceSession } from '../session/types';
+import { checkDownload, checkPreview, DiagnosticsIntegrityError } from './diagnostics';
+import { recoveryEnrollRequest, recoveryErrorKey } from './recovery';
+import { screenSignInSubmit } from './screen-signin';
 
 const APPLIANCE = '12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH';
 const ENDPOINT = '12D3KooWNrPX9JcmH7DQVJDVr2AXRBHGLAE2Bowcs2hFgaBStMDa';
@@ -112,35 +100,8 @@ describe('recovery.enroll request', () => {
   });
 });
 
-describe('the saved kit file', () => {
-  it('names the owner account and the Whombat’s identity and reads back what recovery needs', () => {
-    const kit = newRecoveryKit({
-      applianceName: 'Studio',
-      device: 'dev_7KQ2M4XD',
-      appliancePeerId: APPLIANCE,
-    });
-    const text = kitText(kit, null, 'acc_mara');
-    expect(text).toContain('Owner account: acc_mara');
-    expect(text).toContain(`Appliance identity: ${APPLIANCE}`);
-    expect(readKitFile(text)).toEqual({
-      ok: true,
-      kit: {
-        secretKeyHex: kit.secretKeyHex,
-        device: 'dev_7KQ2M4XD',
-        accountId: 'acc_mara',
-        appliancePeerId: APPLIANCE,
-        version: 3,
-      },
-    });
-    // A kit saved without the owner line: the key, the appliance and its identity, no account.
-    expect(readKitFile(kitText(kit))).toMatchObject({
-      ok: true,
-      kit: { device: 'dev_7KQ2M4XD', accountId: null, appliancePeerId: APPLIANCE },
-    });
-    expect(readKitFile('hello')).toEqual({ ok: false, reason: 'not_a_kit' });
-  });
-
-  it('words the appliance’s refusals', () => {
+describe('the appliance’s refusals of a recovery', () => {
+  it('are worded by their code, anything else as failed', () => {
     const e = (code: string) => new OperationError('recovery.enroll', 403, code, 'x');
     expect(recoveryErrorKey(e('recovery_not_kit_owner'))).toBe('recovery_not_kit_owner');
     expect(recoveryErrorKey(e('recovery_kit_unverified'))).toBe('recovery_kit_unverified');
@@ -150,7 +111,7 @@ describe('the saved kit file', () => {
 });
 
 describe('diagnostic bundles against the contract vectors (CT-52)', () => {
-  const vectors = session.diagnosticBundles as {
+  const vectors = session.diagnosticBundles as unknown as {
     name: string;
     bundle: unknown;
     valid: boolean;
@@ -189,7 +150,7 @@ describe('the screen sign-in against the release’s fixed runs (BX-03, CT-621)'
     clientPeerId: string;
     signinId: string;
   }
-  const runs = cpace.screenSignIn as {
+  const runs = cpace.screenSignIn as unknown as {
     name: string;
     client: Side;
     clientRandom: string;

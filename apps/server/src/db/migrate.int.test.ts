@@ -13,6 +13,7 @@ import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import postgres from 'postgres';
 import { afterAll, describe, expect, it } from 'vitest';
 import { loadConfig } from '../config';
+import { createTestDb } from '../test/db-resource';
 import {
   appliedMigrations,
   MIGRATION_LOCK,
@@ -26,6 +27,7 @@ const base = loadConfig().DATABASE_URL;
 const names: string[] = [];
 const pools: postgres.Sql[] = [];
 const dirs: string[] = [];
+const copies: Awaited<ReturnType<typeof createTestDb>>[] = [];
 
 async function admin(statement: string) {
   const conn = postgres(base, { max: 1, onnotice: () => {} });
@@ -43,6 +45,13 @@ async function freshDb(): Promise<string> {
   const url = new URL(base);
   url.pathname = `/${name}`;
   return url.toString();
+}
+
+/** A database already migrated by this build: a copy of the suite's migrated template, much quicker than migrating. */
+async function migratedDb(): Promise<string> {
+  const made = await createTestDb(1);
+  copies.push(made);
+  return made.url;
 }
 
 function pool(url: string, max = 1): postgres.Sql {
@@ -104,6 +113,7 @@ function withMore(): string {
 afterAll(async () => {
   for (const p of pools) await p.end({ timeout: 5 }).catch(() => {});
   for (const n of names) await admin(`drop database if exists "${n}" with (force)`);
+  for (const c of copies) await c.drop();
   for (const d of dirs) rmSync(d, { recursive: true, force: true });
 });
 
@@ -111,7 +121,8 @@ const all = readMigrations();
 
 describe('runMigrations', () => {
   it('waits for a held lock, tells who holds it, then gives up with a clear message', async () => {
-    const url = await freshDb();
+    const url = await migratedDb();
+    const more = withMore();
     const holder = pool(url);
     const release = signal();
     const locked = signal();
@@ -122,27 +133,31 @@ describe('runMigrations', () => {
     });
     await locked.gate;
     const waits: string[] = [];
-    const err = await runMigrations(pool(url), { timeoutMs: 400, onWait: (l) => waits.push(l) }).catch(
-      (e: unknown) => e,
-    );
+    const err = await runMigrations(pool(url), {
+      folder: more,
+      timeoutMs: 400,
+      onWait: (l) => waits.push(l),
+    }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(MigrationLockTimeout);
     expect((err as Error).message).toMatch(/locked by another migration \(Postgres backend pid \d+/);
     expect(waits[0]).toMatch(/^waiting for another migration \(Postgres backend pid \d+/);
-    expect(await appliedMigrations(pool(url))).toEqual([]);
+    expect(await appliedMigrations(pool(url))).toHaveLength(all.length);
 
     // Once the holder commits, the waiting migrator goes ahead.
     const queued = signal();
-    const waiting = runMigrations(pool(url), { timeoutMs: 10_000, onWait: () => queued.done() });
+    const waiting = runMigrations(pool(url), {
+      folder: more,
+      timeoutMs: 10_000,
+      onWait: () => queued.done(),
+    });
     await queued.gate;
     release.done();
     await held;
-    expect((await waiting).applied).toHaveLength(all.length);
+    expect((await waiting).applied).toEqual(MORE.map((m) => m.tag));
   });
 
   it('a failing migration leaves the database as it was', async () => {
-    const url = await freshDb();
-    const sql = pool(url);
-    await runMigrations(sql);
+    const sql = pool(await migratedDb());
     expect(await appliedMigrations(sql)).toHaveLength(all.length);
     const broken = folderWith((dir, journal) => {
       writeFileSync(

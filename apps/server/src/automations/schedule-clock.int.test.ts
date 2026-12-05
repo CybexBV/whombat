@@ -10,8 +10,10 @@ import { automations, automationVersions } from '../db/schema/index';
 import { IDS, useAutomationWorld } from '../test/automations';
 import { DEFAULT_ENGINE_OPTIONS } from './engine/options';
 import { Schedules } from './engine/schedules';
+import { settleUntilQuiet } from './testing/settle';
 
 const w = useAutomationWorld();
+settleUntilQuiet(w);
 
 type Trigger = Extract<AutomationDefinitionInput['triggers'][number], { kind: 'schedule' }>;
 

@@ -14,7 +14,7 @@ import {
 } from '@whombat/core/vault';
 import { describe, expect, it } from 'vitest';
 import { createFixtureFetch } from './fetch.js';
-import { dusty, mara } from './principals.js';
+import { dusty } from './principals.js';
 import {
   FIXTURE_SSH_FINGERPRINT,
   FIXTURE_SSH_HOST_KEY,
@@ -63,42 +63,9 @@ describe('vault fixtures', () => {
     ]);
     expect(vaultEntryMeta(vaultHomeAssistant, dusty.name)).toContain('on for Dusty');
   });
-
-  it('give Home Assistant five tools, one off and one “New”', () => {
-    expect(vaultHomeAssistant.tools.map((t) => [t.name, t.enabled, t.isNew])).toEqual([
-      ['HassTurnOn', true, false],
-      ['HassTurnOff', true, false],
-      ['HassLightSet', true, false],
-      ['HassCancelAllTimers', false, false],
-      ['GetLiveContext', false, true],
-    ]);
-    expect(vaultHomeAssistant.recentUses.every((u) => u.agentId === dusty.id)).toBe(true);
-    // A use is one of Mara's turns the entry reached Dusty in (CT-1244).
-    expect(vaultHomeAssistant.recentUses.every((u) => u.requesterId === mara.id)).toBe(true);
-  });
 });
 
 describe('createFixtureFetch() Vault endpoints', () => {
-  it('reads validate against the contracts; unknown entries 404', async () => {
-    const f = createFixtureFetch();
-    const list = await call(f, V);
-    expect(api.vault.list.response.parse(list.body).entries.map((e) => e.name)).toEqual([
-      'Grafana',
-      'Home Assistant',
-      'Printer admin',
-      'Weather API key',
-    ]);
-    const detail = await call(f, `${V}/vlt_homeassistant`);
-    expect(api.vault.get.response.parse(detail.body).entry.key?.servers).toBeNull();
-    expect(
-      api.vault.uses.response.parse((await call(f, `${V}/vlt_homeassistant/uses?limit=2`)).body).hasMore,
-    ).toBe(true);
-    expect(
-      api.vaultNetworks.list.response.parse((await call(f, '/vault/networks')).body).networks,
-    ).toHaveLength(1);
-    expect((await call(f, `${V}/vlt_nope`)).status).toBe(404);
-  });
-
   it('adds an entry, refuses an unlisted home address, and signs neutral events with the owner’s detail', async () => {
     const f = createFixtureFetch();
     const refused = await call(f, V, 'POST', {

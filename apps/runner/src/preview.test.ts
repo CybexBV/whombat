@@ -11,12 +11,15 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { BROWSER_PREVIEW_MAX_FILES } from '@whombat/core';
+import { BROWSER_PREVIEW_MAX_BYTES, BROWSER_PREVIEW_MAX_FILES } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import {
+  type FolderLimits,
+  PREVIEW_LIMITS,
   type PreviewFolder,
   previewPath,
   previewSourceOf,
+  readFolderFiles,
   readPreviewFolder,
   WORK_FOLDER_ALIASES,
 } from './preview';
@@ -266,13 +269,30 @@ describe('the caps and a folder that changes while it is read (RA-DS71)', () => 
     expect(swapped).toMatchObject({ error: expect.stringContaining('dist leads outside') });
   });
 
-  it('at most 2 000 files and 50 MB', async () => {
+  // The caps are counted the same at any size: small ones here, so the test needn't write 2 000 files (seconds on a
+  // busy machine, past the test's time limit).
+  it('at most so many files and bytes: the preview’s 2 000 files and 50 MB', async () => {
     const { cwd } = work();
     mkdirSync(join(cwd, 'many'));
-    for (let i = 0; i <= BROWSER_PREVIEW_MAX_FILES; i++) writeFileSync(join(cwd, 'many', `f${i}.txt`), 'x');
-    expect(await readPreviewFolder(cwd, 'many')).toMatchObject({
-      error: expect.stringContaining('more than 2000 files'),
+    for (let i = 0; i < 3; i++) writeFileSync(join(cwd, 'many', `f${i}.txt`), 'xy');
+    const limits = (files: number, bytes: number): FolderLimits => ({
+      ...PREVIEW_LIMITS,
+      files,
+      bytes,
+      tooMany: () => 'too many',
+      tooLarge: () => 'too large',
     });
+    const all = await readFolderFiles(cwd, 'many', limits(3, 6));
+    expect('files' in all && all.files.map((f) => f.path).sort()).toEqual(['f0.txt', 'f1.txt', 'f2.txt']);
+    expect(await readFolderFiles(cwd, 'many', limits(2, 6))).toEqual({ error: 'too many' });
+    expect(await readFolderFiles(cwd, 'many', limits(3, 5))).toEqual({ error: 'too large' });
+    // The preview's own caps are the contract's.
+    expect(PREVIEW_LIMITS).toMatchObject({
+      files: BROWSER_PREVIEW_MAX_FILES,
+      bytes: BROWSER_PREVIEW_MAX_BYTES,
+    });
+    expect(PREVIEW_LIMITS.tooMany('many')).toContain('more than 2000 files');
+    // A file past the bytes is refused by its size, before it is read (a sparse file: no 51 MB written).
     mkdirSync(join(cwd, 'big'));
     writeFileSync(join(cwd, 'big', 'video.mp4'), '');
     truncateSync(join(cwd, 'big', 'video.mp4'), 51 * 1024 * 1024);

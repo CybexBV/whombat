@@ -21,8 +21,10 @@ import { IDS, useAutomationWorld } from '../test/automations';
 import { createAutomation, deleteAutomation, runAutomationNow, saveAutomationDraft } from './commands';
 import { fetchGitHubItem } from './github-items';
 import { loadRunRow } from './store';
+import { settleUntilQuiet } from './testing/settle';
 
 const w = useAutomationWorld();
+settleUntilQuiet(w);
 const REPO = 'whombat/billing';
 const BILLING = IDS.billing;
 

@@ -33,6 +33,7 @@ import {
   setAutomationKeys,
 } from '../automations/commands';
 import { automationSamples, sampleReport } from '../automations/routes';
+import { settleUntilQuiet } from '../automations/testing/settle';
 import { updateAutomationsWords } from '../automations/words';
 import { decideApproval } from '../commands/approvals';
 import { reactToMessage, sendMessage } from '../commands/messages';
@@ -74,9 +75,11 @@ import { useFakeTrackerDriver } from '../test/tracker-driver';
 import { useVaultNetForTests } from '../vault/net';
 import { NOT_A_TRACKER_TURN } from './access';
 import { trackerItemOp, trackerUpdateOp } from './people';
+import { MAX_NEW } from './service';
 import { LIMITED_WORDS } from './stuck';
 
 const w = useAutomationWorld();
+settleUntilQuiet(w);
 const tracker = new FakeTracker();
 const HOST = 'tracker.home.test';
 const ADDRESS = '192.168.91.10';
@@ -1173,12 +1176,13 @@ describe('the poller after a long gap (TA-59)', () => {
       expect(await poll()).toMatchObject({ mirrored: 12 });
       // Far more than a cycle reads: the cursor never moves past a report not read, and the next cycles read on.
       tracker.pageSize = 1;
-      const many = Array.from({ length: 60 }, (_, i) =>
+      // A few more than a cycle mirrors: every report is a run, so a few is enough.
+      const many = Array.from({ length: MAX_NEW + 5 }, (_, i) =>
         file({ title: `Report ${i + 1} after a long outage` }),
       );
-      // Twenty a cycle, oldest first.
-      expect(await poll()).toMatchObject({ mirrored: 20 });
-      for (let i = 0; i < 2; i++) await poll();
+      // Twenty a cycle, oldest first; the next cycle reads on.
+      expect(await poll()).toMatchObject({ mirrored: MAX_NEW });
+      expect(await poll()).toMatchObject({ mirrored: 5 });
       const mirrored = (
         await w.services.db
           .select({ number: trackerItems.number })

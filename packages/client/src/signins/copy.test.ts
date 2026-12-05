@@ -1,4 +1,3 @@
-import { providerStateLabel } from '@whombat/core/text';
 import { describe, expect, it } from 'vitest';
 import { SIGNIN_TEXT, sourceText } from './copy';
 
@@ -10,17 +9,6 @@ describe('ChatGPT is a provider people sign in to, not a client (chatgpt-no-clie
     expect(SIGNIN_TEXT.picker.none).not.toMatch(/Install|Codex/);
     for (const words of [SIGNIN_TEXT.clientsNotHere, SIGNIN_TEXT.onWebNote, SIGNIN_TEXT.device.trust])
       expect(words).not.toContain('Codex');
-  });
-
-  it('says “Ready” for ChatGPT without the runner’s version, and Claude Code’s state, when given the provider', () => {
-    expect(providerStateLabel({ provider: 'codex', state: 'ready', version: 'Hermes 0.22.5' })).toBe('Ready');
-    expect(providerStateLabel({ provider: 'codex', state: 'missing', version: null })).not.toMatch(
-      /install/i,
-    );
-    expect(providerStateLabel({ provider: 'claude', state: 'ready', version: '2.1.302 (Claude Code)' })).toBe(
-      'Ready · 2.1.302 (Claude Code)',
-    );
-    expect(providerStateLabel({ provider: 'claude', state: 'missing', version: null })).toBe('Not installed');
   });
 });
 

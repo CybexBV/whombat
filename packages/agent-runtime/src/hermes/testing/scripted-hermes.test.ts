@@ -3,16 +3,17 @@
  * stdio bridge to a stub server, sessions across processes (on the provider they began with) and Stop. The provider's
  * own handling of resumes, follow-ups and permission cards is hermes.test.ts's, against the fake ACP agent.
  */
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DispatchContext } from '@whombat/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { bundleForTest } from '../../../../../scripts/vitest-bundle.js';
 import type { TurnEvent, TurnInput } from '../../contract';
 import { base } from '../../testing/contexts';
 import { type StubMcpServer, startStubMcpServer } from '../../testing/stub-mcp-server';
 import { HERMES_SESSION_PREFIX, HermesProvider } from '../provider';
-import { CANNED_REPLY, scriptedHermesLauncher } from './index';
+import { CANNED_REPLY, SCRIPTED_HERMES } from './index';
 import { STORYLINE } from './scripted-story';
 
 const NOW = 'It is Wednesday 23 Sep 2026, 11:22 in Europe/Amsterdam; times in messages are in that zone.';
@@ -25,7 +26,15 @@ let provider: HermesProvider;
 beforeAll(async () => {
   stub = await startStubMcpServer();
   dir = mkdtempSync(join(tmpdir(), 'wb-scripted-hermes-'));
-  bin = await scriptedHermesLauncher(dir, { thinkMs: 20, tickMs: 5 });
+  // The scripted Hermes runs bundled: unbundled, each process loads the storyline's fixtures through tsx before its
+  // first tool, a second or more per process and several on a busy machine. In the bundle they are already there, so
+  // the loader it registers for them is a stand-in.
+  const script = await bundleForTest(SCRIPTED_HERMES, {
+    'tsx/esm/api': 'export const register = () => () => {};',
+  });
+  bin = join(dir, 'hermes');
+  writeFileSync(bin, `#!/bin/sh\nexec '${process.execPath}' '${script}' "$@" --think-ms 20 --tick-ms 5\n`);
+  chmodSync(bin, 0o755);
   provider = new HermesProvider({
     kind: 'claude',
     bin,
@@ -137,8 +146,6 @@ describe('the scripted Hermes', () => {
     expect(results.length).toBe(calls.length);
     expect(results.every((r) => r.ok)).toBe(true);
     expect(finals(events)).toEqual(['']);
-    // The first run through the MCP tools starts them cold: beside a whole suite on a busy machine that alone has
-    // taken more than the default five seconds.
   }, 30_000);
 
   it('stops at Stop, and picks the run up again on the same session from where it stood', async () => {
@@ -165,8 +172,6 @@ describe('the scripted Hermes', () => {
     const played = logs().map((c) => (c.arguments.lines as string[])[0]);
     expect(played).toEqual(STORYLINE.lines);
     expect(finals(second)).toEqual(['']);
-    // Two Hermes processes, and each loads the storyline's fixtures and starts its MCP bridge before its first tool:
-    // about half a second each on an idle machine, but three seconds each with the CPU shared four ways, as on CI.
   }, 30_000);
 });
 

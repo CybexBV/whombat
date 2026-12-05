@@ -18,7 +18,6 @@ import { createServer, type Server as HttpServer, type IncomingMessage } from 'n
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { resolveDiggerPodConfig, type WhombatMcp } from '@whombat/agent-runtime';
 import { scriptedHermesLauncher } from '@whombat/agent-runtime/testing/hermes';
 import { type DispatchContext, isDiggerSessionId, type TurnInjection } from '@whombat/core';
@@ -30,12 +29,9 @@ import { PodManager } from './pods';
 import { createRegistry } from './registry';
 import { Runner } from './runner';
 import { testContext } from './test-context';
+import { diggerEnv } from './test-digger';
 import { testPolicy, unwalledSandbox } from './test-sandbox';
 import type { TurnDeps, TurnOutcome } from './turn';
-
-const E2E_ENGINE_TS = fileURLToPath(
-  new URL('../../../packages/digger/src/testing/e2e-engine.ts', import.meta.url),
-);
 
 async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = [];
@@ -310,10 +306,7 @@ describe('Digger full end-to-end (runner → DiggerProvider → pod → DiggerTu
     });
     expect(registry.engines?.()).toEqual(['hermes', 'digger']);
 
-    const podEnv = {
-      ...process.env,
-      WHOMBAT_DIGGER_ENTRY: E2E_ENGINE_TS,
-    };
+    const podEnv = await diggerEnv('testing/e2e-engine');
 
     const timingLogs: Record<string, unknown>[] = [];
     pods = new PodManager({

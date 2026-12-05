@@ -12,8 +12,10 @@ import { dispatches } from '../db/schema/index';
 import { IDS, useAutomationWorld } from '../test/automations';
 import { dispatchResult } from './steps';
 import { loadStepRows } from './store';
+import { settleUntilQuiet } from './testing/settle';
 
 const w = useAutomationWorld();
+settleUntilQuiet(w);
 const BILLING = IDS.billing;
 
 function reviewDefinition(): AutomationDefinitionInput {

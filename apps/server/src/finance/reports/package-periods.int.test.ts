@@ -3,7 +3,7 @@
  * - one set of dates for every file of a fiscal year that starts in July (VAT returns by quarter inside it);
  * - differences as Compare shows them now: resolved ones gone, a period's new ones found without opening Compare, an
  *   explanation beside the figures it was given for, and a half-done import of the accountant's figures waiting;
- * - a year of more than 65,535 entries read without one query parameter per entry;
+ * - a year's entries read without one query parameter per entry (Postgres takes at most 65,535 in one query);
  * - file names and sources only from the business the package is for;
  * - originals that can't be read or cleaned listed as left out, and a file only a line cites in `other`;
  * - an app from before the package refused, while its CSV exports go on working.
@@ -18,7 +18,10 @@ import { Readable } from 'node:stream';
 import { FinancePackageManifest, newId } from '@whombat/core';
 import { FINANCE_PERIOD_PACKAGE_MINOR } from '@whombat/protocol/session';
 import { and, eq, sql } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/postgres-js';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
+import type { Database } from '../../db/client';
+import * as schema from '../../db/schema/index';
 import {
   financeAccounts,
   financeAdministrations,
@@ -635,7 +638,7 @@ describe('the period package’s periods and differences', () => {
 });
 
 describe('the period package’s originals', () => {
-  it('reads and exports a year of more than 65,535 bank-linked entries and open invoices without a parameter per entry', async () => {
+  it('reads and exports a year of bank-linked entries and open invoices without a parameter per entry', async () => {
     const big = await createAdmin('Groot');
     const doc = await upload('year-summary.pdf', Buffer.from('%PDF-1.4\n% A whole year\n%%EOF\n'), big);
     const accountOf = async (code: string) => {
@@ -647,7 +650,10 @@ describe('the period package’s originals', () => {
     };
     const receivables = await accountOf('1300');
     const costs = await accountOf('4220');
-    const COUNT = 70_000;
+    // Postgres takes at most 65,535 parameters in one query. Rather than write that many entries, every query the
+    // reads send is checked to carry far fewer parameters than there are entries: a list of ids would grow with them.
+    const COUNT = 600;
+    const MAX_PARAMS = 100;
     const series = sql.raw(`from generate_series(1, ${COUNT}) as n`);
     // Each entry books an invoice of its own from a booked document, still open at the year's end, and has a bank line.
     await m.t.services.db.transaction(async (tx) => {
@@ -683,15 +689,16 @@ describe('the period package’s originals', () => {
           case side when 1 then ${`${big}:INV-`}::text || n end
         ${series} cross join generate_series(1, 2) as side`);
     });
-    // A live database keeps statistics on its tables; rows written a moment ago have none until they are analysed.
-    await m.t.services.db.execute(
-      sql`analyze finance_dossiers, finance_proposals, finance_postings, finance_entries, finance_lines`,
-    );
+    const params: number[] = [];
+    const logged = drizzle(m.t.services.sql, {
+      schema,
+      logger: { logQuery: (_query, p) => params.push(p.length) },
+    }) as unknown as Database;
     const [admin] = await m.t.services.db
       .select()
       .from(financeAdministrations)
       .where(eq(financeAdministrations.id, big));
-    const plans = await inSnapshot(m.t.services.db, (tx) =>
+    const plans = await inSnapshot(logged, (tx) =>
       loadPackageOriginals(
         tx,
         TEST_BURROW_ID,
@@ -710,7 +717,7 @@ describe('the period package’s originals', () => {
     // Cited only on lines, in no dossier, statement or import: it goes in `other`.
     expect(plan.folder).toBe('other');
     // Every invoice is open at the year's end, each from its own booked document.
-    const open = await openItems(m.t.services.db, [big], { at: '2027-12-31' });
+    const open = await openItems(logged, [big], { at: '2027-12-31' });
     expect(open).toHaveLength(COUNT);
     expect(new Set(open.map((o) => o.dossierId)).size).toBe(COUNT);
 
@@ -718,7 +725,7 @@ describe('the period package’s originals', () => {
     // tied to a bank line, and the booked documents of the items still open) and its originals before the first byte
     // goes out.
     const zip = streamPeriodPackage(
-      m.t.services.db,
+      logged,
       financeArchive(m.t.services),
       TEST_BURROW_ID,
       must(admin, 'admin'),
@@ -729,8 +736,9 @@ describe('the period package’s originals', () => {
     const first = await zip.next();
     expect(first.done).toBe(false);
     await zip.return(undefined);
-    // Most of its time is writing the year's rows, which a busy test machine slows the most.
-  }, 180_000);
+    expect(params.length).toBeGreaterThan(5);
+    expect(Math.max(...params)).toBeLessThan(MAX_PARAMS);
+  });
 
   it('names and traces a file only through the business the package is for', async () => {
     const alpha = await createAdmin('Alpha');

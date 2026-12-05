@@ -11,6 +11,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { type AddressInfo, connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   DIGGER_SESSION_PREFIX,
   type DiggerTurnStart,
@@ -22,6 +23,7 @@ import { DIGGER_SKELETON_REPLY, DiggerServer, type TurnRunner } from '@whombat/d
 import { describeTurnRoute, RouteSelectionError, turnRouteDataFromDiggerRoute } from '@whombat/digger/routes';
 import { parseToolPolicy } from '@whombat/digger/tools';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { bundleForTest } from '../../../../scripts/vitest-bundle.js';
 import type {
   PodDiggerConnection,
   ToolAsk,
@@ -37,8 +39,17 @@ import { claudeModelsFrom } from '../models';
 import { languageLines, turnPrompt } from '../persona/prompt';
 import { CLAUDE_KEY_FILE } from '../providers/credential-home';
 import { personal } from '../testing/contexts';
+import { DIGGER_ENTRY_ENV } from './entry';
 import { forgetDiggerSessionOverSocket } from './forget';
 import { DiggerProvider } from './provider';
+
+// The per-turn Digger runs bundled instead of through tsx, which transpiles all of Digger in the child on every start.
+const bundledDiggerEnv = async (): Promise<NodeJS.ProcessEnv> => ({
+  ...process.env,
+  [DIGGER_ENTRY_ENV]: await bundleForTest(
+    fileURLToPath(new URL('../../../digger/src/main.ts', import.meta.url)),
+  ),
+});
 
 function directConnect(
   socketPath: string,
@@ -937,6 +948,7 @@ process.stdout.write(JSON.stringify({ ok: true, expiresAt: '2099-01-01T00:00:00Z
         root,
         hermesBin: process.execPath,
         chatgptSteps: { command: [process.execPath, lendScript] },
+        env: await bundledDiggerEnv(),
       });
 
       const outsideCtx = makeCtx();
@@ -1100,6 +1112,7 @@ process.stdout.write(JSON.stringify({ ok: true, expiresAt: '2099-01-01T00:00:00Z
         root,
         hermesBin: process.execPath,
         chatgptSteps: { command: [process.execPath, lendScript] },
+        env: await bundledDiggerEnv(),
       });
       const ctx = financeReadCtx();
       const inp = makeInput(dir, {

@@ -170,8 +170,8 @@ async function openTab(status: ConnectorsStatus, options: { path?: string } = {}
 }
 
 describe('Connections → Google', () => {
-  it('defaults to the 3-step Personal mode and saves the pasted client as personal', async () => {
-    const user = userEvent.setup();
+  it('defaults to the 3-step Personal mode, reads a dropped client_secret JSON, and saves the client as personal', async () => {
+    const user = userEvent.setup({ delay: null });
     const { calls } = await openTab(baseStatus());
     expect(screen.getByText(/^Set up Google once, then connect your account\./)).toBeTruthy();
     const steps = screen.getByRole('list', { name: 'Set up Google' });
@@ -191,8 +191,40 @@ describe('Connections → Google', () => {
 
     await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(screen.getByRole('alert').textContent).toBe('Paste the Client ID from Google.');
-    await user.type(screen.getByLabelText('CLIENT ID'), '1234567890-abc.apps.googleusercontent.com');
-    await user.type(screen.getByLabelText('CLIENT SECRET'), 'GOCSPX-secret');
+
+    // A dropped client_secret JSON is read in the browser: a Desktop client is refused, a web client fills the form.
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    const desktop = new File(
+      [JSON.stringify({ installed: { client_id: 'x', client_secret: 'y' } })],
+      'client_secret_1.json',
+      { type: 'application/json' },
+    );
+    await user.upload(input, desktop);
+    expect((await screen.findByRole('alert')).textContent).toBe(CLIENT_FILE_ERRORS.desktop);
+    const web = new File(
+      [
+        JSON.stringify({
+          web: {
+            client_id: '1234567890-abc.apps.googleusercontent.com',
+            client_secret: 'GOCSPX-secret',
+            redirect_uris: ['https://elsewhere.example/cb'],
+          },
+        }),
+      ],
+      'client_secret_2.json',
+      { type: 'application/json' },
+    );
+    await user.upload(input, web);
+    await waitFor(() =>
+      expect((screen.getByLabelText('CLIENT ID') as HTMLInputElement).value).toBe(
+        '1234567890-abc.apps.googleusercontent.com',
+      ),
+    );
+    expect((screen.getByLabelText('CLIENT SECRET') as HTMLInputElement).value).toBe('GOCSPX-secret');
+    expect(
+      screen.getByText((_, el) => el?.tagName === 'P' && el.textContent === redirectMismatchText(REDIRECT)),
+    ).toBeTruthy();
+
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findByText('Google app saved. Connect your own account to test it.');
     expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({
@@ -210,7 +242,7 @@ describe('Connections → Google', () => {
   });
 
   it('switches to the 6-step setup for Workspace Internal or External clients', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { calls } = await openTab(baseStatus());
     await user.click(screen.getByRole('button', { name: /Using a Workspace team or multiple accounts/ }));
     const steps = screen.getByRole('list', { name: 'Set up Google' });
@@ -238,8 +270,10 @@ describe('Connections → Google', () => {
     expect(screen.getByText(/there’s no warning screen and nothing to publish/)).toBeTruthy();
     expect(screen.queryByText(/in Testing, Google signs you out/)).toBeNull();
 
-    await user.type(screen.getByLabelText('CLIENT ID'), '1234567890-abc.apps.googleusercontent.com');
-    await user.type(screen.getByLabelText('CLIENT SECRET'), 'GOCSPX-secret');
+    await user.click(screen.getByLabelText('CLIENT ID'));
+    await user.paste('1234567890-abc.apps.googleusercontent.com');
+    await user.click(screen.getByLabelText('CLIENT SECRET'));
+    await user.paste('GOCSPX-secret');
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findByText('Google app saved. Connect your own account to test it.');
     expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({
@@ -252,56 +286,19 @@ describe('Connections → Google', () => {
     ).toBeTruthy();
   });
 
-  it('reads a dropped client_secret JSON in the browser and refuses a Desktop client', async () => {
-    const user = userEvent.setup();
-    await openTab(baseStatus());
-    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
-    const desktop = new File(
-      [JSON.stringify({ installed: { client_id: 'x', client_secret: 'y' } })],
-      'client_secret_1.json',
-      {
-        type: 'application/json',
-      },
-    );
-    await user.upload(input, desktop);
-    expect((await screen.findByRole('alert')).textContent).toBe(CLIENT_FILE_ERRORS.desktop);
-
-    const web = new File(
-      [
-        JSON.stringify({
-          web: {
-            client_id: '42-web.apps.googleusercontent.com',
-            client_secret: 'GOCSPX-web',
-            redirect_uris: ['https://elsewhere.example/cb'],
-          },
-        }),
-      ],
-      'client_secret_2.json',
-      { type: 'application/json' },
-    );
-    await user.upload(input, web);
-    await waitFor(() =>
-      expect((screen.getByLabelText('CLIENT ID') as HTMLInputElement).value).toBe(
-        '42-web.apps.googleusercontent.com',
-      ),
-    );
-    expect((screen.getByLabelText('CLIENT SECRET') as HTMLInputElement).value).toBe('GOCSPX-web');
-    expect(
-      screen.getByText((_, el) => el?.tagName === 'P' && el.textContent === redirectMismatchText(REDIRECT)),
-    ).toBeTruthy();
-  });
-
   it('asks for the secret when Replace brings another client (IN-27)', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { calls } = await openTab(baseStatus({ google: { ...baseStatus().google, app: CONFIGURED } }));
     await user.click(screen.getByRole('button', { name: 'Replace' }));
-    await user.type(screen.getByLabelText('CLIENT ID'), '999-other.apps.googleusercontent.com');
+    await user.click(screen.getByLabelText('CLIENT ID'));
+    await user.paste('999-other.apps.googleusercontent.com');
     await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(screen.getByRole('alert').textContent).toBe('A new Client ID needs its client secret too.');
     expect(calls.some((c) => c.method === 'PUT')).toBe(false);
     // The same client (another audience) keeps the saved secret.
     await user.clear(screen.getByLabelText('CLIENT ID'));
-    await user.type(screen.getByLabelText('CLIENT ID'), '1234567890-abc.apps.googleusercontent.com');
+    await user.click(screen.getByLabelText('CLIENT ID'));
+    await user.paste('1234567890-abc.apps.googleusercontent.com');
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findByText('Google app saved. Connect your own account to test it.');
     expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({
@@ -325,7 +322,7 @@ describe('Connections → Google', () => {
   });
 
   it('lists each connected service with its check, the enable link, Check again and Disconnect', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { calls } = await openTab(
       baseStatus({
         google: { ...baseStatus().google, app: CONFIGURED, tested: true },
@@ -367,7 +364,7 @@ describe('Connections → Google', () => {
   });
 
   it('says why a connection needs connecting again, and reconnects with the ticked services', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { calls } = await openTab(
       baseStatus({
         google: { ...baseStatus().google, app: CONFIGURED },
@@ -402,34 +399,22 @@ describe('Connections → Google', () => {
 
   it('explains a failed connection in the card, including client_user_mismatch', async () => {
     // Google comes back to the address the connect started with (its `returnTo`), redirected to the Connections page.
-    const { app } = await openTab(baseStatus({ google: { ...baseStatus().google, app: CONFIGURED } }), {
-      path: '/settings?tab=connections&connection=google&connect_error=access_denied',
-    });
-    expect(
-      await screen.findByText('Google didn’t connect: access wasn’t allowed. Try again and choose Allow.'),
-    ).toBeTruthy();
-    // Google's page stays open once the answer is off the address (AP-673).
-    await waitFor(() => expect(app.location()).toBe(`/connections?connection=google`));
-    expect(
-      screen.getByText('Google didn’t connect: access wasn’t allowed. Try again and choose Allow.'),
-    ).toBeTruthy();
-    cleanup();
-
-    await openTab(
+    const { app } = await openTab(
       baseStatus({ google: { ...baseStatus().google, app: { ...CONFIGURED, userType: 'personal' } } }),
       {
         path: '/settings?tab=connections&connection=google&connect_error=client_user_mismatch',
       },
     );
-    expect(
-      await screen.findByText(
-        'Google didn’t connect: sign in with the same Google account that created this Whombat’s Google client.',
-      ),
-    ).toBeTruthy();
+    const reason =
+      'Google didn’t connect: sign in with the same Google account that created this Whombat’s Google client.';
+    expect(await screen.findByText(reason)).toBeTruthy();
+    // Google's page stays open once the answer is off the address (AP-673).
+    await waitFor(() => expect(app.location()).toBe(`/connections?connection=google`));
+    expect(screen.getByText(reason)).toBeTruthy();
   });
 
   it('offers to disconnect a duplicate IMAP connection for the same Gmail address', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { calls } = await openTab(
       baseStatus({
         google: { ...baseStatus().google, app: { ...CONFIGURED, userType: 'personal' }, tested: true },
@@ -463,7 +448,7 @@ describe('Settings → Connections, the overview (AP-673; connections-redesign.m
     options: { bare?: boolean; path?: string; protocolMinor?: number } = {},
   ) {
     const server = mockServer(status, options);
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const app = renderApp(
       options.path ?? ACCOUNTS,
       mockedServices(server.fetch, options.protocolMinor ? { protocolMinor: options.protocolMinor } : {}),
@@ -535,7 +520,7 @@ describe('Settings → Connections, the overview (AP-673; connections-redesign.m
     await waitFor(() => expect(app.location()).toBe('/connections?connection=google'));
   });
 
-  it('offers every service on Add a connection: Connect, or Set up first', async () => {
+  it('offers every service on Add a connection, Connect where it is set up', async () => {
     const { app, user } = await openOverview(
       baseStatus({ google: { ...baseStatus().google, app: CONFIGURED } }),
     );
@@ -549,12 +534,6 @@ describe('Settings → Connections, the overview (AP-673; connections-redesign.m
     await user.click(google);
     await waitFor(() => expect(app.location()).toBe('/connections?connection=google'));
     expect(await screen.findByRole('button', { name: 'Connect Google' })).toBeTruthy();
-    cleanup();
-
-    await openOverview(baseStatus(), { path: '/connections?connection=add' });
-    const setUp = screen.getByRole('link', { name: 'Set up Google' });
-    expect(setUp.textContent).toContain('Set up');
-    expect(setUp.textContent).toContain('Set it up once, then you can connect.');
   });
 
   it('shows the catalog on the overview itself while nothing is connected (AP-1166)', async () => {
@@ -583,8 +562,17 @@ describe('Settings → Connections, the overview (AP-673; connections-redesign.m
     expect(screen.getByRole('link', { name: 'View Google' })).toBeTruthy();
   });
 
-  it('narrows Add a connection by search and chip, and keeps the Custom ones for “Not in the list?”', async () => {
-    const { user } = await openOverview(baseStatus(), { path: '/connections?connection=add' });
+  it('opens Add a connection on the Connections page with its way back, Set up first, narrows by search and chip, and keeps the Custom ones for “Not in the list?”', async () => {
+    const { app, user } = await openOverview(baseStatus(), { path: '/connections?connection=add' });
+    expect(document.querySelector('[data-connections-page="add"]')).toBeTruthy();
+    expect(screen.queryByRole('tablist', { name: 'Settings' })).toBeNull();
+    expect(screen.getByRole('link', { name: '← Connections' }).getAttribute('href')).toBe('/connected');
+    expect(app.location()).toBe('/connections?connection=add');
+    // Google isn't set up on this Whombat yet.
+    const setUp = screen.getByRole('link', { name: 'Set up Google' });
+    expect(setUp.textContent).toContain('Set up');
+    expect(setUp.textContent).toContain('Set it up once, then you can connect.');
+
     const search = await screen.findByRole('searchbox', { name: 'Search connections' });
     expect(search.getAttribute('placeholder')).toMatch(/^Search \d+ services$/);
     expect(document.querySelector('[data-provider="custom_mcp"]')).toBeNull();
@@ -628,14 +616,6 @@ describe('Settings → Connections, the overview (AP-673; connections-redesign.m
     await waitFor(() => expect(app.location()).toBe('/connections?connection=feedback'));
     expect(await screen.findByRole('heading', { level: 2, name: 'Website feedback' })).toBeTruthy();
     expect(await screen.findByText('INTEGRATIONS')).toBeTruthy();
-  });
-
-  it('opens Add a connection on the Connections page, with its way back there', async () => {
-    const { app } = await openOverview(baseStatus(), { path: '/connections?connection=add' });
-    expect(document.querySelector('[data-connections-page="add"]')).toBeTruthy();
-    expect(screen.queryByRole('tablist', { name: 'Settings' })).toBeNull();
-    expect(screen.getByRole('link', { name: '← Connections' }).getAttribute('href')).toBe('/connected');
-    expect(app.location()).toBe('/connections?connection=add');
   });
 
   it('sends the old Settings → Connections pages to the Connections page, in place of the old entry', async () => {

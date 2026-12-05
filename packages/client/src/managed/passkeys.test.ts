@@ -621,6 +621,10 @@ describe('errors and the nudge', () => {
     expect(passkeyErrorOf(new ControlError('passkey_invalid', 'x'))).toBe('invalid');
     expect(passkeyErrorOf(new ControlError('unavailable', 'x'))).toBe('unreachable');
     expect(passkeyErrorOf(new ControlError('passkey_invalid', 'x', {}, 'passkey_unknown'))).toBe('gone');
+    // A passkey kept for a retired Whombat's kit is no `gone`, which alone is forgotten.
+    const kept = new ControlError('passkey_invalid', 'x', {}, 'passkey_kept_for_kit');
+    expect(passkeyErrorOf(kept)).toBe('kept');
+    expect(passkeyErrorText(kept)).toBe(passkeyCopy('en').errors.kept);
     expect(passkeyErrorText(new PasskeyError('limit'))).toBe(passkeyCopy('en').errors.limit);
     // Check the connection when it went on the way, not when someone ended the session.
     expect(passkeyErrorOf(new NotDeliveredError('end_1', 'req_1'))).toBe('unreachable');

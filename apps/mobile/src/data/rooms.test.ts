@@ -203,7 +203,9 @@ describe('roomLabel and channelHint', () => {
       channels: [channel('shop', { mentions: 1 })],
     });
     // A mention is said instead of the unread count.
-    expect(named?.kind === 'channel' && roomLabel({ ...named, unread: 5 })).toBe('# shop, mentioned you once');
+    expect(named?.kind === 'channel' && roomLabel({ ...named, unread: 5 })).toBe(
+      '# shop, mentioned you once',
+    );
   });
 
   it('says the count of mentions, that the assistant works there and that only the people picked see it', () => {

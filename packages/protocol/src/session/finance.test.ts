@@ -38,6 +38,11 @@ describe('Whombat Finance over the session (minor 30, its address look-up 31, it
       expect(API_OPERATIONS.get(op)?.mutating, op).toBe(false);
     }
     for (const spec of finance) expect(assistantSetting(spec.op).access, spec.op).toBe('none');
+    // A period's package is files for the owner's own download, never a page the assistant reads.
+    expect(API_OPERATIONS.get('finance.exportsPackage')).toMatchObject({
+      mutating: false,
+      transfer: 'export',
+    });
   });
 
   it('is never a member’s or an admin’s: their sessions don’t have one', () => {

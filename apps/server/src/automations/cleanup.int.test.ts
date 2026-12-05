@@ -11,8 +11,10 @@ import { sendMessage } from '../commands/messages';
 import { automations, events, pullRequests } from '../db/schema/index';
 import { IDS, useAutomationWorld } from '../test/automations';
 import { BRANCH_CLEANUP_WINDOW_MS, cleanUpMergedBranches } from './cleanup';
+import { settleUntilQuiet } from './testing/settle';
 
 const w = useAutomationWorld();
+settleUntilQuiet(w);
 const BILLING = IDS.billing;
 const REPO = 'whombat/billing';
 

@@ -118,25 +118,30 @@ describe('a connection that goes quiet with work outstanding (AP-4401)', () => {
   it('waits longer after a stuck connection, so a slow network is not dropped over and over', () =>
     onSessionTime(async () => {
       const { appliance, session } = setup({}, { stallMs: 25 });
-      const timedRead = async () => {
-        const started = Date.now();
+      // How long each read waited before its connection was given up: the stall check's own wait, apart from the
+      // reconnect and the read asked again after it.
+      const waited: number[] = [];
+      let started = 0;
+      session.onState((s) => {
+        if (s.status === 'reconnecting') waited.push(Date.now() - started);
+      });
+      const stuckRead = async () => {
+        appliance.faults.stall();
+        started = Date.now();
         let answered = false;
         const read = session.call(api.health.get, EMPTY).then(() => {
           answered = true;
         });
         await settle(() => answered);
         await read;
-        return Date.now() - started;
       };
       session.connect();
       await settle(() => session.state().status === 'open');
-      appliance.faults.stall();
-      const first = await timedRead();
-      appliance.faults.stall();
-      const second = await timedRead();
+      await stuckRead();
+      await stuckRead();
       expect(appliance.stats().connects).toBe(3);
-      // The first is found after about 2 × 25 ms, the next after about 2 × 50 ms.
-      expect(second).toBeGreaterThan(first + 20);
+      // A ping after 25 ms of quiet and 25 ms for its pong; after a stuck connection, 50 and 50.
+      expect(waited).toEqual([50, 100]);
     }));
 });
 

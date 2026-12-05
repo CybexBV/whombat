@@ -14,8 +14,10 @@ import { IDS, useAutomationWorld } from '../test/automations';
 import { FIX_TRIES_MAX, REVIEW_REDO_LINE } from './again';
 import { controlAutomationRun, runAutomationNow } from './commands';
 import { loadRunRow } from './store';
+import { settleUntilQuiet } from './testing/settle';
 
 const w = useAutomationWorld();
+settleUntilQuiet(w);
 const REPO = 'whombat/billing';
 const BRANCH = 'fix/rounding';
 

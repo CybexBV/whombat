@@ -23,9 +23,11 @@ import { buildDispatchContext } from '../runtime/context';
 import { afterRunTurn } from '../runtime/run-recovery';
 import { IDS, useAutomationWorld } from '../test/automations';
 import { createAutomation, deleteAutomation } from './commands';
+import { settleUntilQuiet } from './testing/settle';
 import { automationOpensPrText, ownPullRequestLine } from './workspace';
 
 const w = useAutomationWorld();
+settleUntilQuiet(w);
 const REPO = 'whombat/billing';
 const BILLING = IDS.billing;
 

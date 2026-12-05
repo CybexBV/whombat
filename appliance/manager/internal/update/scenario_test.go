@@ -42,6 +42,7 @@ func lastFailure(st *update.State) string {
 func TestMigrationExpandThenBadRuntimeRollsBackReadWrite(t *testing.T) {
 	t.Parallel()
 	w := testworld.New(t)
+	fast(w)
 	mustOffer(t, w, testworld.ExpandBad, update.DecisionStarted)
 	w.Run(400, testworld.PhaseIs(update.RolledBack))
 	st := w.State()
@@ -62,6 +63,7 @@ func TestMigrationExpandThenBadRuntimeRollsBackReadWrite(t *testing.T) {
 func TestMigrationNarrowingRollsBackReadOnly(t *testing.T) {
 	t.Parallel()
 	w := testworld.New(t)
+	fast(w)
 	mustOffer(t, w, testworld.ReadOnlyBad, update.DecisionStarted)
 	w.Run(400, testworld.PhaseIs(update.RolledBack))
 	st := w.State()
@@ -83,6 +85,7 @@ func TestMigrationDiesAfterChangingSchema(t *testing.T) {
 	t.Parallel()
 	// Known-good can still use the database: Failed, runtime resumed, retried later.
 	w := testworld.New(t)
+	fast(w)
 	w.Helper.SetFail("migrate-after", errors.New("migration process killed"))
 	mustOffer(t, w, testworld.ExpandBad, update.DecisionStarted)
 	w.Run(200, testworld.PhaseIs(update.Failed))
@@ -117,6 +120,7 @@ func TestMigrationDiesAfterChangingSchema(t *testing.T) {
 func TestMigrationPastKnownGoodRequiresForwardRepair(t *testing.T) {
 	t.Parallel()
 	w := testworld.New(t)
+	fast(w)
 	mustOffer(t, w, testworld.MigrateBad, update.DecisionStarted)
 	w.Run(400, testworld.PhaseIs(update.ForwardRepairRequired))
 	st := w.State()
@@ -160,6 +164,7 @@ func TestMigrationPastKnownGoodRequiresForwardRepair(t *testing.T) {
 func TestContractMigrationTakesVerifiedCheckpointWhileQuiesced(t *testing.T) {
 	t.Parallel()
 	w := testworld.New(t)
+	fast(w)
 	mustOffer(t, w, testworld.Contract, update.DecisionStarted)
 	w.Run(400, testworld.PhaseIs(update.Healthy, update.Failed))
 	st := w.State()
@@ -183,6 +188,7 @@ func TestContractMigrationTakesVerifiedCheckpointWhileQuiesced(t *testing.T) {
 func TestUnapprovedAndIncompatibleAssignmentsRefused(t *testing.T) {
 	t.Parallel()
 	w := testworld.New(t)
+	fast(w)
 	if _, _, err := w.Offer("rt-not-approved"); !errors.Is(err, trust.ErrNotApproved) {
 		t.Fatalf("unapproved: %v", err)
 	}
@@ -199,6 +205,7 @@ func TestUnapprovedAndIncompatibleAssignmentsRefused(t *testing.T) {
 func TestHoldPreventsActivation(t *testing.T) {
 	t.Parallel()
 	w := testworld.New(t)
+	fast(w)
 	mustOffer(t, w, testworld.RuntimeGood, update.DecisionStarted)
 	if d, _, err := w.OfferHold(); err != nil || d != update.DecisionHold {
 		t.Fatalf("hold: %v %v", d, err)
@@ -222,6 +229,7 @@ func TestHoldPreventsActivation(t *testing.T) {
 func TestMaintenanceLock(t *testing.T) {
 	t.Parallel()
 	w := testworld.New(t)
+	fast(w)
 	if _, err := w.Engine.AcquireLock("backup", "nightly checkpoint", time.Hour); err != nil {
 		t.Fatal(err)
 	}
@@ -258,6 +266,7 @@ func TestMaintenanceLock(t *testing.T) {
 func TestSafeBoundaryDeferralIsBoundedAndExplained(t *testing.T) {
 	t.Parallel()
 	w := testworld.New(t)
+	fast(w)
 	w.Runtime.SetBlockers([]runtimeapi.Blocker{{Kind: "job", ID: "job-42", Description: "nightly import", Since: "2026-09-25T12:00:00Z"}}, -1)
 	mustOffer(t, w, testworld.RuntimeGood, update.DecisionStarted)
 	w.Run(400, func(st *update.State) bool {
@@ -295,6 +304,7 @@ func TestSafeBoundaryDeferralIsBoundedAndExplained(t *testing.T) {
 func TestWaitingForALongTurnKeepsTheBoxUsable(t *testing.T) {
 	t.Parallel()
 	w := testworld.New(t)
+	fast(w)
 	w.Runtime.SetBlockers([]runtimeapi.Blocker{{Kind: "turn", ID: "dsp_1", Description: "an agent turn is finishing", Since: "2026-09-25T12:00:00Z"}}, 40)
 	mustOffer(t, w, testworld.RuntimeGood, update.DecisionStarted)
 	w.Run(400, func(st *update.State) bool { return st.Phase == update.WaitingForSafeBoundary })
@@ -325,6 +335,7 @@ func TestWaitingForALongTurnKeepsTheBoxUsable(t *testing.T) {
 func TestRepositoryUnavailableDuringRolloutKeepsInstallation(t *testing.T) {
 	t.Parallel()
 	w := testworld.New(t)
+	fast(w)
 	mustOffer(t, w, testworld.RuntimeGood, update.DecisionStarted)
 	// The artifact store disappears (CDN/control outage) mid-rollout.
 	targets := w.Repo.TargetsDir()
@@ -346,6 +357,7 @@ func TestRepositoryUnavailableDuringRolloutKeepsInstallation(t *testing.T) {
 func TestFullDiskDuringStagingNeverTouchesKnownGood(t *testing.T) {
 	t.Parallel()
 	w := testworld.New(t)
+	fast(w)
 	w.Space.Free = 10
 	mustOffer(t, w, testworld.RuntimeGood, update.DecisionStarted)
 	w.Run(50, testworld.PhaseIs(update.Failed))
@@ -389,6 +401,7 @@ func TestCorruptDownloadQuarantinesAfterAttempts(t *testing.T) {
 func TestStaleClockAheadRefusesButKeepsRunning(t *testing.T) {
 	t.Parallel()
 	w := testworld.New(t)
+	fast(w)
 	w.Clock.Advance(3 * 24 * time.Hour) // device clock jumps ahead: timestamp (1 day) looks expired
 	if _, _, err := w.Offer(testworld.RuntimeGood); !errors.Is(err, trust.ErrExpired) {
 		t.Fatalf("clock ahead: %v", err)
@@ -405,6 +418,7 @@ func TestStaleClockAheadRefusesButKeepsRunning(t *testing.T) {
 func TestStaleClockBehindUsesTrustedTimeFloor(t *testing.T) {
 	t.Parallel()
 	w := testworld.New(t)
+	fast(w)
 	// Keep a validly signed copy of today's metadata (timestamp expires in a day).
 	frozen := t.TempDir()
 	copyDir(t, w.Repo.MetadataDir(), frozen)
@@ -449,6 +463,7 @@ func copyDir(t *testing.T, from, to string) {
 func TestLongOfflineDeviceCatchesUp(t *testing.T) {
 	t.Parallel()
 	w := testworld.New(t)
+	fast(w)
 	// 200 days offline while the repository rotates every key three times.
 	for i := 0; i < 3; i++ {
 		w.Clock.Advance(60 * 24 * time.Hour)
@@ -469,6 +484,7 @@ func TestLongOfflineDeviceCatchesUp(t *testing.T) {
 func TestRecoveryManagerRollsBackInterruptedActivation(t *testing.T) {
 	t.Parallel()
 	w := testworld.New(t)
+	fast(w)
 	mustOffer(t, w, testworld.RuntimeGood, update.DecisionStarted)
 	w.Run(200, testworld.PhaseIs(update.Verifying))
 	// The (new) manager binary dies here; systemd starts the known-good recovery manager.
@@ -497,6 +513,7 @@ func TestRecoveryManagerRollsBackInterruptedActivation(t *testing.T) {
 func TestDrainBusyWhileBackupHoldsRuntime(t *testing.T) {
 	t.Parallel()
 	w := testworld.New(t)
+	fast(w)
 	w.Runtime.HoldDrain("backup-ckpt-1", 30*time.Minute) // the backup service's write barrier
 	mustOffer(t, w, testworld.RuntimeGood, update.DecisionStarted)
 	w.Run(100, func(st *update.State) bool {
@@ -514,6 +531,7 @@ func TestDrainBusyWhileBackupHoldsRuntime(t *testing.T) {
 func TestHostFallbackRestoresKnownGoodRuntime(t *testing.T) {
 	t.Parallel()
 	w := testworld.New(t)
+	fast(w)
 	mustOffer(t, w, testworld.HostNoBoot, update.DecisionStarted)
 	for i := 0; i < 200 && !w.Helper.RebootRequested(); i++ {
 		w.Engine.Step(t.Context())
@@ -544,6 +562,7 @@ func TestHostFallbackRestoresKnownGoodRuntime(t *testing.T) {
 func TestReconcileBootedKnownGoodHost(t *testing.T) {
 	t.Parallel()
 	w := testworld.New(t)
+	fast(w)
 	mustOffer(t, w, testworld.HostGood, update.DecisionStarted)
 	w.Run(400, func(st *update.State) bool {
 		return st.Phase == update.Healthy && st.Current.ReleaseID == testworld.HostGood
@@ -579,6 +598,7 @@ func TestReconcileBootedKnownGoodHost(t *testing.T) {
 func TestFailedHostGenerationsPrunedBeforeStaging(t *testing.T) {
 	t.Parallel()
 	w := testworld.New(t)
+	fast(w)
 	mustOffer(t, w, testworld.HostNoBoot, update.DecisionStarted)
 	w.Run(600, testworld.AwaitsControl)
 	has := func(v string) bool {
@@ -610,6 +630,7 @@ func TestReconcileSurvivesCrash(t *testing.T) {
 	for _, point := range []string{"effect:reconcile-host", "persist:Healthy->Healthy:before"} {
 		t.Run(point, func(t *testing.T) {
 			w := testworld.New(t)
+			fast(w)
 			mustOffer(t, w, testworld.HostGood, update.DecisionStarted)
 			w.Run(400, func(st *update.State) bool {
 				return st.Phase == update.Healthy && st.Current.ReleaseID == testworld.HostGood

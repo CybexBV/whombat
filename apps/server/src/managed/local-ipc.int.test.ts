@@ -120,15 +120,22 @@ describe('admin socket', () => {
     expect(first.status).toBe(200);
     expect(DrainStatus.parse(first.body)).toMatchObject({ requestId: 'upd-1', draining: true, safe: true });
     expect(m.t.services.maintenance.draining).toBe(true);
-    // A session command answers `unavailable` meanwhile.
+    // A session command answers `unavailable` meanwhile, once it has waited for the drain to end (shortened here).
     const mara = await m.enroll(IDS.mara);
     const c = await m.client(mara);
-    expect(
-      await c.request('messages.send', {
-        params: { burrow: 'burrow-hq', conversationId: IDS.general },
-        body: { text: 'during drain' },
-      }),
-    ).toMatchObject({ t: 'error', code: 'unavailable', retryable: true });
+    const gate = m.t.services.maintenance;
+    const settleMs = gate.settleMs;
+    gate.settleMs = 50;
+    try {
+      expect(
+        await c.request('messages.send', {
+          params: { burrow: 'burrow-hq', conversationId: IDS.general },
+          body: { text: 'during drain' },
+        }),
+      ).toMatchObject({ t: 'error', code: 'unavailable', retryable: true });
+    } finally {
+      gate.settleMs = settleMs;
+    }
     expect((await call('/drain', { ...drain, requestId: 'backup-9', reason: 'backup' })).status).toBe(409);
     expect((await call('/drain', drain)).status).toBe(200);
     expect((await call('/resume', { v: 1, requestId: 'backup-9' })).status).toBe(409);

@@ -21,8 +21,10 @@ import { runInDispatchScope } from '../runtime/dispatch-scope';
 import { TEST_BURROW_ID } from '../seed/test-world';
 import { IDS, useAutomationWorld } from '../test/automations';
 import { runAutomationNow } from './commands';
+import { settleUntilQuiet } from './testing/settle';
 
 const w = useAutomationWorld({ env: { WHOMBAT_MODE: 'managed' } });
+settleUntilQuiet(w);
 
 const manual = (_agentId: string) =>
   ({

@@ -13,6 +13,7 @@ import { recipeInstructions } from '@whombat/core';
 import { and, eq, inArray, like } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createAutomation, deleteAutomation, setAutomationKeys } from '../automations/commands';
+import { settleUntilQuiet } from '../automations/testing/settle';
 import {
   approvals,
   automationRunSteps,
@@ -39,6 +40,7 @@ import type { TrackerDriver } from './driver';
 import { FEATURE_REQUEST_ERASED, keepingConnections, REPORT_ERASED } from './erase';
 
 const w = useAutomationWorld();
+settleUntilQuiet(w);
 const tracker = new FakeTracker();
 const HOST = 'erase.tracker.test';
 const ADDRESS = '192.168.97.10';

@@ -54,6 +54,7 @@ import { ROUTES } from '../../routes/index';
 import { buildDispatchContext } from '../../runtime/context';
 import { forgetAheadSession } from '../../runtime/sessions';
 import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
+import { READ_IN_THREAD } from '../../test/finance-read';
 import { useTestServer } from '../../test/harness';
 import { mcpClient } from '../../test/mcp';
 import { minimalPdfPages } from '../../test/pdf';
@@ -507,7 +508,7 @@ beforeAll(async () => {
   });
   await setLocalModel('http://10.100.0.12:11434/v1');
 
-  stop = startFinance(t.services);
+  stop = startFinance(t.services, READ_IN_THREAD);
 
   // Switch Finance on and create two businesses: A (will opt in) and B (stays off).
   expect((await call('PUT', '/enabled', { enabled: true })).statusCode).toBe(200);
@@ -1678,7 +1679,7 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
       );
     expect(event?.payload).toMatchObject({ problem: 'stopped' });
     // The round that reads documents left without a dossier leaves it alone.
-    await readWaitingDocuments(t.services);
+    await readWaitingDocuments(t.services, READ_IN_THREAD);
     const links = () =>
       db().select().from(financeDossierDocuments).where(eq(financeDossierDocuments.documentId, docId));
     expect(await links()).toEqual([]);
@@ -1854,7 +1855,7 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
     });
     expect(res.json()).toEqual({ dropped: true });
     await t.services.background.settle();
-    await readWaitingDocuments(t.services);
+    await readWaitingDocuments(t.services, READ_IN_THREAD);
     expect(
       await db()
         .select()
@@ -1975,7 +1976,7 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
       })
       .where(eq(financeDossiers.id, dossierOff.id));
 
-    const rerun = await readStoredAgain(t.services);
+    const rerun = await readStoredAgain(t.services, READ_IN_THREAD);
     expect(rerun.changed).toBeGreaterThanOrEqual(2);
     await t.services.background.settle();
 

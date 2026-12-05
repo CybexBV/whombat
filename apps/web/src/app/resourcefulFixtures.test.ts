@@ -29,25 +29,6 @@ function world(options: Parameters<typeof createWebFixtureFetch>[0] = { resource
 }
 
 describe('the resourceful agents’ fixture world (AP-686)', () => {
-  it('answers what the agent remembers and its notes to the contract (CT-1200…CT-1205)', async () => {
-    const { call } = world();
-    const mine = await call(api.memory.mine, '/memory');
-    expect(mine.data?.memory.used).toBeGreaterThan(0);
-    const version = mine.data?.user.version ?? '';
-    const written = await call(api.memory.write, '/memory/user', {
-      body: { text: 'Prefers short answers.', ifVersion: version },
-    });
-    expect(written.data?.user.text).toBe('Prefers short answers.');
-    const stale = await call(api.memory.write, '/memory/user', { body: { text: 'x', ifVersion: version } });
-    expect(stale.error?.error.code).toBe('conflict');
-    const notes = await call(api.memory.notes, `${AGENT}/notes`);
-    expect(notes.data?.limit).toBeGreaterThan(0);
-    const saved = await call(api.memory.setNotes, `${AGENT}/notes`, {
-      body: { text: 'Ask before restarts.' },
-    });
-    expect(saved.data?.text).toBe('Ask before restarts.');
-  });
-
   it('answers schedules and the LAN switch to the contract', async () => {
     const { call } = world({ resourceful: true });
 

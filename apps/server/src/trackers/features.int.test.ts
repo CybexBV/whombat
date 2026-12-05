@@ -18,6 +18,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { BurrowAccess } from '../auth/request';
 import { createAutomation, deleteAutomation } from '../automations/commands';
 import { activeRunCount, loadRunRow } from '../automations/store';
+import { settleUntilQuiet } from '../automations/testing/settle';
 import { waitingThreads } from '../chats/thread-state';
 import { loadBurrowRow } from '../commit/pipeline';
 import { dispatches, events, featureRequests, messages, vaultNetworks } from '../db/schema/index';
@@ -32,6 +33,7 @@ import { useVaultNetForTests } from '../vault/net';
 import { featureRequestItems, trackerDecideOp } from './features';
 
 const w = useAutomationWorld();
+settleUntilQuiet(w);
 const dev = new FakeTracker();
 const HOST = 'dev.tracker.test';
 const ADDRESS = '192.168.94.10';

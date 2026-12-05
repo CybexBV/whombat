@@ -21,8 +21,10 @@ import { IDS, useAutomationWorld } from '../test/automations';
 import { sessionFor } from '../test/tokens';
 import { createAutomation, deleteAutomation, runAutomationNow, saveAutomationDraft } from './commands';
 import { loadAutomationRow, loadRunRow, toAutomation } from './store';
+import { settleUntilQuiet } from './testing/settle';
 
 const w = useAutomationWorld();
+settleUntilQuiet(w);
 const REPO = 'whombat/billing';
 const caller = inProcessApi(() => w.services);
 const cookies = new Map<string, string>();

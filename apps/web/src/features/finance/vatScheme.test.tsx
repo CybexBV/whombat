@@ -78,7 +78,7 @@ describe('Settings BusinessForm dated VAT scheme periods', () => {
   });
 
   it('edits end date, refuses overlaps, adds KOR period, syncs vatFiling, and saves vatSchemes', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { calls } = open(`/settings?tab=finance&admin=${HOLD}`, {
       answer: async (call, res) => {
         if (call.method === 'GET' && call.path.endsWith(`/administrations/${HOLD}`)) {
@@ -179,7 +179,7 @@ const patchOf = (calls: RecordedCall[]) =>
 
 describe('Settings and the strip: from which day a VAT scheme counts', () => {
   it('dates a first KOR answer in Settings from the books’ first day unless a day is named', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { calls } = open(`/settings?tab=finance&admin=${HOLD}`, {
       answer: withHold({ startDate: '2026-01-01', formKind: 'bv', vatFiling: null, vatSchemes: [] }),
     });
@@ -232,7 +232,7 @@ describe('Settings and the strip: from which day a VAT scheme counts', () => {
   }
 
   it('asks nothing more on the strip for a first KOR answer before any purchase is posted', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { calls } = openStrip(false);
     const stripEl = await stripElement();
     await user.click(stripEl.querySelector('[data-strip-form="eenmanszaak"]') as HTMLElement);
@@ -246,7 +246,7 @@ describe('Settings and the strip: from which day a VAT scheme counts', () => {
   });
 
   it('asks on the strip from which day a first KOR answer counts once a purchase is posted', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { calls } = openStrip(true);
     const stripEl = await stripElement();
     await user.click(stripEl.querySelector('[data-strip-form="eenmanszaak"]') as HTMLElement);
@@ -261,7 +261,7 @@ describe('Settings and the strip: from which day a VAT scheme counts', () => {
   });
 
   it('drops unsaved period edits when a VAT answer is picked, so the save never disagrees with itself', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { calls } = open(`/settings?tab=finance&admin=${HOLD}`, {
       answer: withHold({
         startDate: '2026-01-01',
@@ -292,7 +292,7 @@ describe('Settings and the strip: from which day a VAT scheme counts', () => {
   });
 
   it('refuses a period that ends on or after today', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     open(`/settings?tab=finance&admin=${HOLD}`, {
       answer: withHold({
         startDate: '2026-01-01',
@@ -595,7 +595,7 @@ describe('the draft editor knows when a draft books no input VAT', () => {
     vatFiling: VatFiling,
     edit: (form: HTMLElement, user: ReturnType<typeof userEvent.setup>) => Promise<void>,
   ): Promise<ProposalLine[]> {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     let draftId = '';
     const { calls } = open(`/finance/journal?admin=${HOLD}`, {
       answer: async (call, res) => {
@@ -677,7 +677,7 @@ describe('the draft editor knows when a draft books no input VAT', () => {
   });
 
   it('books no input VAT when the VAT of such a credit note is chosen on its document', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     let proposalId = '';
     const { calls } = open('/finance/documents/fds_fxacme', {
       answer: async (call, res) => {
@@ -932,7 +932,7 @@ describe('a quarter whose scheme changed', () => {
 
 describe('a draft its VAT holds', () => {
   it('can’t be booked on its page, and keeps its VAT in the cost on the owner’s choice', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { calls } = open('/finance/documents/fds_fxacme', {
       answer: async (call, res) => {
         if (call.method !== 'GET' || !call.path.includes('/proposals/')) return res;

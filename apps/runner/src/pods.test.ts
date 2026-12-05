@@ -26,7 +26,7 @@ import {
   isDiggerSessionId,
   parseDiggerServerLine,
 } from '@whombat/core';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { commandGuard } from './commands/api';
 import { FakeServer } from './commands/fakes';
 import { AgentNet } from './commands/net';
@@ -40,6 +40,7 @@ import {
   type PodTurnRoutes,
 } from './pods';
 import { StandInChromium, StandInChromiumHost, StandInKeptServer } from './test-devtools';
+import { diggerEnv } from './test-digger';
 import { unwalledSandbox } from './test-sandbox';
 
 const shape = (root: string, over: Partial<PodShape> = {}): PodShape => ({
@@ -137,6 +138,12 @@ describe('PodManager', () => {
   let egress: EgressPolicy[];
   let tasks: SandboxTask[];
   let cleanups: (() => Promise<void>)[];
+  // The real Digger engine, bundled once for the file as a release ships it.
+  let engineEnv: NodeJS.ProcessEnv;
+
+  beforeAll(async () => {
+    engineEnv = await diggerEnv();
+  });
 
   beforeEach(() => {
     cleanups = [];
@@ -258,7 +265,7 @@ describe('PodManager', () => {
   });
 
   it('never cuts a running review short: a stop waits for its marker, a step only as long as it waits', async () => {
-    const pods = manager({ reviewWaitMs: 60_000 });
+    const pods = manager({ reviewWaitMs: 60_000, reviewPollMs: 5 });
     const turn = await pods.admit(shape(root), routes('d1'));
     await turn.release();
     const marker = join(shape(root).profile, 'whombat-review', '1-1');
@@ -282,6 +289,7 @@ describe('PodManager', () => {
     const sandbox = unwalledSandbox();
     const pods = manager({
       reviewWaitMs: 60_000,
+      reviewPollMs: 5,
       sandboxes: {
         ...sandbox,
         async open(task: SandboxTask): Promise<SandboxSession> {
@@ -592,7 +600,7 @@ describe('PodManager', () => {
 
   it('renews the kept sites from a Chromium the watchdog ends, and the next one starts with them', async () => {
     const { chromium, host, server, pods, browse } = await keptPods({
-      browserWatch: { intervalMs: 20, commandMs: 100, closeMs: 200 },
+      browserWatch: { intervalMs: 10, commandMs: 60, closeMs: 120 },
     });
     const turn = await pods.admit(shape(root), routes('d1', { keptSites: server.turn() }));
     turn.bind('sess-1');
@@ -672,12 +680,10 @@ describe('PodManager', () => {
     });
   }
 
-  // The tests that start Digger get 30 s instead of the default 5 s. A pod starts Digger from source through tsx
-  // (`resolveDiggerPodConfig` in a checkout), and that start is most of their time: about 0.7 s on an idle machine,
-  // 1.5 s with the cores busy, more when tsx's cache is cold, as on every CI run, where the runner's few cores also run
-  // the other test workers.
+  // The tests that start Digger keep 30 s instead of the default 5 s: a Digger start is a Node process loading a
+  // 7 MB bundle, a few hundred milliseconds idle and several seconds on a CI runner whose cores run the other workers.
   it('shares one pod shape across Digger and Hermes, starting Hermes lazily only when a Hermes turn arrives', async () => {
-    const pods = manager({ digger: () => resolveDiggerPodConfig(process.env) });
+    const pods = manager({ digger: () => resolveDiggerPodConfig(engineEnv) });
     const diggerTurn = await pods.admit(shape(root), routes('d-dig'), undefined, { engine: 'digger' });
     expect(tasks).toHaveLength(1);
     const podSocket = join(tasks[0]?.cwd as string, 'pod.sock');
@@ -720,7 +726,7 @@ describe('PodManager', () => {
   }, 30_000);
 
   it('caps live Digger turns at 1 per pod while still letting a Hermes turn share the pod', async () => {
-    const pods = manager({ cap: 4, digger: () => resolveDiggerPodConfig(process.env) });
+    const pods = manager({ cap: 4, digger: () => resolveDiggerPodConfig(engineEnv) });
     const first = await pods.admit(shape(root), routes('d1'), undefined, {
       threads: ['c/t1'],
       engine: 'digger',
@@ -775,7 +781,7 @@ describe('PodManager', () => {
       now: () => clock,
       commands: commandsBox,
       chromium: false,
-      digger: () => resolveDiggerPodConfig(process.env),
+      digger: () => resolveDiggerPodConfig(engineEnv),
     });
 
     const cmdHermes = await TurnCommands.open(
@@ -882,7 +888,7 @@ describe('PodManager', () => {
   }, 30_000);
 
   it('quiesce stops Digger and restarts it afterwards; forgetDiggerSession evicts warm copies without waking cold Digger', async () => {
-    const pods = manager({ digger: () => resolveDiggerPodConfig(process.env) });
+    const pods = manager({ digger: () => resolveDiggerPodConfig(engineEnv) });
     // The real engine refuses a turn without a model; this one runs on the development fake model.
     const diggerShape = shape(root, { env: { ...shape(root).env, WHOMBAT_DIGGER_ALLOW_SCRIPTED: '1' } });
     const profile = diggerShape.profile;
@@ -968,7 +974,7 @@ describe('PodManager', () => {
     expect(manager({ cap: 4, diggerCap: 10 }).diggerCap).toBe(4);
     expect(manager({ cap: 2, diggerCap: 4 }).diggerCap).toBe(2);
 
-    const pods = manager({ cap: 4, diggerCap: 2, digger: () => resolveDiggerPodConfig(process.env) });
+    const pods = manager({ cap: 4, diggerCap: 2, digger: () => resolveDiggerPodConfig(engineEnv) });
     const admit = (d: string, thread: string) =>
       pods.admit(shape(root), routes(d), undefined, { threads: [thread], engine: 'digger' });
     const d1 = await admit('d1', 'c/t1');

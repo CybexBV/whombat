@@ -24,6 +24,7 @@ import {
   financeQuestions,
 } from '../../db/schema/index';
 import { TEST_BURROW_ID } from '../../seed/test-world';
+import { READ_IN_THREAD } from '../../test/finance-read';
 import { useTestServer } from '../../test/harness';
 import { openItems } from '../booking/facts';
 import { startFinance } from '../start';
@@ -129,7 +130,7 @@ async function upsertAccount(code: string, change: Record<string, unknown>) {
 
 beforeAll(async () => {
   await setup({ name: 'PaidCo' });
-  stop = startFinance(t.services);
+  stop = startFinance(t.services, READ_IN_THREAD);
 });
 
 afterAll(() => stop());

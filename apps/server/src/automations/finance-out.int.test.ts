@@ -15,8 +15,10 @@ import { loadMessage } from '../read/messages';
 import { dispatchScopeOf, runInDispatchScope } from '../runtime/dispatch-scope';
 import { IDS, useAutomationWorld } from '../test/automations';
 import { runAutomationNow } from './commands';
+import { settleUntilQuiet } from './testing/settle';
 
 const w = useAutomationWorld();
+settleUntilQuiet(w);
 /** Words only a Finance answer has: none of them may show up outside Mara's Chat. */
 const BOOKS = 'Example Trading B.V. still owes €1.250,00 on invoice 2026-0042.';
 const FIGURE = '1.250,00';

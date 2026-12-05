@@ -53,7 +53,7 @@ const article = (id: string) => document.querySelector<HTMLElement>(`[data-root-
 const settledPane = () => screen.findByRole('complementary', { name: 'Settled' });
 
 describe('the room leaves settled threads to Settled (AP-6250, AP-6251)', () => {
-  it('shows only open threads, and its head’s Settled opens the settled ones beside it', async () => {
+  it('shows only open threads, Settle only on finished ones, and its head’s Settled opens the settled ones', async () => {
     const user = userEvent.setup();
     const app = renderApp('/chat', fixtureServices({}));
     await room();
@@ -61,6 +61,12 @@ describe('the room leaves settled threads to Settled (AP-6250, AP-6251)', () => 
     expect(article(FIRMWARE_THREAD)).toBeTruthy();
     expect(article(CERT_THREAD)).toBeNull();
     expect(article(ZONNEPLAN_THREAD)).toBeNull();
+    // Settle is offered on a finished thread only, not where Neo works or something waits.
+    await waitFor(() =>
+      expect(within(article(BACKUPS) as HTMLElement).getByRole('button', { name: 'Settle' })),
+    );
+    for (const id of [FIRMWARE_THREAD, PVE_THREAD, UPDATES_THREAD])
+      expect(within(article(id) as HTMLElement).queryByRole('button', { name: 'Settle' })).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'Settled' }));
     await waitFor(() => expect(app.location()).toBe('/chat?settled=1'));
@@ -77,7 +83,7 @@ describe('the room leaves settled threads to Settled (AP-6250, AP-6251)', () => 
 });
 
 describe('Settle on a thread’s row (AP-6150, AP-6151; chat-inbox-web.md)', () => {
-  it('settles from the toolbar with no question: the row leaves, the toast offers Undo, Undo brings it back', async () => {
+  it('settles from the toolbar with no question and Undo brings it back; the sidebar settles all finished ones', async () => {
     const user = userEvent.setup();
     renderApp('/chat', fixtureServices({}));
     await room();
@@ -93,16 +99,19 @@ describe('Settle on a thread’s row (AP-6150, AP-6151; chat-inbox-web.md)', () 
 
     await user.click(screen.getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(article(BACKUPS)).toBeTruthy());
-  });
 
-  it('offers nothing where Neo works or something waits', async () => {
-    renderApp('/chat', fixtureServices({}));
-    await room();
-    await waitFor(() =>
-      expect(within(article(BACKUPS) as HTMLElement).getByRole('button', { name: 'Settle' })),
-    );
-    for (const id of [FIRMWARE_THREAD, PVE_THREAD, UPDATES_THREAD])
-      expect(within(article(id) as HTMLElement).queryByRole('button', { name: 'Settle' })).toBeNull();
+    // Settle finished threads, from the sidebar's menu: what nobody works on or waits for.
+    const side = screen.getByRole('complementary', { name: 'Sidebar' });
+    await user.pointer({ keys: '[MouseRight]', target: within(side).getByRole('link', { name: /^Chat/ }) });
+    await user.click(screen.getByRole('menuitem', { name: 'Settle finished threads' }));
+    expect(await screen.findByText('Settled 1 thread.')).toBeTruthy();
+    await waitFor(() => expect(article(BACKUPS)).toBeNull());
+    expect(article(FIRMWARE_THREAD)).toBeTruthy();
+    expect(article(PVE_THREAD)).toBeTruthy();
+
+    await user.pointer({ keys: '[MouseRight]', target: within(side).getByRole('link', { name: /^Chat/ }) });
+    await user.click(screen.getByRole('menuitem', { name: 'Settle finished threads' }));
+    expect(await screen.findByText('Nothing to settle.')).toBeTruthy();
   });
 
   it('offers nothing where work is handed over: a council at work, tasks with T3 Code', async () => {
@@ -170,7 +179,7 @@ describe('an open thread (AP-6150, AP-6154)', () => {
 });
 
 describe('Settled (AP-6153, AP-6252)', () => {
-  it('lists the latest ten settled, how each settled, Open again on each, and Show more', async () => {
+  it('lists the latest ten settled, how each settled, Show more; a newly settled one on top, Open again', async () => {
     const user = userEvent.setup();
     renderApp('/chat?settled=1', fixtureServices({}));
     const pane = await settledPane();
@@ -186,13 +195,8 @@ describe('Settled (AP-6153, AP-6252)', () => {
       expect(settled.querySelector(`[data-thread-row="${id}"]`)).toBeNull();
     await user.click(within(pane).getByRole('button', { name: 'Show more' }));
     await waitFor(() => expect(within(settled).getAllByRole('link')).toHaveLength(SETTLED_THREADS));
-  });
 
-  it('takes a thread settled in the room at the top, and Open again puts it back in the room', async () => {
-    const user = userEvent.setup();
-    renderApp('/chat?settled=1', fixtureServices({}));
-    const pane = await settledPane();
-    const settled = await within(pane).findByRole('list', { name: 'Settled in Chat' });
+    // A thread settled in the room comes at the top, and Open again puts it back in the room.
     const backups = await waitFor(() => {
       const row = article(BACKUPS);
       if (!row || !within(row).queryByRole('button', { name: 'Settle' })) throw new Error('not yet');
@@ -208,26 +212,6 @@ describe('Settled (AP-6153, AP-6252)', () => {
     await user.click(within(first).getByRole('button', { name: 'Open again' }));
     await waitFor(() => expect(article(BACKUPS)).toBeTruthy());
     expect(settled.querySelector(`[data-thread-row="${BACKUPS}"]`)).toBeNull();
-  });
-});
-
-describe('Settle finished threads (AP-6155)', () => {
-  it('settles what nobody works on or waits for, from the sidebar’s menu, and says how many', async () => {
-    const user = userEvent.setup();
-    renderApp('/chat', fixtureServices({}));
-    const side = await screen.findByRole('complementary', { name: 'Sidebar' });
-    await room();
-    await waitFor(() => expect(article(BACKUPS)).toBeTruthy());
-    await user.pointer({ keys: '[MouseRight]', target: within(side).getByRole('link', { name: /^Chat/ }) });
-    await user.click(screen.getByRole('menuitem', { name: 'Settle finished threads' }));
-    expect(await screen.findByText('Settled 1 thread.')).toBeTruthy();
-    await waitFor(() => expect(article(BACKUPS)).toBeNull());
-    expect(article(FIRMWARE_THREAD)).toBeTruthy();
-    expect(article(PVE_THREAD)).toBeTruthy();
-
-    await user.pointer({ keys: '[MouseRight]', target: within(side).getByRole('link', { name: /^Chat/ }) });
-    await user.click(screen.getByRole('menuitem', { name: 'Settle finished threads' }));
-    expect(await screen.findByText('Nothing to settle.')).toBeTruthy();
   });
 });
 

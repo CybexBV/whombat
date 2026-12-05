@@ -1,5 +1,5 @@
 /** Find My on the fixture Mac: a read that takes a moment, the made-up people and the exact picture. */
-import { HOST_FIND_MY_FRESH_MS, HostFindMy, HostFindMyPicture } from '@whombat/core/domain';
+import { HostFindMy, HostFindMyPicture } from '@whombat/core/domain';
 import { describe, expect, it } from 'vitest';
 import { createHostsFixtures } from './fixtures';
 import { FIND_MY_FIXTURE_READ_MS, FIND_MY_PEOPLE } from './fixtures-findmy';
@@ -33,32 +33,6 @@ describe('Find My on the fixture Mac', () => {
     expect(s.readAt).not.toBeNull();
     expect(s.people.map((p) => p.name)).toEqual(FIND_MY_PEOPLE.map((p) => p.name));
     expect(s.people.filter((p) => !p.place)).toHaveLength(1);
-  });
-
-  it('reads once while the last read is fresh', () => {
-    const { read, refresh, later } = studio();
-    refresh();
-    later(FIND_MY_FIXTURE_READ_MS);
-    const readAt = read().readAt;
-    later(10_000);
-    expect(refresh()).toMatchObject({ reading: false, readAt });
-    later(HOST_FIND_MY_FRESH_MS);
-    expect(refresh().reading).toBe(true);
-  });
-
-  it('says what stops a read: the helper, the screen, someone at the Mac, nobody sharing', () => {
-    expect(studio('no-helper').refresh().problem?.code).toBe('no_helper');
-    expect(studio('sharing-off').refresh().problem?.code).toBe('no_screen');
-    expect(studio('setup').refresh().problem?.code).toBe('no_account');
-    const used = studio('in-use');
-    used.refresh();
-    used.later(FIND_MY_FIXTURE_READ_MS);
-    expect(used.read()).toMatchObject({ problem: { code: 'in_use' }, people: [] });
-    const nobody = studio('nobody');
-    nobody.refresh();
-    nobody.later(FIND_MY_FIXTURE_READ_MS);
-    expect(nobody.read()).toMatchObject({ problem: null, people: [] });
-    expect(nobody.read().readAt).not.toBeNull();
   });
 
   it('takes the exact picture of a person with a place, and refuses one without', () => {

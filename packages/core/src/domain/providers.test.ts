@@ -82,9 +82,10 @@ describe('AI providers', () => {
   });
 
   it('says what each state means and what to run on the host', () => {
-    expect(
-      providerStateLabel({ provider: 'claude', state: 'ready', version: '2.1.278 (Claude Code)' }),
-    ).toContain('2.1.278');
+    expect(providerStateLabel({ provider: 'claude', state: 'ready', version: '2.1.278 (Claude Code)' })).toBe(
+      'Ready · 2.1.278 (Claude Code)',
+    );
+    expect(providerStateLabel({ provider: 'claude', state: 'missing', version: null })).toBe('Not installed');
     expect(providerFix({ provider: 'claude', state: 'logged_out', detail: null })?.command).toBe('claude');
     expect(providerFix({ provider: 'claude', state: 'missing', detail: null })?.command).toBe(
       'npm i -g @anthropic-ai/claude-code',

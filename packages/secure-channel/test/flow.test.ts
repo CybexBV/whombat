@@ -147,7 +147,9 @@ describe('connection-level flow control', () => {
       const { c, a } = await connectPair();
       // The victim already holds 1 MiB of credit from the attacker's default window.
       raw(c).write(raw(c).record(0x02, u32(63 * 1024 * 1024 - 1024 * 1024)));
-      expect(await outcome(a)).toBe('still open');
+      // A message sent after the grant arrives: the victim took credit up to the cap and stayed open.
+      await c.send(enc('after the grant'));
+      expect(dec(await a.receive())).toBe('after the grant');
       raw(c).write(raw(c).record(0x02, u32(1024 * 1024 + 1)));
       expect(((await outcome(a)) as SecureChannelError)?.code).toBe('PROTOCOL_ERROR');
     });
@@ -379,10 +381,11 @@ describe('React Native WebSocket (review M-2)', () => {
     expect(await a.closed).toBeUndefined();
   });
 
-  it('an 8 MiB upload to a slow appliance stays within the flow-control window in the native queue', async () => {
+  it('a 4 MiB upload to a slow appliance stays within the flow-control window in the native queue', async () => {
     const { rn, client, appliance } = await rnPair();
     const { c, a } = await connectPair({ streams: { client, appliance } });
-    const total = 8 * 1024 * 1024;
+    // Twice the queue bound below: without flow control it would pass it.
+    const total = 4 * 1024 * 1024;
     const sending = (async () => {
       const msg = new Uint8Array(MAX_MESSAGE_BYTES);
       for (let s = 0; s < total; s += msg.byteLength)

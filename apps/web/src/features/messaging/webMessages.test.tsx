@@ -28,7 +28,7 @@ const seeded = () => fixtureServices({ essentials: true });
 
 describe('the thread’s reply box (WX-04)', () => {
   it('is the one composer: “File”, and a draft of its own per thread', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const app = renderApp(`${ROOM}?thread=${THREAD}`, seeded());
     const pane = await screen.findByRole('complementary', { name: 'Thread' });
     expect(within(pane).getByRole('button', { name: 'Attach a file' }).textContent).toBe('File');
@@ -55,7 +55,7 @@ describe('the thread’s reply box (WX-04)', () => {
 
 describe('drafts (WX-05)', () => {
   it('survive the room closing and opening again, and go when sent', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const first = renderApp(ROOM);
     await user.type(await screen.findByRole('textbox', { name: 'Comment on PR #482' }), 'Not sent yet');
     first.unmount();
@@ -82,7 +82,7 @@ describe('the box after a send that didn’t answer', () => {
 
   /** Sends `words` from the room's box with `messages.send` answered by `answer`; resolves once the send settled. */
   async function sendWith(answer: Answer, words = 'Restart the NAS tonight') {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const services = fixtureServices();
     const session = services.client.session;
     const call = session.call.bind(session);
@@ -143,7 +143,7 @@ describe('the box after a send that didn’t answer', () => {
 
 describe('Copy link (WX-06)', () => {
   it('copies the message’s address in this burrow', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const writeText = vi.fn(async () => {});
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     renderApp(ROOM);
@@ -178,7 +178,7 @@ describe('the “New” divider (WX-07)', () => {
 
 describe('thread paging (WX-11)', () => {
   it('opens at the newest replies and loads the earlier ones above them', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const services = fixtureServices();
     const session = services.client.session;
     const call = session.call.bind(session);
@@ -252,7 +252,7 @@ describe('Stop on the thinking line (WX-10)', () => {
   });
 
   it('stops the agent’s turn: the line goes and the toast says so', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const services = fixtureServices();
     const session = services.client.session;
     const call = session.call.bind(session);
@@ -292,7 +292,7 @@ describe('Stop on the thinking line (WX-10)', () => {
   });
 
   it('has no Stop for a line without its turn, and says the server’s refusal', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const services = fixtureServices();
     const session = services.client.session;
     const call = session.call.bind(session);

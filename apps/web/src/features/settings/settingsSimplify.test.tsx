@@ -74,46 +74,24 @@ describe('Settings → Look', () => {
 });
 
 describe('older Settings addresses', () => {
-  // One row per kind of move; settingsRedirect's own table in search.test.ts holds every older address.
-  it.each([
-    ['/settings?tab=usage', '/settings?tab=ai', '', PAGE.ai.title],
-    ['/settings?tab=ai#clients', '/settings?tab=ai&part=machine', '#clients', DETAIL.machine.title],
-    ['/settings?part=notifications', '/settings?tab=notifications', '', PAGE.notifications.title],
-    ['/settings#ai-provider', '/settings?tab=ai', '', PAGE.ai.title],
-    ['/settings?tab=advanced', '/settings', '', PAGE.profile.title],
-    ['/settings?tab=advanced&part=keys&key=deploy', '/settings?tab=may&key=deploy', '', PAGE.may.title],
-    ['/settings?tab=advanced&part=network', '/settings?tab=may', '#local-network', PAGE.may.title],
-    ['/settings?tab=appliance&section=about#news', '/settings?tab=news', '#news', PAGE.news.title],
-  ])('opens %s as %s%s, in place of the old entry', async (from, to, hash, title) => {
-    const app = renderApp(from, world());
-    expect(await screen.findByRole('heading', { name: title, level: 1 })).toBeTruthy();
-    await waitFor(() => expect(app.location()).toBe(to));
-    expect(app.history.location.hash).toBe(hash);
+  // Every older address goes through settingsRedirect, whose own table in search.test.ts holds each of them: here the
+  // way the app follows it, once within Settings with a part and a hash, once out of Settings and on through Connections.
+  it('opens /settings?tab=ai#clients as its detail page with the hash, in place of the old entry', async () => {
+    const app = renderApp('/settings?tab=ai#clients', world());
+    expect(await screen.findByRole('heading', { name: DETAIL.machine.title, level: 1 })).toBeTruthy();
+    await waitFor(() => expect(app.location()).toBe('/settings?tab=ai&part=machine'));
+    expect(app.history.location.hash).toBe('#clients');
     expect(app.history.length).toBe(1);
   });
 
-  // GitHub isn't connected in this world: its Settings page. Website feedback has a site: its own page's Connection tab.
-  it.each([
-    ['/settings?tab=repos', '/connections?connection=github', 'GitHub', 2],
-    [
-      '/settings?tab=feedback',
-      `/things/${encodeURIComponent('connection:feedback')}?tab=settings`,
-      'Website feedback',
-      1,
-    ],
-  ])('opens %s as %s, in place of the old entry', async (from, to, name, level) => {
-    const app = renderApp(from, world());
-    expect(await screen.findByRole('heading', { name, level })).toBeTruthy();
-    await waitFor(() => expect(app.location()).toBe(to));
+  it('opens /settings?tab=feedback as Website feedback’s own page, in place of the old entry', async () => {
+    // Website feedback has a site in this world: its own page's Connection tab.
+    const app = renderApp('/settings?tab=feedback', world());
+    expect(await screen.findByRole('heading', { name: 'Website feedback', level: 1 })).toBeTruthy();
+    await waitFor(() =>
+      expect(app.location()).toBe(`/things/${encodeURIComponent('connection:feedback')}?tab=settings`),
+    );
     expect(app.history.length).toBe(1);
-  });
-
-  it.each([
-    ['/settings?tab=advanced&part=schedules', '/automations'],
-    ['/settings?tab=advanced&part=accounts', '/settings?tab=connections'],
-  ])('sends %s to %s', async (from, to) => {
-    const app = renderApp(from, world());
-    await waitFor(() => expect(app.location()).toBe(to));
   });
 
   it('keeps Usage at its address, a place of its own', async () => {
@@ -136,7 +114,7 @@ describe('older Settings addresses', () => {
 describe('Settings → How it’s doing and Help and about, on every Whombat', () => {
   it('How it’s doing: how it’s doing first, then the rest at a glance, the version a way to Help and about', async () => {
     vi.stubEnv('VITE_WHOMBAT_VERSION', '0.36.0');
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const app = renderApp('/settings?tab=status', world({ version: '0.41.1' }));
     const glance = await screen.findByRole('region', { name: 'AT A GLANCE' });
     expect(labels()[0]).toBe('How it’s doing');
@@ -151,7 +129,7 @@ describe('Settings → How it’s doing and Help and about, on every Whombat', (
     vi.stubEnv('VITE_WHOMBAT_VERSION', '0.36.0');
     vi.stubEnv('VITE_WHOMBAT_BUILD', '0.36.0+1a2b3c4');
     vi.stubEnv('VITE_WHOMBAT_CONTRACTS', '0.45.2');
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderApp('/settings?tab=help', world({ version: '0.41.1' }));
     const version = await screen.findByRole('region', { name: 'VERSION' });
     expect(await within(version).findByText('Whombat 0.41.1')).toBeTruthy();
@@ -171,7 +149,7 @@ describe('Settings → How it’s doing and Help and about, on every Whombat', (
 
   it('shows the app’s version alone when the server doesn’t say its own', async () => {
     vi.stubEnv('VITE_WHOMBAT_VERSION', '0.36.0');
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderApp('/settings?tab=help', world());
     const version = await screen.findByRole('region', { name: 'VERSION' });
     expect(within(version).getByText('Whombat 0.36.0')).toBeTruthy();
@@ -199,7 +177,7 @@ describe('Settings → How it’s doing and Help and about, on every Whombat', (
 describe('the account menu’s version line', () => {
   it('shows the Whombat’s version without its build, says the whole line and copies it', async () => {
     vi.stubEnv('VITE_WHOMBAT_VERSION', '0.36.0');
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderApp('/chat', world({ version: '0.41.1-20261126200100.abcdef1' }));
     await user.click(await screen.findByRole('button', { name: /^Account,/ }));
     const full = 'Whombat 0.41.1-20261126200100.abcdef1 · app 0.36.0';

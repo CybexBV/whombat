@@ -8,8 +8,11 @@ import {
 } from '../src/index.js';
 import { connectPair, dec, enc, openWs, settle, startSpliceRelay, wsStreams } from './support.js';
 
-/** Wait until a counter stops growing for a moment: the writer behind it is blocked on backpressure. */
-async function untilStalled(count: () => number, quietMs = 100): Promise<number> {
+/**
+ * Wait until a counter stops growing for a moment: the writer behind it is blocked on backpressure. A short quiet
+ * suffices: a writer that ignores backpressure never yields, so it has written everything before the first look.
+ */
+async function untilStalled(count: () => number, quietMs = 25): Promise<number> {
   let last = -1;
   for (let round = 0; round < 100 && count() !== last; round++) {
     last = count();

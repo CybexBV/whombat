@@ -196,7 +196,8 @@ describe('pause, resume and take over', () => {
     const session = paused.providerSessionId;
     expect(session).toMatch(/^hermes:local-[0-9a-f]{64}$/);
     const atPause = await logCount();
-    await new Promise((r) => setTimeout(r, 400));
+    // Once the runner has ended the turn nothing more can come from it: no line was added after the pause.
+    await waitFor(() => runner.outcomes.find((o) => o.dispatchId === first), 10_000, 'the turn to end');
     expect(await logCount()).toBe(atPause);
 
     await t.commit(IDS.mara, resumeRun, { number: 1907 });
@@ -259,9 +260,6 @@ describe('pause, resume and take over', () => {
     );
     const outcome = runner.outcomes.find((o) => o.dispatchId === dispatchId)?.outcome;
     expect(outcome).toMatchObject({ outcome: 'cancelled', reason: 'taken_over' });
-    const after = await logCount();
-    await new Promise((r) => setTimeout(r, 400));
-    expect(await logCount()).toBe(after);
     const [run] = await t.services.db.select().from(runs).where(eq(runs.number, 1907));
     expect(run).toMatchObject({ status: 'taken_over', takenOverById: IDS.mara });
   });

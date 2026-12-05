@@ -14,9 +14,9 @@ import {
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { FIND_MY_FIXTURE_READ_MS } from '@whombat/client/hosts/fixtures';
-import { HOST_FIND_MY_POLL_MS } from '@whombat/core/domain';
+import { setFindMyPollMsForTests } from '@whombat/client/hosts/react';
 import { burrow } from '@whombat/fixtures';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createWebFixtureFetch } from '../../../app/fixtureFetch';
 import { Providers } from '../../../app/providers';
 import { mockedServices } from '../../../test/renderApp';
@@ -62,6 +62,11 @@ function open(scenario: string, path = '/things/connection%3Acon_findmy', { olde
   return { posts };
 }
 
+// The tab asks again every couple of seconds while a read is under way; here after a few milliseconds, so the test waits
+// on the read and not on the clock.
+beforeAll(() => setFindMyPollMsForTests(20));
+afterAll(() => setFindMyPollMsForTests());
+
 describe('the Find My connection’s tab', () => {
   afterEach(() => {
     localStorage.removeItem('whombat.fixtures.mac');
@@ -79,13 +84,13 @@ describe('the Find My connection’s tab', () => {
     // Only the clock is fake: the fixture Mac's read finishes by it.
     vi.useFakeTimers({ toFake: ['Date'] });
     const { posts } = open('1');
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     expect(await screen.findByText('Reading Find My on studio…')).toBeTruthy();
     await waitFor(() => expect(posts).toEqual(['/refresh']));
 
-    // While it reads the tab asks again every couple of seconds; the next answer has the people.
+    // While it reads the tab asks again; the next answer has the people.
     vi.setSystemTime(Date.now() + FIND_MY_FIXTURE_READ_MS);
-    expect(await screen.findByText('Ruben Visser', {}, { timeout: HOST_FIND_MY_POLL_MS * 2 })).toBeTruthy();
+    expect(await screen.findByText('Ruben Visser')).toBeTruthy();
     expect(posts).toEqual(['/refresh']);
     expect(screen.getByText('Home · Now')).toBeTruthy();
     expect(screen.getByText('No location found')).toBeTruthy();

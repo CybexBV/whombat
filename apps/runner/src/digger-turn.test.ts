@@ -26,6 +26,7 @@ import { PodManager } from './pods';
 import { createRegistry } from './registry';
 import { Runner } from './runner';
 import { testContext } from './test-context';
+import { diggerEnv } from './test-digger';
 import { testPolicy, unwalledSandbox } from './test-sandbox';
 import { buildTurnInput, type TurnOutcome } from './turn';
 import { preflight } from './turn/preflight';
@@ -113,8 +114,9 @@ describe('Runner end-to-end with Digger and scripted Hermes', () => {
   it('claims with engines:[hermes,digger] and routes digger vs default dispatches through the same pod', async () => {
     const hermesBin = await scriptedHermesLauncher(join(root, 'bin'), { thinkMs: 0 });
     const hermesRoot = join(root, 'hermes');
+    const env = await diggerEnv();
     const registry = await createRegistry({
-      hermes: { bin: hermesBin, root: hermesRoot, settleMs: 0 },
+      hermes: { bin: hermesBin, root: hermesRoot, settleMs: 0, env },
       cliCheck: async () => ({ ok: true, version: '2.1.0 (Claude Code)' }),
       listModels: async () => [
         { id: 'claude-sonnet-4-6', label: 'Sonnet', description: null, efforts: [], isDefault: true },
@@ -134,7 +136,7 @@ describe('Runner end-to-end with Digger and scripted Hermes', () => {
     pods = new PodManager({
       sandboxes,
       hermes: () => ({ gateway: null, acp: ['acp'] }),
-      digger: () => resolveDiggerPodConfig(process.env),
+      digger: () => resolveDiggerPodConfig(env),
       stateDir: join(root, 'pods'),
       hermesRoot,
       roots: () => [join(root, 'workspaces')],
@@ -171,7 +173,7 @@ describe('Runner end-to-end with Digger and scripted Hermes', () => {
         home: root,
         whombatHome: join(root, 'whombat'),
         agentHome: join(root, 'agent-home'),
-        env: process.env,
+        env,
       },
       managed: { ...testPolicy(), sandbox: sandboxes },
       pods,
@@ -306,8 +308,9 @@ describe('Runner end-to-end with Digger and scripted Hermes', () => {
     writeFileSync(ownerUser, 'owner private profile\n');
     writeFileSync(ownerSession, JSON.stringify({ id: 'owner-only', messages: ['private'] }));
 
+    const env = await diggerEnv();
     const registry = await createRegistry({
-      hermes: { bin: hermesBin, root: hermesRoot, settleMs: 0 },
+      hermes: { bin: hermesBin, root: hermesRoot, settleMs: 0, env },
       cliCheck: async () => ({ ok: true, version: '2.1.0 (Claude Code)' }),
       listModels: async () => [
         { id: 'claude-sonnet-4-6', label: 'Sonnet', description: null, efforts: [], isDefault: true },
@@ -326,7 +329,7 @@ describe('Runner end-to-end with Digger and scripted Hermes', () => {
     pods = new PodManager({
       sandboxes,
       hermes: () => ({ gateway: null, acp: ['acp'] }),
-      digger: () => resolveDiggerPodConfig(process.env),
+      digger: () => resolveDiggerPodConfig(env),
       stateDir: join(root, 'pods'),
       hermesRoot,
       roots: () => [join(root, 'workspaces')],
@@ -378,7 +381,7 @@ describe('Runner end-to-end with Digger and scripted Hermes', () => {
         home: root,
         whombatHome: join(root, 'whombat'),
         agentHome: join(root, 'agent-home'),
-        env: process.env,
+        env,
       },
       managed: { ...testPolicy(), sandbox: sandboxes },
       pods,

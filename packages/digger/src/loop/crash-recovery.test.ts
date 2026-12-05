@@ -12,7 +12,8 @@ import { createInterface } from 'node:readline';
 import type { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { isDiggerSessionId } from '@whombat/core';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { bundleForTest } from '../../../../scripts/vitest-bundle.js';
 import { FakeModelTransport, fakeTextReply, type ModelRequest } from '../model/index.js';
 import { SessionStore } from '../session/index.js';
 import { digestToolInput, UNCERTAIN_WRITE_ERROR_CODE, WriteRecordStore } from '../writes/index.js';
@@ -20,6 +21,11 @@ import { type DiggerLoopResult, type LoopTurnEvent, runDiggerLoop } from './inde
 
 const WORKER_SCRIPT = fileURLToPath(new URL('./testing/crash-worker.ts', import.meta.url));
 const WORKER_CWD = fileURLToPath(new URL('../..', import.meta.url));
+let workerBundle: string;
+
+beforeAll(async () => {
+  workerBundle = await bundleForTest(WORKER_SCRIPT);
+});
 
 interface WorkerCompletedMessage {
   kind: 'completed';
@@ -41,8 +47,8 @@ function spawnCrashWorker(config: Record<string, unknown>): {
   nextMessage: () => Promise<WorkerMessage>;
   exited: Promise<{ code: number | null; signal: NodeJS.Signals | null }>;
 } {
-  // Run Node directly with `--import tsx` so SIGKILL terminates the worker itself (no wrapper process).
-  const child = spawn(process.execPath, ['--import', 'tsx', WORKER_SCRIPT, JSON.stringify(config)], {
+  // Run Node directly on the bundled worker so SIGKILL terminates the worker itself (no wrapper process).
+  const child = spawn(process.execPath, [workerBundle, JSON.stringify(config)], {
     cwd: WORKER_CWD,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -102,10 +108,8 @@ async function readSideEffects(filePath: string): Promise<string[]> {
     .filter(Boolean);
 }
 
-// 30 s instead of the default 5 s: each test starts two Node processes through tsx, which transpiles the worker's
-// import graph first. tsx keeps that in the temporary folder, new for every test run, so the first start is cold:
-// 1.2 s against 0.5 s on an idle machine. With the cores busy, as on a CI runner whose few cores also run the other
-// test workers, each test took 4 to 5 s and the first one up to 7 s.
+// Each test starts two Node processes. They run the bundled worker, a tenth of a second each when idle; the long
+// timeout only bounds a hung worker, so a busy machine can never fail them by being slow.
 describe('Digger crash recovery (child process SIGKILL)', { timeout: 30_000 }, () => {
   it('refuses with provider.uncertain_write on retry after a kill between write side effect and result save, executing the write exactly once', async () => {
     const profileDir = await mkdtemp(join(tmpdir(), 'digger-crash-uncertain-'));

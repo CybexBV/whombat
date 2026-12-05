@@ -33,7 +33,7 @@ async function openMenu(user: ReturnType<typeof userEvent.setup>, row: HTMLEleme
 
 describe('editing', () => {
   it('edits your message in place: Enter saves and “(edited)” stays; Esc cancels', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderApp(ROOM, seeded());
     const row = await maraRow();
     expect(within(row).getByText('(edited)')).toBeTruthy();
@@ -80,7 +80,7 @@ describe('deleting', () => {
   }
 
   it('removes your own message at once, with Undo in the toast; Undo brings it back and sends nothing (WX-09)', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const services = seeded();
     const sent = countDeletes(services);
     renderApp(ROOM, services);
@@ -96,7 +96,7 @@ describe('deleting', () => {
   });
 
   it('sends the delete when you leave the conversation, and the message stays gone (WX-09)', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const services = seeded();
     const sent = countDeletes(services);
     const app = renderApp(ROOM, services);
@@ -114,7 +114,7 @@ describe('deleting', () => {
   });
 
   it('asks first when you remove the agent’s message, then offers Undo too (WX-13)', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderApp(ROOM, seeded());
     const agent = await agentRow();
     await user.click(
@@ -135,7 +135,7 @@ describe('deleting', () => {
   });
 
   it('a delete that went through without its answer (CT-195) is said as done, and the message stays gone', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const services = seeded();
     const session = services.client.session;
     const call = session.call.bind(session);
@@ -158,7 +158,7 @@ describe('deleting', () => {
   });
 
   it('deleting the open thread’s root closes the pane at once, as it goes with its thread', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const app = renderApp(`${ROOM}?thread=msg_billing-mara-1126`, seeded());
     const pane = await screen.findByRole('complementary', { name: 'Thread' });
     const root = await within(pane).findByRole('article', { name: 'Mara Okafor, 11:26' });
@@ -170,7 +170,7 @@ describe('deleting', () => {
   });
 
   it('shows a deleted thread root as a tombstone with its replies', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const app = renderApp(ROOM, seeded());
     const tombstone = await screen.findByRole('article', { name: /^Deleted message/ });
     expect(within(tombstone).getByText('This message was deleted.')).toBeTruthy();
@@ -185,7 +185,7 @@ describe('deleting', () => {
 
 describe('right-clicking a message (AP-615)', () => {
   it('offers Delete message, and Copy first when text in it is selected', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const writeText = vi.fn(async () => {});
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     renderApp(ROOM, seeded());
@@ -223,7 +223,7 @@ describe('right-clicking a message (AP-615)', () => {
 
 describe('pins', () => {
   it('pins from the menu, counts in the header and lists in the pane', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const app = renderApp(ROOM, seeded());
     const header = await screen.findByRole('link', { name: 'Pinned · 1' });
     const row = await maraRow();
@@ -252,10 +252,12 @@ describe('pins', () => {
     await waitFor(() => expect(app.location()).toBe(ROOM));
   });
 
-  it('jumps to a pinned message that isn’t loaded by opening it as a thread', async () => {
-    const user = userEvent.setup();
+  it('jumps to a pinned message in the room: scrolled to and highlighted, the pane stays', async () => {
+    const user = userEvent.setup({ delay: null });
     const app = renderApp(`${ROOM}?pins=1`, seeded());
     const pane = await screen.findByRole('complementary', { name: 'Pinned messages' });
+    // The room has the message first: a pin clicked before it is loaded opens as a thread instead.
+    await screen.findByRole('article', { name: 'Mara Okafor, 11:30' });
     await user.click(await within(pane).findByRole('button', { name: /Mara Okafor/ }));
     // Mara's message is in the room: it is scrolled to and highlighted, and the pane stays.
     await waitFor(() =>
@@ -266,13 +268,28 @@ describe('pins', () => {
 });
 
 describe('reactions', () => {
-  it('adds one from the picker by search, and toggles it from its pill', async () => {
-    const user = userEvent.setup();
+  it('moves through the picker with the arrows and closes with Esc; adds one by search, and toggles it from its pill', async () => {
+    const user = userEvent.setup({ delay: null });
     renderApp(ROOM, seeded());
     const row = await maraRow();
     expect(within(row).getByRole('button', { name: '👍, 1 reaction' })).toBeTruthy();
     // Not on hover: only in the menu.
     expect(within(row).queryByRole('button', { name: 'Add reaction' })).toBeNull();
+
+    // The arrows move through the grid; Esc closes it, back where it opened.
+    const opener = within(row).getByRole('button', { name: 'More actions for Mara Okafor’s message' });
+    await user.click(within(await openMenu(user, row)).getByRole('menuitem', { name: 'Add reaction' }));
+    const first = await screen.findByRole('dialog', { name: /Add a reaction/ });
+    await user.keyboard('{ArrowDown}');
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('grinning face');
+    await user.keyboard('{ArrowRight}');
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('grinning face with big eyes');
+    await user.keyboard('{ArrowUp}');
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Search emoji');
+    await user.keyboard('{Escape}');
+    expect(first.isConnected).toBe(false);
+    expect(document.activeElement).toBe(opener);
+
     await user.click(within(await openMenu(user, row)).getByRole('menuitem', { name: 'Add reaction' }));
     const picker = await screen.findByRole('dialog', { name: 'Add a reaction to Mara Okafor’s message' });
     const search = within(picker).getByRole('textbox', { name: 'Search emoji' });
@@ -288,26 +305,8 @@ describe('reactions', () => {
     expect(within(again).getByRole('region', { name: 'Recent' })).toBeTruthy();
   });
 
-  it('moves through the grid with the arrows and closes with Esc, back where it opened', async () => {
-    const user = userEvent.setup();
-    renderApp(ROOM, seeded());
-    const row = await maraRow();
-    const opener = within(row).getByRole('button', { name: 'More actions for Mara Okafor’s message' });
-    await user.click(within(await openMenu(user, row)).getByRole('menuitem', { name: 'Add reaction' }));
-    const picker = await screen.findByRole('dialog', { name: /Add a reaction/ });
-    await user.keyboard('{ArrowDown}');
-    expect(document.activeElement?.getAttribute('aria-label')).toBe('grinning face');
-    await user.keyboard('{ArrowRight}');
-    expect(document.activeElement?.getAttribute('aria-label')).toBe('grinning face with big eyes');
-    await user.keyboard('{ArrowUp}');
-    expect(document.activeElement?.getAttribute('aria-label')).toBe('Search emoji');
-    await user.keyboard('{Escape}');
-    expect(picker.isConnected).toBe(false);
-    expect(document.activeElement).toBe(opener);
-  });
-
   it('works in the thread pane too', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderApp(`${ROOM}?thread=msg_billing-mara-1127`, seeded());
     const pane = await screen.findByRole('complementary', { name: 'Thread' });
     const reply = await within(pane).findByRole('article', { name: 'Mara Okafor, 11:29' });
@@ -323,7 +322,7 @@ describe('reactions', () => {
 
 describe('reply in thread', () => {
   it('opens the thread pane on any message, even without replies, with the reply box focused', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const app = renderApp(ROOM, seeded());
     const row = await maraRow();
     await user.click(within(row).getByRole('button', { name: 'Reply in thread' }));

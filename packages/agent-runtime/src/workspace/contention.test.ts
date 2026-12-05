@@ -8,11 +8,17 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { bundleForTest } from '../../../../scripts/vitest-bundle.js';
 import { WorkspaceBusyError, WorkspaceFencedError, WorkspaceManager, type WorkspaceTarget } from './index';
 import { hostLock, hostLockWaiters, LockBusyError } from './lock';
 
 const contender = fileURLToPath(new URL('./testing/contender.mts', import.meta.url));
+// The contenders run bundled on plain Node: a tenth of a second to start instead of tsx's second or more.
+let contenderBundle: string;
+beforeAll(async () => {
+  contenderBundle = await bundleForTest(contender);
+});
 
 interface Line {
   event: string;
@@ -29,7 +35,7 @@ function run(args: string[]): {
   /** Resolves on the child's first line with this event, read from its stdout as it comes. */
   when: (event: string) => Promise<Line>;
 } {
-  const child = spawn(process.execPath, ['--import', 'tsx', contender, ...args], {
+  const child = spawn(process.execPath, [contenderBundle, ...args], {
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   const lines: Line[] = [];
@@ -102,7 +108,8 @@ describe('host locks between processes', () => {
     const name = `test:${dir}`;
     const locks = join(dir, 'locks');
     const first = await hostLock(name, { dir: locks, holder: 'turn-1' });
-    const waiting = hostLock(name, { dir: locks, holder: 'turn-2', waitMs: 10_000, pollMs: 1000 });
+    // The waiter's next try comes long after the polite take below, which runs right after the release.
+    const waiting = hostLock(name, { dir: locks, holder: 'turn-2', waitMs: 10_000, pollMs: 300 });
     await vi.waitFor(() => expect(hostLockWaiters(name)).toBe(1));
     // Free now, but the waiter's next try is still to come: the polite take leaves it to the waiter.
     await first.release();

@@ -309,11 +309,11 @@ describe('DirectSDK lifecycle, concurrency, and stream edge cases', () => {
 
   it('resets idle deadline on active stream chunks and times out a stalled child cleanly', async () => {
     const dir = makeTemp('digger-liveness-');
-    // 5 chunks 150ms apart take 750ms, longer than the 600ms idle timeout: it succeeds only because each chunk
-    // resets the deadline. The wide gaps leave room for a slow child start on a busy machine.
+    // 5 chunks 250ms apart take 1.25 s, longer than the 1 s idle timeout: it succeeds only because each chunk resets
+    // the deadline. The child's start and each gap may each run 750ms late on a busy machine before it fails.
     const liveCfg = writeFakeConfig(dir, 'live.json', {
       textChunks: ['a', 'b', 'c', 'd', 'e'],
-      chunkDelayMs: 150,
+      chunkDelayMs: 250,
     });
     const liveClient = new ClaudeModelTransport({
       mode: 'subscription',
@@ -327,7 +327,7 @@ describe('DirectSDK lifecycle, concurrency, and stream edge cases', () => {
         liveClient.stream({
           model: 'sonnet',
           messages: [{ role: 'user', content: 'stream' }],
-          timeoutMs: 600,
+          timeoutMs: 1_000,
         }),
       );
       expect(done.text).toBe('abcde');

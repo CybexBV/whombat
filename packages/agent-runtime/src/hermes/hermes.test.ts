@@ -879,7 +879,8 @@ describe('HermesProvider', () => {
   });
 
   it('says what Hermes said when it fails a turn; a CLI turn without a model names the CLI’s own default (HE-67)', async () => {
-    const { dir, provider } = setup('no-model');
+    // Hermes lives on after refusing the prompt: no need to wait a whole second for it to end.
+    const { dir, provider } = setup('no-model', { failedEndWaitMs: 50 });
     expect(
       error(await collect(provider.runTurn(input(dir), new AbortController().signal)))?.message,
     ).toContain('No model is set');

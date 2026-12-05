@@ -1,11 +1,12 @@
 import { newId } from '@whombat/core';
 import { FinanceImportPreviewBody } from '@whombat/core/contracts';
-import { FINANCE_MINOR } from '@whombat/protocol/session';
+import { FINANCE_ADDRESS_MINOR, FINANCE_MINOR } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../http/errors';
 import {
   attemptKeys,
   FINANCE_OPEN_ITEMS_PAGES_MAX,
+  financeAddressLookup,
   financeDossierHref,
   financeRefusal,
   financeSettingsShown,
@@ -37,6 +38,12 @@ describe('when Finance shows', () => {
     expect(financeSettingsShown({ protocol: speaks, owner: true })).toBe(true);
     expect(financeSettingsShown({ protocol: speaks, owner: false })).toBe(false);
     expect(financeSettingsShown({ protocol: older, owner: true })).toBe(false);
+  });
+
+  it('asks a business’s address as its postcode and number only of a box that looks it up', () => {
+    expect(financeAddressLookup({ major: 5, minor: FINANCE_ADDRESS_MINOR })).toBe(true);
+    expect(financeAddressLookup(speaks)).toBe(false);
+    expect(financeAddressLookup(null)).toBe(false);
   });
 });
 

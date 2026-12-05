@@ -83,7 +83,10 @@ function fixtureSession(options: WebFixtureOptions, voice: FakeVoice | null = nu
   if ((offsite === 'ok' || offsite === 'failing') && options.backupFake?.offsite === undefined)
     backups.set({ offsite });
   // Getting one thing back from a backup (backup-look.md AP-6940).
-  const look = createFakeBackupLook({ available: options.backupOptions !== false });
+  const look = createFakeBackupLook({
+    available: options.backupOptions !== false,
+    ...(options.backupLookOpenMs !== undefined ? { openMs: options.backupLookOpenMs } : {}),
+  });
   // People and channels (members-channels.md): Settings → People's ops, and a member's session confined to theirs.
   const channelsKind = channelsSeeded(options.channels);
   const people = channelsKind ? channelsFixturesFor(options, channelsKind) : null;

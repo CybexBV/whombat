@@ -2,7 +2,7 @@
  * Remote help in the demo world (app remote-help.md AP-4478): every state answers as the box would, turning it on with
  * the dialog or the demo's passkey goes through the shared flow, Claude connects a little later, and Show has a record.
  */
-import { remoteHelpCard, turnOnRemoteHelp } from '@whombat/client/managed';
+import { turnOnRemoteHelp } from '@whombat/client/managed';
 import { RemoteHelpState, RemoteHelpVisit } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import {
@@ -47,50 +47,11 @@ function world(state: RemoteHelpDemoState = 'off') {
   return { demo, advance, nextTimer };
 }
 
-/** The shared card for what the demo answers. */
-async function card(demo: ReturnType<typeof createDemoRemoteHelp>) {
-  return remoteHelpCard({
-    state: await demo.api.get(),
-    hasPasskey: await demo.api.hasPasskey(),
-    now: new Date(NOW),
-    timeZone: 'Europe/Amsterdam',
-  });
-}
-
 describe('the demo’s states', () => {
   it.each(REMOTE_HELP_DEMO_STATES)('%s answers in the contract’s shapes', async (state) => {
     const { demo } = world(state);
     RemoteHelpState.parse(await demo.api.get());
     for (const v of await demo.api.visits()) RemoteHelpVisit.parse(v);
-  });
-
-  it('starts off, on or as a customer’s Whombat as the card shows them', async () => {
-    expect((await card(world('off').demo)).kind).toBe('off');
-    expect(await card(world('passkey').demo)).toMatchObject({ kind: 'off', hint: expect.any(String) });
-    expect((await card(world('unavailable').demo)).kind).toBe('unavailable');
-
-    const on = await card(world('on').demo);
-    expect(on).toMatchObject({ kind: 'on', level: 'fix', helpCode: null });
-    expect(on.kind === 'on' && on.connected).toHaveLength(1);
-
-    const customer = await card(world('customer').demo);
-    expect(customer).toMatchObject({ kind: 'on', level: 'look', helpCode: { code: expect.any(String) } });
-    // A test Whombat has Forever, a customer's doesn't.
-    expect((await world('off').demo.api.get()).foreverAllowed).toBe(true);
-    expect((await world('customer').demo.api.get()).foreverAllowed).toBe(false);
-  });
-
-  it('keeps what support did on earlier visits, the older one longer than is shown', async () => {
-    const { demo } = world('history');
-    const visits = await demo.api.visits();
-    expect(visits.map((v) => [v.level, v.endedAt !== null, v.truncated])).toEqual([
-      ['fix', true, false],
-      ['look', true, true],
-    ]);
-    const shown = await demo.api.transcript(visits[0]?.id as string);
-    expect(shown.text).toContain('systemctl restart whombat-voice');
-    expect(shown.text).not.toContain('\u001b');
-    await expect(demo.api.transcript(visits[1]?.id as string)).rejects.toMatchObject({ code: 'not_found' });
   });
 });
 

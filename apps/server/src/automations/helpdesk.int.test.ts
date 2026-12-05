@@ -25,8 +25,10 @@ import { insertConnection } from '../test/connections';
 import { FAKE_AGENT, FAKE_REQUESTER, FakeDesk } from '../test/fake-helpdesk';
 import { addPersonalAgent, type PersonalSetup } from '../test/personal';
 import { deleteAutomation } from './commands';
+import { settleUntilQuiet } from './testing/settle';
 
 const w = useAutomationWorld();
+settleUntilQuiet(w);
 let chat: PersonalSetup;
 let desk: FakeDesk;
 let poller: HelpdeskTriggers;

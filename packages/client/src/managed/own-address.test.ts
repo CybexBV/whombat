@@ -66,6 +66,13 @@ describe('which page this is', () => {
   it('dials the address as wss://<host>/v1/direct', () => {
     expect(ownAddressRoute(`https://${HOST}/`)).toMatchObject({ socket: `wss://${HOST}/v1/direct` });
     expect(ownAddressRoute('https://app.whombat.com/')).toBeNull();
+    expect(ownAddressRoute(null)).toBeNull();
+    // A chosen name at <name>.whombat.app is a box's own address too; a zone itself never is.
+    expect(ownAddressRoute('https://home.whombat.app/')).toMatchObject({
+      socket: 'wss://home.whombat.app/v1/direct',
+      web: 'https://home.whombat.app/',
+    });
+    expect(ownAddressRoute('https://box.whombat.app/')).toBeNull();
   });
 });
 

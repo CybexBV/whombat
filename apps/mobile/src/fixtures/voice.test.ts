@@ -24,7 +24,8 @@ describe('voice typing in the demo world', () => {
   it('answers the settings and turns a recording into text', async () => {
     const { client, api } = demoBox();
     try {
-      demoVoice().reset('ready');
+      // The box hears at once: the real wait is for the demo's eyes only.
+      demoVoice().reset('ready', { transcribeMs: 0 });
       const voice = await api.get();
       expect(voiceMicOf(voice)).toBe('ready');
       const said = await api.transcribe({

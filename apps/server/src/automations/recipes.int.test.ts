@@ -46,8 +46,10 @@ import { proposeAutomationPlan } from './plans';
 import { automationSamples, sampleItem } from './routes';
 import { NOTHING_TO_COMMENT_ON } from './steps';
 import { loadAutomationRow, loadRunRow, toAutomation } from './store';
+import { settleUntilQuiet } from './testing/settle';
 
 const w = useAutomationWorld();
+settleUntilQuiet(w);
 const REPO = 'whombat/billing';
 const BILLING = IDS.billing;
 

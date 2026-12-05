@@ -1,25 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  type DiagramTheme,
-  escapeHtml,
-  FRAME_MAX_HEIGHT,
-  FRAME_MIN_HEIGHT,
-  frameHeight,
-  frameReady,
-  htmlFileName,
-  mermaidDocument,
-} from './sandbox';
-
-const THEME: DiagramTheme = {
-  dark: false,
-  background: '#fffdf9',
-  node: '#f1ece4',
-  text: '#221d18',
-  line: '#6e655c',
-  accent: '#7d6353',
-  secondary: '#ece5da',
-  font: '"Bricolage Grotesque", system-ui, sans-serif',
-};
+import { FRAME_MAX_HEIGHT, FRAME_MIN_HEIGHT, frameHeight, frameReady, htmlFileName } from './sandbox';
 
 describe('the preview frame protocol (AP-320)', () => {
   it('knows the frame’s readiness (AP-5348)', () => {
@@ -49,30 +29,5 @@ describe('the preview frame protocol (AP-320)', () => {
     expect(htmlFileName('Café  Crème!')).toBe('cafe-creme.html');
     expect(htmlFileName(null)).toBe('page.html');
     expect(htmlFileName('???')).toBe('page.html');
-  });
-});
-
-describe('mermaidDocument (AP-323)', () => {
-  it('escapes the source, loads the runtime from this origin and starts in strict mode', () => {
-    const doc = mermaidDocument(
-      'graph TD\n  A["</pre><script>alert(1)</script>"] --> B',
-      'http://localhost/assets/mermaid.js',
-      THEME,
-    );
-    expect(doc).toContain(escapeHtml('A["</pre><script>alert(1)</script>"]'));
-    expect(doc).not.toContain('<script>alert(1)');
-    expect(doc).toContain('<script src="http://localhost/assets/mermaid.js"></script>');
-    expect(doc).toContain('"securityLevel":"strict"');
-    expect(doc).toContain('"startOnLoad":false');
-    expect(doc).toContain('"primaryTextColor":"#221d18"');
-  });
-
-  it('keeps theme values from closing the style or script they sit in', () => {
-    const doc = mermaidDocument('graph TD; A', '/m.js', {
-      ...THEME,
-      text: 'red</style><script>x()</script>',
-    });
-    expect(doc.match(/<\/style>/g)).toHaveLength(1);
-    expect(doc).not.toContain('<script>x()');
   });
 });

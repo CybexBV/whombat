@@ -786,14 +786,15 @@ describe('a thread at work is read the moment it ends', () => {
     const before = (await wakes()).length;
     const threadId = await launch('Rename the helper');
     t3.knobs.holdsWaits = true;
-    const watcher = new T3Watcher(t.services, { holdMs: 1500 }).holdWaits();
+    // Short holds: releasing the watcher waits for the holds of the other threads still at work to time out.
+    const watcher = new T3Watcher(t.services, { holdMs: 600 }).holdWaits();
     try {
       // The pass reads it at work, then a wait for its end stays open at T3 Code.
       await watcher.pass();
       expect(await wakes()).toHaveLength(before);
       const holds = () =>
         t3.calls.filter(
-          (c) => c.name === 't3_thread_wait' && c.args.threadId === threadId && c.args.timeoutMs === 1500,
+          (c) => c.name === 't3_thread_wait' && c.args.threadId === threadId && c.args.timeoutMs === 600,
         );
       await vi.waitFor(() => expect(holds()).toHaveLength(1));
       expect(holds()[0]?.args.untilDelegatedWorkSettled).toBe(true);
