@@ -540,13 +540,28 @@ upload meant for an import.
   [Reading photos and scans with AI](#reading-photos-and-scans-with-ai)); otherwise it waits for the owner.
 - What Finance **leaves alone** (`documents/leave-alone.ts`) is normally never stored: the mail intake asks first (see
   Mail intake). It is an *unknown document*, from the inbox or all received mail only: text that doesn't read like an
-  invoice (core's `readsLikeInvoice`: it names itself a bill, has an amount and carries an invoice's mark), whoever
-  sent it, or a document without text from a sender (`sender` in the mail source's ref) nothing was kept from. Or it
-  is a *private invoice*: by mail, from a supplier marked private (below), naming none of the source's businesses
-  (routing asks with `no_evidence` or `not_ours`) and not a sale. An upload, mail in the owner's own label or folder
-  and a UBL file Finance could read are never unknown. A document stored before the answer changed is **put aside**
-  when it is read: a `not_invoice` dossier with `set_aside_at` (and `private_at` for a private one), kind `other`,
-  without business, supplier or questions, before any routing (`finance_store_extraction`).
+  invoice, whoever sent it, or a document without text from a sender (`sender` in the mail source's ref) nothing was
+  kept from. Core's `readsLikeInvoice` reads like an invoice when it has an amount and an invoice's mark (a number, a
+  date, VAT, a VAT id or a payment reference) and its first page with text says what it is: a bill's word or label
+  there (Dutch, English, German, French, Italian or Spanish, `Factuurnummer`, `Verkoopfactuur`) makes it one; a legal or
+  company document named there and no bill (a deed, *akte*, *proces-verbaal*, *notulen*, *statuten*, an extract from
+  the trade register, *jaarrekening*, an employment contract or a lease, in Dutch or English) makes it none, whatever a
+  later page says; a bill's word only further on counts only with an invoice's totals (a total with its VAT or its
+  amount before VAT). Without pages Finance's document type says it. Or it is a *private invoice*: by mail, from a
+  supplier marked private (below), naming none of the source's businesses (routing asks with `no_evidence` or
+  `not_ours`) and not a sale. An upload, mail in the owner's own label or folder and a UBL file Finance could read are
+  never unknown. A document stored before the answer changed is **put aside** when it is read: a `not_invoice` dossier
+  with `set_aside_at` (and `private_at` for a private one), kind `other`, without business, supplier or questions,
+  before any routing (`finance_store_extraction`).
+- **Once after an update that leaves alone more** (`documents/aside-after-update.ts`, `LEAVE_ALONE_RULES`, marked per
+  box in `finance_milestones` as `left_alone:<version>:<box>`), at the start and when Finance is switched on, one
+  command signed by Finance (`finance_put_aside_after_update`) judges again the documents stored before: one from the
+  inbox or all received mail that is an *unknown document* by today's rules is put aside the same way (no business,
+  supplier, kind, questions or booking; Whombat's own untouched draft goes with it), read from its kept pages and
+  fields. Only one nobody touched: still waiting (not booked, set aside, private or before the books), one PDF with
+  text that is no receipt the owner added, nothing filled in or chosen by a person, the assistant or AI reading, no
+  question answered, no draft but Whombat's untouched one, and no `finance.dossier_changed` of it signed by the owner
+  or the assistant in the audit log (a *Reopen* included).
 - The owner's dossier action **`private`** says an invoice is for none of the businesses: it is put aside the same way,
   with `private_at`, its questions answered, out of the business it was in (if any), and its supplier (a purchase's
   counterparty, or an unknown kind's) gets `finance_counterparties.private_at`. Only a supplier Finance could tell is
@@ -3696,13 +3711,14 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   when empty: *Ready to book* (each with *Book*, and *Book all*, which sends `bookAll: { pressId }` from session minor
   36 with one press id per press, passes over any draft refused with `needs_look` showing its reason on that row, and
   stops at any other refusal such as `look_timeout` or `draft_outdated`, saying how many were booked, which stopped and
-  why), *Your choice* (the business as a button per business, the suggested one outlined, or a *Choose…* menu past three,
-  then *Private* on a box at session minor 34; a possible copy, whose line says only what the two share (the same
+  why), *Questions for you* (the business as a button per business, the suggested one outlined, or a *Choose…* menu
+  past three, then *Private* on a box at session minor 34 and *Not an invoice* (`dossiersAct` `not_invoice`); a possible
+  copy, whose line says only what the two share (the same
   number and amount and day, or what differs when the amount or the day doesn't match; once their numbers or suppliers,
   compared by name, differ, or a numberless pair's amount or day, only that it may be a copy, `copyModel.ts`) and which
   offers *No, keep both* only where the box takes it (never for one supplier, kind and number in one business, or with
   one still waiting, while the other one is live: *Open*, to correct the number);
-  fields to confirm; a bank line to book — offering *Pays
+  fields to confirm; a payment not booked yet, whose line asks what it was for while no invoice fits it — offering *Pays
   an invoice* first from session minor 37 when `canPaysItem` is true, sending `expectedDraft: null` on *Make a booking*
   from minor 36, or *Own transfer* via `finance.bankAnswer` from minor 39, ordered first on `own_account_transfer`,
   after *Not to book* on `transfer_already_booked`, and hidden on `other_business_account` or `missing_transit_role`,
@@ -3710,7 +3726,7 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   `BankAnswerModal.tsx`) and direct *For my accountant* / *Decide later* from minor 40) and *Needs a look* (*Open*, plus
   *Pays an invoice* first on a replaceable fallback draft from minor 37, *Book* for non-refusal `look` drafts, *Quick
   answer…* / *Own transfer* on unedited `fallback` drafts, *For my accountant* / *Decide later* on `paid_by_other`
-  questions, a link to the strip or Settings on `vat_unconfirmed` rows,
+  questions, *Not an invoice* before *Open* on a document's `check_fields` or `unreadable` question, a link to the strip or Settings on `vat_unconfirmed` rows,
   `overpayment_suspense` words on overpayment drafts, *Not to book* for `before_start` lines, unpaid sales invoices past
   their due date (`overdue_invoice`, linking to the document or Open invoices), and tax, KVK and handover reminders
   (`deadline`, showing no amount, with *Mark done* and *Open* to the VAT return, *For your accountant* or Settings); a
@@ -3724,7 +3740,7 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   `PaysItemModal.tsx` with search, part-payment stays-open breakdown, greyed fully-reserved items naming the draft,
   pre-tap warnings and notes, and one-tap drafting. From minor 62 a money-out bank line has *Add receipt* beside *Pays an
   invoice* and a receipt still to finish has *Type receipt*, both opening `ReceiptModal.tsx`; an open item's own-money
-  question is a *Your choice* row (`receiptModel.ts`) with *Paid with my own money* (for fuel also *Paid with my own
+  question is a *Questions for you* row (`receiptModel.ts`) with *Paid with my own money* (for fuel also *Paid with my own
   money, keep VAT*), *Paid from the business’s cash*, *Not a receipt* for a receipt and *Later* (*Not paid yet* for an
   invoice), sent as `finance.itemAnswer`; an open invoice whose payment the bank shows offers *Pays an invoice* with it. *Book all* books a payment that waits only for a receipt's draft right after that draft
   (`bookAllFollowers`), and shows for a single ready row when such a payment waits on it. A row's kind chip, title,
@@ -3853,8 +3869,8 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   lines add up and nothing is missing before it; a gap says how much is missing, from which day. Each card shows the
   latest statement the box chose for its account (`latest`); when which statement of the last day ends last can't be
   told, the card says so instead of a balance, and when the statement before it can't be told, it says a missing
-  statement isn't checked. The lines are those not booked yet, a page at a time with *Show more*; the counts (on each
-  card and above the lines) are the box's, over every page, and each line's draft comes with its page. From session
+  statement isn't checked. The lines are those not booked yet, under *Payments not booked yet*, a page at a time with
+  *Show more*; the counts (on each card, “{n} not booked yet”, and above the lines) are the box's, over every page, and each line's draft comes with its page. From session
   minor 37, eligible lines (`canPaysItem`) show *Pays an invoice* first (opening `PaysItemModal.tsx`), beside *Book* or
   *Choose…*; from minor 62 money going out also shows *Add receipt* (`ReceiptModal.tsx`): the open receipts of the
   line's amount, one tap paying one, then a new receipt, a JPEG, PNG or PDF (HEIC refused with words before anything
@@ -4245,6 +4261,11 @@ started a run, and that a run's Finance question becomes the line on its card. T
 - members, admins and Outlook refused.
 
 `connectors/gmail-folders.test.ts` and `connectors/imap/folder-reader.test.ts` check the label and folder reading.
+Core's `finance/mail.test.ts` checks what reads like an invoice: a deed with an invoice word on a later page, minutes,
+annual accounts and contracts in Dutch and English, a real invoice that names a deed in a line item, the first page with
+text, and a bill's word further on only with an invoice's totals. `documents/aside-after-update.int.test.ts` runs the
+pass once after the update: an untouched deed from the inbox is put aside, signed by Finance; one the owner reopened, a
+real invoice and a deed from the owner's own label stay; the owner's *Reopen* holds.
 
 `receipts/receipts.int.test.ts` adds a receipt (in the business it was added in; HEIC refused before anything is
 stored), types one (its account, the template's account added beside a chart that holds the code, VAT the total can't

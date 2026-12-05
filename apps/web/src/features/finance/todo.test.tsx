@@ -83,7 +83,7 @@ describe('To do', () => {
     open('/finance/todo');
     const ready = await section('Ready to book');
     await waitFor(() => expect(rowsOf(ready).length).toBe(3));
-    const choice = await section('Your choice');
+    const choice = await section('Questions for you');
     const look = await section('Needs a look');
     expect(rowsOf(choice).length).toBe(5);
     // Two payments wait under the invoice each pays, so they aren't rows of their own.
@@ -97,9 +97,11 @@ describe('To do', () => {
     const tab = document.querySelector('[data-finance-tab="todo"]') as HTMLElement;
     // The box's 14 and the fixture world's three supplier cards, one choice each.
     await waitFor(() => expect(tab.textContent).toContain('17'));
-    // Each ready row has Book; a look row only Open.
+    // Each ready row has Book; a look row Open, and a document that may be no invoice also Not an invoice.
     for (const row of rowsOf(ready)) expect(within(row).getByRole('button', { name: 'Book' })).toBeTruthy();
-    for (const row of rowsOf(look)) expect(within(row).queryAllByRole('button').length).toBe(0);
+    const lookButtons = rowsOf(look).flatMap((row) => within(row).queryAllByRole('button'));
+    expect(lookButtons.length).toBeGreaterThan(0);
+    for (const b of lookButtons) expect(b.textContent).toBe('Not an invoice');
     expect(within(ready).getByRole('button', { name: 'Book all 3' })).toBeTruthy();
   });
 
@@ -226,7 +228,7 @@ describe('To do', () => {
     older.app.unmount();
 
     const current = open('/finance/todo', { protocolMinor: FINANCE_GUARDS_MINOR });
-    const choice = await section('Your choice');
+    const choice = await section('Questions for you');
     await waitFor(() => expect(rowsOf(choice).length).toBe(5));
     const bankRow = rowsOf(choice).find((r) =>
       r.textContent?.includes('Example Trading B.V.'),
@@ -243,7 +245,7 @@ describe('To do', () => {
   it('answers a choice in its row with the change it asks for', async () => {
     const user = userEvent.setup();
     const { calls } = open('/finance/todo');
-    const choice = await section('Your choice');
+    const choice = await section('Questions for you');
     await waitFor(() => expect(rowsOf(choice).length).toBe(5));
     const row = (text: string) => rowsOf(choice).find((r) => r.textContent?.includes(text)) as HTMLElement;
 
@@ -267,9 +269,21 @@ describe('To do', () => {
       }),
     );
 
+    // A payment nothing fits asks what it was for.
+    expect(row('Example Trading B.V.').textContent).toContain('What was this for?');
     await user.click(within(row('Example Trading B.V.')).getByRole('button', { name: 'Not to book' }));
     await waitFor(() =>
       expect(calls.find((c) => c.path.startsWith(`${FIN}/bank/lines/`))?.body).toEqual({ action: 'ignore' }),
+    );
+
+    // A document waiting for a business may be no invoice at all: its row puts it aside.
+    await user.click(within(row('Example Print')).getByRole('button', { name: 'Not an invoice' }));
+    await waitFor(() =>
+      expect(
+        calls.find(
+          (c) => c.path.endsWith('/act') && (c.body as { action?: string })?.action === 'not_invoice',
+        ),
+      ).toBeTruthy(),
     );
   });
 
@@ -298,7 +312,7 @@ describe('To do', () => {
     });
     renderApp('/finance/todo?reason=choose_administration', mockedServices(fetch));
 
-    const choice = await section('Your choice');
+    const choice = await section('Questions for you');
     const routeBtn = await waitFor(() => {
       const btn = choice.querySelector<HTMLButtonElement>('[data-todo-action="route"]');
       if (!btn) throw new Error('no route button yet');

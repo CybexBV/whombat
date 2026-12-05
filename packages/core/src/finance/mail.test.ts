@@ -70,3 +70,82 @@ describe('reads like an invoice', () => {
     ).toBe(true);
   });
 });
+
+describe('deeds, minutes and other legal documents', () => {
+  // What Finance reads from a deed: the notary's costs and a date, enough for the amount and an invoice's mark.
+  const deedFields = fields({ documentType: 'invoice', issueDate: '2026-04-07', totalGross: 125000 });
+  const deed = (later: string) => [
+    'AFSCHRIFT\nAKTE VAN FUSIE\nHeden, zeven april tweeduizend zesentwintig, verschenen voor mij, notaris:',
+    'De verkrijgende vennootschap neemt alle rechten en plichten over.',
+    'Artikel 4\nDe kosten van deze akte komen voor rekening van de verkrijgende vennootschap.',
+    later,
+  ];
+
+  it('leaves out a deed whatever a later page says, even with an invoice’s totals', () => {
+    expect(readsLikeInvoice(deedFields, deed('De notaris zendt hiervoor een factuur.'))).toBe(false);
+    expect(
+      readsLikeInvoice(
+        { ...deedFields, totalVat: 21000, totalNet: 104000 },
+        deed('Factuurnummer 2026-0451 · Totaal € 1.250,00'),
+      ),
+    ).toBe(false);
+  });
+
+  it('leaves out minutes, annual accounts and contracts in Dutch and English', () => {
+    for (const first of [
+      'Afschrift akte proces-verbaal van de algemene vergadering van aandeelhouders',
+      'Notulen van de algemene vergadering',
+      'Jaarrekening 2025',
+      'Arbeidsovereenkomst voor onbepaalde tijd',
+      'Minutes of the annual general meeting of shareholders',
+      'Notarial deed of transfer',
+      'Annual accounts 2025',
+      'Lease agreement for office space',
+    ])
+      expect(readsLikeInvoice(deedFields, [first, 'Total 1,250.00 · invoice to follow'])).toBe(false);
+  });
+
+  it('keeps a real invoice that names a deed in a line item', () => {
+    const notary = fields({
+      documentType: 'invoice',
+      invoiceNumber: '2026-0451',
+      issueDate: '2026-04-07',
+      totalGross: 151250,
+      totalVat: 26250,
+    });
+    expect(
+      readsLikeInvoice(notary, [
+        'Notariskantoor Voorbeeld\nFactuur 2026-0451\nAkte van levering, Kerkstraat 1\nTotaal € 1.512,50',
+      ]),
+    ).toBe(true);
+    expect(
+      readsLikeInvoice(notary, [
+        'Example Notaries\nInvoice\nDeed of transfer, 1 Example Street\nTotal 1,512.50',
+      ]),
+    ).toBe(true);
+  });
+
+  it('reads the first page that has text', () => {
+    expect(readsLikeInvoice(deedFields, ['', '  ', 'Factuur 2026-0451\nTotaal € 1.250,00'])).toBe(true);
+    expect(readsLikeInvoice(deedFields, ['', 'Akte van fusie', 'factuur'])).toBe(false);
+  });
+
+  it('takes an invoice word only further on with an invoice’s totals', () => {
+    const cover = ['Geachte relatie, hierbij de stukken van dit kwartaal.'];
+    const dated = fields({ documentType: 'invoice', issueDate: '2026-05-04', totalGross: 4500 });
+    expect(readsLikeInvoice(dated, [...cover, 'Factuur 88 · Totaal € 45,00'])).toBe(false);
+    expect(readsLikeInvoice({ ...dated, totalVat: 781 }, [...cover, 'Factuur 88 · Totaal € 45,00'])).toBe(
+      true,
+    );
+    expect(readsLikeInvoice({ ...dated, totalNet: 3719 }, [...cover, 'Invoice 88 · Total € 45.00'])).toBe(
+      true,
+    );
+  });
+
+  it('names a bill on the first page by an invoice’s label or a kind of invoice', () => {
+    const dated = fields({ documentType: 'invoice', issueDate: '2026-05-04', totalGross: 4500 });
+    expect(readsLikeInvoice(dated, ['Akte-nummer 12\nFactuurnummer: 88'])).toBe(true);
+    expect(readsLikeInvoice(dated, ['Huurovereenkomst Kerkstraat 1\nJe maandfactuur'])).toBe(true);
+    expect(readsLikeInvoice(dated, ['Statuten\nVerkoopfactuur V-88'])).toBe(true);
+  });
+});

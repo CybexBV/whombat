@@ -83,6 +83,8 @@ export type TodoAction =
   | { kind: 'reject'; proposal: Pick<FinanceProposal, 'id' | 'version'> }
   | { kind: 'route'; dossierId: string; administrationId: string; label: string; suggested: boolean }
   | { kind: 'private'; dossierId: string }
+  /** The document isn't an invoice at all (a deed, a letter): put aside, kept in the archive, back with *Reopen*. */
+  | { kind: 'not_invoice'; dossierId: string }
   | { kind: 'duplicate'; dossierId: string; of: string }
   | { kind: 'not_duplicate'; dossierId: string }
   | { kind: 'ready'; dossierId: string }
@@ -253,6 +255,13 @@ export function purchasePairBody(a: Extract<TodoAction, { kind: 'purchase_pair' 
     answer: a.answer,
   };
 }
+
+/** The questions about a document whose row also offers *Not an invoice*: where it may be no invoice at all. */
+const NOT_INVOICE_REASONS: ReadonlySet<string> = new Set([
+  'choose_administration',
+  'check_fields',
+  'unreadable',
+]);
 
 /** A row of To do for one item. */
 export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
@@ -590,8 +599,12 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
           label: a.name,
           suggested: a.id === suggested?.id,
         }));
-      // For none of the businesses: its supplier's next private invoices are left alone too.
-      return row(line, ctx.privateOn ? [...routes, { kind: 'private', dossierId: d.id }] : routes);
+      // For none of the businesses: its supplier's next private invoices are left alone too. Or no invoice at all.
+      const aside: TodoAction[] = [
+        ...(ctx.privateOn ? [{ kind: 'private' as const, dossierId: d.id }] : []),
+        { kind: 'not_invoice', dossierId: d.id },
+      ];
+      return row(line, [...routes, ...aside]);
     }
     if (q.reason === 'possible_duplicate' && item.duplicateOf) {
       const of = item.duplicateOf;
@@ -650,7 +663,12 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
         ...openAction,
       ]);
     }
-    return row(line, openAction);
+    // A document Finance can't place or read may be no invoice at all: the row puts it aside without opening it.
+    const notInvoice: TodoAction[] =
+      item.dossier && NOT_INVOICE_REASONS.has(q.reason)
+        ? [{ kind: 'not_invoice', dossierId: item.dossier.id }]
+        : [];
+    return row(line, [...notInvoice, ...openAction]);
   }
   if (item.kind === 'dossier' && item.dossier) {
     // A receipt the owner added is checked by typing it (*Type receipt*): the box refuses *Looks right* for it.

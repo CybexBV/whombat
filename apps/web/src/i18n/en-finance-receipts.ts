@@ -82,8 +82,7 @@ export const EN_FINANCE_RECEIPTS = {
   'fin.rc.rateNeeded': 'Pick the VAT rate the receipt shows.',
   'fin.rc.typeFirst': 'Type this receipt first: what it shows decides its VAT.',
   'fin.rc.typedAmounts': 'This receipt was typed: its amounts change with Type receipt.',
-  'fin.rc.paymentFollows':
-    'Receipt saved. Its payment is drafted on this bank line once the receipt is ready to book.',
+  'fin.rc.paymentFollows': 'Receipt saved. Whombat drafts this payment once the receipt is ready to book.',
 
   // How an open receipt or invoice was paid (To do)
   'fin.item.receiptLine': '{date} · The bank shows no payment of it. How did you pay?',
@@ -117,11 +116,11 @@ export const EN_FINANCE_RECEIPTS = {
   'fin.err.untyped_receipt': 'Type this receipt first: what it shows decides its VAT.',
   'fin.rc.openHolder': 'Open the receipt from {shop}',
   'fin.rc.openHolderOn': 'Open the receipt from {shop} ({date})',
-  'fin.err.line_has_receipt': 'Another receipt is on this bank line already. Open that one first.',
-  'fin.err.receipt_on_other_line': 'This receipt is on another bank line already. Open it from that line.',
-  'fin.err.line_other_business': 'That bank line is in another business.',
+  'fin.err.line_has_receipt': 'Another receipt is on this payment already. Open that one first.',
+  'fin.err.receipt_on_other_line': 'This receipt is on another payment already. Open it from that payment.',
+  'fin.err.line_other_business': 'That payment is in another business.',
   'fin.err.line_money_in': 'Only money going out pays a receipt.',
-  'fin.err.no_payment': 'Whombat can’t make a booking from this line by itself.',
+  'fin.err.no_payment': 'Whombat can’t make a booking from this payment by itself.',
   'fin.err.vat_over_total': 'The VAT is more than the total allows. Check the amounts on the receipt.',
   'fin.err.food_over_total': 'The food and drink is more than the whole bill. Check the amounts on the bill.',
   'fin.err.food_needed': 'Fill in the food and drink on the bill, or tick that there is none.',

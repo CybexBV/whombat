@@ -889,7 +889,7 @@ describe('Own transfer button order & rules in TodoTab', () => {
       },
     });
 
-    const choice = await screen.findByRole('region', { name: 'Your choice' });
+    const choice = await screen.findByRole('region', { name: 'Questions for you' });
     await waitFor(() => expect(choice.querySelectorAll('[data-todo-row]').length).toBe(4));
     const [row0, row1, row2, row3] = [...choice.querySelectorAll<HTMLElement>('[data-todo-row]')];
     if (!row0 || !row1 || !row2 || !row3) throw new Error('expected 4 rows');

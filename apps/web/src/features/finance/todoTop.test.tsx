@@ -109,6 +109,8 @@ describe('the next VAT return', () => {
     expect(document.querySelector(`[data-todo-row="vat_return:${TRADE}:2026-Q3"]`)).toBeTruthy();
     const before = Number(line.dataset.vatLineCount);
     expect(before).toBeGreaterThan(0);
+    // The return's line counts payments, not bank lines.
+    expect(line.textContent).toMatch(/\d+ payments?\b/);
 
     await user.click(within(line).getByRole('button'));
     await waitFor(() => expect(app.location()).toBe(`/finance/todo?admin=${HOLD}&needs=2026-Q3`));

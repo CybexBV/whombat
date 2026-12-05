@@ -34,7 +34,7 @@ export const NL_FINANCE_SETUP = {
   'fin.vatLine.title': 'Aangifte {period} · uiterlijk {day}',
   'fin.vatLine.titleOf': '{business} · aangifte {period} · uiterlijk {day}',
   'fin.vatLine.documents': { one: '1 document', other: '{n} documenten' },
-  'fin.vatLine.bankLines': { one: '1 bankregel', other: '{n} bankregels' },
+  'fin.vatLine.bankLines': { one: '1 betaling', other: '{n} betalingen' },
   'fin.vatLine.others': { one: '1 ander punt', other: '{n} andere punten' },
   'fin.vatLine.before': 'Nog {what} te doen voor deze aangifte',
   'fin.vatLine.clear': 'Niets meer te doen voor deze aangifte',
