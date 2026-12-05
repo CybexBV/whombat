@@ -58,6 +58,7 @@ export function toBurrow(row: BurrowRow, aiGateway: BurrowAiGateway | null = nul
     diggerNewChats: row.diggerNewChats === true,
     // Developer switch: every turn Digger can run starts on Digger (default false).
     diggerAllTurns: row.diggerAllTurns === true,
+    projects: row.projects === true,
   };
 }
 

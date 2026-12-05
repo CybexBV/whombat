@@ -147,6 +147,10 @@ export const burrows = pgTable('burrows', {
    * provider and route; existing Hermes threads stay on Hermes). Default false.
    */
   diggerAllTurns: boolean('digger_all_turns').notNull().default(false),
+  /**
+   * Whether Whombat may run projects (docs/decisions/projects.md). Default false; off pauses every project at once.
+   */
+  projects: boolean('projects').notNull().default(false),
 });
 
 /** `burrows.agent_notes` (HE-S120): the text, when it last changed and by whom (a principal id). */

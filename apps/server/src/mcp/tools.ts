@@ -91,6 +91,7 @@ import { tailnetDevicesTool } from '../managed/tailnet-tool';
 import { messageForMember, turnReadsAsMember } from '../members/approval-view';
 import { newsHeadlinesTool } from '../news/tool';
 import { PAGES_TOOL_HANDLERS } from '../pages/tool';
+import { PROJECT_TOOL_HANDLERS } from '../projects/tools';
 import { loadConversationRow } from '../read/conversations';
 import { loadMessageRow } from '../read/messages';
 import { loadPrincipalRow, shortName } from '../read/principals';
@@ -785,6 +786,8 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
   whombat_team_reports: (ctx) => whombatTeamReportsTool(ctx),
   // The council the agent leads (council.md): its members run as T3 Code threads.
   ...COUNCIL_TOOL_HANDLERS,
+  // Projects Whombat runs through T3 Code (projects.md).
+  ...PROJECT_TOOL_HANDLERS,
   // Tasks the agent hands to T3 Code from a checklist card (delegate.md).
   ...DELEGATE_TOOL_HANDLERS,
   ...SETTINGS_TOOL_HANDLERS,

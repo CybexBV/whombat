@@ -1,0 +1,156 @@
+/**
+ * The agent's project tools (docs/decisions/projects.md): `project_start`, `project_brief`, `project_roadmap` and
+ * `project_read`, served while projects are on and T3 Code manages. Starting, briefing and drafting are the person's
+ * own turns' (the interview); approving is never a tool. Each refusal says in a line what to do instead.
+ */
+import type {
+  McpToolName,
+  ProjectBriefOutput,
+  ProjectReadOutput,
+  ProjectRoadmapOutput,
+  ProjectStartOutput,
+} from '@whombat/core';
+import { eq } from 'drizzle-orm';
+import { councilConnection, findProject, t3Projects } from '../council/run';
+import { messages } from '../db/schema/index';
+import { isThePerson } from '../domain/the-person';
+import { ApiError } from '../lib/errors';
+import type { ToolContext, ToolHandler } from '../mcp/tools';
+import { ownTurn } from '../vault/self-serve';
+import { createProject, draftRoadmap, writeBrief } from './commands';
+import { projectContext, projectOfChatThread } from './context';
+import { loadProject } from './record';
+import { missingOf } from './roadmap';
+
+type Refusal = Extract<ProjectStartOutput, { status: 'refused' }>;
+const refuse = (reason: Refusal['reason'], message: string): Refusal => ({
+  status: 'refused',
+  reason,
+  message,
+});
+
+const opts = (ctx: ToolContext) => ({ burrowId: ctx.burrowId, actorId: ctx.agentId });
+
+/** The thread this turn works in: its root, or the message it answers when that opens one. */
+async function threadOf(ctx: ToolContext): Promise<string | null> {
+  if (ctx.dispatch.threadRootId) return ctx.dispatch.threadRootId;
+  if (!ctx.dispatch.messageId) return null;
+  const [m] = await ctx.services.db
+    .select({ id: messages.id, threadRootId: messages.threadRootId })
+    .from(messages)
+    .where(eq(messages.id, ctx.dispatch.messageId));
+  return m ? (m.threadRootId ?? m.id) : null;
+}
+
+/** The turn of the person the Whombat is for (never a member's), or null. */
+async function personsTurn(ctx: ToolContext) {
+  const turn = await ownTurn(ctx.services.db, ctx);
+  if (!turn || !(await isThePerson(ctx.services.db, ctx.burrowId, turn.person.id))) return null;
+  return turn;
+}
+
+const missingText = (missing: readonly string[]) =>
+  missing.length ? `Still missing: ${missing.join(', ')}.` : 'The brief is complete: draft the roadmap.';
+
+/** The project the call names, or this thread's. */
+async function projectFor(ctx: ToolContext, projectId?: string) {
+  if (projectId) {
+    const row = await loadProject(ctx.services.db, ctx.burrowId, projectId);
+    return row && !row.endedAt ? row : null;
+  }
+  const thread = await threadOf(ctx);
+  return projectOfChatThread(ctx.services.db, ctx.burrowId, ctx.dispatch.conversationId, thread);
+}
+
+const projectStart: ToolHandler<'project_start'> = async (ctx, input): Promise<ProjectStartOutput> => {
+  if (!(await personsTurn(ctx)))
+    return refuse('not_now', 'A project is started only in the person’s own turn, when they ask for one.');
+  const connection = await councilConnection(ctx.services.db, ctx.burrowId);
+  if (!connection)
+    return refuse('no_t3', 'A project needs T3 Code connected at Manage: its work runs there.');
+  const thread = await threadOf(ctx);
+  if (!thread) return refuse('not_now', 'Start a project in a thread of the person’s Chat.');
+  const open = await projectOfChatThread(ctx.services.db, ctx.burrowId, ctx.dispatch.conversationId, thread);
+  if (open) return refuse('busy', `This thread already has a project (${open.id}): carry on with it.`);
+  const res = await ctx.services.pipeline.commit(
+    createProject,
+    {
+      title: input.title,
+      conversationId: ctx.dispatch.conversationId,
+      threadRootId: thread,
+      connectionId: connection.id,
+    },
+    opts(ctx),
+  );
+  if (res.status !== 'ok') return refuse('not_now', 'The project couldn’t start.');
+  const missing = missingOf({ brief: {}, t3ProjectId: null, repo: null });
+  return {
+    status: 'started',
+    projectId: res.result.projectId,
+    missing,
+    message: `Interview the person: a few questions at a time, each with a suggested answer. ${missingText(missing)}`,
+  };
+};
+
+const projectBrief: ToolHandler<'project_brief'> = async (ctx, input): Promise<ProjectBriefOutput> => {
+  if (!(await personsTurn(ctx))) return refuse('not_now', 'The brief is written in the person’s own turns.');
+  const project = await projectFor(ctx, input.projectId);
+  if (!project) return refuse('not_found', 'That project isn’t here.');
+  let place: { connectionId: string; t3ProjectId: string; repo: string } | undefined;
+  if (input.project) {
+    const connection = await councilConnection(ctx.services.db, ctx.burrowId);
+    if (!connection) return refuse('no_t3', 'T3 Code isn’t connected at Manage.');
+    const found = findProject(await t3Projects(ctx.services, connection), input.project);
+    if (!found) return refuse('not_found', 'T3 Code has no project by that name: ask which one it is.');
+    if (!found.repo)
+      return refuse(
+        'missing',
+        'That T3 Code project has no GitHub repository: the work must land on GitHub.',
+      );
+    place = { connectionId: connection.id, t3ProjectId: found.id, repo: found.repo };
+  }
+  const { projectId: _id, project: _p, ...brief } = input;
+  const res = await ctx.services.pipeline.commit(
+    writeBrief,
+    { projectId: project.id, brief, ...(place ? { place } : {}) },
+    opts(ctx),
+  );
+  if (res.status !== 'ok') return refuse('not_now', 'The brief couldn’t be kept.');
+  return { status: 'ok', missing: res.result.missing, message: missingText(res.result.missing) };
+};
+
+const projectRoadmap: ToolHandler<'project_roadmap'> = async (ctx, input): Promise<ProjectRoadmapOutput> => {
+  if (!(await personsTurn(ctx)))
+    return refuse('not_now', 'The roadmap is drafted in the person’s own turns.');
+  const project = await loadProject(ctx.services.db, ctx.burrowId, input.projectId);
+  if (!project || project.endedAt) return refuse('not_found', 'That project isn’t here.');
+  try {
+    const res = await ctx.services.pipeline.commit(draftRoadmap, input, opts(ctx));
+    if (res.status !== 'ok') return refuse('not_now', 'The roadmap couldn’t be drafted.');
+    return {
+      status: 'drafted',
+      planId: res.result.planId,
+      message:
+        'The roadmap is on the plan card. Tell the person in a line or two what it holds; they approve it with Go ahead there.',
+    };
+  } catch (err) {
+    if (err instanceof ApiError && err.message === 'missing') {
+      const missing = missingOf(project);
+      return refuse('missing', `The roadmap waits for a complete brief. ${missingText(missing)}`);
+    }
+    throw err;
+  }
+};
+
+const projectRead: ToolHandler<'project_read'> = async (ctx, input): Promise<ProjectReadOutput> => {
+  const project = await projectFor(ctx, input.projectId);
+  if (!project) return refuse('not_found', 'There is no project here.');
+  return { status: 'ok', project: await projectContext(ctx.services.db, project) };
+};
+
+export const PROJECT_TOOL_HANDLERS = {
+  project_start: projectStart,
+  project_brief: projectBrief,
+  project_roadmap: projectRoadmap,
+  project_read: projectRead,
+} as const satisfies { [K in McpToolName & `project_${string}`]: ToolHandler<K> };

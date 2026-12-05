@@ -1,0 +1,437 @@
+/**
+ * A project's interview, roadmap and approval (docs/decisions/projects.md), against a real Postgres and a stand-in T3
+ * Code: an empty project becomes a full roadmap through the agent's tools, the roadmap can't be offered while the brief
+ * misses a field, only the person the project is for approves it (with Go ahead, which posts nothing), Cancel withdraws
+ * it (a launch not started is cancelled, a lead at work is told to stop), and each kind of turn in the project's thread
+ * gets its short summary while an outsiders' turn gets none. Postgres because each step is a commit.
+ */
+import { api, buildPath, PROJECT_SUMMARY_MAX } from '@whombat/core';
+import { and, eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { setProjects } from '../commands/burrows';
+import { startPlanStep, updatePlanStep } from '../commands/plans';
+import { startT3Code, type T3CodeStub } from '../connections/testing/t3code-stub';
+import {
+  burrows,
+  dispatches,
+  messages,
+  plans,
+  principals,
+  projectLaunches,
+  projects,
+  vaultNetworks,
+} from '../db/schema/index';
+import { useUpdateChannel } from '../managed/update-channel';
+import { buildDispatchContext } from '../runtime/context';
+import { IDS } from '../seed/test-world';
+import { setConnectionKeys } from '../test/connections';
+import { useTestServer } from '../test/harness';
+import { mcpClient } from '../test/mcp';
+import { agentTokenFor, sessionFor } from '../test/tokens';
+import { useVaultNetForTests } from '../vault/net';
+import { STOP_AT_SAFE_POINT } from './approvals';
+import { createProject, launchSent } from './commands';
+import { launchProjectThread } from './launch';
+
+const t = useTestServer({ seed: true, listen: true, env: { WHOMBAT_GITHUB: 'fake' } });
+
+const HOSTS: Record<string, string> = { 't3.interview.test': '192.168.95.10' };
+const ROOT = 'msg_dm-mara-1402';
+const REPO = 'CybexBV/whombat';
+
+let t3: T3CodeStub;
+const db = () => t.services.db;
+
+// biome-ignore lint/suspicious/noExplicitAny: untyped tool answers in a test
+type Json = Record<string, any>;
+
+beforeAll(async () => {
+  t3 = await startT3Code();
+  t3.knobs.projects = [
+    {
+      id: 'mcp:project-1',
+      title: 'Whombat',
+      workspaceRoot: '/srv/whombat',
+      repositoryIdentity: { displayName: REPO },
+    },
+    { id: 'mcp:project-2', title: 'Sketches', workspaceRoot: '/srv/sketches' },
+  ];
+  useVaultNetForTests(t.services, {
+    resolve: async (host) => {
+      const address = HOSTS[host];
+      if (!address) throw Object.assign(new Error(`getaddrinfo ENOTFOUND ${host}`), { code: 'ENOTFOUND' });
+      return [{ address, family: 4 }];
+    },
+    dialAddress: (address) => (address.startsWith('192.168.95.') ? '127.0.0.1' : address),
+    deadlineMs: 5000,
+  });
+  await db()
+    .insert(vaultNetworks)
+    .values({
+      id: 'vnw_interview_test',
+      cidr: '192.168.95.0/24',
+      ports: [t3.port],
+      note: 'T3',
+      addedAt: t.services.clock(),
+    });
+  const { cookie } = await sessionFor(t.services, IDS.mara);
+  await setConnectionKeys(t.services, IDS.dusty, { read: 'can', write: 'can' });
+  const ep = api.connections.create;
+  const res = await t.api.inject({
+    method: ep.method,
+    url: `${ep.base}${buildPath(ep.path, { burrow: 'burrow-hq' })}`,
+    headers: { cookie },
+    payload: {
+      catalogId: 't3code',
+      signIn: 'password',
+      fields: { url: `http://t3.interview.test:${t3.port}` },
+      login: { password: t3.pairingCode() },
+      access: 'manage',
+    },
+  });
+  expect(res.statusCode).toBe(201);
+  await db().update(burrows).set({ projects: true }).where(eq(burrows.id, t.burrowId));
+});
+
+afterAll(async () => {
+  await t3?.close();
+});
+
+/** A turn of Dusty for Mara in her Chat's thread (or as `options` say), with its tools. */
+async function turn(options: { trigger?: string; outsider?: boolean; threadRootId?: string | null } = {}) {
+  const d = await agentTokenFor(t.services, t.burrowId, IDS.dusty, IDS.dmDusty, {
+    threadRootId: options.threadRootId === undefined ? ROOT : options.threadRootId,
+    ...(options.trigger ? { trigger: options.trigger as 'mention' } : {}),
+    ...(options.outsider ? { onBehalfOfAccountId: null } : {}),
+  });
+  // Opened on the first call: an outsiders' turn gets no tools at all.
+  let mcp: Awaited<ReturnType<typeof mcpClient>> | null = null;
+  return {
+    id: d.dispatchId,
+    async call(tool: string, args: Record<string, unknown>): Promise<Json> {
+      mcp ??= await mcpClient(t.baseUrl, d.token);
+      const res = await mcp.client.callTool({ name: tool, arguments: args });
+      if (res.isError) return { error: (res.content as { text: string }[])[0]?.text ?? '' };
+      return (res.structuredContent ?? {}) as Json;
+    },
+    async context() {
+      const [row] = await db().select().from(dispatches).where(eq(dispatches.id, d.dispatchId));
+      if (!row) throw new Error('no dispatch');
+      return buildDispatchContext(t.services, row);
+    },
+    close: async () => {
+      await mcp?.close();
+    },
+  };
+}
+
+const BRIEF = {
+  goal: 'Export invoices as PDF',
+  audience: 'Small business owners',
+  outOfScope: 'Printing',
+  constraints: 'No new services',
+  design: 'Follow the Finance screens',
+  success: 'Export under two seconds',
+};
+
+const MILESTONES = [
+  { title: 'Design the export', stages: ['design'], doneCheck: 'Mockups approved' },
+  {
+    title: 'Build the export',
+    stages: ['frontend', 'backend', 'contract'],
+    doneCheck: 'Exports a PDF',
+    uses: 'The approved mockups',
+  },
+];
+
+async function projectRow(id: string) {
+  const [row] = await db().select().from(projects).where(eq(projects.id, id));
+  if (!row) throw new Error('no project');
+  return row;
+}
+
+async function planSteps(planId: string) {
+  const [row] = await db().select().from(plans).where(eq(plans.id, planId));
+  return row?.steps ?? [];
+}
+
+let projectId = '';
+let planId = '';
+
+describe('interview and roadmap', () => {
+  it('takes an empty project to a full draft, and never offers a roadmap with a field empty', async () => {
+    const x = await turn();
+    try {
+      const started = await x.call('project_start', { title: 'Invoice export' });
+      expect(started).toMatchObject({ status: 'started' });
+      expect(started.missing).toEqual([...Object.keys(BRIEF), 'project']);
+      projectId = started.projectId;
+      expect(await x.call('project_start', { title: 'Again' })).toMatchObject({
+        status: 'refused',
+        reason: 'busy',
+      });
+
+      // Nothing to offer yet: the brief is empty.
+      const early = await x.call('project_roadmap', { projectId, milestones: MILESTONES });
+      expect(early).toMatchObject({ status: 'refused', reason: 'missing' });
+
+      // Half the brief, and a T3 Code project with no repository: still refused, still saying what's missing.
+      const half = await x.call('project_brief', { projectId, goal: BRIEF.goal, audience: BRIEF.audience });
+      expect(half.missing).toEqual(['outOfScope', 'constraints', 'design', 'success', 'project']);
+      expect(await x.call('project_brief', { projectId, project: 'Sketches' })).toMatchObject({
+        status: 'refused',
+        reason: 'missing',
+      });
+      const { goal: _g, audience: _a, ...rest } = BRIEF;
+      expect((await x.call('project_brief', { projectId, ...rest })).missing).toEqual(['project']);
+      expect(await x.call('project_roadmap', { projectId, milestones: MILESTONES })).toMatchObject({
+        status: 'refused',
+        reason: 'missing',
+      });
+      expect(await projectRow(projectId)).toMatchObject({ planId: null, state: 'interview' });
+
+      // Complete: the roadmap is drafted as the project's plan, its first step waiting for the person's Go ahead.
+      expect((await x.call('project_brief', { projectId, project: 'Whombat' })).missing).toEqual([]);
+      const drafted = await x.call('project_roadmap', { projectId, milestones: MILESTONES });
+      expect(drafted).toMatchObject({ status: 'drafted' });
+      planId = drafted.planId;
+    } finally {
+      await x.close();
+    }
+    const row = await projectRow(projectId);
+    expect(row).toMatchObject({ state: 'roadmap', repo: REPO, t3ProjectId: 'mcp:project-1', approval: null });
+    expect(row.milestones.map((m) => m.stages)).toEqual([['design'], ['contract', 'backend', 'frontend']]);
+    expect(row.milestones[1]?.dependsOn).toBe(row.milestones[0]?.stepId);
+    expect(row.ask).toMatchObject({
+      kind: 'roadmap',
+      stepId: row.milestones[0]?.stepId,
+      fingerprint: row.fingerprint,
+    });
+    const steps = await planSteps(planId);
+    expect(steps.map((s) => [s.title, s.state])).toEqual([
+      ['Design the export', 'gate'],
+      ['Build the export', 'queued'],
+    ]);
+  });
+
+  it('keeps the interview over a restart: a later turn reads where it stands from the record', async () => {
+    const x = await turn();
+    try {
+      const ctx = await x.context();
+      expect(ctx.project).toMatchObject({ projectId, state: 'roadmap' });
+      expect(ctx.project?.summary).toContain('Roadmap: not approved yet');
+      expect(ctx.project?.summary).not.toContain('Still missing');
+    } finally {
+      await x.close();
+    }
+  });
+});
+
+describe('approval', () => {
+  it('is refused from anyone but the person the project is for, and stores theirs without posting', async () => {
+    const row = await projectRow(projectId);
+    const first = row.milestones[0]?.stepId as string;
+    const dusty = await t.commit(IDS.dusty, startPlanStep, { planId, stepId: first }).catch((e: Error) => e);
+    expect(String(dusty)).toMatch(/Only the person|People start plan steps|forbidden/i);
+    expect((await projectRow(projectId)).approval).toBeNull();
+
+    const before = await db()
+      .select({ id: messages.id })
+      .from(messages)
+      .where(eq(messages.conversationId, IDS.dmDusty));
+    const res = await t.commit(IDS.mara, startPlanStep, { planId, stepId: first });
+    expect(res.status).toBe('ok');
+    const after = await db()
+      .select({ id: messages.id })
+      .from(messages)
+      .where(eq(messages.conversationId, IDS.dmDusty));
+    expect(after.length).toBe(before.length);
+    const approved = await projectRow(projectId);
+    expect(approved).toMatchObject({ state: 'running', ask: null });
+    expect(approved.approval).toMatchObject({ fingerprint: approved.fingerprint, by: IDS.mara });
+    expect((await planSteps(planId))[0]?.state).toBe('queued');
+
+    // Nothing waits any more: another Go ahead is refused.
+    expect(
+      String(await t.commit(IDS.mara, startPlanStep, { planId, stepId: first }).catch((e) => e)),
+    ).toMatch(/Nothing in this project waits/);
+  });
+
+  it('is refused from the owner on a project that is someone else’s', async () => {
+    await db().insert(principals).values({
+      burrowId: t.burrowId,
+      id: 'prn_other_person',
+      accountId: null,
+      position: 5,
+      kind: 'person',
+      name: 'Other',
+      handle: 'other',
+      publicKey: 'key',
+      fingerprint: 'fingerprint',
+      secretKeyEnc: 'sealed',
+      createdAt: t.services.clock(),
+    });
+    const made = await t.commit(IDS.dusty, createProject, {
+      title: 'Theirs',
+      conversationId: IDS.dmDusty,
+      threadRootId: 'msg_other_root',
+    });
+    if (made.status !== 'ok') throw new Error('no project');
+    const own = await projectRow(projectId);
+    await db()
+      .update(projects)
+      .set({
+        personId: 'prn_other_person',
+        planId: null,
+        ask: {
+          kind: 'roadmap',
+          stepId: own.milestones[0]?.stepId as string,
+          fingerprint: 'x',
+          commit: null,
+          at: '',
+        },
+      })
+      .where(eq(projects.id, made.result.projectId));
+    // Point a plan at it: a copy of the roadmap's plan.
+    const [plan] = await db().select().from(plans).where(eq(plans.id, planId));
+    if (!plan) throw new Error('no plan');
+    await db()
+      .insert(plans)
+      .values({ ...plan, id: 'pln_theirs', messageId: null });
+    await db().update(projects).set({ planId: 'pln_theirs' }).where(eq(projects.id, made.result.projectId));
+    const res = await t
+      .commit(IDS.mara, startPlanStep, { planId: 'pln_theirs', stepId: own.milestones[0]?.stepId as string })
+      .catch((e: Error) => e);
+    expect(String(res)).toMatch(/Only the person this project is for/);
+    await db()
+      .update(projects)
+      .set({ endedAt: t.services.clock(), state: 'withdrawn' })
+      .where(eq(projects.id, made.result.projectId));
+  });
+
+  it('is withdrawn by Cancel: a launch not started is cancelled and a lead at work told to stop', async () => {
+    const row = await projectRow(projectId);
+    const [one, two] = row.milestones.map((m) => m.stepId) as [string, string];
+    const lead = await launchProjectThread(t.services, row, {
+      milestoneId: one,
+      stage: 'design',
+      attempt: 1,
+      kind: 'lead',
+      call: { projectId: 'mcp:project-1', title: 'Dusty - design', message: 'Design it' },
+    });
+    if (lead.status !== 'started') throw new Error(`lead ${lead.status}`);
+    await db()
+      .update(projects)
+      .set({
+        milestones: row.milestones.map((m) =>
+          m.stepId === one ? { ...m, state: 'running', stage: 'design' } : m,
+        ),
+      })
+      .where(eq(projects.id, projectId));
+    const queued = await t.commit(IDS.dusty, launchSent, {
+      projectId,
+      milestoneId: two,
+      stage: 'contract',
+      attempt: 1,
+      kind: 'review',
+      call: { projectId: 'mcp:project-1', title: 'review', message: 'Review it' },
+    });
+    expect(queued).toMatchObject({ status: 'ok', result: { status: 'send' } });
+
+    const res = await t.commit(IDS.mara, updatePlanStep, { planId, stepId: two, state: 'cancelled' });
+    expect(res.status).toBe('ok');
+    await t.services.background.settle();
+    const launches = await db()
+      .select()
+      .from(projectLaunches)
+      .where(eq(projectLaunches.projectId, projectId));
+    expect(launches.map((l) => l.state).sort()).toEqual(['ended', 'ended']);
+    const stop = t3.calls.filter((c) => c.name === 't3_thread_send' && c.args.threadId === lead.threadId);
+    expect(stop.map((c) => c.args.message)).toEqual([STOP_AT_SAFE_POINT]);
+    const withdrawn = await projectRow(projectId);
+    expect(withdrawn).toMatchObject({ state: 'roadmap', approval: null });
+    expect(withdrawn.milestones[0]?.state).toBe('stopped');
+    expect(withdrawn.ask?.kind).toBe('roadmap');
+    // The queued launch never goes out: the next pass leaves it.
+    const launchesBefore = t3.calls.filter((c) => c.name === 't3_thread_launch').length;
+    const { projectsPass } = await import('./sweep');
+    await projectsPass(t.services);
+    expect(t3.calls.filter((c) => c.name === 't3_thread_launch').length).toBe(launchesBefore);
+  });
+});
+
+describe('the record in turns', () => {
+  for (const trigger of ['mention', 't3_thread', 'council'] as const)
+    it(`gives a ${trigger} turn in the project's thread its summary`, async () => {
+      const x = await turn({ trigger });
+      try {
+        const ctx = await x.context();
+        expect(ctx.project?.projectId).toBe(projectId);
+        expect(ctx.project?.summary.length).toBeGreaterThan(0);
+      } finally {
+        await x.close();
+      }
+    });
+
+  it('gives an outsiders’ turn, a turn elsewhere and any turn while projects are off nothing', async () => {
+    const outsider = await turn({ outsider: true });
+    const elsewhere = await turn({ threadRootId: null });
+    try {
+      expect((await outsider.context()).project ?? null).toBeNull();
+      expect((await elsewhere.context()).project ?? null).toBeNull();
+      await db().update(burrows).set({ projects: false }).where(eq(burrows.id, t.burrowId));
+      const off = await turn();
+      try {
+        // The tools first: building a turn's context gives it a new token.
+        expect(await off.call('project_read', { projectId })).toHaveProperty('error');
+        expect((await off.context()).project ?? null).toBeNull();
+      } finally {
+        await off.close();
+        await db().update(burrows).set({ projects: true }).where(eq(burrows.id, t.burrowId));
+      }
+    } finally {
+      await outsider.close();
+      await elsewhere.close();
+    }
+  });
+
+  it('keeps the summary within its cap however long the brief', async () => {
+    const long = 'word '.repeat(400).trim();
+    await db()
+      .update(projects)
+      .set({ brief: Object.fromEntries(Object.keys(BRIEF).map((k) => [k, long])), title: long.slice(0, 160) })
+      .where(and(eq(projects.id, projectId)));
+    const x = await turn();
+    try {
+      const ctx = await x.context();
+      expect(ctx.project?.summary.length).toBeLessThanOrEqual(PROJECT_SUMMARY_MAX);
+    } finally {
+      await x.close();
+    }
+  });
+});
+
+describe('the switch', () => {
+  it('starts off, switches on only on a Whombat that follows Beta, and always switches off', async () => {
+    await db().update(burrows).set({ projects: false }).where(eq(burrows.id, t.burrowId));
+    const follow = (channel: 'development' | 'production') =>
+      useUpdateChannel(t.services, { updateChannel: async () => ({ v: 1, channel }) });
+    follow('production');
+    try {
+      expect(String(await t.commit(IDS.mara, setProjects, { projects: true }).catch((e) => e))).toMatch(
+        /Beta/,
+      );
+      follow('development');
+      expect((await t.commit(IDS.mara, setProjects, { projects: true })).status).toBe('ok');
+      follow('production');
+      expect((await t.commit(IDS.mara, setProjects, { projects: false })).status).toBe('ok');
+      const [row] = await db()
+        .select({ projects: burrows.projects })
+        .from(burrows)
+        .where(eq(burrows.id, t.burrowId));
+      expect(row?.projects).toBe(false);
+    } finally {
+      follow('development');
+    }
+  });
+});

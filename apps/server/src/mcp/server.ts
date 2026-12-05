@@ -32,6 +32,7 @@ import {
   type McpToolName,
   mcpToolConnector,
   mcpToolPersonalOnly,
+  projectsOn,
   TRACKER_RUN_TOOL_NAMES,
   VAULT_SELF_SERVE_TOOL_NAMES,
 } from '@whombat/core';
@@ -46,7 +47,7 @@ import { HANDED_TURN_ENDED } from '../automations/turn-waits';
 import { seesActiveConnection } from '../connections/context';
 import { personalAccess, usableServices } from '../connectors/access';
 import { connectionsForAgent } from '../connectors/lookup';
-import { dispatches, repos, runs } from '../db/schema/index';
+import { burrows, dispatches, repos, runs } from '../db/schema/index';
 import { FINANCE_READ_TOOL_REFUSED, NOT_A_FINANCE_READ } from '../finance/ai-reading/commands';
 import { financeExisted, financeServedIn } from '../finance/module';
 import { beforeTool } from '../github/visibility';
@@ -282,6 +283,15 @@ function turnFacts(services: Services, agentId: string, dispatchId: string | und
     council: once(async () => {
       const agentRow = await agent();
       return !!agentRow && !!(await councilConnection(db, agentRow.burrowId));
+    }),
+    projects: once(async () => {
+      const agentRow = await agent();
+      if (!agentRow) return false;
+      const [burrow] = await db
+        .select({ projects: burrows.projects })
+        .from(burrows)
+        .where(eq(burrows.id, agentRow.burrowId));
+      return projectsOn(burrow) && !!(await councilConnection(db, agentRow.burrowId));
     }),
     customConnections: once(async () => {
       const agentRow = await agent();
