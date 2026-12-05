@@ -314,10 +314,11 @@ export type ArrivalWait = 'ask' | 'stale' | 'lookup';
  */
 export function arrivalWait(draft: RuleDating, day: BookingDay): ArrivalWait | null {
   if (day === null || !ruleDated(draft)) return null;
-  if (day.kind === 'ask') {
-    if (day.arrival.kind === 'looking_up') return 'lookup';
-    return draft.entryDate === day.draftDay ? 'ask' : 'stale';
-  }
+  // Whatever day the draft is on, nothing books while the mailbox is still asked: also a December invoice stored in
+  // January, booked on its invoice date either way, waits, as its page says (it goes to the accountant when it came in
+  // the next year).
+  if (day.arrival?.kind === 'looking_up') return 'lookup';
+  if (day.kind === 'ask') return draft.entryDate === day.draftDay ? 'ask' : 'stale';
   return day.arrival?.kind !== 'on_time' && day.arrival !== null && draft.entryDate !== day.day
     ? 'stale'
     : null;

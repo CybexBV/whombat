@@ -719,4 +719,26 @@ describe('the day stored mail came in', () => {
     expect(await arrival(dossierId)).toMatchObject({ state: 'late', arrivedOn: '2025-04-20' });
     expect((await liveDraft(dossierId)).entryDate).toBe('2025-04-20');
   });
+
+  it('holds a December invoice stored in January while its mail’s day is looked up, as its page says', async () => {
+    const { admin } = await covered('Mailbox year end BV');
+    await round();
+    deliver('year-end', '2026-01-05T09:00:00Z');
+    const { dossierId } = await storedMail(admin, '2025-12-15', 'year-end', {
+      storedAt: new Date('2026-01-08T09:00:00Z'),
+    });
+    const draftId = await drafted(dossierId);
+    // On its invoice date whatever the mailbox says, but not booked before it said: the page says it looks it up.
+    expect((await rowOf(draftId))?.entryDate).toBe('2025-12-15');
+    expect(await arrival(dossierId)).toMatchObject({ state: 'looking_up' });
+    expect(await todoRow(admin, draftId)).toMatchObject({ group: 'look', waitsOn: 'arrival_lookup' });
+    await expect(approveAt(draftId)).rejects.toMatchObject(refusedFor('arrival_lookup'));
+
+    expect(await round()).toMatchObject({ dated: 1, missing: 0, failed: 0 });
+    expect(await arrival(dossierId)).toMatchObject({ state: 'late', arrivedOn: '2026-01-05' });
+    const live = await liveDraft(dossierId);
+    expect(live.entryDate).toBe('2025-12-15');
+    await placeLines(live.id);
+    expect((await approveAt(live.id)).status).toBe('ok');
+  });
 });
