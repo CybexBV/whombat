@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 5 December 2026
 
+- The Software page's council card keeps every reviewer at the table until the round is over, also the one that
+  answers first, and calls GPT Sol “Sol”.
 - Finance's To do no longer suggests booking a payment with an invoice when it came from an account several suppliers
   share, from a company whose name only looks like the supplier's, or through Mollie or Stripe for a shop and the
   invoice is Mollie's or Stripe's own.

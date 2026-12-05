@@ -47,6 +47,7 @@ import { type FuseboxOtherSubscription, mapFuseboxOtherSubscriptions } from '../
 import { gatewayUsageOf } from '../../gateway/store';
 import { tServer } from '../../i18n/catalog';
 import type { Services } from '../../services';
+import { listPages } from '../../t3code/list-pages';
 import { AT_WORK } from '../../t3code/status';
 import {
   callT3,
@@ -107,7 +108,10 @@ const SOURCE_DEADLINE_MS = 6_000;
 const REQUESTS_READ = 400;
 /** Fusebox's subscriptions' weeks change slowly: their list is read once a minute. */
 const ACCOUNTS_KEEP_MS = 60_000;
-/** T3 Code's threads read: those at work, and the latest, which holds a council's reviewers that answered. */
+/**
+ * T3 Code's threads read: those at work, and the latest, which holds a council's reviewers that answered. Each list is
+ * read a page at a time (`listPages`): in one answer, 60 threads pass what a connection's answer may hold.
+ */
 const THREADS_AT_WORK = 60;
 const THREADS_LATEST = 60;
 /** The projects' names change rarely. */
@@ -726,17 +730,16 @@ export function movesOf(
 
 async function readCode(services: Services, row: CatalogConnectionRow, now: Date): Promise<CodeRead> {
   const call = (tool: string, args: Record<string, unknown>) => callT3(services, row, tool, args);
+  const threadList = (args: Record<string, unknown>) => call('t3_thread_list', args);
   const [atWork, latest, projects, snapshot] = await withDeadline(
     Promise.all([
-      call('t3_thread_list', {
-        allProjects: true,
-        statuses: [...AT_WORK],
-        includeSubagents: true,
-        limit: THREADS_AT_WORK,
-      }),
-      call('t3_thread_list', { allProjects: true, includeSubagents: true, limit: THREADS_LATEST }).catch(
-        () => null,
+      listPages(
+        threadList,
+        { allProjects: true, statuses: [...AT_WORK], includeSubagents: true },
+        THREADS_AT_WORK,
       ),
+      // Without the latest, a council's reviewers that answered leave its card.
+      listPages(threadList, { allProjects: true, includeSubagents: true }, THREADS_LATEST, { partial: true }),
       cachedRead(
         services,
         `software-projects:${row.id}`,

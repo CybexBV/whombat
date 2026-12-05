@@ -45,6 +45,7 @@ import {
   withLoginIdentity,
 } from './index.js';
 import { waitForExit } from './process-io.js';
+import { drainingProcessCount } from './process-tree.js';
 
 const pinnedBin = process.env.WHOMBAT_CLAUDE_PATH?.trim() || bundledClaudeBinary();
 const hasBinary = Boolean(pinnedBin && existsSync(pinnedBin));
@@ -107,11 +108,25 @@ async function waitForJsonFile<T>(filePath: string, timeoutMs = 15_000): Promise
   });
 }
 
-afterEach(() => {
+/**
+ * Waits until the Claude Code processes the transport left to exit by themselves have ended. A turn returns as soon as
+ * its answer is in, and Claude Code then still writes its logs in its home, a test's folder: removing the folder while
+ * it does so fails with “Directory not empty”.
+ */
+async function processesEnded(timeoutMs = 15_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (drainingProcessCount() > 0) {
+    if (Date.now() > deadline) throw new Error('Claude Code processes were still exiting');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}
+
+afterEach(async () => {
+  await processesEnded();
   while (temps.length > 0) {
     rmSync(temps.pop() as string, { recursive: true, force: true });
   }
-});
+}, 20_000);
 
 describe.skipIf(!hasBinary || !canIsolate)(
   'real pinned Claude Code binary offline compatibility (clients channel gate)',
