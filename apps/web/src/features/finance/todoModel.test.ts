@@ -753,6 +753,104 @@ describe('a To do row', () => {
   });
 });
 
+describe('a payment and the one invoice it pays', () => {
+  const invoiceDraft = {
+    id: 'fpp_inv',
+    version: 2,
+    administrationId: 'fad_hold',
+    dossierId: 'fds_1',
+    bankLineId: null,
+    invoiceNumber: '2027-0412',
+    madeBy: 'rule',
+    lines: [],
+    problems: [],
+    entryDate: '2027-04-09',
+    description: 'Acme',
+  } as unknown as FinanceProposal;
+  const draftPair = {
+    bankLine: line(),
+    dossier: { ...dossier, administrationId: 'fad_hold', status: 'proposed' as const },
+    proposal: { id: 'fpp_inv', version: 2 },
+    item: null,
+  };
+  const bookPair = {
+    kind: 'book_pair',
+    bankLineId: 'fbn_1',
+    proposal: { id: 'fpp_inv', expectedVersion: 2 },
+    item: null,
+  };
+
+  it('books a ready invoice draft with its payment in one tap, Book staying beside it', () => {
+    const row = todoRow(
+      item({ group: 'ready', kind: 'draft', dossier, proposal: invoiceDraft, pair: draftPair }),
+      ctx,
+    );
+    expect(row.actions).toEqual([bookPair, { kind: 'book', proposal: { id: 'fpp_inv', version: 2 } }]);
+    expect(row.line).toContain('fin.todo.pairPaid');
+  });
+
+  it('offers the same tap on the payment’s row instead of “book this document first”', () => {
+    const row = todoRow(
+      item({
+        kind: 'bank_line',
+        bankLine: line({ canPaysItem: true }),
+        related: { dossier, bankLine: null },
+        pair: draftPair,
+      }),
+      { ...ctx, paysItemOn: true },
+    );
+    expect(row.actions.map((a) => a.kind)).toEqual(['book_pair', 'open']);
+    expect(row.actions[0]).toEqual(bookPair);
+    expect(row.line).toContain('fin.todo.pairDraft');
+    expect(row.line).toContain('2027-0412');
+  });
+
+  it('books the payment of a booked invoice first among the line’s answers, naming its number', () => {
+    const row = todoRow(
+      item({
+        group: 'choice',
+        kind: 'bank_line',
+        bankLine: line({ canPaysItem: true }),
+        pair: {
+          bankLine: line(),
+          dossier: null,
+          proposal: null,
+          item: { itemRef: 'fcp_1:2027-0412', side: 'payable', open: 139150 },
+        },
+      }),
+      { ...ctx, paysItemOn: true },
+    );
+    expect(row.actions[0]).toEqual({
+      kind: 'book_pair',
+      bankLineId: 'fbn_1',
+      proposal: null,
+      item: { itemRef: 'fcp_1:2027-0412', side: 'payable', open: 139150 },
+    });
+    expect(row.actions.map((a) => a.kind)).toContain('pays_item');
+    expect(row.line).toContain('fin.todo.pairItem');
+    expect(row.line).toContain('2027-0412');
+  });
+
+  it('says on “Which business?” whose account paid, without a “Probably” for the same business', () => {
+    const row = todoRow(
+      item({
+        group: 'choice',
+        question: question('choose_administration'),
+        dossier,
+        suggestedAdministrationId: 'fad_trade',
+        paidFrom: { administrationId: 'fad_trade', bankLine: line({ administrationId: 'fad_trade' }) },
+      }),
+      ctx,
+    );
+    expect(row.line).toContain('fin.todo.paidFrom');
+    expect(row.line).toContain('Example Trading');
+    expect(row.line).not.toContain('fin.todo.probably');
+    expect(row.actions.find((a) => a.kind === 'route' && a.suggested)).toMatchObject({
+      administrationId: 'fad_trade',
+    });
+  });
+});
+
 describe('the header’s picker', () => {
   const list = admins as unknown as FinanceAdministration[];
 
