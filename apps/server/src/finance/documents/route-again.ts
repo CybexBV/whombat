@@ -9,7 +9,7 @@
  */
 import { type DossierKind, FinanceDossierId, type FinanceRouting } from '@whombat/core';
 import { routedAdministration } from '@whombat/core/finance';
-import { and, asc, eq, inArray, isNotNull, isNull, notInArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApplyContext } from '../../commit/types';
 import type { Db, Tx } from '../../db/client';
@@ -32,7 +32,7 @@ import { creditedInvoice, linkWaitingCreditNotes } from './plan';
 import { closeQuestions } from './questions';
 import { routed, saveDossier } from './save';
 import { sourcesToday } from './sources-today';
-import { SETTLED, untouchedInStoppedBusiness } from './stopped';
+import { SETTLED, untouchedInStoppedBusiness, untouchedInStoppedBusinessSql } from './stopped';
 import type { DossierRow } from './views';
 
 /** The most waiting dossiers one round looks at, oldest first. */
@@ -160,16 +160,8 @@ export async function routeWaitingAgain(
             and(
               eq(financeDossiers.burrowId, burrowId),
               inArray(financeDossiers.adminId, stoppedIds),
-              isNotNull(financeAdministrations.endedOn),
-              isNull(financeDossiers.setAsideAt),
-              isNull(financeDossiers.privateAt),
-              isNull(financeDossiers.receipt),
-              isNull(financeDossiers.arrivedOn),
-              notInArray(financeDossiers.status, SETTLED),
-              sql`${financeDossiers.routing}->>'decision' = 'assigned'`,
-              sql`${financeDossiers.routing}->>'rule' not in ('person', 'assistant')`,
-              sql`(${financeDossiers.fields}->>'issueDate' is null or ${financeDossiers.fields}->>'issueDate' > ${financeAdministrations.endedOn}::text)`,
-              sql`not exists (select 1 from jsonb_each(${financeDossiers.evidence}) e where e.value->>'source' in ('person', 'assistant'))`,
+              // Only what the command can move: answered, edited or booked work stays, and would be read every round.
+              untouchedInStoppedBusinessSql(),
             ),
           )
           .orderBy(asc(financeDossiers.createdAt), asc(financeDossiers.id))

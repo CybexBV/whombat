@@ -716,7 +716,9 @@ legal form, ids, addresses, `matchByAddress` or `endedOn` changed; the businesse
 dossiers that wait for a business — and any untouched rule-routed dossiers in a stopped business dated after `endedOn`
 or without an issue date — are routed again after that change commits, on Finance's serial lane, the stopped
 business's first, then oldest first, at most 2,000 a round: not set aside or private, not a duplicate or booked, not
-placed by a person or assistant, not a typed receipt and without an edited or non-rule draft. A document
+placed by a person or assistant, not a typed receipt, without an answered question and without a draft that is
+edited, made again, not Whombat's own or no longer a draft (the round's query reads only those, with the same test as
+the command, `untouchedInStoppedBusinessSql`, so work it can't move never takes a round's places). A document
 that came by mail counts with the businesses its mail folder (`sourceRef.mailSourceId`) reads for today
 (`documents/sources-today.ts`, which AI reading's consent shares; a folder Finance no longer reads keeps the list the
 document came in with). Each one
@@ -725,7 +727,9 @@ intake plans a new one (superseding any untouched version-1 rule draft and withd
 when moving out of a stopped business), so it may become ready or ask “Which business?”; a round where nothing changed
 only reads. Until it has moved, approval refuses the untouched rule draft of such a document in a stopped business
 (`documents/stopped.ts`, `draft_outdated` with `business_stopped`), so a tab that still shows it can't book it there;
-the owner's own answers and drafts stay bookable. One whose fields the
+live `look` marks the dossier (`inStoppedBusiness`) and refuses the draft with the `business_stopped` reason
+(`draft_outdated` below minor 91), so To do, the document's page and *Book all* keep it in *Needs a look* with its own
+words; the owner's own answers and drafts stay bookable. One whose fields the
 assistant changed stays: routing never moves a dossier on the assistant's word. The hourly round (first soon after a
 start) does the same for every box with Finance on, so an update whose routing places more reaches the invoices that
 already wait.
@@ -2061,8 +2065,8 @@ snapshot (`loadSingleDraftLookSnapshot` / `checkDraftLookForApproval`, used unde
 budget). Approval (`checkDraftFits`) also re-checks non-accepted live twins under the write lock and refuses with
 `draft_outdated` (`reason: 'twin_booked'`) when a twin is already booked. Structured `DraftLookReason`s report approval
 refusals first (`item_not_in_books`, `item_not_open`, `bank_line_mismatch`, `draft_outdated`, `dossier_not_ready`,
-`own_account_line`), followed by non-refusal notes (`pending_twin` when a live twin is still pending, sent from
-`FINANCE_NUMBERLESS_MINOR` 38 through `filterDraftLookReasons`; `another_draft_first` from `reservations.ts`,
+`business_stopped` from minor 91, `own_account_line`), followed by non-refusal notes (`pending_twin` when a live twin
+is still pending, sent from `FINANCE_NUMBERLESS_MINOR` 38 through `filterDraftLookReasons`; `another_draft_first` from `reservations.ts`,
 `two_documents` from `openItems`'s opening-direction dossier count `>= 2`, `batch_line` from `financeDraftOnBatchLine`,
 `fee_names_party` from `bankFeeOtherParty`, `other_counterparty_iban` from `matchDraftOtherCounterpartyIban`; on
 `pays_item` drafts via `evaluatePaysItemChoice`: `other_counterparty_name` when the line names another known
@@ -2727,7 +2731,8 @@ tax returns can still settle.
   `loadBusinessDeadlines`, so an owner-entered notice date wins over the standard VAT date and the cadence and filing
   in force for the period decide whether it has one), how many lines wait
   to be placed, and (from minor 40) `incomingWaiting` and `incomingOtherAnswers` counts (excluding own-IBAN transfers) —
-  omitted (`vat: null`) for `kor` and `exempt` businesses, once stopped past the final period with no open VAT return,
+  omitted (`vat: null`) for `kor` and `exempt` businesses, once stopped past the final period with no open VAT return
+  (a return is done when its deadline is marked done or the return is marked filed, a live `finance_vat_filings` row),
   and for `unity` businesses sent without `due` at
   `FINANCE_FORMS_MINOR` (39) and `vat: null` below minor 39;
 - the bank: the last statement's closing balance of each bank account in the books' currency, plus the ledger's balance

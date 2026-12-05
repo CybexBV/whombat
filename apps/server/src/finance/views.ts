@@ -237,9 +237,16 @@ function withoutNotesTheCrossingReplaces(reasons: readonly DraftLookReason[]): D
     : [...reasons];
 }
 
+/** `business_stopped` as `draft_outdated`, once. */
+function stoppedAsOutdated(reasons: readonly DraftLookReason[]): DraftLookReason[] {
+  if (!reasons.some((r) => r.code === 'business_stopped')) return [...reasons];
+  const rest = reasons.filter((r) => r.code !== 'business_stopped' && r.code !== 'draft_outdated');
+  return [{ code: 'draft_outdated' }, ...rest];
+}
+
 /** Filters `DraftLookReason` items down to what a caller's session minor knows. */
 export function filterLookReasonsForMinor(
-  reasons: readonly DraftLookReason[],
+  given: readonly DraftLookReason[],
   protocolMinor?: number,
 ): DraftLookReason[] {
   const knowsNumberless = protocolMinor === undefined || protocolMinor >= FINANCE_NUMBERLESS_MINOR;
@@ -251,6 +258,8 @@ export function filterLookReasonsForMinor(
   const knowsIcp = readsFinanceIcp(protocolMinor);
   const knowsReceipts = readsFinanceReceipts(protocolMinor);
   const knowsPairs = readsFinanceRematch(protocolMinor);
+  // Older apps know no words for a business that stopped: approval refuses its draft as one that no longer fits.
+  const reasons = readsFinanceBusinessStop(protocolMinor) ? given : stoppedAsOutdated(given);
   if (
     knowsPaysItem &&
     knowsNumberless &&

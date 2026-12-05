@@ -452,6 +452,32 @@ describe('a To do row', () => {
     expect(waiting.actions).toEqual([{ kind: 'open', target: { dossierId: 'fds_1' } }]);
   });
 
+  it('says a stopped business’s draft waits for routing, offering no Book', () => {
+    const stopped = todoRow(
+      item({
+        group: 'look',
+        kind: 'draft',
+        dossier,
+        proposal: {
+          id: 'fpp_s',
+          version: 1,
+          administrationId: 'fad_hold',
+          invoiceNumber: '2027-0412',
+          madeBy: 'rule',
+          lines: [],
+          problems: [],
+          entryDate: '2027-07-02',
+          description: 'Acme',
+          refuses: true,
+          lookReasons: [{ code: 'business_stopped' }],
+        } as unknown as FinanceProposal,
+      }),
+      ctx,
+    );
+    expect(stopped.line).toContain('fin.look.business_stopped');
+    expect(stopped.actions.map((a) => a.kind)).not.toContain('book');
+  });
+
   it('says Finance still looks up when a mailed document came in, asking the owner nothing', () => {
     const waiting = todoRow(
       item({

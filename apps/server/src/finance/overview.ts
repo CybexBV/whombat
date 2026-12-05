@@ -43,6 +43,7 @@ import { accountMovements, exact, fiscalYearStart, toRow } from './reports/balan
 import { overviewThresholdsForAdmins } from './reports/thresholds';
 import { vatReport } from './reports/vat';
 import { latestStatements, statementViews } from './routes/bank';
+import { liveFilings } from './vat-filing/facts';
 import { setAsideOf } from './vat-filing/set-aside';
 import { loadVatSchemes } from './vat-schemes';
 import {
@@ -171,12 +172,15 @@ async function figuresOf(
   const knowsVatScheme = readsFinanceVatScheme(protocolMinor);
   // Today's period by the dated cadence: a cadence change saved mid-period starts later (`vatCadenceChangeStart`). A
   // business set up ahead of its first day shows the VAT period its books open with: an earlier one holds none of
-  // their days. Once stopped past its final period without an open VAT return, Overview hides the VAT tile calmly.
+  // their days. Once stopped past its final period without an open VAT return, Overview hides the VAT tile calmly. A
+  // return is done when its deadline is marked done or when it is marked filed, as the VAT filing reads it.
+  const filed = stopped ? await liveFilings(db, admin.id) : null;
   const openStoppedVat = stopped
     ? adminDeadlines.find(
         (d) =>
           d.kind === 'vat' &&
           d.doneAt === null &&
+          !filed?.has(d.period) &&
           d.dueDate !== null &&
           d.dateSource !== 'none' &&
           (d.reminded || d.dueDate >= today),

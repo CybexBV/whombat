@@ -120,6 +120,8 @@ export const NL_FINANCE = {
     'Financiën zoekt in je mailbox nog op wanneer deze factuur bij je binnenkwam. Probeer het over een paar minuten opnieuw.',
   'fin.err.arrival_day':
     'Deze factuur hoort in de btw-aangifte van de dag waarop hij binnenkwam, en de boeking heeft een andere dag. Zeg op de pagina wanneer hij binnenkwam, of pas zelf de datum van de boeking aan.',
+  'fin.err.business_stopped':
+    'Dit bedrijf was op de datum van deze factuur al gestopt, dus hij wordt hier niet geboekt. Whombat zet hem bij het juiste bedrijf.',
   'fin.err.vat_settlement_codes':
     'Elke regel van een btw-verrekening blijft op “Geen btw”, zodat geen aangifte hem nog eens telt. Zet dat terug, of wijs de verrekening af.',
   'fin.err.vat_settlement_amounts':
@@ -1247,6 +1249,8 @@ export const NL_FINANCE = {
     'Dit concept boekt de bankregel niet zoals het afschrift hem heeft: kies opnieuw.',
   'fin.look.draft_outdated': 'Dit concept klopt niet meer: kies opnieuw.',
   'fin.look.dossier_not_ready': 'Beantwoord eerst de vragen bij dit document.',
+  'fin.look.business_stopped':
+    'Dit bedrijf was op de datum van deze factuur al gestopt. Whombat zet hem bij het juiste bedrijf.',
   'fin.look.invoice_not_booked':
     'Boek eerst de factuur: deze creditnota krijgt de koers waartegen die factuur geboekt is.',
   'fin.look.own_account_line':

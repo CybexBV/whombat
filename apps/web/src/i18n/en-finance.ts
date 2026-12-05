@@ -122,6 +122,8 @@ export const EN_FINANCE = {
     'Finance is still looking up in your mailbox when this invoice reached you. Try again in a few minutes.',
   'fin.err.arrival_day':
     'This invoice goes in the VAT return of the day it reached you, and its booking has another day. Say when it arrived on its page, or change the booking’s date yourself.',
+  'fin.err.business_stopped':
+    'This business had stopped by this invoice’s date, so it isn’t booked here. Whombat moves it to the right business.',
   'fin.err.vat_settlement_codes':
     'Every line of a VAT settlement stays on “No VAT”, so no VAT return counts it again. Put that back, or reject the settlement.',
   'fin.err.vat_settlement_amounts':
@@ -1217,6 +1219,8 @@ export const EN_FINANCE = {
     'This draft doesn’t book the bank line as the statement has it: choose again.',
   'fin.look.draft_outdated': 'This draft no longer fits: choose again.',
   'fin.look.dossier_not_ready': 'Answer this document’s questions first.',
+  'fin.look.business_stopped':
+    'This business had stopped by this invoice’s date. Whombat moves it to the right business.',
   'fin.look.invoice_not_booked':
     'Book its invoice first: this credit note takes the rate its invoice is booked at.',
   'fin.look.own_account_line':

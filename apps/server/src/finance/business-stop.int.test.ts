@@ -16,7 +16,7 @@
 import { type FinanceRouting, type InvoiceFields, newId } from '@whombat/core';
 import { emptyInvoiceFields } from '@whombat/core/finance';
 import { FINANCE_BUSINESS_STOP_MINOR } from '@whombat/protocol/session';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   financeAdministrations,
@@ -25,15 +25,18 @@ import {
   financeMilestones,
   financeProposals,
   financeQuestions,
+  financeVatFilings,
 } from '../db/schema/index';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { financeVatKit } from '../test/finance-vat';
 import { useTestServer } from '../test/harness';
 import { financeApproveProposal } from './commands/booking';
 import { routeWaitingAgain } from './documents/route-again';
+import { untouchedInStoppedBusiness, untouchedInStoppedBusinesses } from './documents/stopped';
 import { businessIdentity } from './imports/read';
 import { questionGroups, waitingLineGroups } from './inbox';
 import { financeOverview } from './overview';
+import { routingAdministrations } from './routing/facts';
 import { financeTodo } from './todo';
 
 const t = useTestServer({ seed: true });
@@ -117,6 +120,58 @@ beforeAll(async () => {
 
 async function getAdmin(id: string, minor = MINOR) {
   return apiCall('finance.administrationsGet', { params: { administrationId: id } }, minor);
+}
+
+/** A business of its own for one test, with its supplier, so other tests' documents don't count. */
+async function newBusiness(name: string, vatId: string) {
+  const id = (
+    await apiCall('finance.administrationsCreate', {
+      body: adminBody(name, {
+        legalName: `${name} Voorbeeld B.V.`,
+        vatId,
+        startDate: '2025-01-01',
+        formKind: 'bv',
+        vatFiling: 'returns',
+        vatPeriod: 'quarter',
+      }),
+    })
+  ).administration.id as string;
+  const party = await seedParty(id, 'Voorbeeld Leverancier B.V.', {
+    accountCode: '4220',
+    vatCode: 'nl_high',
+  });
+  const routing: FinanceRouting = {
+    decision: 'assigned',
+    rule: 'buyer_vat_id',
+    evidence: [{ field: 'buyer.vatId', value: vatId }],
+    candidates: [id],
+    reason: null,
+  };
+  /** A purchase invoice routing placed in this business by its VAT id. */
+  const invoice = async (invoiceNumber: string, issueDate: string, createdAt?: Date) => {
+    const dossierId = await seedDossier({
+      adminId: id,
+      counterpartyId: party,
+      issueDate,
+      invoiceNumber,
+      net: 10000,
+      vat: 2100,
+      vatRate: '21',
+    });
+    await db()
+      .update(financeDossiers)
+      .set({
+        fields: purchaseFields(issueDate, { vatId, name: `${name} Voorbeeld B.V.` }),
+        routing,
+        ...(createdAt ? { createdAt } : {}),
+      })
+      .where(eq(financeDossiers.id, dossierId));
+    return dossierId;
+  };
+  /** Saves the stop day as another tab would, before routing again has run. */
+  const stopOn = (endedOn: string | null) =>
+    db().update(financeAdministrations).set({ endedOn }).where(eq(financeAdministrations.id, id));
+  return { id, invoice, stopOn };
 }
 
 async function setEndedOn(id: string, endedOn: string | null) {
@@ -759,5 +814,135 @@ describe('stopping a business from a date', () => {
       .update(financeAdministrations)
       .set({ endedOn: null })
       .where(eq(financeAdministrations.id, oldCoId));
+  });
+  it('keeps a rule draft its stopped business will lose out of Ready and Book all, saying why', async () => {
+    const biz = await newBusiness('LateCo', 'NL000077766B57');
+    const ruleDraft = await draftForDossier(await biz.invoice('LATE-RULE', '2025-10-15'));
+    const ownDraft = await draftForDossier(await biz.invoice('LATE-OWN', '2025-10-15'));
+    await db()
+      .update(financeProposals)
+      .set({ edited: true, version: 2 })
+      .where(eq(financeProposals.id, ownDraft.id));
+    await biz.stopOn('2025-09-30');
+
+    const todo = await financeTodo(
+      db(),
+      TEST_BURROW_ID,
+      { administrationId: biz.id, limit: 50 },
+      MINOR,
+      true,
+      '2026-12-05',
+    );
+    const itemOf = (id: string) => todo.items.find((i) => i.proposal?.id === id);
+    // Needs a look, not Ready (which *Book all* books), with the stop as its reason.
+    expect(itemOf(ruleDraft.id)?.group).toBe('look');
+    expect(itemOf(ruleDraft.id)?.proposal?.refuses).toBe(true);
+    expect(itemOf(ruleDraft.id)?.proposal?.lookReasons).toContainEqual({ code: 'business_stopped' });
+    // The owner's own draft stays theirs to book.
+    expect(itemOf(ownDraft.id)?.proposal?.refuses).toBe(false);
+    expect(itemOf(ownDraft.id)?.proposal?.lookReasons).not.toContainEqual({ code: 'business_stopped' });
+
+    // The document's page says the same; an app from before stopping a business reads a draft that no longer fits.
+    const read = async (minor: number) =>
+      (await apiCall('finance.proposalsGet', { params: { proposalId: ruleDraft.id } }, minor)).proposal;
+    expect((await read(MINOR)).lookReasons).toContainEqual({ code: 'business_stopped' });
+    const older = await read(MINOR - 1);
+    expect(older.refuses).toBe(true);
+    expect(older.lookReasons).toContainEqual({ code: 'draft_outdated' });
+    expect(older.lookReasons).not.toContainEqual({ code: 'business_stopped' });
+    await biz.stopOn(null);
+  });
+
+  it('routes again only what it can move: answered, edited, redrafted or rejected work stays out of the round', async () => {
+    const biz = await newBusiness('KeepCo', 'NL000066655B57');
+    const at = (minute: number) => new Date(`2026-01-01T00:0${minute}:00Z`);
+    // Older documents the owner already worked on.
+    const answered = await biz.invoice('KEEP-ANSWERED', '2025-10-15', at(1));
+    await db()
+      .insert(financeQuestions)
+      .values({
+        id: newId('financeQuestion'),
+        burrowId: TEST_BURROW_ID,
+        dossierId: answered,
+        adminId: biz.id,
+        reason: 'unknown_vat',
+        status: 'answered',
+        dossierVersion: 1,
+        createdAt: at(1),
+      });
+    const edited = await biz.invoice('KEEP-EDITED', '2025-10-15', at(2));
+    const editedDraft = await draftForDossier(edited);
+    await db().update(financeProposals).set({ edited: true }).where(eq(financeProposals.id, editedDraft.id));
+    const redrafted = await biz.invoice('KEEP-REDRAFTED', '2025-10-15', at(3));
+    const redraft = await draftForDossier(redrafted);
+    await db().update(financeProposals).set({ version: 2 }).where(eq(financeProposals.id, redraft.id));
+    const rejected = await biz.invoice('KEEP-REJECTED', '2025-10-15', at(4));
+    const rejectedDraft = await draftForDossier(rejected);
+    await db()
+      .update(financeProposals)
+      .set({ status: 'rejected' })
+      .where(eq(financeProposals.id, rejectedDraft.id));
+    // The newest one is Whombat's own and untouched.
+    const untouched = await biz.invoice('MOVE-ME', '2025-10-15', at(5));
+    await draftForDossier(untouched);
+    await biz.stopOn('2025-09-30');
+
+    // The list's SQL and the per-document test agree.
+    const all = [answered, edited, redrafted, rejected, untouched];
+    const admins = await routingAdministrations(db(), TEST_BURROW_ID);
+    const rows = await db().select().from(financeDossiers).where(inArray(financeDossiers.id, all));
+    const movable = new Set<string>();
+    for (const row of rows) if ((await untouchedInStoppedBusiness(db(), row, admins)).ok) movable.add(row.id);
+    expect(movable).toEqual(new Set([untouched]));
+    expect(await untouchedInStoppedBusinesses(db(), TEST_BURROW_ID, all)).toEqual(new Set([untouched]));
+
+    // A round that takes one reaches the one that can move, though four older ones sit in the same business.
+    const round = await routeWaitingAgain(t.services, TEST_BURROW_ID, 1);
+    expect(round).toMatchObject({ looked: 1, moved: 1 });
+    const placed = await db()
+      .select({ id: financeDossiers.id, adminId: financeDossiers.adminId })
+      .from(financeDossiers)
+      .where(inArray(financeDossiers.id, all));
+    expect(placed.filter((d) => d.adminId === biz.id).map((d) => d.id)).toEqual(
+      expect.arrayContaining([answered, edited, redrafted, rejected]),
+    );
+    expect(placed.find((d) => d.id === untouched)?.adminId).not.toBe(biz.id);
+    await biz.stopOn(null);
+  });
+
+  it('hides a stopped business’s VAT tile once its final return is marked filed', async () => {
+    const biz = await newBusiness('FiledCo', 'NL000055544B57');
+    await biz.stopOn('2025-12-31');
+    const vatTile = async () =>
+      (await financeOverview(db(), TEST_BURROW_ID, '2026-01-20', biz.id, MINOR)).businesses[0]?.vat ?? null;
+    // In January the final quarter's return is still to file.
+    expect((await vatTile())?.period).toBe('2025-Q4');
+
+    const filingId = newId('financeVatFiling');
+    await db()
+      .insert(financeVatFilings)
+      .values({
+        id: filingId,
+        burrowId: TEST_BURROW_ID,
+        adminId: biz.id,
+        periodKey: '2025-Q4',
+        filedOn: '2026-01-15',
+        filedBy: 'owner',
+        fiveG: 0,
+        computedFiveG: 0,
+        computedFiveGCents: 0,
+        rubrics: [],
+        manual: [],
+        cutoffEntryNumber: 0,
+        createdAt: new Date('2026-01-15T10:00:00Z'),
+      });
+    expect(await vatTile()).toBeNull();
+
+    // Marked not filed after all: the return is open again.
+    await db()
+      .update(financeVatFilings)
+      .set({ withdrawnAt: new Date('2026-01-16T10:00:00Z') })
+      .where(eq(financeVatFilings.id, filingId));
+    expect((await vatTile())?.period).toBe('2025-Q4');
   });
 });
