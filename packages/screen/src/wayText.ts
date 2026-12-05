@@ -4,8 +4,7 @@
  * reached anyone, or a turn waited; red only what reached people or stopped a release.
  */
 
-import { type FlowWords, jobEtaS, parse } from './flowsText';
-import { screenFormatLocale } from './i18n/catalog';
+import { type FlowWords, jobEtaS, parse, releaseName } from './flowsText';
 import type { DeskFlowChange, DeskFlowJob, DeskFlowShip } from './types';
 import { clockText, fillWords } from './words';
 
@@ -145,27 +144,6 @@ export function wayHeading(changes: readonly DeskFlowChange[], fw: FlowWords): s
   const waiting = going.filter((c) => c.state === 'waiting').length;
   if (waiting) return `${head} · ${fillWords(w.waiting, { n: waiting })}`;
   return head;
-}
-
-const dates = new Map<string, Intl.DateTimeFormat>();
-
-/**
- * A release as people say it: “whombat-20261205.10” → “5 Dec · no. 10”. Anything else (a version, a tag of another
- * shape) as it is.
- */
-export function releaseName(version: string | undefined, fw: FlowWords, locale: string | undefined): string {
-  if (!version) return '–';
-  const m = /^whombat-(\d{4})(\d{2})(\d{2})\.(\d+)$/.exec(version);
-  if (!m) return version;
-  const ms = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12);
-  if (!Number.isFinite(ms)) return version;
-  const tag = screenFormatLocale(locale);
-  let format = dates.get(tag);
-  if (!format) {
-    format = new Intl.DateTimeFormat(tag, { day: 'numeric', month: 'short', timeZone: 'UTC' });
-    dates.set(tag, format);
-  }
-  return fillWords(fw.release.name, { date: format.format(ms).replace(/\.$/, ''), n: Number(m[4]) });
 }
 
 /** How the next Whombat release is getting on, for its card. */
