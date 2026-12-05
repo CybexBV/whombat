@@ -103,20 +103,25 @@ run() { # [--dry-run] <brief.md> <work folder> [name…]
     grep -vE "$picture_line" | sed '/./,$!d' | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}')
   [ -n "$shared" ] || { echo "paint: $brief has no \"## … brief\" section" >&2; exit 2; }
 
-  # Its inputs, as PNG in the work folder, named in the prompt by that copy.
+  # The picture lines, read now so their own inputs are copied with the shared brief's.
+  local lines name line names=()
+  lines=$(awk '/^## Final prompts/{ exit } 1' "$brief" | grep -E "$picture_line" || true)
+
+  # Its inputs, as PNG in the work folder, named in the prompt by that copy: the shared brief's, and those a picture's
+  # own line names (a friend's figure to edit, the picture of Dusty it follows).
   local path png
   while read -r path; do
     [ -n "$path" ] || continue
     [ -f "$dusty/$path" ] || { echo "paint: the brief names $path, which isn't in ${dusty#"$root"/}" >&2; exit 2; }
     png="$work/inputs/$(echo "${path%.*}" | tr / -).png"
-    "$ffmpeg" -loglevel error -y -i "$dusty/$path" "$png"
+    [ -f "$png" ] || "$ffmpeg" -loglevel error -y -i "$dusty/$path" "$png"
     shared=${shared//"$path (as PNG)"/$png}
     shared=${shared//"$path"/$png}
-  done < <(echo "$shared" | grep -oE '\b(references|approved)/[A-Za-z0-9._/-]+\.(png|webp)' | sort -u)
+    lines=${lines//"$path (as PNG)"/$png}
+    lines=${lines//"$path"/$png}
+  done < <(printf '%s\n%s\n' "$shared" "$lines" | grep -oE '\b(references|approved)/[A-Za-z0-9._/-]+\.(png|webp)' | sort -u)
   shared=${shared//"ffmpeg is ffmpeg"/"ffmpeg is $ffmpeg"}
 
-  local lines name line names=()
-  lines=$(awk '/^## Final prompts/{ exit } 1' "$brief" | grep -E "$picture_line" || true)
   if [ $# = 0 ]; then
     mapfile -t names < <(echo "$lines" | sed -E 's/^- ([a-z][a-z0-9-]*).*/\1/')
     set -- "${names[@]}"

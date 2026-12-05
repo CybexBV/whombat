@@ -63,6 +63,15 @@ exports together. Never edit an export by hand.
 - **A new daily painting** is a figure too, made with `prompts/daily.md`'s shared brief: something fun and a little
   funny, its props inside the canvas with 24 px to spare. The app also needs its name and its caption in English and
   Dutch (`packages/avatars/README.md`).
+- **Dusty's friends** (Penny, Clover, Bram, Romy: `docs/decisions/agent-looks.md`) have every picture Dusty has but the
+  welcome and burrow figures, in `approved/friends/<look>/` laid out like his (`avatar/`, `figures/`, `daily/`,
+  `cards/asking.webp`, `voices/`) plus `inspecting.webp`, the friend in Dusty's place on his NAS card, which the export
+  puts over every device card through the mask. Who they are is `prompts/characters.md` (their standing figures, edits
+  of `approved/figures/day.webp`); their idle busts are edits of Dusty's idle bust (`prompts/friends-avatar.md`); every
+  other picture of a friend is an edit of that friend's figure or bust with Dusty's same picture as the reference
+  (`prompts/friends-figures.md`, `friends-daily.md`, `friends-states.md`, `friends-cards.md`). A new picture of Dusty
+  needs one of each friend too, made the same way; until then the apps show Dusty's in its place. No friend wears
+  Dusty's lamp or glasses.
 
 ## How to make a picture
 
