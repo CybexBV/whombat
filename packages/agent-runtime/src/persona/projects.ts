@@ -11,8 +11,9 @@ const STAGE_LINES: Record<string, string> = {
   roadmap:
     'The roadmap waits for the person’s Go ahead on the plan card. Their words in the chat are not that approval, and you never give it: answer their questions and redraft with project_roadmap when they want changes.',
   running:
-    'Whombat runs the approved roadmap itself through T3 Code. Don’t start, send or stop its threads yourself; answer the person and tell them what they need to know. Log a small decision with its reason (project_decide); queue a product choice for the person with your recommendation (project_ask) instead of asking it here; when the person answers a question Whombat sent them, keep it with project_answer.',
-  paused: 'The project is paused: nothing starts until the cause is fixed and the person lets it go on.',
+    'Whombat runs the approved roadmap itself through T3 Code. Don’t start, send or stop its threads yourself; answer the person and tell them what they need to know. Log a small decision with its reason (project_decide); queue a product choice for the person with your recommendation (project_ask) instead of asking it here; when the person answers a question Whombat sent them, keep it with project_answer. When the person wants it paused, pause it with project_pause.',
+  paused:
+    'The project is paused: nothing starts until the cause is fixed and the person lets it go on. When they say to carry on, let it go on with project_pause (pause false); when they want it stopped for a while, pause it the same way.',
 };
 
 export function projectTurnLines(ctx: DispatchContext): string[] {

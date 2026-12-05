@@ -5,11 +5,11 @@
  * and no council time-out ends it while the project runs. Outside projects a council is the person's word, as always.
  */
 import { projectsOn } from '@whombat/core';
-import { eq, isNull } from 'drizzle-orm';
+import { eq, inArray, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { defineCommand } from '../commit/types';
 import type { Db } from '../db/client';
-import { burrows, projects } from '../db/schema/index';
+import { burrows, councils, type ProjectMilestone, projects } from '../db/schema/index';
 import { forbidden, notFound } from '../lib/errors';
 import { AT_WORK, DAY_CAPS, dayOf, milestoneOf, spendDay } from './record';
 
@@ -19,7 +19,9 @@ const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLow
 export async function projectCouncilFor(
   db: Db,
   input: { burrowId: string; projectId: string | null; title: string; at: string },
-): Promise<{ ok: true; projectId: string; stepId: string } | { ok: false; message: string }> {
+): Promise<
+  { ok: true; projectId: string; stepId: string; question: string } | { ok: false; message: string }
+> {
   const [burrow] = await db
     .select({ projects: burrows.projects })
     .from(burrows)
@@ -31,7 +33,8 @@ export async function projectCouncilFor(
     return { ok: false, message: 'A project’s wake starts a council only while its project runs.' };
   const m = project.milestones.find((x) => AT_WORK.includes(x.state));
   const named = m?.councils.filter((c) => !c.councilId) ?? [];
-  if (!m || !named.some((c) => same(c.title, input.title)))
+  const entry = named.find((c) => same(c.title, input.title));
+  if (!m || !entry)
     return {
       ok: false,
       message: named.length
@@ -40,7 +43,7 @@ export async function projectCouncilFor(
     };
   if (dayOf(project, input.at).councils >= DAY_CAPS.councils)
     return { ok: false, message: 'This project sat its two councils today: this one waits for tomorrow.' };
-  return { ok: true, projectId: project.id, stepId: m.stepId };
+  return { ok: true, projectId: project.id, stepId: m.stepId, question: entry.question };
 }
 
 /** Links a council that started to the roadmap's entry it is, and counts it in the day's two. */
@@ -76,4 +79,16 @@ export async function projectCouncilIds(db: Db): Promise<string[]> {
   return rows.flatMap((r) =>
     r.milestones.flatMap((m) => m.councils.flatMap((c) => (c.councilId ? [c.councilId] : []))),
   );
+}
+
+/**
+ * Whether a milestone still waits on a council the roadmap named for it (not sat yet, or still at work): it doesn't
+ * land before the decision it asked for is made.
+ */
+export async function councilsPending(db: Db, m: Pick<ProjectMilestone, 'councils'>): Promise<boolean> {
+  if (m.councils.some((c) => !c.councilId)) return true;
+  const ids = m.councils.flatMap((c) => (c.councilId ? [c.councilId] : []));
+  if (!ids.length) return false;
+  const rows = await db.select({ state: councils.state }).from(councils).where(inArray(councils.id, ids));
+  return rows.some((r) => r.state === 'active');
 }

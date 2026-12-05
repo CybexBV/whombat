@@ -101,8 +101,14 @@ const councilStart: ToolHandler<'council_start'> = async (ctx, input) => {
     );
   const threadRootId = await threadOf(ctx);
   // A project's own wake starts only a council its approved roadmap names for the step at work: that was the ask.
-  let forProject: { projectId: string; stepId: string } | null = null;
+  let forProject: { projectId: string; stepId: string; question: string } | null = null;
   if (ctx.dispatch.trigger === 'project') {
+    // It decides what the roadmap asked; the project's own lead builds what it decided.
+    if (input.kind === 'improve')
+      return refuse(
+        'limit',
+        'A project’s council decides the question the roadmap names; it builds nothing itself.',
+      );
     const project = await projectOfChatThread(
       services.db,
       ctx.burrowId,
@@ -118,6 +124,8 @@ const councilStart: ToolHandler<'council_start'> = async (ctx, input) => {
     if (!found.ok) return refuse('limit', found.message);
     forProject = found;
   }
+  // A project's council asks the roadmap's question as the person approved it.
+  const question = forProject?.question ?? input.question;
   const here = await councilOfThread(services.db, ctx.burrowId, ctx.dispatch.conversationId, threadRootId);
   if (here?.state === 'active')
     return refuse('busy', 'A council is already at work in this thread: finish or stop it first.');
@@ -163,7 +171,7 @@ const councilStart: ToolHandler<'council_start'> = async (ctx, input) => {
       project,
       kind: input.kind,
       title: input.title,
-      question: input.question,
+      question,
       intro: input.intro,
       seatNotes: seats.notes,
       seats: seats.seats,
@@ -181,7 +189,12 @@ const councilStart: ToolHandler<'council_start'> = async (ctx, input) => {
   if (forProject)
     await services.pipeline.commit(
       councilLinked,
-      { ...forProject, title: input.title, councilId: council.id },
+      {
+        projectId: forProject.projectId,
+        stepId: forProject.stepId,
+        title: input.title,
+        councilId: council.id,
+      },
       { burrowId: ctx.burrowId, actorId: ctx.agentId },
     );
   // The tool's answer tells the agent how the start went: no wake for a lead that couldn't start.

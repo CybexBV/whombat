@@ -995,9 +995,19 @@ export class FakeGitHub implements GitHubAdapter {
     }
     const knows = (sha: string) => [...r.shas].some((s) => sameSha(s, sha));
     if (!knows(base) || !knows(head)) return 'unknown';
+    // Over every parent, so a commit a merge brought in counts as reached.
     const reaches = (from: string, to: string) => {
-      for (let sha: string | undefined = from; sha; sha = r.parents.get(sha))
+      const todo = [from];
+      const seen = new Set<string>();
+      while (todo.length) {
+        const sha = todo.pop() as string;
         if (sameSha(sha, to)) return true;
+        if (seen.has(sha)) continue;
+        seen.add(sha);
+        const first = r.parents.get(sha);
+        if (first) todo.push(first);
+        todo.push(...(r.mergeParents.get(sha) ?? []));
+      }
       return false;
     };
     if (reaches(head, base)) return 'ahead';

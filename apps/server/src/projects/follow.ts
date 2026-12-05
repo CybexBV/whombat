@@ -31,8 +31,17 @@ async function followOne(services: Services, project: ProjectRow, m: ProjectMile
   const { buildSha, channel } = buildFacts(services);
   await githubScope.run({ burrowId: project.burrowId }, async () => {
     if (m.state === 'landed' && m.landedCommit) {
-      // Only Whombat's own repository is built into this box, and only a box on Beta takes it before Production.
-      if (!isOwnRepository(repo) || (await channel()) === 'production') return;
+      // Only Whombat's own repository is built into this box: another's is finished once it landed.
+      if (!isOwnRepository(repo)) {
+        await services.pipeline.commit(
+          milestoneFollowed,
+          { projectId: project.id, stepId: m.stepId, runtime: false },
+          projectCommit(project),
+        );
+        return;
+      }
+      // Only a box on Beta takes it before Production.
+      if ((await channel()) === 'production') return;
       const inBuild =
         buildSha !== null &&
         (buildSha.toLowerCase() === m.landedCommit.toLowerCase() ||
@@ -54,6 +63,8 @@ async function followOne(services: Services, project: ProjectRow, m: ProjectMile
 export async function followMilestones(services: Services, open: readonly ProjectRow[]): Promise<void> {
   const now = services.clock();
   for (const project of open) {
+    // Paused, a project follows nothing either: it goes on where it was once the person lets it.
+    if (project.state === 'paused') continue;
     for (const m of project.milestones) {
       if (!milestoneToFollow(m, now)) continue;
       await followOne(services, project, m).catch((err: unknown) =>

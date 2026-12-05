@@ -68,7 +68,9 @@ export function projectSummary(
       });
       if (handed.length) lines.push(`   Handed on: ${handed.join(', ')}`);
       for (const c of m.councils)
-        lines.push(`   Council “${cut(c.title, 80)}”: ${c.councilId ? 'started' : 'not started'}`);
+        lines.push(
+          `   Council “${cut(c.title, 80)}”: ${c.councilId ? 'started' : 'not started (the step lands only after it)'}`,
+        );
     });
   }
   if (project.ask) {

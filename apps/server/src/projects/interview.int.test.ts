@@ -312,14 +312,6 @@ describe('approval', () => {
   it('is withdrawn by Cancel: a launch not started is cancelled and a lead at work told to stop', async () => {
     const row = await projectRow(projectId);
     const [one, two] = row.milestones.map((m) => m.stepId) as [string, string];
-    const lead = await launchProjectThread(t.services, row, {
-      milestoneId: one,
-      stage: 'design',
-      attempt: 1,
-      kind: 'lead',
-      call: { projectId: 'mcp:project-1', title: 'Dusty - design', message: 'Design it' },
-    });
-    if (lead.status !== 'started') throw new Error(`lead ${lead.status}`);
     await db()
       .update(projects)
       .set({
@@ -328,10 +320,19 @@ describe('approval', () => {
         ),
       })
       .where(eq(projects.id, projectId));
+    const lead = await launchProjectThread(t.services, await projectRow(projectId), {
+      milestoneId: one,
+      stage: 'design',
+      attempt: 1,
+      kind: 'lead',
+      call: { projectId: 'mcp:project-1', title: 'Dusty - design', message: 'Design it' },
+    });
+    if (lead.status !== 'started') throw new Error(`lead ${lead.status}`);
+    // The design's review, written but not sent yet.
     const queued = await t.commit(IDS.dusty, launchSent, {
       projectId,
-      milestoneId: two,
-      stage: 'contract',
+      milestoneId: one,
+      stage: 'design',
       attempt: 1,
       kind: 'review',
       call: { projectId: 'mcp:project-1', title: 'review', message: 'Review it' },
@@ -357,6 +358,75 @@ describe('approval', () => {
     const { projectsPass } = await import('./sweep');
     await projectsPass(t.services);
     expect(t3.calls.filter((c) => c.name === 't3_thread_launch').length).toBe(launchesBefore);
+  });
+});
+
+describe('redrafts', () => {
+  it('keep a started milestone by its title, never drop it, and ask again when the brief changes', async () => {
+    // A second thread in the person's Chat, for a project of its own.
+    const [root] = await db().select().from(messages).where(eq(messages.id, ROOT));
+    if (!root) throw new Error('no root');
+    const { ord: _ord, ...copy } = root;
+    await db()
+      .insert(messages)
+      .values({ ...copy, id: 'msg_dm-mara-redraft' });
+    const x = await turn({ threadRootId: 'msg_dm-mara-redraft' });
+    let id = '';
+    let plan = '';
+    try {
+      const started = await x.call('project_start', { title: 'Redraft' });
+      id = started.projectId;
+      await x.call('project_brief', { projectId: id, ...BRIEF, project: 'Whombat' });
+      const drafted = await x.call('project_roadmap', { projectId: id, milestones: MILESTONES });
+      expect([started, drafted]).toMatchObject([{ status: 'started' }, { status: 'drafted' }]);
+      plan = drafted.planId;
+      const first = (await projectRow(id)).milestones[0]?.stepId as string;
+      expect((await t.commit(IDS.mara, startPlanStep, { planId: plan, stepId: first })).status).toBe('ok');
+      const approved = await projectRow(id);
+      await db()
+        .update(projects)
+        .set({
+          milestones: approved.milestones.map((m, i) =>
+            i === 0 ? { ...m, state: 'running' as const, stage: 'design' as const } : m,
+          ),
+        })
+        .where(eq(projects.id, id));
+
+      // A milestone put in front: the one at work keeps its step and record, and the change waits for Go ahead.
+      const ahead = [{ title: 'Research', stages: ['design'], doneCheck: 'Notes kept' }, ...MILESTONES];
+      expect(await x.call('project_roadmap', { projectId: id, milestones: ahead })).toMatchObject({
+        status: 'drafted',
+      });
+      let row = await projectRow(id);
+      expect(row.milestones[1]).toMatchObject({ stepId: first, state: 'running', stage: 'design' });
+      expect(row.milestones[0]?.state).toBe('queued');
+      expect(row.milestones[0]?.stepId).not.toBe(first);
+      expect(row).toMatchObject({ state: 'roadmap', ask: { kind: 'roadmap' } });
+
+      // Dropping the milestone at work is refused.
+      expect(
+        await x.call('project_roadmap', { projectId: id, milestones: MILESTONES.slice(1) }),
+      ).toMatchObject({
+        status: 'refused',
+        reason: 'busy',
+      });
+
+      // Approved again, then the brief changes: the approval no longer covers it.
+      const asked = row.ask?.stepId as string;
+      expect((await t.commit(IDS.mara, startPlanStep, { planId: plan, stepId: asked })).status).toBe('ok');
+      expect(await projectRow(id)).toMatchObject({ state: 'running', ask: null });
+      await x.call('project_brief', { projectId: id, goal: 'Export invoices as CSV' });
+      row = await projectRow(id);
+      expect(row).toMatchObject({ state: 'roadmap', ask: { kind: 'roadmap', fingerprint: row.fingerprint } });
+      expect(row.approval?.fingerprint).not.toBe(row.fingerprint);
+    } finally {
+      await x.close();
+      if (id)
+        await db()
+          .update(projects)
+          .set({ endedAt: t.services.clock(), state: 'withdrawn' })
+          .where(eq(projects.id, id));
+    }
   });
 });
 

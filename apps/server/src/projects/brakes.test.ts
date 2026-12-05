@@ -108,11 +108,17 @@ describe('stages', () => {
 });
 
 describe('what a landing may add', () => {
-  it('is What’s new and translations only', () => {
+  it('is What’s new, the translations’ hashes and the lockfile only', () => {
     expect(
-      onlyLandingFiles(['docs/changelog.md', 'docs/changelog.d/x.md', 'scripts/i18n/source-hashes.json']),
+      onlyLandingFiles([
+        'docs/changelog.md',
+        'docs/changelog.d/x.md',
+        'scripts/i18n/source-hashes.json',
+        'pnpm-lock.yaml',
+      ]),
     ).toBe(true);
-    expect(onlyLandingFiles(['packages/client/src/i18n/messages/chat.ts'])).toBe(true);
+    // A catalog is code a landing step never writes: it must have been checked.
+    expect(onlyLandingFiles(['packages/client/src/i18n/messages/chat.ts'])).toBe(false);
     expect(onlyLandingFiles(['docs/changelog.md', 'apps/server/src/x.ts'])).toBe(false);
   });
 });
