@@ -169,6 +169,17 @@ export function fxRateText(rate: string, locale: string): string {
   return formatLocaleNumber(value, locale, { maximumSignificantDigits: 6, useGrouping: false });
 }
 
+/**
+ * An exchange rate written with the books' currency sign (`€0.87`, `€0,87`, `$0.92`, `GBP 0.85`), for one-tap rate
+ * suggestion labels.
+ */
+export function rateInCurrency(rate: string, base: string, formatRate: (r: string) => string): string {
+  const n = formatRate(rate);
+  if (base === 'EUR') return `€${n}`;
+  if (base === 'USD') return `$${n}`;
+  return `${base}\u00a0${n}`;
+}
+
 /** Finance's formatters in the page's language, and its words. */
 export function useFinanceFormat() {
   const i18n = useWebI18n();
@@ -196,6 +207,7 @@ export function useFinanceFormat() {
       },
       size: (bytes: number) => fileSize(bytes, locale),
       rate: (rate: string) => fxRateText(rate, locale),
+      rateIn: (rate: string, base: string) => rateInCurrency(rate, base, (r) => fxRateText(r, locale)),
     }),
     [i18n, locale, t],
   );

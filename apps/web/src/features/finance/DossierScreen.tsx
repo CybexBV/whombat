@@ -31,6 +31,7 @@ import {
   FINANCE_AI_READING_MINOR,
   FINANCE_ICP_MINOR,
   FINANCE_PRIVATE_MINOR,
+  FINANCE_RATES_BEFORE_START_MINOR,
   FINANCE_RECEIPTS_MINOR,
   FINANCE_VAT_FILED_MINOR,
   protocolAtLeast,
@@ -134,6 +135,7 @@ export function DossierScreen({
   const privateOn = protocolAtLeast(protocol, FINANCE_PRIVATE_MINOR);
   const receiptsOn = protocolAtLeast(protocol, FINANCE_RECEIPTS_MINOR);
   const aiReadingMinor = protocolAtLeast(protocol, FINANCE_AI_READING_MINOR);
+  const ratesBeforeStartOn = protocolAtLeast(protocol, FINANCE_RATES_BEFORE_START_MINOR);
   const [typing, setTyping] = useState(false);
   // After the owner answered “Which business?” here: the offer to do the same for the supplier's other invoices.
   const sameOn = useSameSupplierOn();
@@ -222,7 +224,8 @@ export function DossierScreen({
   // (private, or by Whombat) asks nothing until it is brought back, and a copy is in its invoice's business: it is
   // placed only after *Reopen*.
   const isCopy = dossier.status === 'duplicate';
-  const asking = !dossier.setAside && !isCopy && (!admin || dossier.routing?.decision === 'ask');
+  const asking =
+    !dossier.setAside && !dossier.beforeStart && !isCopy && (!admin || dossier.routing?.decision === 'ask');
   const title = [shown.fields.supplier.name ?? t('fin.docs.unnamed'), shown.fields.invoiceNumber]
     .filter(Boolean)
     .join(' · ');
@@ -349,6 +352,11 @@ export function DossierScreen({
             <span data-set-aside={dossier.private ? 'private' : ''}>
               {t(dossier.private ? 'fin.dos.privateNotice' : 'fin.dos.asideNotice')}
             </span>
+          </Notice>
+        ) : null}
+        {dossier.beforeStart ? (
+          <Notice>
+            <span data-before-start-notice="">{t('fin.dos.beforeStartNotice')}</span>
           </Notice>
         ) : null}
         {/* A copy says so also when its other document can't be loaded; the link shows once it is. */}
@@ -498,8 +506,8 @@ export function DossierScreen({
               onClose={() => setSame(null)}
             />
           ) : null}
-          {/* What is put aside gets no booking; the notice above says why. */}
-          {dossier.setAside ? null : (
+          {/* What is put aside or from before the books gets no booking; the notice above says why. */}
+          {dossier.setAside || dossier.beforeStart ? null : (
             <WhatGetsBooked
               burrow={burrow}
               dossier={dossier}
@@ -509,6 +517,7 @@ export function DossierScreen({
               currency={admin?.baseCurrency}
               ecbRate={query.data?.ecbRate ?? null}
               invoiceRate={query.data?.invoiceRate ?? null}
+              suggestedRate={ratesBeforeStartOn ? (query.data?.suggestedRate ?? null) : null}
               rateRefused={query.data?.rateRefused ?? null}
               startMonth={admin?.fiscalYearStartMonth}
               assistant={words.name}
@@ -521,6 +530,7 @@ export function DossierScreen({
           )}
           {arrivalOn &&
           !dossier.setAside &&
+          !dossier.beforeStart &&
           dossier.administrationId &&
           (dossier.kind === 'purchase_invoice' || dossier.kind === 'purchase_credit_note') ? (
             <DossierArrival

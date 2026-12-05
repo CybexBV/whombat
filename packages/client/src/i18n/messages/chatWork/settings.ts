@@ -148,6 +148,7 @@ export const SETTINGS_AREA_WORDS = treeCatalogs(
       open: 'Open',
       download: 'Download',
       openInFinance: 'Open in Finance',
+      beforeStart: 'Before the books',
       kept: 'Kept forever: Finance never deletes an original.',
     },
     localModel: {
@@ -575,6 +576,7 @@ export const SETTINGS_AREA_WORDS = treeCatalogs(
       open: 'Openen',
       download: 'Downloaden',
       openInFinance: 'Openen in Financiën',
+      beforeStart: 'Voor de boekhouding',
       kept: 'Voor altijd bewaard: Financiën verwijdert nooit een origineel.',
     },
     localModel: {

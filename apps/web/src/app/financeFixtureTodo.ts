@@ -11,6 +11,8 @@ import type {
   FinanceDossier,
   FinanceDossierSummary,
   FinanceOverdueInvoice,
+  FinanceProposal,
+  FinanceTodoBeforeStart,
   FinanceTodoCounts,
   FinanceTodoItem,
   FinanceTodoPair,
@@ -38,6 +40,7 @@ import {
 import { fixtureCanAnswer } from './financeFixtureAnswers';
 import { type FixtureBankLinks, fixtureTodoLinks } from './financeFixtureBankLink';
 import type { FixtureDeadlinesStore } from './financeFixtureDeadlines';
+import { fixtureSuggestedRate } from './financeFixtureFx';
 import {
   comparisonRows,
   openQuestions,
@@ -70,6 +73,52 @@ function item(group: TodoGroup, key: string, fields: Partial<FinanceTodoItem>): 
 
 const settled = (d: FinanceDossier) =>
   ['booked', 'not_invoice', 'duplicate'].includes(d.status) || d.setAside === true;
+
+/** Whether a draft was made by Whombat's rules and never edited by the owner or assistant. */
+export const isUntouchedRuleDraft = (p: FinanceProposal | undefined): boolean =>
+  !!p && p.status === 'draft' && p.madeBy === 'rule' && !p.edited && p.version === 1;
+
+/** Waiting dossiers dated before their business's `startDate` that group under Before your books start. */
+export function fixtureBeforeStartDossiers(world: World, adminId?: string): FinanceDossier[] {
+  const adminById = new Map(world.admins.map((a) => [a.id, a]));
+  return world.dossiers.filter((d) => {
+    if (settled(d) || !d.administrationId) return false;
+    if (adminId && d.administrationId !== adminId) return false;
+    const admin = adminById.get(d.administrationId);
+    if (!admin || !d.fields.issueDate || d.fields.issueDate >= admin.startDate) return false;
+    if (d.status === 'proposed' || d.proposalId) {
+      const draft = world.proposals.find((p) => p.dossierId === d.id && p.status === 'draft');
+      if (draft && !isUntouchedRuleDraft(draft)) return false;
+    }
+    return true;
+  });
+}
+
+function fixtureBeforeStartGroups(world: World, only: string | null): FinanceTodoBeforeStart[] {
+  const byAdmin = new Map<string, FinanceDossier[]>();
+  for (const d of fixtureBeforeStartDossiers(world, only ?? undefined)) {
+    if (!d.administrationId) continue;
+    const list = byAdmin.get(d.administrationId) ?? [];
+    list.push(d);
+    byAdmin.set(d.administrationId, list);
+  }
+  const out: FinanceTodoBeforeStart[] = [];
+  for (const a of world.admins) {
+    const list = byAdmin.get(a.id);
+    if (!list?.length) continue;
+    list.sort(
+      (x, y) =>
+        (x.fields.issueDate ?? '').localeCompare(y.fields.issueDate ?? '') || x.id.localeCompare(y.id),
+    );
+    out.push({
+      administrationId: a.id,
+      startDate: a.startDate,
+      count: list.length,
+      dossiers: list.slice(0, 100).map(summary),
+    });
+  }
+  return out;
+}
 
 /** The dossier a bank line pays: the same business and amount, its number in the line's words or its supplier's name. */
 function dossierFor(world: World, line: FinanceBankLine): FinanceDossier | null {
@@ -145,8 +194,10 @@ export function todoItems(
   world: World,
   today = new Date().toISOString().slice(0, 10),
   deadlines?: FixtureDeadlinesStore,
+  excludeDossierIds?: ReadonlySet<string>,
 ): FinanceTodoItem[] {
-  const questions = openQuestions(world);
+  const excluded = excludeDossierIds ?? new Set<string>();
+  const questions = openQuestions(world).filter((q) => !q.dossierId || !excluded.has(q.dossierId));
   const differences = world.admins.flatMap((a) =>
     comparisonRows(world, a.id).flatMap((row) =>
       row.status === 'open' && row.differenceId
@@ -211,17 +262,19 @@ export function todoItems(
   }
   const placed = placeTodo({
     questions,
-    dossiers: world.dossiers.map((d) => ({
-      id: d.id,
-      administrationId: d.administrationId,
-      status: d.status,
-      issueDate: d.fields.issueDate,
-      createdAt: d.createdAt,
-      checksOk: d.checks.every((c) => c.ok),
-      problem: !!d.problem,
-      setAside: d.setAside,
-    })),
-    drafts: world.proposals,
+    dossiers: world.dossiers
+      .filter((d) => !excluded.has(d.id))
+      .map((d) => ({
+        id: d.id,
+        administrationId: d.administrationId,
+        status: d.status,
+        issueDate: d.fields.issueDate,
+        createdAt: d.createdAt,
+        checksOk: d.checks.every((c) => c.ok),
+        problem: !!d.problem,
+        setAside: d.setAside,
+      })),
+    drafts: world.proposals.filter((p) => !p.dossierId || !excluded.has(p.dossierId)),
     bankLines: world.lines,
     differences,
     overdueInvoices: overdueInputs,
@@ -331,6 +384,21 @@ export function todoItems(
         : {}),
       ...(place.kind === 'overdue_invoice' ? { overdueInvoice: overdueByKey.get(place.key) ?? null } : {}),
       ...(place.kind === 'deadline' ? { deadline: deadlineByKey.get(place.key) ?? null } : {}),
+      ...(() => {
+        if (place.kind !== 'dossier' || !d || d.status !== 'ready') return {};
+        const admin = world.admins.find((a) => a.id === d.administrationId);
+        if (!admin || !d.fields.currency || d.fields.currency === admin.baseCurrency) return {};
+        const suggested = fixtureSuggestedRate(d, admin, world.lines);
+        return {
+          noDraftReason: {
+            code: 'fx_rate' as const,
+            currency: d.fields.currency,
+            baseCurrency: admin.baseCurrency,
+            wantsEcb: d.kind !== 'receipt',
+          },
+          ...(suggested ? { suggestedRate: suggested } : {}),
+        };
+      })(),
     });
   });
 }
@@ -346,8 +414,13 @@ export function todoAnswer(
   const only = query.get('administrationId');
   const staging = query.get('staging') === 'true' || query.get('staging') === '1';
   const group = query.get('group');
+  const reasonFilter = query.get('reason');
   const onlyFilter = query.get('only');
-  const scoped = todoItems(world, today, deadlines).filter(
+  const beforeStart = !staging && !reasonFilter ? fixtureBeforeStartGroups(world, only) : [];
+  const excludedBeforeStart = new Set(
+    beforeStart.flatMap((g) => fixtureBeforeStartDossiers(world, g.administrationId).map((d) => d.id)),
+  );
+  const scoped = todoItems(world, today, deadlines, excludedBeforeStart).filter(
     (i) => (!only || i.administrationId === only) && (!staging || i.administrationId === null),
   );
   const counts: FinanceTodoCounts = {
@@ -414,6 +487,7 @@ export function todoAnswer(
     counts,
     strips,
     yearEnd: fixtureYearEndTodo(world, only, staging, today),
+    ...(beforeStart.length > 0 ? { beforeStart } : {}),
     // A bank link that needs the owner, on the first page of a business's or every business's list.
     ...(links && !staging && start === 0 ? { bankLinks: fixtureTodoLinks(links, only) } : {}),
   };

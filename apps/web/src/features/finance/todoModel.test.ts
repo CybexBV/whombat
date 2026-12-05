@@ -750,6 +750,70 @@ describe('a To do row', () => {
       expect(r.line).toBe(key);
       expect(r.actions.map((a) => a.kind)).toEqual(['open']);
     }
+
+    // Foreign receipt with a suggested ECB or bank-line rate gets a one-tap use_rate action first.
+    const receiptDossier = {
+      ...dossier,
+      id: 'fds_rc_fx',
+      kind: 'receipt' as const,
+      status: 'ready' as const,
+      currency: 'USD',
+      totalGross: 2000,
+    };
+    const ecbSuggested = todoRow(
+      item({
+        group: 'look',
+        kind: 'dossier',
+        administrationId: 'fad_hold',
+        dossier: receiptDossier,
+        noDraftReason: { code: 'fx_rate', currency: 'USD', baseCurrency: 'EUR', wantsEcb: false },
+        suggestedRate: { source: 'ecb', currency: 'USD', rate: '0.87', date: '2026-11-02' },
+      }),
+      { ...ctx, receiptsOn: true, ratesBeforeStartOn: true },
+    );
+    expect(ecbSuggested.line).toContain('fin.todo.noDraft.fxRateSuggest');
+    expect(ecbSuggested.actions.map((a) => a.kind)).toEqual(['use_rate', 'open']);
+    expect(ecbSuggested.actions[0]).toMatchObject({
+      kind: 'use_rate',
+      dossierId: 'fds_rc_fx',
+      baseCurrency: 'EUR',
+      suggestedRate: { source: 'ecb', rate: '0.87', date: '2026-11-02' },
+    });
+
+    const bankSuggested = todoRow(
+      item({
+        group: 'look',
+        kind: 'dossier',
+        administrationId: 'fad_hold',
+        dossier: receiptDossier,
+        noDraftReason: { code: 'fx_rate', currency: 'USD', baseCurrency: 'EUR', wantsEcb: false },
+        suggestedRate: {
+          source: 'bank_line',
+          currency: 'USD',
+          rate: '0.92',
+          bankAmount: 1840,
+          bankLineId: 'fbn_eur',
+        },
+      }),
+      { ...ctx, receiptsOn: true, ratesBeforeStartOn: true },
+    );
+    expect(bankSuggested.line).toContain('fin.dos.fx.bankTook');
+    expect(bankSuggested.line).toContain('1840');
+    expect(bankSuggested.actions.map((a) => a.kind)).toEqual(['use_rate', 'open']);
+
+    // Older box (ratesBeforeStartOn: false): omits the suggestion action.
+    const olderReceipt = todoRow(
+      item({
+        group: 'look',
+        kind: 'dossier',
+        administrationId: 'fad_hold',
+        dossier: receiptDossier,
+        noDraftReason: { code: 'fx_rate', currency: 'USD', baseCurrency: 'EUR', wantsEcb: false },
+        suggestedRate: { source: 'ecb', currency: 'USD', rate: '0.87', date: '2026-11-02' },
+      }),
+      { ...ctx, receiptsOn: true, ratesBeforeStartOn: false },
+    );
+    expect(olderReceipt.actions.map((a) => a.kind)).not.toContain('use_rate');
   });
 });
 

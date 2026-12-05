@@ -5,7 +5,12 @@
  * amount in that currency again at the rate the owner gives, or back at the ECB's.
  */
 import { useFinanceChange } from '@whombat/client/finance/react';
-import type { FinanceEcbRate, FinanceInvoiceRate, FinanceProposal } from '@whombat/core';
+import type {
+  FinanceEcbRate,
+  FinanceInvoiceRate,
+  FinanceProposal,
+  FinanceSuggestedRate,
+} from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { useState } from 'react';
 import { cx } from '../../components/cx';
@@ -52,6 +57,7 @@ export function DraftRateLine({
   proposal,
   base,
   ecbRate,
+  suggestedRate = null,
   canChange,
 }: {
   burrow: string;
@@ -60,6 +66,8 @@ export function DraftRateLine({
   base: string | undefined;
   /** The ECB rate the document takes now, offered in Change rate. */
   ecbRate: FinanceEcbRate | null;
+  /** A receipt's suggested rate (its linked bank line or stored ECB), offered in Change rate. */
+  suggestedRate?: FinanceSuggestedRate | null;
   /** Whether the box takes a new rate on the draft (session minor 45+). */
   canChange: boolean;
 }) {
@@ -96,6 +104,7 @@ export function DraftRateLine({
           rate={rate}
           base={base}
           ecbRate={ecbRate?.currency === rate.currency ? ecbRate : null}
+          suggestedRate={suggestedRate?.currency === rate.currency ? suggestedRate : null}
           onClose={() => setChanging(false)}
         />
       ) : null}
@@ -110,6 +119,7 @@ function ChangeRate({
   rate,
   base,
   ecbRate,
+  suggestedRate,
   onClose,
 }: {
   burrow: string;
@@ -117,6 +127,7 @@ function ChangeRate({
   rate: DraftRate;
   base: string;
   ecbRate: FinanceEcbRate | null;
+  suggestedRate: FinanceSuggestedRate | null;
   onClose: () => void;
 }) {
   const fmt = useFinanceFormat();
@@ -170,6 +181,31 @@ function ChangeRate({
               onClick={() => setText(rateInput(ecbRate.rate, locale))}
             >
               {t('fin.dos.fx.useEcb')}
+            </button>
+          </div>
+        ) : suggestedRate ? (
+          <div className={cx(pg.waits, pg.waitsFlush)} data-suggested-rate={suggestedRate.source}>
+            <p>
+              {suggestedRate.source === 'bank_line'
+                ? t('fin.dos.fx.bankIs', {
+                    amount: fmt.money(suggestedRate.bankAmount, base),
+                    currency: suggestedRate.currency,
+                    rate: fmt.rateIn(suggestedRate.rate, base),
+                  })
+                : t('fin.dos.fx.ecbIs', {
+                    currency: suggestedRate.currency,
+                    base,
+                    date: fmt.dayShort(suggestedRate.date),
+                    rate: fmt.rate(suggestedRate.rate),
+                  })}
+            </p>
+            <button
+              type="button"
+              className={cx(fin.btn, fin.small)}
+              data-fill-suggested-rate={suggestedRate.source}
+              onClick={() => setText(rateInput(suggestedRate.rate, locale))}
+            >
+              {t(suggestedRate.source === 'bank_line' ? 'fin.dos.fx.useBank' : 'fin.dos.fx.useEcb')}
             </button>
           </div>
         ) : null}
