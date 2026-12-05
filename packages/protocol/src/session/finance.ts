@@ -38,6 +38,7 @@ export const FINANCE_CHANGE_OPS = [
   'finance.bankAct',
   'finance.bankPayItem',
   'finance.bookPair',
+  'finance.supplierChoice',
   'finance.bankAnswer',
   'finance.receiptType',
   'finance.itemAnswer',

@@ -166,6 +166,8 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * minor 86 (`FINANCE_PAYMENT_PAIRS_MINOR`) is a payment and the one invoice it pays booked in one tap:
  * `finance.bookPair`, and To do's `pair` and `paidFrom`; minor 87 (`SCREENS_IN_APP_MINOR`) is *Screens in the app*:
  * `desk.screens.update` and `inApp` on `desk.screens`.
+ * Minor 88 (`FINANCE_SUPPLIER_CHOICE_MINOR`) is one plain choice per supplier: `finance.supplierChoice` and To do's
+ * `supplierCards`, whose drafts To do then leaves out of its list.
  * Minor 89 (`FINANCE_BUSINESS_GROUPS_MINOR`) is “Which business?” in bulk: To do's `businessGroups`,
  * `finance.dossiersAnswerGroup` and `paidFrom` on a document's page.
  * Minor 94 (`FINANCE_ARRIVAL_LOOKUP_MINOR`) is a purchase whose mail's own date Finance still looks up: `looking_up` on
@@ -419,6 +421,14 @@ export const FINANCE_PAYMENT_PAIRS_MINOR = 86;
  * out, so an older app offers neither the switch nor the page.
  */
 export const SCREENS_IN_APP_MINOR = 87;
+
+/**
+ * Session protocol minor (major 5) for one plain choice per supplier: To do's `supplierCards` (a supplier whose waiting
+ * invoices in a business follow one choice of what they are for) and `finance.supplierChoice`, the owner's answer to
+ * one. From it To do leaves the drafts a card covers out of its list; below it `supplierCards` is left out and those
+ * drafts stay in the list, so an older app still reaches them one by one.
+ */
+export const FINANCE_SUPPLIER_CHOICE_MINOR = 88;
 
 /**
  * Session protocol minor (major 5) for “Which business?” in bulk: To do's `businessGroups` (the questions one answer

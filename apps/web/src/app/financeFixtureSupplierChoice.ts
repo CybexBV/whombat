@@ -1,0 +1,112 @@
+/**
+ * The fixture world's supplier cards (Whombat finance.md, To do): suppliers whose invoices wait on the suspense account
+ * for one plain choice, and the choice that teaches them. The fixture world keeps no drafts behind a card: a choice
+ * marks the card chosen, as the box's card shows after one, and says every invoice is ready.
+ */
+import type {
+  FinanceAccount,
+  FinanceSupplierCard,
+  FinanceSupplierOption,
+  SupplierChoiceKey,
+} from '@whombat/core';
+import type { FinanceSupplierChoiceBody, FinanceSupplierChoiceDone } from '@whombat/core/contracts';
+import {
+  fitsSupplierAccount,
+  isPlainSupplierChoice,
+  SUPPLIER_CHOICE_ACCOUNTS,
+  SUPPLIER_CHOICE_ORDER,
+} from '@whombat/core/finance';
+import { HOLD, TRADE } from './financeFixtureWorld';
+
+/** The fixture chart's own (English) accounts that stand in for the template's. */
+const FIXTURE_CODES: Partial<Record<SupplierChoiceKey, string>> = {
+  phone_internet: '4400',
+  energy: '4300',
+  office: '4120',
+};
+
+export interface FixtureSupplierCards {
+  cards: FinanceSupplierCard[];
+}
+
+function optionsFor(chart: readonly FinanceAccount[]): FinanceSupplierOption[] {
+  return SUPPLIER_CHOICE_ORDER.flatMap((choice): FinanceSupplierOption[] => {
+    if (isPlainSupplierChoice(choice)) {
+      const template = SUPPLIER_CHOICE_ACCOUNTS[choice];
+      const own = chart.find((a) => a.code === (FIXTURE_CODES[choice] ?? template.code));
+      return [{ choice, accountCode: own?.code ?? null, accountName: own?.name ?? template.name }];
+    }
+    if (choice !== 'for_accountant') return [];
+    const suspense = chart.find((a) => a.role === 'suspense');
+    return suspense ? [{ choice, accountCode: suspense.code, accountName: suspense.name }] : [];
+  });
+}
+
+export function seedSupplierCards(
+  accounts: readonly FinanceAccount[],
+  seeded: boolean,
+): FixtureSupplierCards {
+  if (!seeded) return { cards: [] };
+  const card = (
+    administrationId: string,
+    counterpartyId: string,
+    name: string,
+    documents: number,
+    suggested: SupplierChoiceKey | null,
+  ): FinanceSupplierCard => ({
+    administrationId,
+    counterpartyId,
+    name,
+    documents,
+    chosen: null,
+    suggested,
+    suggestedAccountCode: null,
+    options: optionsFor(accounts.filter((a) => a.administrationId === administrationId)),
+  });
+  return {
+    cards: [
+      card(TRADE, 'fcp_fxcloud', 'Example Cloud Ltd', 24, null),
+      card(TRADE, 'fcp_fxtelecom', 'Voorbeeld Telecom B.V.', 3, 'phone_internet'),
+      card(HOLD, 'fcp_fxcloud', 'Example Cloud Ltd', 2, null),
+    ],
+  };
+}
+
+/** To do's cards: on the first page of one business's list or every business's, never for what waits for one. */
+export function fixtureSupplierCardsAnswer(
+  store: FixtureSupplierCards,
+  only: string | null,
+  staging: boolean,
+): FinanceSupplierCard[] {
+  return staging ? [] : store.cards.filter((c) => !only || c.administrationId === only);
+}
+
+/** A choice on a card: refused as stale when the card shows another choice than the one sent as expected. */
+export function fixtureSupplierChoice(
+  store: FixtureSupplierCards,
+  accounts: readonly FinanceAccount[],
+  counterpartyId: string,
+  body: FinanceSupplierChoiceBody,
+): FinanceSupplierChoiceDone | 'stale' | 'bad_account' {
+  const card = store.cards.find(
+    (c) => c.counterpartyId === counterpartyId && c.administrationId === body.administrationId,
+  );
+  if (!card || (card.chosen?.choice ?? null) !== body.expected) return 'stale';
+  let accountCode: string | null;
+  let accountName: string | null;
+  if (body.choice === 'other') {
+    const picked = accounts.find(
+      (a) => a.administrationId === body.administrationId && a.code === body.accountCode,
+    );
+    if (!picked || !fitsSupplierAccount(picked)) return 'bad_account';
+    accountCode = picked.code;
+    accountName = picked.name;
+  } else {
+    const option = card.options.find((o) => o.choice === body.choice);
+    accountCode = option?.accountCode ?? null;
+    accountName = option?.accountName ?? null;
+  }
+  card.chosen = { choice: body.choice, accountCode, accountName };
+  card.suggested = null;
+  return { redrafted: card.documents, ready: card.documents, card };
+}

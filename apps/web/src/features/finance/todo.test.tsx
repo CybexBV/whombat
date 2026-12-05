@@ -90,10 +90,11 @@ describe('To do', () => {
     const groups = [...document.querySelectorAll<HTMLElement>('[data-todo-group]')].map(
       (g) => g.dataset.todoGroup,
     );
-    // The fixture world's bank link needs the owner too: its section comes first.
-    expect(groups).toEqual(['bank_link', 'ready', 'choice', 'look']);
+    // The fixture world's bank link needs the owner too: its section comes first, then the suppliers' cards.
+    expect(groups).toEqual(['bank_link', 'suppliers', 'ready', 'choice', 'look']);
     const tab = document.querySelector('[data-finance-tab="todo"]') as HTMLElement;
-    await waitFor(() => expect(tab.textContent).toContain('16'));
+    // The box's 16 and the fixture world's three supplier cards, one choice each.
+    await waitFor(() => expect(tab.textContent).toContain('19'));
     // Each ready row has Book; a look row only Open.
     for (const row of rowsOf(ready)) expect(within(row).getByRole('button', { name: 'Book' })).toBeTruthy();
     for (const row of rowsOf(look)) expect(within(row).queryAllByRole('button').length).toBe(0);
@@ -369,7 +370,8 @@ describe('the overview', () => {
       if (!el || el.dataset.financeWait === '0') throw new Error('not yet');
       return el;
     });
-    expect(bar.dataset.financeWait).toBe('16');
+    // The box's 16 and the fixture world's three supplier cards, one choice each.
+    expect(bar.dataset.financeWait).toBe('19');
     expect(within(bar).getByRole('link', { name: 'Start' }).getAttribute('href')).toBe('/finance/todo');
     const hold = document.querySelector(`[data-finance-business="${HOLD}"]`) as HTMLElement;
     await waitFor(() => expect(hold.querySelectorAll('[data-finance-tile]').length).toBe(4));

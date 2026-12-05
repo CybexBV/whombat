@@ -44,6 +44,7 @@ import {
   FINANCE_PAYS_ITEM_MINOR,
   FINANCE_RECEIPTS_MINOR,
   FINANCE_REMATCH_MINOR,
+  FINANCE_SUPPLIER_CHOICE_MINOR,
   FINANCE_VAT_FILED_MINOR,
   FINANCE_VAT_SCHEME_MINOR,
   FINANCE_YEAR_END_MINOR,
@@ -150,6 +151,13 @@ export const readsFinancePaymentPairs = (minor: number | undefined): boolean =>
  */
 export const readsFinanceArrivalLookup = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_ARRIVAL_LOOKUP_MINOR;
+
+/**
+ * Whether the caller reads To do's supplier cards (`supplierCards`) and may answer one (`finance.supplierChoice`): only
+ * then does To do leave the drafts a card covers out of its list.
+ */
+export const readsFinanceSupplierChoice = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_SUPPLIER_CHOICE_MINOR;
 
 const RELEASE_B_LOOK_REASONS: ReadonlySet<DraftLookReasonCode> = new Set([
   'vat_unconfirmed',

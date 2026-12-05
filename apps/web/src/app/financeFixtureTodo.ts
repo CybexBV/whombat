@@ -38,6 +38,7 @@ import {
 import { fixtureCanAnswer } from './financeFixtureAnswers';
 import { type FixtureBankLinks, fixtureTodoLinks } from './financeFixtureBankLink';
 import type { FixtureDeadlinesStore } from './financeFixtureDeadlines';
+import { type FixtureSupplierCards, fixtureSupplierCardsAnswer } from './financeFixtureSupplierChoice';
 import {
   comparisonRows,
   openQuestions,
@@ -342,6 +343,7 @@ export function todoAnswer(
   today: string,
   deadlines?: FixtureDeadlinesStore,
   links?: FixtureBankLinks,
+  suppliers?: FixtureSupplierCards,
 ) {
   const only = query.get('administrationId');
   const staging = query.get('staging') === 'true' || query.get('staging') === '1';
@@ -416,6 +418,10 @@ export function todoAnswer(
     yearEnd: fixtureYearEndTodo(world, only, staging, today),
     // A bank link that needs the owner, on the first page of a business's or every business's list.
     ...(links && !staging && start === 0 ? { bankLinks: fixtureTodoLinks(links, only) } : {}),
+    // Suppliers waiting for one plain choice, on the first page too.
+    ...(suppliers && start === 0
+      ? { supplierCards: fixtureSupplierCardsAnswer(suppliers, only, staging) }
+      : {}),
   };
 }
 

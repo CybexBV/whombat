@@ -1645,10 +1645,16 @@ listeners run as background work, one burrow at a time.
   needs a supplier read as Dutch: from elsewhere or from nowhere, the line is `review`. A sale stays Dutch unless its
   buyer is read as from elsewhere. The UBL reader places the parties the same way for its tax categories;
 - under reverse charge the VAT the buyer charges themselves is at the invoice's rate only when that is a Dutch one (21%,
-  9%); a foreign rate or none leaves the line `review`;
-- without a default account, the main lines go to the suspense account with VAT code `review` and are marked as
-  Whombat's guess (`placeholder`), so the draft can't be approved until the owner chooses an account and the VAT. A
-  difference between the totals too big for rounding goes to suspense marked the same way;
+  9%), else at the rate the counterparty learned with its reverse-charge code (`default_vat_rate`, passed as
+  `reverseChargeRate`); a foreign rate or none, with no rate learned, leaves the line `review`;
+- without a default account, the main lines go to the suspense account marked as Whombat's guess (`placeholder`), so
+  the draft can't be approved until the owner chooses an account. A Dutch rate the invoice shows (21%, 9%) stays on
+  the line when the party is placed in the Netherlands (a sale's buyer also when nothing places it), so the account is
+  the only question; any other VAT there is `review`, chosen with the account. A difference between the totals too big
+  for rounding goes to suspense marked the same way;
+- a supplier whose card in To do was answered *Let my accountant decide* (its `supplier_choice` record in that business,
+  and no fitting account learned since) has its purchase invoices and credit notes drafted on the suspense account on
+  purpose (`fallbackAccountCode`): no placeholder, with the invoice's own VAT or the reverse charge the choice took;
 - a credit note with a negative amount gets no draft: booking turns a credit note's amounts round itself;
 - **open-item keys and rebooking**: every booked invoice or receipt with a counterparty opens an item via core's
   `itemRefFor` (at most 140 characters). A document without an invoice number, or the non-ordinary side of an accepted
@@ -1756,8 +1762,9 @@ A proposal of kind `opening` made by hand is refused: only an import posts an op
 After a posting:
 
 - the dossier and the bank line become `booked` (the bank line only while it waits on this proposal);
-- the main line's account and VAT code of an invoice become the counterparty's defaults in that administration. A
-  booking teaches only when it books a dossier of that counterparty (an invoice, credit note or receipt) and no bank
+- the main line's account and VAT code of an invoice become the counterparty's defaults in that administration, and
+  under reverse charge its Dutch rate (21 or 9) beside them in `default_vat_rate` (a code that isn't reverse charge
+  clears it). A booking teaches only when it books a dossier of that counterparty (an invoice, credit note or receipt) and no bank
   line, and its main line is on the dossier's own side (revenue for a sale, an expense or asset for a purchase).
   Whenever an approved invoice's counterparty has a learned account in that business (just learned or already learned),
   `redraftForLearnedDefaults` (`booking/vat-redraft.ts`) makes again that counterparty's other untouched rule-made
@@ -2533,6 +2540,29 @@ the row's first, highlighted button; *Book all* books the draft alone, and the p
 From `FINANCE_BUSINESS_GROUPS_MINOR` (89), the first page of everything (no business, or only what waits for one) or
 of only “Which business?” questions also carries `businessGroups`, the questions one answer can settle (Dossiers,
 “Which business?” in groups); To do reads its pairs for their payments then too.
+
+**One plain choice per supplier** (from `FINANCE_SUPPLIER_CHOICE_MINOR`, 88; `booking/supplier-choice.ts`, core's
+`finance/supplier-choice.ts`). Outside staging, the first page of To do carries `supplierCards`: one per supplier and
+business whose purchase invoices or credit notes wait in Whombat's own draft (`madeBy: 'rule'`, unedited, its dossier
+`proposed`) on the suspense account as a placeholder, or after a choice on the card that nothing of theirs was booked
+after (`approvedAt` later than the choice). Each names the supplier, how many such drafts the choice makes again, the
+choice made (while it can still change), a suggestion from the same supplier's choice or learned account in another
+business, and its options: the plain choices, each on one account of the chart template found in this chart by code
+and name, else by name (`accountCode: null` when the chart has none), then *Let my accountant decide* on the suspense
+account; *Something else…* is the chart's own picker. Most drafts first, at most 200 cards. While a card waits for its
+first choice the drafts it covers and their documents leave the list and the counts.
+
+`finance.supplierChoice` (`financeSupplierChoice`, owner only, no assistant form) locks the supplier, reads the card
+again and refuses as `stale` unless it shows the choice the app sent as `expected`. A plain choice books on its
+account, added to the chart when missing (`addTemplateAccount`, the next free code, no role); `other` on a chosen open
+cost or asset account without a role. The VAT follows where the supplier is (`supplierChoiceVat`): a Dutch one keeps the
+Dutch code most of its drafts show, Insurance `nl_exempt`, one in the EU reverse charge at 21% (`eu_services`, goods
+`eu_goods`), one outside it services only (`non_eu_services`), nothing for a supplier nothing places. The account, the
+code and the rate go where a booking teaches them; *Let my accountant decide* teaches no account and takes back what an
+earlier choice on the card taught. The card's record (`supplier_choice`) keeps the choice, account, VAT, rate and when.
+Then `redraftForSupplierChoice` (`booking/vat-redraft.ts`) makes every untouched rule draft of that supplier's
+purchase invoices and credit notes in that business again; the answer counts them and those without problems
+(`ready`), and the event `finance.supplier_chosen` carries ids, the choice and those counts.
 
 From `FINANCE_YEAR_END_MINOR` (48), outside staging, To do also returns `yearEnd`: one row per business (narrowed to the
 query's) and fiscal year whose year-end checklist is open and not yet handed to the accountant, with how many of its
@@ -3505,6 +3535,14 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   a line on what *Private* does there, and a button per business (the one whose account paid most first, highlighted,
   with how many it paid) and *Private*. A tap sends the ticked ones at their versions to `finance.dossiersAnswerGroup`;
   a toast says how many it did and how many had changed, and a refusal shows in the card.
+
+  From minor 88, without such a filter, a *Suppliers* section (`SupplierCards.tsx`) shows each of To do's
+  `supplierCards` above the three sections: the supplier, how many invoices, “What is this for?”, the plain choices as
+  toggle buttons, *Something else…* (an account picker of the chart's cost and asset accounts without a role) and *Let
+  my accountant decide*, with the suggestion selected and marked as chosen in another business; under them what the
+  choice does (“24 invoices get 4220 Software en abonnementen”) and *Use this*, which sends the choice with the one the
+  card showed as `expected`. After it the card shows the choice with *Change* until something is booked with it. The tab
+  and the overview's bar count each card still waiting as one choice (`withSupplierCards`).
   From minor 44, without such a filter, a *Year end* section (`YearEndTodo.tsx`) lists To do's `yearEnd` rows: the
   year, the business and how many questions are answered, with *Open* leading to Reports → For your accountant for that
   fiscal year.

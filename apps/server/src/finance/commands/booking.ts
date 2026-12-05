@@ -49,6 +49,7 @@ import {
   updateProposal,
   withProblems,
 } from '../booking/proposals';
+import { financeSupplierChoice } from '../booking/supplier-choice';
 import { financeRedraftForVatSchemes } from '../booking/vat-update-redraft';
 import { reverseEntry } from '../ledger/approve';
 import { setEntryVat } from '../ledger/correct';
@@ -332,6 +333,7 @@ export const FINANCE_BOOKING_COMMANDS = [
   financeBankPayItem,
   financeBookPair,
   financeBankAnswer,
+  financeSupplierChoice,
   financeDraftDossiers,
   financeMatchBankLines,
   financeRedraftForVatSchemes,

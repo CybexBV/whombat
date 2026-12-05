@@ -24,11 +24,15 @@ import type {
   VatFiling,
 } from '@whombat/core';
 import {
+  type BookingCounterparty,
   type BookingMissing,
   buildInvoiceProposal,
   convertMinor,
   currencyExponent,
+  dutchRateCode,
+  evidencedCountry,
   type FxChoice,
+  fitsSupplierAccount,
   hasUnconfirmedAiFields,
   isFxRate,
   MoneyRangeError,
@@ -70,6 +74,26 @@ export type DossierRow = typeof financeDossiers.$inferSelect;
 const CHUNK = 50;
 
 const PURCHASE_KINDS: ReadonlySet<string> = new Set(['purchase_invoice', 'receipt', 'purchase_credit_note']);
+
+/** The documents a supplier card's choice drafts: purchase invoices and their credit notes, never receipts or sales. */
+export const CHOICE_KINDS: ReadonlySet<string> = new Set(['purchase_invoice', 'purchase_credit_note']);
+
+/** A line's VAT at a Dutch rate above 0% that its own rate names: what an invoice states, kept on suspense. */
+function keepsDutchRate(line: ProposalLine): boolean {
+  return (
+    (line.vatCode === 'nl_high' || line.vatCode === 'nl_low') && dutchRateCode(line.vatRate) === line.vatCode
+  );
+}
+
+/** Whether the other party is placed in the Netherlands: a purchase's supplier shown to be, a sale's buyer not elsewhere. */
+function isDutchParty(
+  dossier: Pick<DossierRow, 'kind' | 'fields'>,
+  counterparty: Pick<BookingCounterparty, 'vatId' | 'country'> | null,
+): boolean {
+  const sale = dossier.kind === 'sales_invoice' || dossier.kind === 'sales_credit_note';
+  const country = evidencedCountry(sale ? dossier.fields.buyer : dossier.fields.supplier, counterparty);
+  return sale ? !country || country === 'NL' : country === 'NL';
+}
 
 /** Which of a dossier's documents a booking line points to as its evidence. */
 const EVIDENCE_ORDER = ['original', 'ubl', 'pdf', 'copy', 'attachment'] as const;
@@ -176,7 +200,28 @@ export async function dossierDraft(
   const learned = await bookingCounterparty(tx, chart, dossier.counterpartyId);
   // A typed receipt books on the account for what was bought, on a day in an open month.
   const receipt = await receiptDraftFacts(tx, chart, dossier, learned);
-  const counterparty = receipt ? receipt.counterparty : learned;
+  // The owner's *Let my accountant decide* for this supplier: its invoices and credit notes book on the suspense account
+  // on purpose, with the VAT the choice took, until a booking teaches an account.
+  const choice = learned?.supplierChoice ?? null;
+  const learnedAccount = learned?.defaultAccountCode
+    ? chart.byCode.get(learned.defaultAccountCode)
+    : undefined;
+  const onPurpose =
+    !receipt &&
+    choice?.choice === 'for_accountant' &&
+    CHOICE_KINDS.has(dossier.kind) &&
+    !(learnedAccount && fitsSupplierAccount(learnedAccount));
+  const counterparty = receipt
+    ? receipt.counterparty
+    : onPurpose && learned && choice
+      ? {
+          ...learned,
+          defaultVatCode: choice.vatCode ?? learned.defaultVatCode,
+          reverseChargeRate: choice.reverseChargeRate ?? learned.reverseChargeRate ?? null,
+        }
+      : learned;
+  const suspenseCode = chart.role('suspense')?.code ?? null;
+  const fallbackAccountCode = receipt?.fallbackAccountCode ?? (onPurpose ? suspenseCode : null);
   const [useDossierKey, kept, schemes, creditedBooking] = await Promise.all([
     dossierUsesDossierKey(tx, dossier),
     keptTildeKey(tx, dossier),
@@ -211,7 +256,7 @@ export async function dossierDraft(
       vatScheme: schemeOnIssue,
       ...(purchaseMode !== undefined ? { purchaseMode } : {}),
       ...(credited.link === 'item' ? { creditedItemRef: credited.itemRef } : {}),
-      ...(receipt?.fallbackAccountCode ? { fallbackAccountCode: receipt.fallbackAccountCode } : {}),
+      ...(fallbackAccountCode ? { fallbackAccountCode } : {}),
     });
   } catch (err) {
     // A rate whose amounts pass what a number holds makes no draft: the owner's question stays.
@@ -236,11 +281,14 @@ export async function dossierDraft(
     return { ok: false, missing: ['fx_rate'], tooSmall: true, currency, baseCurrency: books };
   let lines = built.lines;
   if (built.notes.includes('fallback_account') && !(receipt && dossier.receipt?.deductible === false)) {
-    // On the suspense account the owner still has to choose where it goes, and its VAT with it; a typed receipt
-    // with nothing deductible keeps its `none`.
-    const suspense = chart.role('suspense')?.code;
+    // On the suspense account the owner still has to choose where it goes. A Dutch rate the invoice shows, from a
+    // party placed in the Netherlands, stays with it, so choosing the account is the only question left; any other VAT
+    // (none known, or from abroad) is chosen with the account. A typed receipt with nothing deductible keeps its `none`.
+    const dutchParty = isDutchParty(dossier, counterparty);
     lines = lines.map((l) =>
-      l.accountCode === suspense && l.vatBase !== null ? { ...l, vatCode: 'review' as const } : l,
+      l.accountCode === suspenseCode && l.vatBase !== null && !(dutchParty && keepsDutchRate(l))
+        ? { ...l, vatCode: 'review' as const }
+        : l,
     );
   }
   const fxDate =

@@ -17,6 +17,7 @@ import {
   TodoGroup,
 } from '../domain/finance.js';
 import { FINANCE_BANK_LINKS_MAX, FinanceTodoBankLink } from '../domain/finance-bank-link.js';
+import { FINANCE_SUPPLIER_CARDS_MAX, FinanceSupplierCard } from '../domain/finance-supplier-choice.js';
 import { FinanceTodoYearEnd, YEAR_END_OPEN_MAX } from '../domain/finance-year-end.js';
 import { BurrowParam, endpoint, limitQuery, QueryBool } from './endpoint.js';
 import { FINANCE_BUSINESS_GROUPS_MAX, FinanceBusinessGroup } from './finance-which-business.js';
@@ -62,6 +63,11 @@ export const FinanceTodoList = z.object({
    * (from session minor 89): on the first page of everything or of the `choice` group, for all businesses or staging.
    */
   businessGroups: z.array(FinanceBusinessGroup).max(FINANCE_BUSINESS_GROUPS_MAX).optional(),
+  /**
+   * Suppliers whose waiting invoices follow one plain choice, one card per supplier and business, on the first page
+   * (from session minor 88). Their drafts the card covers are left out of `items` and `counts` while it waits.
+   */
+  supplierCards: z.array(FinanceSupplierCard).max(FINANCE_SUPPLIER_CARDS_MAX).optional(),
 });
 export type FinanceTodoList = z.infer<typeof FinanceTodoList>;
 

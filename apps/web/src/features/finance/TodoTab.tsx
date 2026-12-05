@@ -66,6 +66,7 @@ import {
   useSameSupplierOn,
   withSame,
 } from './SameSupplierOffer';
+import { SupplierCards, useSupplierCardsOn } from './SupplierCards';
 import { type FinanceSearch, STAGING } from './search';
 import {
   purchasePairBody,
@@ -185,6 +186,14 @@ export function TodoTab({
         sections.look.pages[0]?.bankLinks ??
         [])
       : [];
+  // Suppliers waiting for one plain choice (from the supplier-choice minor); not while a filter is shown.
+  const supplierCards =
+    useSupplierCardsOn() && !search.reason && !search.only
+      ? (sections.ready.pages[0]?.supplierCards ??
+        sections.choice.pages[0]?.supplierCards ??
+        sections.look.pages[0]?.supplierCards ??
+        [])
+      : [];
   const totalVatHeld = strips.reduce((n, st) => n + st.vatHeldCount, 0);
   // An Inbox item's group or subset filter: the box filters them (an older one gives everything, so
   // the rows are filtered here too).
@@ -207,6 +216,7 @@ export function TodoTab({
     !same &&
     yearEnd.length === 0 &&
     bankLinks.length === 0 &&
+    supplierCards.length === 0 &&
     GROUPS.every(({ group }) => items(group).length === 0);
   // Payments that wait only for a receipt's draft to be booked: Book all books each right after it.
   const followers = bookAllFollowers([...items('ready'), ...items('look')]);
@@ -287,6 +297,13 @@ export function TodoTab({
         </p>
       ) : null}
       <BankLinkTodo burrow={burrow} links={bankLinks} fmt={fmt} />
+      <SupplierCards
+        burrow={burrow}
+        cards={supplierCards}
+        admins={admins}
+        showBusiness={!search.admin}
+        fmt={fmt}
+      />
       {/* “Which business?” in groups: only beside everything, or beside that question's own filter. */}
       {!search.only && (!search.reason || search.reason === 'choose_administration') ? (
         <BusinessGroups

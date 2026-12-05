@@ -21,6 +21,8 @@ import {
   creditNoteTakesNoInputVat,
   documentVatTotal,
   isNoVatScheme,
+  isReverseCharge,
+  reverseChargeRateOf,
   vatSchemeOn,
 } from '@whombat/core/finance';
 import { and, eq, inArray, or, sql } from 'drizzle-orm';
@@ -845,6 +847,7 @@ async function forgetSettledWaits(tx: Tx, proposal: ProposalRow): Promise<void> 
  * invoice teaches, told by what it books rather than its label: it books a dossier of the counterparty's (an invoice,
  * credit note or receipt), no bank line, and its main line is on the dossier's own side (revenue for a sale, an expense
  * or asset for a purchase). A line on an account Whombat books by role (VAT, payables, suspense) is never the choice.
+ * Reverse charge teaches the Dutch rate it was booked at too.
  */
 async function learnDefaults(
   tx: Tx,
@@ -923,13 +926,25 @@ async function learnDefaults(
   const account = { ...party.defaultAccountCode, [proposal.adminId]: main.accountCode };
   const vatCodes = { ...party.defaultVatCode };
   if (vat) vatCodes[proposal.adminId] = vat;
+  // Reverse charge keeps the Dutch rate it was booked at beside its code, so the supplier's next invoice that shows
+  // none (0%) drafts complete; another code leaves no rate behind.
+  const rates = { ...party.defaultVatRate };
+  const rate = vat && isReverseCharge(vat) ? reverseChargeRateOf(main.vatRate) : null;
+  if (rate) rates[proposal.adminId] = rate;
+  else if (vat && !isReverseCharge(vat)) delete rates[proposal.adminId];
   const changed =
     party.defaultAccountCode[proposal.adminId] !== main.accountCode ||
-    (vat !== null && party.defaultVatCode[proposal.adminId] !== vat);
+    (vat !== null && party.defaultVatCode[proposal.adminId] !== vat) ||
+    party.defaultVatRate[proposal.adminId] !== rates[proposal.adminId];
   if (changed) {
     await tx
       .update(financeCounterparties)
-      .set({ defaultAccountCode: account, defaultVatCode: vatCodes, updatedAt: ctx.now })
+      .set({
+        defaultAccountCode: account,
+        defaultVatCode: vatCodes,
+        defaultVatRate: rates,
+        updatedAt: ctx.now,
+      })
       .where(eq(financeCounterparties.id, party.id));
   }
   return { adminId: proposal.adminId, counterpartyId: party.id, sale };

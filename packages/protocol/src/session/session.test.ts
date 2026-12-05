@@ -55,6 +55,7 @@ import {
   FINANCE_RECEIPTS_MINOR,
   FINANCE_REMATCH_MINOR,
   FINANCE_SAME_SUPPLIER_MINOR,
+  FINANCE_SUPPLIER_CHOICE_MINOR,
   FINANCE_TODO_MINOR,
   FINANCE_VAT_FILED_MINOR,
   FINANCE_VAT_SCHEME_MINOR,
@@ -147,6 +148,7 @@ describe('version negotiation', () => {
     expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: FINANCE_ARRIVAL_LOOKUP_MINOR });
     expect(FINANCE_ARRIVAL_LOOKUP_MINOR).toBe(94);
     expect(FINANCE_BUSINESS_GROUPS_MINOR).toBe(89);
+    expect(FINANCE_SUPPLIER_CHOICE_MINOR).toBe(88);
     expect(SCREENS_IN_APP_MINOR).toBe(87);
     // 76 to 85 were Whombat House's, retired with it.
     expect(FINANCE_PAYMENT_PAIRS_MINOR).toBe(86);

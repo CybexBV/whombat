@@ -27,7 +27,7 @@ import type {
   VatCode,
   VatRubricRow,
 } from '@whombat/core';
-import { api, matchPath } from '@whombat/core/contracts';
+import { api, type FinanceSupplierChoiceBody, matchPath } from '@whombat/core/contracts';
 import {
   addDays,
   addMonths,
@@ -68,6 +68,7 @@ import {
   fixtureSameSupplier,
   fixtureWaitsForBusiness,
 } from './financeFixtureSameSupplier';
+import { fixtureSupplierChoice, seedSupplierCards } from './financeFixtureSupplierChoice';
 import { businessFigures, fixtureCanPaysItem, todoAnswer, todoItems } from './financeFixtureTodo';
 import { createVatFilingFixture } from './financeFixtureVatFiling';
 import { fixtureAnswerGroup, fixtureBusinessGroups, seedWhichBusiness } from './financeFixtureWhichBusiness';
@@ -165,6 +166,7 @@ export function createFinanceFixtures(
   if (kind === 'seeded' && (options.groups ?? financeGroupsSeeded())) seedWhichBusiness(world, startedAt);
   const deadlines = createFixtureDeadlines(world, startedAt);
   const links = seedBankLinks(world, startedAt, kind === 'seeded');
+  const suppliers = seedSupplierCards(world.accounts, kind === 'seeded');
   const today = () => new Date().toISOString().slice(0, 10);
 
   async function body<T>(req: Request): Promise<T> {
@@ -661,7 +663,7 @@ export function createFinanceFixtures(
       }
       // To do and the overview's figures, from the stand-in in financeFixtureTodo.ts.
       case f.todo.id: {
-        const page = todoAnswer(world, query, today(), deadlines, links);
+        const page = todoAnswer(world, query, today(), deadlines, links, suppliers);
         // “Which business?” in groups, on the first page of everything or of that question's own list.
         const groupsShown =
           !q('cursor') &&
@@ -675,6 +677,13 @@ export function createFinanceFixtures(
           ...page,
           businessGroups: fixtureBusinessGroups(world, (d) => paid.get(d.id)?.administrationId ?? null),
         });
+      }
+      case f.supplierChoice.id: {
+        const b = await body<FinanceSupplierChoiceBody>(req);
+        const done = fixtureSupplierChoice(suppliers, world.accounts, params.counterpartyId ?? '', b);
+        if (done === 'stale') return refuse(409, 'conflict', 'stale');
+        if (done === 'bad_account') return refuse(400, 'bad_request', 'invalid');
+        return json(done);
       }
       case f.overview.id: {
         const only = q('administrationId');
