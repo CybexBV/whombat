@@ -6,9 +6,10 @@
  * booked, the question never answered before and nothing the assistant filled in.
  *
  * The owner's answer for a group (`finance_answer_group`) takes the documents To do showed and the owner kept ticked,
- * each at the version shown. Under the box's write lock the groups are made again from what waits now, and each one that
- * is still the same and still in that group gets what answering it alone gives (`finance_route_dossier`, or *Private*'s
- * putting aside); one that changed, or that waits in another group now, is left as it is and counted. *Private* never marks a supplier for an addressee group (a supplier may bill a business too);
+ * each at the version shown. Under the box's write lock what waits is read again, and each one that is still the same
+ * and still groups under the card's key (also when it is the last one left, the others answered elsewhere) gets what
+ * answering it alone gives (`finance_route_dossier`, or *Private*'s putting aside); one that changed, or that waits in
+ * another group now, is left as it is and counted. *Private* never marks a supplier for an addressee group (a supplier may bill a business too);
  * for a supplier's group it marks the supplier as the single answer does, once none of its documents waits for the
  * question any more: the owner said *Private* for all of them.
  */
@@ -20,7 +21,12 @@ import {
   type FinanceBusinessGroup,
   type InvoiceParty,
 } from '@whombat/core';
-import { groupName, type WhichBusinessWaiting, whichBusinessGroups } from '@whombat/core/finance';
+import {
+  groupName,
+  type WhichBusinessWaiting,
+  waitingUnderKey,
+  whichBusinessGroups,
+} from '@whombat/core/finance';
 import { FINANCE_BUSINESS_GROUPS_MINOR } from '@whombat/protocol/session';
 import { and, asc, eq, inArray, isNull, not, notInArray, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
@@ -176,14 +182,16 @@ export const financeAnswerGroup = financeCommand({
       if (!admin) throw notFound('Administration');
     }
     const shown = new Map(input.dossiers.map((d) => [d.id, d.version]));
-    // The group as To do makes it now, from what waits. A shown document that waits no more, or that waits in another
-    // group since (a new bill to the same person puts a supplier's invoice in that person's group without changing the
-    // invoice), counts as changed. Made once, before any answer, as answering one may break the group up for the rest.
-    const now = whichBusinessGroups(
+    // What groups under the card's key now, from what waits: also the one left of a group of two whose other was
+    // answered elsewhere. A shown document that waits no more, or that waits in another group since (a new bill to the
+    // same person puts a supplier's invoice in that person's group without changing the invoice), counts as changed.
+    // Read once, before any answer, as answering one may break the group up for the rest.
+    const still = waitingUnderKey(
       await waitingToGroup(tx, ctx.burrow.id),
       await routingAdministrations(tx, ctx.burrow.id),
-    ).find((g) => g.by === input.by && shownKey(g.key) === input.key);
-    const still = now?.members.filter((m) => shown.has(m.dossierId)) ?? [];
+      input.by,
+      (key) => shownKey(key) === input.key,
+    ).filter((m) => shown.has(m.dossierId));
     const supplier = supplierOfKey(input.by, input.key);
     let done = 0;
     for (const { dossierId: id } of still) {

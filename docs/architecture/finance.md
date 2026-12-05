@@ -851,9 +851,9 @@ key (`addressee:<name>|<address>` or `supplier:<counterparty>`), the name most o
 (`groupName`), how many wait, and its documents (at most 200, oldest first) with id, version, supplier, number, day,
 total and the business whose account paid it when To do knows its one payment. The questions stay rows in *Your
 choice* too. The owner's answer is `dossiersAnswerGroup` (`{ by, key, answer, dossiers: [{ id, version }] }`): one
-`finance_answer_group` command, the owner's only. Under the box's write lock the groups are made again from what waits
-now, and each listed document still at that version and still in that group (not one a new bill put in a person's group
-since) is answered as alone: `finance_route_dossier`, or `putAsidePrivate` without marking its supplier. *Private* for
+`finance_answer_group` command, the owner's only. Under the box's write lock what waits is read again, and each listed
+document still at that version and still under that group's key (core's `waitingUnderKey`: also the last one left when
+the others were answered elsewhere, but not one a new bill put in a person's group since) is answered as alone: `finance_route_dossier`, or `putAsidePrivate` without marking its supplier. *Private* for
 a supplier's group then marks the supplier (`markPrivate`) when none of its documents waits for the question any more;
 a person's group never marks one. The answer says `{ done, changed, supplierPrivate }`.
 
