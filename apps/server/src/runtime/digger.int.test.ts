@@ -932,12 +932,13 @@ describe('Digger pilot server behavior', () => {
     expect(claimed.dispatch.engine).toBe('digger');
     await complete(claimed, { outcome: 'done', providerSessionId: 'digger:only-runner' });
 
-    // Digger-only runner cannot claim the Hermes automation turn; sweepUnrunnable answers it as unrunnable:engine.
+    // Digger-only runner cannot claim the Hermes automation turn; sweepUnrunnable answers it as unrunnable:engine. The
+    // runtime runs the same check by itself (a queued turn's timer, the sweep), and on a slow machine it may have
+    // answered first: how the turn ended counts, not which call ended it.
     expect(
       await claim({ runnerId: 'rnr_digger_only', providers: ['claude'], engines: ['digger'], waitMs: 0 }),
     ).toBeNull();
-    const answered = await t.services.runtime.sweepUnrunnable();
-    expect(answered).toBeGreaterThanOrEqual(1);
+    await t.services.runtime.sweepUnrunnable();
     const [autoRow] = await t.services.db.select().from(dispatches).where(eq(dispatches.id, autoId));
     expect(autoRow).toMatchObject({ state: 'failed', error: 'unrunnable:engine' });
   });
