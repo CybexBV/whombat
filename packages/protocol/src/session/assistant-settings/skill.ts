@@ -25,7 +25,7 @@ const GROUPS: readonly { file: string; title: string; prefixes: readonly string[
     title: 'This Whombat (the box), and its news and weather',
     prefixes: ['appliance', 'news'],
   },
-  { file: 'advanced.md', title: 'Advanced', prefixes: ['advanced'] },
+  { file: 'advanced.md', title: 'Advanced', prefixes: ['advanced', 'dev'] },
   {
     file: 'elsewhere.md',
     title: 'Vault, Automations and Inbox',
