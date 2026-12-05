@@ -4,14 +4,17 @@
  * in; mail stored before it kept that date has none, and a stored message is never read again by the intake. A round,
  * at the start and with Finance's hourly rounds, on each box with Finance on, asks the mailbox for those messages'
  * headers through their mail source's connection, signed by Finance's mail signer as the intake is, and stores the date
- * in batches (`finance_mail_dated`), which also dates Whombat's own drafts of those documents again.
+ * in batches (`finance_mail_dated`), which also dates Whombat's own drafts of those documents again. A round takes the
+ * box's mailboxes in turn (the first waiting message of each before the second of any), so a mailbox that can't be
+ * asked for a while doesn't keep the others' mail waiting.
  *
  * Every copy stored under the same Message-ID takes the same day, from a copy that has one already without asking. A
  * message that went, left its folder or has no date is marked as asked, so nobody asks again and the owner is asked
  * instead; that takes an answer from every place it was stored from, so one a mailbox couldn't be asked about this round
  * waits for the next. A source whose mail source or connection went, is paused or signed out, or that reads another
- * folder now, is left as it is (`mailDayToLookUp`): each place is checked again right before its mailbox is asked, as
- * the owner may change the source while a round goes, and the command keeps no answer for a row that stopped passing.
+ * folder now, is left as it is (`mailDayToLookUp`): each place is checked again right before every request to its
+ * mailbox, a retry after a wait or a new sign-in too, as the owner may change the source while a round goes, and the
+ * command keeps no answer for a row that stopped passing.
  * The mailbox is asked one message at a time, waiting while it says it is busy as the intake does; one that keeps
  * saying so ends this round for that mailbox, and the next round goes on.
  */
@@ -26,7 +29,7 @@ import {
 } from '../../connectors/types';
 import { connections, financeDocumentSources, financeModule } from '../../db/schema/index';
 import type { Services } from '../../services';
-import { financeMailDated, MAIL_DATED_MAX } from '../commands/mail';
+import { financeMailDated, MAIL_DATED_MAX, MAIL_DATED_ROWS_MAX } from '../commands/mail';
 import { loggedError } from '../log';
 import { mailDayToLookUp } from '../vat-filing/arrival';
 import { BUSY_WAITS_MS, isRateLimited, patiently, sleepFor } from './busy';
@@ -39,6 +42,9 @@ export const MAIL_DATED_PER_ROUND = 1_000;
 const WAIT_MAX_MS = 3 * 60_000;
 /** Messages that fail one after another before a mailbox is left for this round. */
 const FAILS_IN_A_ROW_MAX = 3;
+
+/** A place stopped being one Finance reads (taken out, paused, signed out) before its mailbox was asked. */
+class NoLongerRead extends Error {}
 
 export interface MailDatedOptions {
   /** Source rows of a box read per round (tests give fewer). */
@@ -143,7 +149,12 @@ async function dateBoxMail(
     })
     .from(financeDocumentSources)
     .where(and(eq(financeDocumentSources.burrowId, burrowId), mailDayToLookUp()))
-    .orderBy(asc(financeDocumentSources.id))
+    // Each mailbox in turn, oldest first: a mailbox that stays busy or signed out would otherwise fill every round
+    // with its own rows, and the box's other mailboxes would never be asked.
+    .orderBy(
+      sql`row_number() over (partition by ${ref}->>'connectionId' order by ${financeDocumentSources.id})`,
+      asc(financeDocumentSources.id),
+    )
     .limit(options.perRound ?? MAIL_DATED_PER_ROUND);
   if (rows.length === 0) return run;
   const messages = await messagesOf(services, burrowId, rows);
@@ -174,8 +185,11 @@ async function dateBoxMail(
     if (signal?.aborted) break;
     const receivedAt = message.known ?? (await askMailbox(services, message, mailboxes, run, options));
     if (receivedAt === undefined) continue;
-    found.push({ sourceRowIds: message.rows, receivedAt });
-    if (found.length >= batch && !(await commit())) return run;
+    // A message stored more often than one item holds goes in parts.
+    for (let i = 0; i < message.rows.length; i += MAIL_DATED_ROWS_MAX) {
+      found.push({ sourceRowIds: message.rows.slice(i, i + MAIL_DATED_ROWS_MAX), receivedAt });
+      if (found.length >= batch && !(await commit())) return run;
+    }
   }
   await commit();
   return run;
@@ -251,25 +265,27 @@ async function askMailbox(
   let asked = false;
   let skipped = false;
   for (const at of message.asks) {
-    // The owner may have taken this folder out of Finance, paused its source or signed out since the round began.
-    if (!(await stillLookedUp(services, at.rows))) {
-      skipped = true;
-      continue;
-    }
     const mailbox = await mailboxFor(services, at.connectionId, mailboxes);
     if (!mailbox || mailbox.done) {
       skipped = true;
       continue;
     }
     try {
-      const header = await ask(services, mailbox, options, () =>
-        mailbox.reader.folderMessage(mailbox.token, at.folderId, at.messageId),
-      );
+      const header = await ask(services, mailbox, options, async () => {
+        // The owner may take this folder out of Finance, pause its source or sign out at any moment, also while the
+        // round waits for a busy mailbox or a new sign-in: checked right before every request, each retry too.
+        if (!(await stillLookedUp(services, at.rows))) throw new NoLongerRead();
+        return mailbox.reader.folderMessage(mailbox.token, at.folderId, at.messageId);
+      });
       mailbox.failsInARow = 0;
       asked = true;
       const day = header ? Date.parse(header.date) : Number.NaN;
       if (Number.isFinite(day)) return new Date(day).toISOString();
     } catch (err) {
+      if (err instanceof NoLongerRead) {
+        skipped = true;
+        continue;
+      }
       if (err instanceof MailFolderGoneError) {
         // Its folder went: the message is out of it, as the owner sees.
         asked = true;

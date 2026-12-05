@@ -405,6 +405,8 @@ async function storedFor(
 
 /** How many messages one command dates at most; the round sends the rest in the next. */
 export const MAIL_DATED_MAX = 25;
+/** How many stored copies one item dates at most; the round sends a message stored more often in parts. */
+export const MAIL_DATED_ROWS_MAX = 200;
 
 /**
  * The days mail Finance stored without them came in, as the mailbox gives them now (`../mail/received-days.ts`): each
@@ -421,7 +423,7 @@ export const financeMailDated = financeCommand({
     found: z
       .array(
         z.object({
-          sourceRowIds: z.array(z.number().int().positive()).min(1).max(200),
+          sourceRowIds: z.array(z.number().int().positive()).min(1).max(MAIL_DATED_ROWS_MAX),
           receivedAt: z.string().datetime().nullable(),
         }),
       )

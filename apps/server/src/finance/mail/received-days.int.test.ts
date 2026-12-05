@@ -3,9 +3,10 @@
  * Finance stored before it kept each message's date waits for the round, which asks the fake Gmail, stores the day
  * through the commit pipeline and dates Whombat's own drafts again; until then nothing asks the owner or suggests the
  * day it was stored. A message gone from its folder falls back to asking, copies under one Message-ID take one day, a
- * paused source or a folder the owner took out of Finance is left alone, and a busy or signed-out mailbox waits for the
- * next round. Needs Postgres: the round reads source rows by their mail source and connection, and every answer is a
- * commit.
+ * paused source or a folder the owner took out of Finance is left alone (also when the owner changes it while the round
+ * waits to ask again), a busy or signed-out mailbox waits for the next round without holding up the box's other
+ * mailboxes, and a message stored hundreds of times is dated in parts. Needs Postgres: the round reads source rows by
+ * their mail source and connection, and every answer is a commit.
  */
 import { googleScopesFor, newId } from '@whombat/core';
 import { FINANCE_ARRIVAL_LOOKUP_MINOR, FINANCE_RATES_BEFORE_START_MINOR } from '@whombat/protocol/session';
@@ -237,9 +238,9 @@ async function moveSource(id: string, admin: string, folderId: string) {
 }
 
 /** A second Gmail connection of the box, on another account, reading `folderId` of the same fake mailbox. */
-async function secondMailbox(folderId: string) {
+async function secondMailbox(folderId: string, email = 'second@example.com') {
   const accountId = newId('account');
-  await db().insert(accounts).values({ id: accountId, email: 'second@example.com' });
+  await db().insert(accounts).values({ id: accountId, email });
   const conn = await storeGoogleConnection(t.services, {
     accountId,
     requested: ['mail'],
@@ -249,7 +250,7 @@ async function secondMailbox(folderId: string) {
       expiresAt: new Date(Date.now() + 3_600_000),
       scopes: googleScopesFor(['mail']),
     },
-    user: { sub: 'sub-second', email: 'second@example.com', name: 'Second' },
+    user: { sub: `sub-${email}`, email, name: 'Second' },
   });
   return { accountId, connectionId: conn.id, sourceId: await mailSource(folderId, true, conn.id) };
 }
@@ -545,5 +546,128 @@ describe('the day stored mail came in', () => {
     expect(await round()).toMatchObject({ dated: 2, missing: 0 });
     expect(await refOf(mine.documentId)).toMatchObject({ receivedAt: '2025-09-02T09:00:00.000Z' });
     expect(await refOf(shared.documentId)).toMatchObject({ receivedAt: '2025-09-02T09:00:00.000Z' });
+  });
+
+  it('asks again only a folder Finance still reads, after a wait for a busy mailbox or a new sign-in', async () => {
+    const { admin } = await covered('Mailbox retry BV');
+    const waitedIn = fake.addUserLabel(FAKE_ACCESS_TOKEN, 'Bills waited');
+    const waited = await mailSource(waitedIn, true);
+    deliver('waited', '2025-10-02T09:00:00Z', [waitedIn]);
+    const one = await storedMail(admin, '2025-10-01', 'waited', { source: waited, folder: waitedIn });
+    const ask = fake.folderMessage.bind(fake);
+    const refusedOnce = (err: GoogleApiError) => {
+      let refused = false;
+      return vi.spyOn(fake, 'folderMessage').mockImplementation(async (token, folderId, messageId) => {
+        if (refused) return ask(token, folderId, messageId);
+        refused = true;
+        throw err;
+      });
+    };
+
+    // The mailbox says to slow down; while the round waits, the owner points the source at another folder.
+    let asked = refusedOnce(new GoogleApiError(429, 'Too many requests', 'rate_limited'));
+    const run = await dateStoredMail(t.services, undefined, {
+      busyWaitsMs: [1],
+      sleep: () => moveSource(waited, admin, fake.addUserLabel(FAKE_ACCESS_TOKEN, 'Bills waited elsewhere')),
+    });
+    expect(run).toMatchObject({ dated: 0, missing: 0, failed: 0 });
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(await refOf(one.documentId)).not.toHaveProperty('receivedAt');
+    expect(await refOf(one.documentId)).not.toHaveProperty('receivedAtMissing');
+    vi.restoreAllMocks();
+
+    // Google refuses the sign-in; while the round buys a new one, the owner points the source elsewhere.
+    const signedIn = fake.addUserLabel(FAKE_ACCESS_TOKEN, 'Bills signed in');
+    const again = await mailSource(signedIn, true);
+    deliver('signed', '2025-10-03T09:00:00Z', [signedIn]);
+    const two = await storedMail(admin, '2025-10-01', 'signed', { source: again, folder: signedIn });
+    asked = refusedOnce(new GoogleApiError(401, 'Invalid credentials', 'unauthorized'));
+    const tokens = t.services.google.tokens;
+    const signIn = tokens.accessFor.bind(tokens);
+    vi.spyOn(tokens, 'accessFor').mockImplementation(async (accountId, provider, opts) => {
+      if (!opts?.forceRefresh) return signIn(accountId, provider, opts);
+      await moveSource(again, admin, fake.addUserLabel(FAKE_ACCESS_TOKEN, 'Bills signed in elsewhere'));
+      return FAKE_ACCESS_TOKEN;
+    });
+    expect(await round()).toMatchObject({ dated: 0, missing: 0, failed: 0 });
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(await refOf(two.documentId)).not.toHaveProperty('receivedAt');
+    expect(await refOf(two.documentId)).not.toHaveProperty('receivedAtMissing');
+  });
+
+  it('asks every mailbox of the box in a round, while one keeps saying it is busy', async () => {
+    const { admin } = await covered('Mailbox turns BV');
+    const theirs = fake.addUserLabel(FAKE_ACCESS_TOKEN, 'Busy bills');
+    const busy = await secondMailbox(theirs, 'busy@example.com');
+    // The busy mailbox's mail was stored first, more of it than one round reads.
+    const stuck = [];
+    for (const n of [1, 2, 3]) {
+      deliver(`stuck-${n}`, '2025-10-06T09:00:00Z', [theirs]);
+      stuck.push(
+        await storedMail(admin, '2025-10-05', `stuck-${n}`, {
+          source: busy.sourceId,
+          connection: busy.connectionId,
+          folder: theirs,
+        }),
+      );
+    }
+    deliver('free', '2025-10-07T09:00:00Z');
+    const free = await storedMail(admin, '2025-10-05', 'free');
+    const ask = fake.folderMessage.bind(fake);
+    const asked = vi.spyOn(fake, 'folderMessage').mockImplementation(async (token, folderId, messageId) => {
+      if (messageId.startsWith('stuck-')) throw new GoogleApiError(429, 'Too many requests', 'rate_limited');
+      return ask(token, folderId, messageId);
+    });
+    const small = () =>
+      dateStoredMail(t.services, undefined, { perRound: 2, busyWaitsMs: [], sleep: async () => {} });
+
+    expect(await small()).toMatchObject({ dated: 1, failed: 1 });
+    expect(asked.mock.calls.map((c) => c[2])).toEqual(['stuck-1', 'free']);
+    expect(await refOf(free.documentId)).toMatchObject({ receivedAt: '2025-10-07T09:00:00.000Z' });
+    for (const s of stuck) expect(await refOf(s.documentId)).not.toHaveProperty('receivedAt');
+
+    // Once it answers again, the rounds that follow date its mail too.
+    asked.mockRestore();
+    expect(await small()).toMatchObject({ dated: 2, failed: 0 });
+    expect(await small()).toMatchObject({ dated: 1, failed: 0 });
+    for (const s of stuck)
+      expect(await refOf(s.documentId)).toMatchObject({ receivedAt: '2025-10-06T09:00:00.000Z' });
+  });
+
+  it('dates a message stored more often than one command item holds', async () => {
+    const { admin } = await covered('Mailbox many copies BV');
+    deliver('many', '2025-11-04T09:00:00Z');
+    const { documentId } = await storedMail(admin, '2025-11-03', 'many');
+    const [first] = await db()
+      .select({ ref: financeDocumentSources.sourceRef })
+      .from(financeDocumentSources)
+      .where(eq(financeDocumentSources.documentId, documentId));
+    if (!first) throw new Error('no source row');
+    // The same mail stored over and over under its Message-ID: more copies than one item of the command holds.
+    await db()
+      .insert(financeDocumentSources)
+      .values(
+        Array.from({ length: 250 }, (_, i) => ({
+          burrowId: TEST_BURROW_ID,
+          documentId,
+          source: 'mail' as const,
+          sourceRef: { ...first.ref, attachmentId: `att-many-${i}` },
+          seenAt: STORED,
+        })),
+      );
+    const asks = vi.spyOn(fake, 'folderMessage');
+
+    expect(await round()).toMatchObject({ dated: 251, missing: 0, failed: 0 });
+    expect(asks).toHaveBeenCalledTimes(1);
+    const undated = await db()
+      .select({ id: financeDocumentSources.id })
+      .from(financeDocumentSources)
+      .where(
+        and(
+          eq(financeDocumentSources.documentId, documentId),
+          sql`${financeDocumentSources.sourceRef}->>'receivedAt' is null`,
+        ),
+      );
+    expect(undated).toHaveLength(0);
   });
 });
