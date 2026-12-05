@@ -38,8 +38,10 @@ import {
 } from '@whombat/client';
 import {
   type AgentFace,
+  type AgentLook,
   type Approval,
   type ApprovalLastingWords,
+  agentLookOf,
   alwaysAllowConfirm,
   alwaysAllowRow,
   approvalAskWords,
@@ -116,6 +118,8 @@ export interface ApprovalScreenModel {
   number: number;
   /** The face the requesting agent wears; null for a person or an automation (no wombat). */
   requesterFace: AgentFace | null;
+  /** The character the requesting agent looks like, on its asking card; null for a person or an automation. */
+  requesterLook: AgentLook | null;
   requesterName: string;
   /** An automation asks (AP-999): its mark, labelled “Automation “<name>””, where an agent's wombat goes. */
   automation: AutomationAsker | null;
@@ -221,6 +225,7 @@ export function approvalScreen(
   return {
     number: approval.number,
     requesterFace: agent ? agentFaceOf(agent) : null,
+    requesterLook: agent ? agentLookOf(agent) : null,
     requesterName: automation
       ? (automation.name ?? t('data.approval.anAutomation'))
       : (requester?.name ?? t('data.approval.someone')),

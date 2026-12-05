@@ -208,7 +208,7 @@ export function AllAutomationsScreen() {
   return (
     <div className={styles.scroll} data-screen="all-automations" data-all-whombats="">
       {ready.map((b) => (
-        <BoxProviders key={b.device} services={b.services} pipe={false}>
+        <BoxProviders key={b.device} services={b.services} look={b.look} pipe={false}>
           <BoxAutomationsReader box={b} now={now} onRead={onRead} />
         </BoxProviders>
       ))}
@@ -234,7 +234,12 @@ export function AllAutomationsScreen() {
               <section className={styles.section} aria-label={w.allAutomationsTitle}>
                 <div className={styles.listCard}>
                   {mergedRows.map(({ box, row }) => (
-                    <BoxProviders key={`${box.device}:${row.id}`} services={box.services} pipe={false}>
+                    <BoxProviders
+                      key={`${box.device}:${row.id}`}
+                      services={box.services}
+                      look={box.look}
+                      pipe={false}
+                    >
                       <div className={unifiedStyles.boxRow} {...{ [BOX_ATTR]: box.device }}>
                         <AutomationRow
                           burrow={box.burrow}
@@ -253,7 +258,12 @@ export function AllAutomationsScreen() {
                 <h2 className={styles.sectionTitle}>{w.allAutomationsOnlyTells}</h2>
                 <div className={styles.listCard}>
                   {mergedSchedules.map(({ box, schedule, timeZone, agentName }) => (
-                    <BoxProviders key={`${box.device}:${schedule.id}`} services={box.services} pipe={false}>
+                    <BoxProviders
+                      key={`${box.device}:${schedule.id}`}
+                      services={box.services}
+                      look={box.look}
+                      pipe={false}
+                    >
                       <AllScheduleItem
                         box={box}
                         schedule={schedule}

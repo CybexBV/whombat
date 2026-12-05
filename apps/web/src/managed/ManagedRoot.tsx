@@ -105,6 +105,7 @@ import {
   endpointKeysSupportedCheck,
   loadOrCreateEndpointKey,
 } from './keys';
+import { registryAgents } from './knownAgents';
 import { LinkSignedOutScreen } from './LinkAccount';
 import { LinkWhombatScreen } from './LinkWhombat';
 import { PASSKEY_NUDGE, PASSKEYS, webAuthnExists } from './passkeyEnv';
@@ -1220,6 +1221,7 @@ function SignedIn({
       onGone={(reason) => leave(active.device, reason, active.name)}
       hasOthers={registry.list().some((a) => a.device !== active.device)}
       whombats={whombatsApi}
+      agents={registryAgents(registry)}
       onAccount={(accountId) => {
         const k = registry.get(active.device);
         if (k && k.accountId !== accountId) registry.put({ ...k, accountId });

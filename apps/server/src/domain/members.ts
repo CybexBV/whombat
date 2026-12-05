@@ -1,6 +1,7 @@
 /** Principals (people, the agent, Whombat's own signers), inside a commit. */
 import {
   type AgentFace,
+  type AgentLook,
   AgentRuntime,
   type AgentStatus,
   handleFrom,
@@ -121,8 +122,10 @@ export interface NewAgent {
   id?: string;
   burrowId: string;
   name: string;
-  /** The face it wears (OA-08): one of the five drawings; null: Dusty's. */
+  /** Its way of talking (OA-08): one of the five; null: Dusty's. */
   face?: AgentFace | null;
+  /** The character it looks like; null: Dusty. */
+  look?: AgentLook | null;
   status?: AgentStatus;
   doing: string;
   job: string;
@@ -149,6 +152,7 @@ export async function insertAgent(session: TxSession, a: NewAgent): Promise<{ id
     ...keys,
     createdAt: a.createdAt,
     agentFace: a.face ?? null,
+    agentLook: a.look ?? null,
     status: a.status ?? 'idle',
     doing: a.doing,
     job: a.job,

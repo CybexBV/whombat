@@ -10,7 +10,13 @@ const { isRuntimeFile, runtimeDataUrl } = require('./preview-runtime.cjs') as {
   runtimeDataUrl: (src: string) => string;
 };
 
-/** Pictures are image assets, as Metro bundles them: a test sees the file's path. */
+/** A picture required by name (the bundles of figures, cards and looks, as Metro needs them): its literal. */
+const REQUIRED_PICTURE = /require\((['"])([^'"]+\.(?:webp|png))\1\)/g;
+
+/**
+ * Pictures are image assets, as Metro bundles them: a test sees the file's path, whether the code imports the picture
+ * or requires it by name.
+ */
 const pictures: Plugin = {
   name: 'whombat-pictures',
   enforce: 'pre',
@@ -18,6 +24,12 @@ const pictures: Plugin = {
     const file = id.split('?')[0] ?? id;
     if (!/\.(webp|png)$/.test(file)) return null;
     return `export default ${JSON.stringify(file)};`;
+  },
+  transform(code, id) {
+    const file = id.split('?')[0] ?? id;
+    if (!/\.tsx?$/.test(file) || !code.includes('require(')) return null;
+    const out = code.replace(REQUIRED_PICTURE, (_, _quote, spec: string) => JSON.stringify(spec));
+    return out === code ? null : { code: out, map: null };
   },
 };
 

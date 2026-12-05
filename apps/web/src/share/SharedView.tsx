@@ -4,6 +4,7 @@
  * No sign-in, no session with any Whombat, nothing to reply with. It is in the visitor's language (`?lang=`, else their
  * browser's), never the language of the person who shared it.
  */
+import { avatarLookOf } from '@whombat/avatars';
 import { HumanAvatar, WhombatAvatar } from '@whombat/avatars/react';
 import { initialsOf } from '@whombat/core';
 import { openSnapshot, parseShareLocation, type SharedSnapshot, sharePublicPath } from '@whombat/core/share';
@@ -106,7 +107,8 @@ export function SharedConversation({ snapshot }: { snapshot: SharedSnapshot }) {
               {m.from === 'person' ? (
                 <HumanAvatar initials={personInitials} size={40} />
               ) : (
-                <WhombatAvatar size={40} />
+                // As the assistant looked when it was shared (no look said: Dusty).
+                <WhombatAvatar size={40} look={avatarLookOf(snapshot.assistant.look)} />
               )}
               <div className={styles.content}>
                 <p className={styles.line}>

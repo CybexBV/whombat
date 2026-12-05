@@ -16,7 +16,8 @@ decision gets a row in the section it belongs to.
 | OP-01…OP-03 | A Whombat has one owner; others sign in only as members the owner invited, and outsiders only send things in. (`one-person.md`, `members-channels.md`) |
 | MC-01…MC-46 | Invited members and admins share channels with the owner, each seeing the ones open to all or picked for them; the assistant works by what the owner allows. (`members-channels.md`) |
 | OA-01…OA-07 | Exactly one agent, made with the Whombat and never hired or removed; it never wakes itself. (`one-agent.md`) |
-| OA-08, AV-01…AV-13 | The person chooses the agent's name and way of talking; the picture is always Dusty. (`one-agent.md`, `agent-voices.md`, `painted-dusty.md`) |
+| OA-08, AV-01…AV-13 | The person chooses the agent's name and way of talking. (`one-agent.md`, `agent-voices.md`) |
+| ALK-01…ALK-15 | Each agent has a look, Dusty or one of four friends, and the apps help give each Whombat its own name and look. (`agent-looks.md`) |
 | OP-17 | Outsiders' turns run apart in Hermes's `_feedback` profile and never reach the person's things. (`one-person.md`) |
 | OT-01…OT-27 | Outsiders' turns are deny by default: a short list of tools, their own thread, one at a time. (`outsiders-turns.md`) |
 | OP-18 | No licence or plan on the box; the cloud sells only Whombat Link. (`whombat-link.md`, `one-environment.md`) |

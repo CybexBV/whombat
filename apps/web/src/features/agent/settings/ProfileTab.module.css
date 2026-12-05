@@ -1,6 +1,7 @@
 /*
- * Settings → Agent → Name and way of talking: Dusty standing beside the name with Save, his feet at the hint's line, and
- * the four ways of talking as tiles of Dusty dressed for each, and under them how the picked one sounds.
+ * Settings → Agent → Name and look: the agent standing beside the name with Save, its feet at the hint's line, names to
+ * try under the field, its look as five tiles (one per character), the four ways of talking as tiles of it dressed for
+ * each, and under them how the picked one sounds.
  */
 .nameRow {
   align-items: flex-end;
@@ -224,9 +225,90 @@
   line-height: 1.4;
 }
 
+/* Names to try under the field: a quiet word, then each name as a small pill. */
+.ideas {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.ideasLabel {
+  margin-right: 2px;
+  color: var(--mut);
+  font-size: 13px;
+}
+
+.idea {
+  padding: 3px 11px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-pill);
+  background: var(--sf);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.idea:hover {
+  border-color: var(--mut);
+}
+
+.idea:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+/* Another of the person's Whombats has an agent of the typed name: a hint, saving still works. */
+.usedOn {
+  color: var(--mut);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.lookRow {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 16px 18px 18px;
+}
+
+.lookRow > :first-child {
+  margin-bottom: 4px;
+}
+
+/* The five characters side by side, tiles like the ways of talking; the picked one ringed in its own colour. */
+.looks {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.voice.look[data-selected="true"] {
+  border-color: var(--look-accent);
+  box-shadow: 0 0 0 1px var(--look-accent);
+}
+
+.look[data-selected="true"] .voiceTick {
+  background: var(--look-accent);
+  color: var(--sf);
+}
+
+/* “On Home”: under a look another Whombat's agent already has. */
+.lookUsed {
+  margin-top: -4px;
+  color: var(--mut);
+  font-size: 12px;
+  line-height: 1.2;
+  text-align: center;
+}
+
 /* A phone's width: smaller pictures, so four still fit side by side with their names. */
 @media (max-width: 520px) {
-  .voices {
+  .voices,
+  .looks {
     gap: 6px;
   }
 

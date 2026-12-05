@@ -15,7 +15,8 @@ import type { Node as PMNode } from '@tiptap/pm/model';
 import { type EditorState, Plugin, PluginKey } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { relativePositionToAbsolutePosition, yCursorPlugin, ySyncPluginKey } from '@tiptap/y-tiptap';
-import { SMALL_AVATAR_URL } from '@whombat/avatars/urls';
+import type { AvatarLook } from '@whombat/avatars';
+import { avatarUrl } from '@whombat/avatars/urls';
 import { NODES } from '@whombat/canvas-schema';
 import type { CollabUser } from '@whombat/core';
 import type { Awareness } from 'y-protocols/awareness';
@@ -53,18 +54,20 @@ function caretElement(user: Record<string, unknown>): HTMLElement {
   return caret;
 }
 
-/** How a collaborator looks beyond their awareness identity: a person's tone. */
+/** How a collaborator looks beyond their awareness identity: a person's tone, the agent's character. */
 export interface CollabLook {
   tone?: string | undefined;
+  look?: AvatarLook | undefined;
 }
 
-/** The avatar inside an "is writing" tag: the agent's 18px small head, or a person's initials. */
+/** The avatar inside an "is writing" tag: the agent's 18px small head (as it looks), or a person's initials. */
 function tagAvatar(user: CollabUser, look: CollabLook | undefined): HTMLElement {
   const box = document.createElement('span');
   box.className = 'canvas-writer-avatar';
   if (user.kind === 'agent') {
     const img = document.createElement('img');
-    img.src = SMALL_AVATAR_URL;
+    img.src = avatarUrl('idle', 24, 'auto', look?.look);
+    img.dataset.look = look?.look ?? 'dusty';
     img.alt = '';
     img.width = 18;
     img.height = 18;

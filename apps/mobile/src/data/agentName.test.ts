@@ -1,4 +1,4 @@
-/** The agent's name and way of talking on the phone. */
+/** The agent's name, look and way of talking on the phone. */
 import { agentWords } from '@whombat/client';
 import { AGENT_NAME_FORM_TEXT, AGENT_NAME_RESERVED_TEXT } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
@@ -18,7 +18,7 @@ describe('what the agent is called (AP-4966)', () => {
   });
 });
 
-describe('Name and way of talking', () => {
+describe('Name and look', () => {
   it('saves only a different name, and checks it as the server does: the box’s name and the form, nothing taken', () => {
     expect(canSaveName('Neo', 'Neo')).toBe(false);
     expect(canSaveName('  ', 'Neo')).toBe(false);

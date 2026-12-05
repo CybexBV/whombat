@@ -6,12 +6,22 @@
  */
 
 import { useRouterState } from '@tanstack/react-router';
+import { AgentLookProvider } from '@whombat/avatars/look-context';
 import { BrandMark } from '@whombat/brand/react';
 import { appPath } from '@whombat/client';
 import { licenceRefusalText } from '@whombat/client/managed';
 import { useBootstrap, useHomeOverview, useTheAgent } from '@whombat/client/react';
 import { unifiedWords } from '@whombat/client/unified';
-import type { AnswerAction, Principal, SearchAnswer, SearchResult } from '@whombat/core';
+import {
+  type AgentLook,
+  type AnswerAction,
+  agentLookOf,
+  DEFAULT_AGENT_LOOK,
+  DEFAULT_AGENT_NAME,
+  type Principal,
+  type SearchAnswer,
+  type SearchResult,
+} from '@whombat/core';
 import { ChevronRight, Search as SearchIcon, X } from 'lucide-react';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { BoxProviders } from '../../app/providers';
@@ -34,6 +44,8 @@ import { WhombatTag } from './WhombatMark';
 interface BoxSearchState {
   device: string;
   agentName: string;
+  /** Its agent's look, as its bootstrap says it. */
+  look: AgentLook;
   principals: ReadonlyMap<string, Principal>;
   results: readonly SearchResult[];
   things: readonly CatalogEntry[];
@@ -53,7 +65,8 @@ function BoxSearchReader({
 }) {
   const { data: bootstrap } = useBootstrap({ params: { burrow: box.burrow } });
   const { data: home } = useHomeOverview({ params: { burrow: box.burrow } }, { retry: false });
-  const { words } = useTheAgent(box.burrow);
+  const { words, agent } = useTheAgent(box.burrow);
+  const look = agentLookOf(agent);
   const principals = useMemo(() => {
     const map = new Map<string, Principal>();
     for (const p of bootstrap?.principals ?? []) map.set(p.id, p);
@@ -112,13 +125,14 @@ function BoxSearchReader({
     onState({
       device: box.device,
       agentName: words.name,
+      look,
       principals,
       results,
       things: matchedThings,
       loading,
       failed,
     });
-  }, [box.device, words.name, principals, results, matchedThings, loading, failed, onState]);
+  }, [box.device, words.name, look, principals, results, matchedThings, loading, failed, onState]);
 
   return null;
 }
@@ -162,7 +176,10 @@ export function AllSearchScreen() {
   // Single-Whombat Ask target: defaults to the user's preferred new-chat Whombat, never fanned out.
   const [askDevice, setAskDevice] = useState<string>(() => all.newChatBox);
   const askBox = byDevice.get(askDevice) ?? ready[0] ?? null;
-  const askAgentName = (askBox && reads.get(askBox.device)?.agentName) || askBox?.assistant || 'Dusty';
+  // Each Whombat's agent by its own name and look; its default name only until its Whombat said it.
+  const agentNameOf = (b: ReadyBox) => reads.get(b.device)?.agentName || b.assistant || DEFAULT_AGENT_NAME;
+  const lookOf = (b: ReadyBox) => reads.get(b.device)?.look ?? b.look ?? DEFAULT_AGENT_LOOK;
+  const askAgentName = askBox ? agentNameOf(askBox) : DEFAULT_AGENT_NAME;
   const [asking, setAsking] = useState(false);
   const [askedAnswer, setAskedAnswer] = useState<{
     q: string;
@@ -262,7 +279,7 @@ export function AllSearchScreen() {
   return (
     <div className={styles.scroll} data-screen="all-search" data-all-whombats="">
       {ready.map((b) => (
-        <BoxProviders key={b.device} services={b.services} pipe={false}>
+        <BoxProviders key={b.device} services={b.services} look={b.look} pipe={false}>
           <BoxSearchReader box={b} q={q} onState={onBoxState} />
         </BoxProviders>
       ))}
@@ -327,6 +344,7 @@ export function AllSearchScreen() {
             <AnswerCard
               answer={activeAnswer.answer}
               agentName={`${activeAnswer.agentName} · ${answerBox.name}`}
+              look={lookOf(answerBox)}
               onAction={handleAnswerAction}
               citationHref={(n) => {
                 const id = activeAnswer.answer.citations.find((c) => c.n === n)?.resultId;
@@ -376,12 +394,15 @@ export function AllSearchScreen() {
                         className={styles.chatRow}
                         {...{ [BOX_ATTR]: box.device }}
                       >
-                        <SearchResultRow
-                          result={result}
-                          author={author}
-                          whombat={<WhombatTag name={box.name} accent={box.accent} />}
-                          onOpen={() => all.unified.open(box.device, appPath(result.link))}
-                        />
+                        {/* The row's author may be that Whombat's agent: its own look. */}
+                        <AgentLookProvider value={lookOf(box)}>
+                          <SearchResultRow
+                            result={result}
+                            author={author}
+                            whombat={<WhombatTag name={box.name} accent={box.accent} />}
+                            onOpen={() => all.unified.open(box.device, appPath(result.link))}
+                          />
+                        </AgentLookProvider>
                       </div>
                     ))}
                   </div>
@@ -446,7 +467,7 @@ export function AllSearchScreen() {
                 >
                   {ready.map((b) => (
                     <option key={b.device} value={b.device}>
-                      {w.agentOn(reads.get(b.device)?.agentName || b.assistant || 'Dusty', b.name)}
+                      {w.agentOn(agentNameOf(b), b.name)}
                     </option>
                   ))}
                 </select>

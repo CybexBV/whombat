@@ -63,6 +63,7 @@ export const dusty: Agent = (() => {
     fingerprint,
     createdAt: '2026-01-05T09:00:00.000Z',
     face: 'dusty',
+    look: 'dusty',
     status: 'working',
     doing: 'Rounding VAT before formatting on feat/invoice-pdf.',
     runtime: { ...DEFAULT_AGENT_RUNTIME },

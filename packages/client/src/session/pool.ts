@@ -14,6 +14,8 @@
  */
 
 import {
+  type AgentLook,
+  agentLookOf,
   burrowAccentOf,
   burrowIsolationRisk,
   type ConversationSummary,
@@ -54,12 +56,17 @@ export interface SessionPoolOptions {
   refreshDebounceMs?: number;
   /** How long an on-demand follower session stays open after `ensureHandle` before releasing (ms). Default 30 000 ms. */
   onDemandHoldMs?: number;
-  /** Optional callback whenever a Whombat's metadata (name, purpose, accent) refreshes from bootstrap. */
+  /**
+   * Optional callback whenever a Whombat's metadata (name, purpose, accent, and its agent's name and look when known)
+   * refreshes from bootstrap.
+   */
   onMetadata?(update: {
     device: string;
     name: string;
     purpose: WhombatPoolSnapshot['purpose'];
     accent: WhombatPoolSnapshot['accent'];
+    assistantName?: string | null;
+    assistantLook?: AgentLook | null;
   }): void;
 }
 
@@ -177,7 +184,8 @@ function initialSnapshot(appliance: KnownAppliance, focused: boolean): WhombatPo
     accent: burrowAccentOf({ purpose, accent: appliance.accent ?? null }),
     isolationRisk: burrowIsolationRisk({ purpose }),
     host: hostFromOwnAddress(appliance.ownAddress),
-    assistantName: null,
+    assistantName: appliance.assistantName ?? null,
+    assistantLook: appliance.assistantLook ?? null,
     status: appliance.enrolled ? 'connecting' : 'unenrolled',
     waitingCount: 0,
     unreadChatCount: 0,
@@ -446,6 +454,7 @@ export function createSessionPool(options: SessionPoolOptions): SessionPool {
         accent,
         isolationRisk: burrowIsolationRisk({ purpose }),
         assistantName: agent?.name ?? entry.snapshot.assistantName,
+        assistantLook: agent && agent.kind === 'agent' ? agentLookOf(agent) : entry.snapshot.assistantLook,
         viewerRole: 'owner',
         healthTone,
         needsYou,
@@ -464,6 +473,8 @@ export function createSessionPool(options: SessionPoolOptions): SessionPool {
         name: burrow.name || entry.snapshot.name,
         purpose,
         accent,
+        ...(agent ? { assistantName: agent.name } : {}),
+        ...(agent && agent.kind === 'agent' ? { assistantLook: agentLookOf(agent) } : {}),
       });
 
       // Subscribe only to burrow-level summary topics; throttling prevents refresh storms while an agent streams.
@@ -683,7 +694,11 @@ export function createSessionPool(options: SessionPoolOptions): SessionPool {
       const entry = entries.get(deviceId);
       if (!entry) return;
       const metadataChanged =
-        patch.name !== undefined || patch.purpose !== undefined || patch.accent !== undefined;
+        patch.name !== undefined ||
+        patch.purpose !== undefined ||
+        patch.accent !== undefined ||
+        patch.assistantName !== undefined ||
+        patch.assistantLook !== undefined;
       if (metadataChanged) entry.bootstrapped = true;
       updateEntrySnapshot(entry, patch);
       if (metadataChanged) {
@@ -692,6 +707,8 @@ export function createSessionPool(options: SessionPoolOptions): SessionPool {
           name: entry.snapshot.name,
           purpose: entry.snapshot.purpose,
           accent: entry.snapshot.accent,
+          assistantName: entry.snapshot.assistantName,
+          assistantLook: entry.snapshot.assistantLook,
         });
       }
     },

@@ -30,6 +30,7 @@ import { COMMAND_MAX, COMMAND_TARGET_MAX } from '../commands/commands.js';
 import { FilesFolder } from '../contracts/files.js';
 import { HermesHome } from '../contracts/hermes-home.js';
 import { AgentFace, AgentProvider, DEFAULT_AGENT_FACE } from '../domain/agent.js';
+import { AgentLook } from '../domain/agent-look.js';
 import { AutomationId, AutomationStatus } from '../domain/automation.js';
 import { CanvasProvenance, CommentAnchor } from '../domain/canvas.js';
 import { ChatRuntime } from '../domain/chat-runtime.js';
@@ -279,6 +280,11 @@ export const BackupAgentRecord = rec('agent', {
   handle: Handle,
   name: z.string().min(1).max(80),
   face: AgentFace.default(DEFAULT_AGENT_FACE),
+  /**
+   * Which character it looks like. A file from before looks, or with a look this version doesn't know, has none: the
+   * agent here keeps its own.
+   */
+  look: AgentLook.optional().catch(undefined),
   runtime: BackupAgentRuntime,
   grants: z.array(BackupGrant).max(200).default([]),
   createdAt: Timestamp,

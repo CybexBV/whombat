@@ -8,6 +8,7 @@ import {
   canDecide,
   conversationLabel,
   DEFAULT_AGENT_FACE,
+  DEFAULT_AGENT_LOOK,
   DEFAULT_AGENT_NAME,
   groupCommentThreads,
   INBOX_SECTIONS,
@@ -44,6 +45,7 @@ import {
   faceOf,
   loadAgentRow,
   loadGrants,
+  lookOf,
   modelFallbackOf,
   type PrincipalRow,
   toAgent,
@@ -376,6 +378,7 @@ export async function onboardingState(db: Db, burrow: BurrowRow, origin: string)
     // “Meet your agent” (one-agent.md OA-13): the agent made with the burrow, as named so far.
     agentName: agent?.name ?? DEFAULT_AGENT_NAME,
     agentFace: agent ? faceOf(agent) : DEFAULT_AGENT_FACE,
+    agentLook: agent ? lookOf(agent) : DEFAULT_AGENT_LOOK,
     provider: o.provider ?? null,
     clients: o.clients ?? [],
     completedAt: o.completedAt,

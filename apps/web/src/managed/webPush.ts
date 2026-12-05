@@ -6,6 +6,8 @@
  * click opens `/?push=<kind>&ref=<ref>`, which the app resolves through the session.
  */
 
+import type { AvatarLook } from '@whombat/avatars';
+import { avatarUrl } from '@whombat/avatars/urls';
 import type { WhombatClient } from '@whombat/client';
 import {
   type ControlApi,
@@ -282,35 +284,61 @@ export function resolvePushFromDevice(
 }
 
 /**
+ * The agent's picture a notification from its Whombat shows: its bust, as a path on this page's origin (the service
+ * worker takes nothing else). Null when the picture isn't served from here.
+ */
+export function pushIconPath(
+  look: AvatarLook | null | undefined,
+  origin: string | undefined = typeof location === 'undefined' ? undefined : location.origin,
+): string | null {
+  if (!origin) return null;
+  try {
+    const url = new URL(avatarUrl('idle', PUSH_ICON_SIZE, 'bust', look), origin);
+    return url.origin === origin ? url.pathname : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The notification picture's size: the bust's smaller file, which notifications scale down. */
+const PUSH_ICON_SIZE = 48;
+
+/**
  * Shares the local `{ [fromCode]: whombatName }` map with the service worker so multi-Whombat desktop
- * notifications can prefix the Whombat's name whenever previews are enabled, without sending names to control.
+ * notifications can prefix the Whombat's name whenever previews are enabled, without sending names to control; and
+ * `{ [fromCode]: path }` of each Whombat's agent's picture, its notifications' icon (agent-looks.md).
  */
 export function syncPushWhombatNames(
   subscriptionEndpoint: string | null | undefined,
-  boxes: readonly { device: string; name: string }[],
+  boxes: readonly { device: string; name: string; look?: AvatarLook | null }[],
   deviceMap: Record<string, string> = readPushDeviceMapSync(),
+  iconOf: (look: AvatarLook | null | undefined) => string | null = pushIconPath,
 ): void {
   if (!subscriptionEndpoint || typeof navigator === 'undefined') return;
   const controller = navigator.serviceWorker?.controller;
   if (!controller) return;
   const names: Record<string, string> = {};
+  const icons: Record<string, string> = {};
   if (boxes.length > 1) {
     for (const box of boxes) {
-      names[pushFromCode(subscriptionEndpoint, box.device)] = box.name;
+      const icon = iconOf(box.look);
+      const codes = [pushFromCode(subscriptionEndpoint, box.device)];
       const mapped = deviceMap[box.device];
-      if (mapped && mapped !== box.device) {
-        names[pushFromCode(subscriptionEndpoint, mapped)] = box.name;
+      if (mapped && mapped !== box.device) codes.push(pushFromCode(subscriptionEndpoint, mapped));
+      for (const code of codes) {
+        names[code] = box.name;
+        if (icon) icons[code] = icon;
       }
     }
   }
-  controller.postMessage({ type: 'whombats', names });
+  controller.postMessage({ type: 'whombats', names, icons });
 }
 
-/** Clears cached Whombat labels in the service worker on sign-out so the next user never sees stale names. */
+/** Clears cached Whombat labels and pictures in the service worker on sign-out so the next user never sees them. */
 export function clearPushWhombatNames(): void {
   clearPushDeviceMap();
   if (typeof navigator === 'undefined') return;
-  navigator.serviceWorker?.controller?.postMessage({ type: 'whombats', names: {} });
+  navigator.serviceWorker?.controller?.postMessage({ type: 'whombats', names: {}, icons: {} });
 }
 
 /**

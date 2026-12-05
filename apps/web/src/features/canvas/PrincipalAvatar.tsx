@@ -15,7 +15,7 @@ export function PrincipalAvatar({
 }) {
   if (!principal) return <span style={{ width: size, height: size, flex: 'none' }} aria-hidden="true" />;
   if (principal.kind === 'agent') {
-    return <WhombatAvatar size={size} {...(label ? { label } : {})} />;
+    return <WhombatAvatar size={size} look={principal.look ?? null} {...(label ? { label } : {})} />;
   }
   return (
     <PersonAvatar

@@ -10,6 +10,7 @@ import './prosemirror-base.css';
 import type { CollabUser } from '@whombat/core';
 import { type CSSProperties, useEffect, useMemo, useRef } from 'react';
 import type { CanvasCollabSession } from '../collab/types';
+import { agentLine } from '../collab/users';
 import type { PrincipalLite } from '../principals';
 import styles from './CanvasEditor.module.css';
 import { canvasEditorExtensions, highlightVars } from './extensions';
@@ -28,10 +29,11 @@ export interface CanvasEditorProps {
 }
 
 /**
- * Highlight tint of an author: the agent's is the mock's mark with Dusty's accent as its line, people's the brand.
+ * Highlight tint of an author: the agent's is the mock's mark with its look's colour as its line (Dusty's token for
+ * Dusty), people's the brand.
  */
 export function highlightTint(p: PrincipalLite): { bg: string; line: string } {
-  if (p.kind === 'agent') return { bg: 'var(--mark)', line: 'var(--face-dusty)' };
+  if (p.kind === 'agent') return { bg: 'var(--mark)', line: agentLine(p.look) };
   return { bg: 'var(--tint-person)', line: 'var(--brand)' };
 }
 

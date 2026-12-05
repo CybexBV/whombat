@@ -17,7 +17,7 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { StatusDot } from '../../components/StatusDot';
 import type { UnifiedSwitch } from '../../features/unified/unifiedSwitch';
-import { WhombatMark } from '../../features/unified/WhombatMark';
+import { labelWithAgent, markAgentOf, WhombatMark } from '../../features/unified/WhombatMark';
 import { BOX_MENU_TEXT, SWITCHER_COPY } from '../../i18n/clientWords';
 import { useWebI18n } from '../../i18n/provider';
 import { useAppServices, useManaged } from '../providers';
@@ -137,27 +137,37 @@ export function UnifiedSwitcher({
                 {menu.all.here ? tick : count(menu.all.waiting)}
               </button>
             </li>
-            {menu.rows.map((r) => (
-              <li key={r.device}>
-                <button
-                  type="button"
-                  className={cx(styles.whombat, r.here && styles.whombatHere)}
-                  aria-current={r.here ? 'true' : undefined}
-                  aria-label={r.label}
-                  data-whombat={r.device}
-                  onClick={choose(() => {
-                    if (!r.here) unified.open(r.device);
-                  })}
-                >
-                  <WhombatMark name={r.name} accent={r.accent} online={r.online} health={r.health} />
-                  <span className={styles.whombatText}>
-                    <b>{r.name}</b>
-                    <small>{r.line}</small>
-                  </span>
-                  {r.here ? tick : count(r.waiting)}
-                </button>
-              </li>
-            ))}
+            {menu.rows.map((r) => {
+              // Each Whombat's agent on its mark, so several Whombats' agents can be told apart.
+              const agent = markAgentOf(boxes.find((b) => b.device === r.device));
+              return (
+                <li key={r.device}>
+                  <button
+                    type="button"
+                    className={cx(styles.whombat, r.here && styles.whombatHere)}
+                    aria-current={r.here ? 'true' : undefined}
+                    aria-label={labelWithAgent(r.label, r.name, agent)}
+                    data-whombat={r.device}
+                    onClick={choose(() => {
+                      if (!r.here) unified.open(r.device);
+                    })}
+                  >
+                    <WhombatMark
+                      name={r.name}
+                      accent={r.accent}
+                      online={r.online}
+                      health={r.health}
+                      agent={agent}
+                    />
+                    <span className={styles.whombatText}>
+                      <b>{r.name}</b>
+                      <small>{r.line}</small>
+                    </span>
+                    {r.here ? tick : count(r.waiting)}
+                  </button>
+                </li>
+              );
+            })}
           </ul>
           {unified.add || unified.manage || unified.account ? <hr className={styles.menuDivider} /> : null}
           {unified.add ? (

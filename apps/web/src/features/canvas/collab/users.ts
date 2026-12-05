@@ -2,7 +2,8 @@
  * Who is on a canvas, read from awareness. Every state carries `user` (`CollabUser`, stamped by the server
  * from the authenticated connection), `writing` and the y-prosemirror `cursor`.
  */
-import { type CollabAwarenessState, CollabUser } from '@whombat/core';
+import { agentLookAccent } from '@whombat/client';
+import { type AgentLook, type CollabAwarenessState, CollabUser } from '@whombat/core';
 import type { Awareness } from 'y-protocols/awareness';
 
 /**
@@ -20,6 +21,14 @@ export function collabUserOf(p: {
     kind: p.kind,
     color: p.kind === 'agent' ? 'var(--face-dusty)' : (p.tone ?? 'var(--brand)'),
   };
+}
+
+/**
+ * The agent's colour where a canvas marks it (what it wrote, its ring among who is here): Dusty's token, or its friend's
+ * own colour.
+ */
+export function agentLine(look: AgentLook | null | undefined): string {
+  return look && look !== 'dusty' ? agentLookAccent(look) : 'var(--face-dusty)';
 }
 
 /** The CSS color of a collaborator (caret, "is writing" tag): Dusty's accent for the agent, the tone for people. */

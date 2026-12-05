@@ -46,10 +46,12 @@ import {
 } from '@whombat/core';
 import {
   AGENT_FACES,
+  AGENT_LOOKS,
   AGENT_NAME_FORM_TEXT,
   AGENT_NAME_PATTERN,
   AGENT_NAME_RESERVED_TEXT,
   type AgentFace,
+  type AgentLook,
   type AgentModelRuntimeUpdate,
   isReservedAgentName,
   resolveAgentModelRuntime,
@@ -1024,17 +1026,19 @@ export function createOneFixtures(
   }
 
   /** A refusal on one field, as the server words it (`validation_failed`). */
-  function refused(field: 'name' | 'face', message: string): Response {
+  function refused(field: 'name' | 'face' | 'look', message: string): Response {
     return json({ error: { code: 'validation_failed', message, fields: { [field]: [message] } } }, 422);
   }
 
   /**
-   * `agent.update` (OA-08): a name must be well-formed and not “Whombat”; a face one of the five. A rename keeps the
-   * face. The model (`runtime`) is the models layer's (`modelFixtures.ts`) when it runs; here it is kept as sent.
+   * `agent.update` (OA-08): a name must be well-formed and not “Whombat”; a face one of the five; a look one of the five
+   * characters. A rename keeps the face and the look. The model (`runtime`) is the models layer's (`modelFixtures.ts`)
+   * when it runs; here it is kept as sent.
    */
   function updateAssistant(input: {
     name?: string;
     face?: string;
+    look?: string;
     runtime?: AgentModelRuntimeUpdate;
   }): Response {
     const name = input.name?.trim();
@@ -1047,6 +1051,11 @@ export function createOneFixtures(
       if (!(AGENT_FACES as readonly string[]).includes(input.face))
         return refused('face', 'Pick one of the five faces.');
       assistant = { ...assistant, face: input.face as AgentFace };
+    }
+    if (input.look !== undefined) {
+      if (!(AGENT_LOOKS as readonly string[]).includes(input.look))
+        return refused('look', 'Pick one of the five looks.');
+      assistant = { ...assistant, look: input.look as AgentLook };
     }
     if (input.runtime)
       assistant = { ...assistant, runtime: resolveAgentModelRuntime(input.runtime, assistant.runtime) };
@@ -1094,7 +1103,8 @@ export function createOneFixtures(
 
       if (rest === '/agent') {
         if (req.method === 'GET') return json(assistantProfile());
-        if (req.method === 'PATCH') return updateAssistant(await body<{ name?: string; face?: string }>(req));
+        if (req.method === 'PATCH')
+          return updateAssistant(await body<{ name?: string; face?: string; look?: string }>(req));
       }
       if (rest === '/agent/keys' && req.method === 'PUT')
         return setAssistantKeys((await body<{ grants: GrantInput[] }>(req)).grants);

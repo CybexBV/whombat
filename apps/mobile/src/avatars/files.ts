@@ -1,9 +1,9 @@
 /**
  * Dusty's pictures on the phone: Metro bundles each WebP file of `@whombat/avatars/art` as an image asset, so they
  * ship inside the app and draw with no network, the same files the web serves. Which file shows is
- * `@whombat/avatars`' `avatarVariant`.
+ * `@whombat/avatars`' `avatarVariant`; a friend's own file when the agent looks like one (`lookFiles.ts`), else Dusty's.
  */
-import { type AvatarCrop, avatarVariant, type FaceState } from '@whombat/avatars';
+import { type AvatarCrop, type AvatarLook, avatarVariant, type FaceState, friendOf } from '@whombat/avatars';
 import asleep_160 from '@whombat/avatars/art/dusty-asleep-160.webp';
 import asleep_480 from '@whombat/avatars/art/dusty-asleep-480.webp';
 import asleep_head from '@whombat/avatars/art/dusty-asleep-head.webp';
@@ -39,6 +39,7 @@ import working_160 from '@whombat/avatars/art/dusty-working-160.webp';
 import working_480 from '@whombat/avatars/art/dusty-working-480.webp';
 import working_head from '@whombat/avatars/art/dusty-working-head.webp';
 import type { ImageSourcePropType } from 'react-native';
+import { LOOK_SMALL_FILES, LOOK_STATE_FILES } from './lookFiles';
 
 /** Each state's three files; the small head is one file for every state. */
 export const AVATAR_FILES: Record<
@@ -60,8 +61,18 @@ export const AVATAR_FILES: Record<
 
 export const SMALL_AVATAR_FILE: ImageSourcePropType = small;
 
-/** The picture the agent shows in `state` at `size`. */
-export function avatarSource(state: FaceState, size: number, crop: AvatarCrop = 'auto'): ImageSourcePropType {
+/**
+ * The picture the agent shows in `state` at `size`, in its `look`: the friend's own file, or Dusty's where the friend
+ * has none yet (and for Dusty).
+ */
+export function avatarSource(
+  state: FaceState,
+  size: number,
+  crop: AvatarCrop = 'auto',
+  look?: AvatarLook | null,
+): ImageSourcePropType {
   const variant = avatarVariant(size, crop);
-  return variant === 'small' ? SMALL_AVATAR_FILE : AVATAR_FILES[state][variant];
+  const friend = friendOf(look);
+  if (variant === 'small') return (friend ? LOOK_SMALL_FILES[friend] : undefined) ?? SMALL_AVATAR_FILE;
+  return (friend ? LOOK_STATE_FILES[friend][state]?.[variant] : undefined) ?? AVATAR_FILES[state][variant];
 }

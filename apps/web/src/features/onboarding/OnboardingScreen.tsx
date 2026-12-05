@@ -1,20 +1,34 @@
 import { WhombatAvatar } from '@whombat/avatars/react';
 import { WhombatLogo } from '@whombat/brand/react';
-import { AGENT_FACE_BACKGROUND, ApiError, InvalidRequestError } from '@whombat/client';
+import {
+  ApiError,
+  agentLookBackground,
+  InvalidRequestError,
+  takenAgentsOf,
+  whombatWithAgentLook,
+  whombatWithAgentName,
+} from '@whombat/client';
+import { tClient } from '@whombat/client/i18n';
 import { boxClaimSteps, defaultWhombatName } from '@whombat/client/managed';
 import { useApiMutation, useOnboarding, useSessionProtocol, useSlugCheck } from '@whombat/client/react';
 import { clientUsable } from '@whombat/client/signins';
 import { api } from '@whombat/core/contracts';
 import {
   AGENT_NAME_MAX,
+  type AgentLook,
   type AgentProvider,
+  agentLookOf,
+  agentNameTaken,
   type BurrowAccent,
   type BurrowPurpose,
+  DEFAULT_AGENT_LOOK,
   DEFAULT_AGENT_NAME,
   LIVE_PROVIDERS,
   type LiveProvider,
   ONBOARDING_PROVIDER_STEP,
   ONBOARDING_STEP_COUNT,
+  suggestAgentLook,
+  suggestAgentNames,
 } from '@whombat/core/domain';
 import {
   burrowAddress,
@@ -25,8 +39,8 @@ import {
   slugify,
   welcomeToast,
 } from '@whombat/core/text';
-import { protocolAtLeast, UNIFIED_APP_MINOR } from '@whombat/protocol/session';
-import { useEffect, useRef, useState } from 'react';
+import { AGENT_LOOK_MINOR, protocolAtLeast, UNIFIED_APP_MINOR } from '@whombat/protocol/session';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAppServices } from '../../app/providers';
 import { Button } from '../../components/Button';
 import { Input } from '../../components/Input';
@@ -34,6 +48,8 @@ import { useToast } from '../../components/Toast';
 import { BOX_SETUP_TEXT } from '../../i18n/clientWords';
 import { liveT } from '../../i18n/live';
 import { currentLocale, useWebI18n } from '../../i18n/provider';
+import { useKnownAgents } from '../agent/look';
+import { LookTiles, NameIdeas } from '../agent/settings/LookTiles';
 import { agentNameProblem } from '../agent/settings/ProfileTab';
 import { AiSetup, useClientsStatus, useSignInsStatus } from '../ai';
 import { PurposePicker } from '../unified/PurposePicker';
@@ -61,12 +77,12 @@ const createFailed = () => liveT('onboarding.createFailed');
 
 /**
  * The 3-step onboarding flow (TODO 14.1/14.2; SUB-08, CT-68; Whombat one-agent.md OA-13, one-person.md OP-11; app
- * one-agent.md AP-4954, one-person.md AP-5673): Name your Whombat → Set up your AI → Meet your agent (its name and one
- * of the five characters — a face and a way of talking, agent-voices.md AP-5500 — saved with `onboarding.update` when
- * the step is left and given to the agent by `onboarding.complete`). No Invite people: a Whombat is one person's. The
- * mock's “Connect your code” is gone (GitHub stays in Settings); “Set up your AI” chooses Claude Code and/or ChatGPT
- * and signs in to each (`features/ai`, docs/decisions/subscriptions.md), or — on a self-hosted server before contracts
- * 0.9, which has no `clients.*` — shows the host's AI provider panel as before. Step 1 creates the burrow
+ * one-agent.md AP-4954, one-person.md AP-5673): Name your Whombat → Set up your AI → Meet your agent (its name and its
+ * look, Dusty or one of his friends, docs/decisions/agent-looks.md, saved with `onboarding.update` when the step is left
+ * and given to the agent by `onboarding.complete`; a box from before looks keeps Dusty). No Invite people: a Whombat is
+ * one person's. The mock's “Connect your code” is gone (GitHub stays in Settings); “Set up your AI” chooses Claude Code
+ * and/or ChatGPT and signs in to each (`features/ai`, docs/decisions/subscriptions.md), or — on a self-hosted server
+ * before contracts 0.9, which has no `clients.*` — shows the host's AI provider panel as before. Step 1 creates the burrow
  * (`burrows.create`) and with it the agent; the others refine its already-created `OnboardingState` (clients, provider)
  * and finish with `onboarding.complete`. The mutation endpoints this screen uses aren't in the shared fixtures'
  * `IMPLEMENTED` set — see `docs/decisions/canvas-onboarding.md` (FX-12 in `docs/decisions/fixtures.md` reserves that
@@ -80,11 +96,16 @@ export function OnboardingScreen({
   resumeStep,
   personName,
 }: OnboardingScreenProps) {
-  const { t } = useWebI18n();
+  const { t, tag } = useWebI18n();
   const toast = useToast();
   const { fixtures, managed } = useAppServices();
   const protocol = useSessionProtocol();
   const purposeSupported = !managed || protocolAtLeast(protocol, UNIFIED_APP_MINOR);
+  // A box from before looks keeps Dusty: no tiles to pick from there.
+  const lookSupported = !managed || protocolAtLeast(protocol, AGENT_LOOK_MINOR);
+  // What the person's other Whombats' agents are called and look like, so this one starts different.
+  const known = useKnownAgents();
+  const taken = useMemo(() => takenAgentsOf(known.boxes, known.device), [known.boxes, known.device]);
   // On the box's own page this setup carries on the claim's count, and only Set up your AI is asked: the Whombat
   // gets the person's name (“Mara’s Whombat”) and the agent stays Dusty, both changed later in Settings.
   const boxPage = managed?.page?.kind === 'box' ? managed.page : null;
@@ -111,6 +132,10 @@ export function OnboardingScreen({
   const [savedName, setSavedName] = useState(DEFAULT_AGENT_NAME);
   /** The name typed; null until changed. */
   const [agentName, setAgentName] = useState<string | null>(null);
+  /** Meet your agent: the look as onboarding saved it (Dusty until changed). */
+  const [savedLook, setSavedLook] = useState<AgentLook>(DEFAULT_AGENT_LOOK);
+  /** The look picked; null until changed. */
+  const [agentLook, setAgentLook] = useState<AgentLook | null>(null);
   const [agentProblem, setAgentProblem] = useState<string | null>(null);
   /** The box's page made the Whombat by itself and that failed: the reason, with Try again. */
   const [createProblem, setCreateProblem] = useState<string | null>(null);
@@ -144,6 +169,7 @@ export function OnboardingScreen({
     setClients([...o.clients]);
     setProvider(o.provider);
     setSavedName(o.agentName);
+    setSavedLook(agentLookOf({ look: o.agentLook }));
     setStep(short ? ONBOARDING_PROVIDER_STEP : Math.min(Math.max(resumeStep ?? o.step, 0), LAST_STEP));
   }, [resuming, resumeBurrow, resumeStep, resumeQuery.data, short]);
 
@@ -167,7 +193,27 @@ export function OnboardingScreen({
   const kicker = boxPage
     ? BOX_SETUP_TEXT.stepLabel(claimSteps.length, claimSteps.length + 1)
     : onboardingStepLabel(step, ONBOARDING_STEP_COUNT, currentLocale());
-  const shownName = (agentName ?? savedName).trim() || savedName;
+  // The look shown picked: the one chosen, else the saved one; while that is still Dusty and another of the person's
+  // Whombats has him already, one nobody has yet (the purpose's first), so the two can be told apart.
+  const startLook =
+    savedLook === DEFAULT_AGENT_LOOK && taken.looks?.includes(DEFAULT_AGENT_LOOK)
+      ? suggestAgentLook(purpose, taken)
+      : savedLook;
+  const shownLook = lookSupported ? (agentLook ?? startLook) : DEFAULT_AGENT_LOOK;
+  // The name in the field: the one typed, else the saved one; while that is still the default and another Whombat's
+  // agent has it, the first idea for the look shown.
+  const startName =
+    savedName === DEFAULT_AGENT_NAME && agentNameTaken(savedName, taken)
+      ? (suggestAgentNames(shownLook, taken)[0] ?? savedName)
+      : savedName;
+  const nameValue = agentName ?? startName;
+  const shownName = nameValue.trim() || savedName;
+  const nameIdeas = suggestAgentNames(
+    shownLook,
+    { ...taken, names: [...(taken.names ?? []), savedName] },
+    { current: nameValue },
+  );
+  const nameElsewhere = whombatWithAgentName(known.boxes, known.device, nameValue.trim());
 
   const nameTrimmed = burrowName.trim();
   // Burrows are path-based on the one public origin: the page's own origin,
@@ -196,6 +242,7 @@ export function OnboardingScreen({
       setBurrowSlug(burrow.slug);
       setBurrowHostname(onboarding.host);
       setSavedName(onboarding.agentName);
+      setSavedLook(agentLookOf({ look: onboarding.agentLook }));
       setStep(1);
     } else setCreateProblem(result.status === 'blocked' ? result.message : createFailed());
   }
@@ -284,19 +331,25 @@ export function OnboardingScreen({
   }
 
   /**
-   * Leaving Meet your agent saves a changed name (`onboarding.update`), checked first as Settings → Agent does;
-   * “Open {burrow}” gives it to the agent. False keeps the step open with the reason under the name.
+   * Leaving Meet your agent saves a changed name or look (`onboarding.update`), the name checked first as Settings →
+   * Agent does; “Open {burrow}” gives them to the agent. False keeps the step open with the reason under the name.
    */
   async function saveAgent(): Promise<boolean> {
     if (!burrowSlug) return true;
-    const name = (agentName ?? savedName).trim();
-    if (!name || name === savedName) return true;
-    const problem = agentNameProblem(name);
+    const name = nameValue.trim();
+    const nameChanged = Boolean(name) && name !== savedName;
+    // Only a box that knows looks is sent one.
+    const lookChanged = lookSupported && shownLook !== savedLook;
+    if (!nameChanged && !lookChanged) return true;
+    const problem = nameChanged ? agentNameProblem(name) : null;
     if (problem) {
       setAgentProblem(problem);
       return false;
     }
-    const body = { agentName: name };
+    const body = {
+      ...(nameChanged ? { agentName: name } : {}),
+      ...(lookChanged ? { agentLook: shownLook } : {}),
+    };
     setAgentProblem(null);
     try {
       const result = await updateOnboarding.mutateAsync({ params: { burrow: burrowSlug }, body });
@@ -305,7 +358,9 @@ export function OnboardingScreen({
         return false;
       }
       setSavedName(result.data.agentName);
+      setSavedLook(agentLookOf({ look: result.data.agentLook }));
       setAgentName(null);
+      setAgentLook(null);
       return true;
     } catch (err) {
       setAgentProblem(
@@ -377,7 +432,7 @@ export function OnboardingScreen({
         <div className={styles.tipRow}>
           {/* The agent itself gives the tips, with the name typed so far. */}
           <span className={styles.tipAvatar}>
-            <WhombatAvatar size={64} eager label={shownName} />
+            <WhombatAvatar size={64} eager label={shownName} look={shownLook} />
           </span>
           <div className={styles.tipBubble}>{copy.tip(shownName)}</div>
         </div>
@@ -476,33 +531,64 @@ export function OnboardingScreen({
           )}
 
           {step === AGENT_STEP && (
-            <div className={styles.meetAgent}>
-              <span className={styles.meetBust} style={{ background: AGENT_FACE_BACKGROUND }}>
-                <WhombatAvatar size={128} eager state="welcome" label={shownName} />
-              </span>
-              <div className={styles.meetFields}>
-                <label htmlFor="onboarding-agent-name" className={styles.label}>
-                  NAME
-                </label>
-                <Input
-                  id="onboarding-agent-name"
-                  size="lg"
-                  maxLength={AGENT_NAME_MAX}
-                  autoComplete="off"
-                  spellCheck={false}
-                  value={agentName ?? savedName}
-                  onChange={(e) => {
-                    setAgentName(e.target.value);
-                    setAgentProblem(null);
-                  }}
-                  invalid={agentProblem !== null}
-                  aria-describedby={agentProblem ? 'onboarding-agent-problem' : undefined}
-                />
-                {agentProblem && (
-                  <span id="onboarding-agent-problem" className={styles.urlNote} role="alert">
-                    {agentProblem}
+            <div className={styles.meet}>
+              {lookSupported && (
+                <div className={styles.meetLooks}>
+                  <span id="onboarding-agent-look" className={`${styles.label} ${styles.caps}`}>
+                    {tClient(tag, 'agent.look.title')}
                   </span>
-                )}
+                  <LookTiles
+                    value={shownLook}
+                    onPick={setAgentLook}
+                    name="onboarding-agent-look-pick"
+                    usedOn={(l) => whombatWithAgentLook(known.boxes, known.device, l)?.name ?? null}
+                    labelledBy="onboarding-agent-look"
+                  />
+                </div>
+              )}
+              <div className={styles.meetAgent}>
+                <span className={styles.meetBust} style={{ background: agentLookBackground(shownLook) }}>
+                  <WhombatAvatar size={128} eager state="welcome" label={shownName} look={shownLook} />
+                </span>
+                <div className={styles.meetFields}>
+                  <label htmlFor="onboarding-agent-name" className={styles.label}>
+                    NAME
+                  </label>
+                  <Input
+                    id="onboarding-agent-name"
+                    size="lg"
+                    maxLength={AGENT_NAME_MAX}
+                    autoComplete="off"
+                    spellCheck={false}
+                    value={nameValue}
+                    onChange={(e) => {
+                      setAgentName(e.target.value);
+                      setAgentProblem(null);
+                    }}
+                    invalid={agentProblem !== null}
+                    aria-describedby={agentProblem ? 'onboarding-agent-problem' : undefined}
+                  />
+                  {agentProblem && (
+                    <span id="onboarding-agent-problem" className={styles.urlNote} role="alert">
+                      {agentProblem}
+                    </span>
+                  )}
+                  <NameIdeas
+                    names={nameIdeas}
+                    onPick={(idea) => {
+                      setAgentName(idea);
+                      setAgentProblem(null);
+                    }}
+                  />
+                  {nameElsewhere?.name ? (
+                    <span className={styles.usedOn} role="status" data-name-used-on="">
+                      {tClient(tag, 'agent.name.usedOn', {
+                        whombat: nameElsewhere.name,
+                        name: nameValue.trim(),
+                      })}
+                    </span>
+                  ) : null}
+                </div>
               </div>
             </div>
           )}

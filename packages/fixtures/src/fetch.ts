@@ -274,7 +274,7 @@ function createWorld() {
       agentGrants = after;
       return { grants: after, events };
     },
-    /** `agent.update` (owners): the name, the face or the model; one Keys event when anything changed. */
+    /** `agent.update` (owners): the name, the face, the look or the model; one Keys event when anything changed. */
     update(body: UpdateAgentBody) {
       const before = currentAgent;
       const nextRuntime: Agent['runtime'] | undefined = body.runtime
@@ -284,11 +284,13 @@ function createWorld() {
         ...before,
         ...(body.name !== undefined ? { name: body.name } : {}),
         ...(body.face !== undefined ? { face: body.face } : {}),
+        ...(body.look !== undefined ? { look: body.look } : {}),
         ...(nextRuntime ? { runtime: nextRuntime } : {}),
       };
       const changed =
         updated.name !== before.name ||
         updated.face !== before.face ||
+        updated.look !== before.look ||
         JSON.stringify(updated.runtime) !== JSON.stringify(before.runtime);
       currentAgent = updated;
       if (changed)

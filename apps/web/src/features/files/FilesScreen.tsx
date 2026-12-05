@@ -19,7 +19,7 @@ import {
   filesSpaceLine,
 } from '@whombat/client';
 import { useBootstrap, useFilesSummary, useTheAgent } from '@whombat/client/react';
-import type { AgentFace } from '@whombat/core';
+import type { AgentFace, AgentLook } from '@whombat/core';
 import { Folder, MessageSquare } from 'lucide-react';
 import { Icon } from '../../components/Icon';
 import { currentLocale, useWebI18n } from '../../i18n/provider';
@@ -114,9 +114,10 @@ export function ConversationMark({
   agent,
 }: {
   row: FilesConversationRow;
-  agent: { name: string; face?: AgentFace | null } | null | undefined;
+  agent: { name: string; face?: AgentFace | null; look?: AgentLook | null } | null | undefined;
 }) {
-  if (row.kind === 'dm' && agent) return <WhombatAvatar crop="head" size={28} label={agent.name} />;
+  if (row.kind === 'dm' && agent)
+    return <WhombatAvatar crop="head" size={28} label={agent.name} look={agent.look ?? null} />;
   return (
     <span className={styles.icon} aria-hidden="true">
       <Icon name={row.kind === 'branch' ? 'branch' : 'folder'} size={15} />

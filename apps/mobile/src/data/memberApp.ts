@@ -2,8 +2,9 @@
  * The members' app on the phone (Whombat members-channels.md; app members-channels.md): who the viewer is
  * on the Whombat, the tabs a member has (Chat with the channels, and Settings), their Settings pages, and the bootstrap
  * a member's session can't ask for (`conversations.bootstrap` is the owner's): made here from `me.get` and
- * `channels.people`, so the shared screens read names, faces, preferences and the viewer as they do for the owner. The
- * people of the channels join the owner's own principals too, so a member's messages have their name and face. Pure.
+ * `channels.people`, so the shared screens read names, faces, the agent's look, preferences and the viewer as they do
+ * for the owner. The people of the channels join the owner's own principals too, so a member's messages have their name
+ * and face. Pure.
  */
 import { type MyRole, myRoleIn } from '@whombat/client';
 import {
@@ -88,6 +89,8 @@ export function principalOf(p: ChannelPerson, burrowId: string, createdAt: strin
       ...base,
       kind: 'agent',
       face: DEFAULT_AGENT_FACE,
+      // The character the owner gave it, so a member sees the same one (an older Whombat sends none: Dusty).
+      ...(p.look ? { look: p.look } : {}),
       status: 'idle',
       doing: '',
       runtime: DEFAULT_AGENT_RUNTIME,

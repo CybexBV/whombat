@@ -1,5 +1,5 @@
 /** The members' app on the phone (members-channels.md): the role, the tabs and pages, the bootstrap made for a member. */
-import type { ChannelPerson, MeResponse } from '@whombat/core';
+import { type Agent, agentLookOf, type ChannelPerson, type MeResponse } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { FIXTURE_CHANNEL_PEOPLE } from '../fixtures/channels';
 import {
@@ -85,6 +85,23 @@ describe('memberBootstrap', () => {
   it('knows everyone of the channels by name', () => {
     expect(boot.principals.map((p) => p.id).sort()).toEqual(people.map((p) => p.id).sort());
     expect(boot.principals.find((p) => p.kind === 'agent')?.name).toBe('Dusty');
+  });
+
+  it('draws the assistant as the owner gave it its look, and as Dusty on a Whombat from before looks', () => {
+    const agentOf = (list: readonly ChannelPerson[]) =>
+      memberBootstrap({
+        me,
+        membership,
+        people: list,
+        timeZone: 'UTC',
+        now: '2026-09-23T11:22:00.000Z',
+      }).principals.find((p) => p.kind === 'agent');
+    const penny = people.map((p) => (p.kind === 'agent' ? { ...p, look: 'penny' as const } : p));
+    expect(agentOf(penny)).toMatchObject({ kind: 'agent', look: 'penny' });
+    expect(agentLookOf(agentOf(penny) as Agent)).toBe('penny');
+    const before = agentOf(people) as Agent;
+    expect(before.look).toBeUndefined();
+    expect(agentLookOf(before)).toBe('dusty');
   });
 
   it('adds the viewer when the channels don’t list them yet', () => {

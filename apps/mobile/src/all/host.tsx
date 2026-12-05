@@ -29,6 +29,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import { withAgentSeen } from '../managed/agentRecord';
 import { useManaged } from '../managed/context';
 import { secureStore } from '../managed/secureStore';
 import { navigationRef, openAppUrl } from '../navigation/hooks';
@@ -159,14 +160,18 @@ export function AllWhombatsHost({
       yieldFocusedSession: true,
       createSession: ({ appliance }) => latest.current.connect(appliance),
       // A Whombat's purpose and colour, as its burrow says them, mark it in the switcher; its name stays the one the
-      // phone's list gives it, unless it has none yet.
-      onMetadata: ({ device, name, purpose, accent }) => {
+      // phone's list gives it, unless it has none yet. Its agent's name and look are remembered with it, for the
+      // switcher's badge and to compare the agents' names across Whombats.
+      onMetadata: ({ device, name, purpose, accent, assistantName, assistantLook }) => {
         const reg = latest.current.registry;
         const cur = reg.get(device);
         if (!cur) return;
+        let next = cur;
         if (cur.purpose !== purpose || cur.accent !== accent || (!cur.name && name)) {
-          reg.put({ ...cur, purpose, accent, ...(!cur.name && name ? { name } : {}) });
+          next = { ...cur, purpose, accent, ...(!cur.name && name ? { name } : {}) };
         }
+        next = withAgentSeen(next, { name: assistantName ?? null, look: assistantLook ?? null }) ?? next;
+        if (next !== cur) reg.put(next);
       },
     });
     instance.focus(latest.current.mounted);

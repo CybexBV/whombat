@@ -142,7 +142,7 @@ function By({ id, principal, shortName }: { id: string } & Omit<PeopleProps, 'wh
   return (
     <span className={styles.by}>
       {p?.kind === 'agent' ? (
-        <WhombatAvatar crop="head" size={18} label={p.name} />
+        <WhombatAvatar crop="head" size={18} label={p.name} look={p.look ?? null} />
       ) : p?.kind === 'person' ? (
         <PersonAvatar avatarUrl={p.avatarUrl} initials={p.initials} tone={p.tone} size={18} label={p.name} />
       ) : null}

@@ -1,6 +1,7 @@
 /** The burrow, onboarding (3 steps, CT-68, CT-1506) and connected repos. */
 import { z } from 'zod';
 import { AgentFace, AgentName, AgentProvider } from '../domain/agent.js';
+import { AgentLook } from '../domain/agent-look.js';
 import { Burrow, BurrowName } from '../domain/burrow.js';
 import { Email, RepoFullName } from '../domain/common.js';
 import {
@@ -339,6 +340,8 @@ export const onboardingEndpoints = {
       agentName: AgentName.optional(),
       /** “Meet your agent”: its face. */
       agentFace: AgentFace.optional(),
+      /** “Meet your agent”: which character it looks like (agent-looks.md). */
+      agentLook: AgentLook.optional(),
       /** “Set up your AI”: the chosen clients, unique (CT-68). Installing them is `clients.install`. */
       clients: z
         .array(LiveProvider)

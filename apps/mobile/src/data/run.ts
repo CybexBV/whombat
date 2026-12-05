@@ -13,6 +13,8 @@ import {
 } from '@whombat/client';
 import {
   type AgentFace,
+  type AgentLook,
+  agentLookOf,
   conversationLabel,
   formatAdditions,
   formatClock,
@@ -65,6 +67,8 @@ export interface RunScreenModel {
   agentName: string;
   /** The face the agent wears (OA-08); null when it isn't the agent's run (nothing to draw). */
   agentFace: AgentFace | null;
+  /** The character the agent looks like; null when it isn't the agent's run. */
+  agentLook: AgentLook | null;
   /** `Banjo · #billing-v2 · 11:22` (the approval screen's context line). */
   context: string;
   /** `Asked by Waffle in #billing-v2` */
@@ -145,6 +149,7 @@ export function runScreen(detail: RunDetail, ctx: ViewContext, where?: string): 
     title: run.title,
     agentName,
     agentFace: agent?.kind === 'agent' ? agentFaceOf(agent) : null,
+    agentLook: agent?.kind === 'agent' ? agentLookOf(agent) : null,
     context: [agentName, place, formatClock(run.startedAt, ctx.timeZone)].filter(Boolean).join(' · '),
     askedBy: place
       ? t('data.run.askedByIn', { who: askerName, place })

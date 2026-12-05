@@ -216,7 +216,12 @@ export function RunScreen({ route, navigation }: Props) {
       >
         <View style={{ alignItems: 'center', gap: 10, paddingHorizontal: 22 }}>
           {model.agentFace ? (
-            <WhombatAvatar size={112} state={runFaceState(detail.run)} label={model.agentName} />
+            <WhombatAvatar
+              size={112}
+              state={runFaceState(detail.run)}
+              look={model.agentLook}
+              label={model.agentName}
+            />
           ) : null}
           <View
             style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}

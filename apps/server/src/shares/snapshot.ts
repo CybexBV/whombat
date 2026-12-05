@@ -7,7 +7,7 @@
  * link shows each as one line saying who answered in Finance, without its files (also where another message lists
  * one), and takes neither its title nor its warnings from it, also when the link starts after it.
  */
-import type { SharePreview } from '@whombat/core';
+import { DEFAULT_AGENT_LOOK, type SharePreview } from '@whombat/core';
 import {
   SHARE_MAX_ENVELOPE_BYTES,
   SHARE_MAX_MESSAGES,
@@ -166,6 +166,7 @@ export async function loadShareThread(
     assistant: {
       name: agent ? (agent.shortName ?? agent.name) : 'Whombat',
       ...(agent?.agentFace ? { face: agent.agentFace } : {}),
+      ...(agent?.agentLook && agent.agentLook !== DEFAULT_AGENT_LOOK ? { look: agent.agentLook } : {}),
     },
     shown,
     leftOut,

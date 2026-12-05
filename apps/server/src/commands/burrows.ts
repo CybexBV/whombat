@@ -1,5 +1,6 @@
 /** Burrows and onboarding: create, rename, repos on/off, "Open {burrow}". */
 import {
+  AgentLook,
   AgentProvider,
   agentsReachLanOn,
   BurrowAccent,
@@ -750,17 +751,19 @@ export const updateOnboarding = defineCommand({
     /** “Set up your AI”: the chosen clients (CT-68); the route asks to install them (`clients.install`). */
     clients: z.array(LiveProvider).max(LIVE_PROVIDERS.length).optional(),
     provider: AgentProvider.optional(),
-    /** “Meet your agent” (one-agent.md OA-13, OA-08): its name and face, saved on the agent itself. */
+    /** “Meet your agent” (one-agent.md OA-13, OA-08): its name, face and look, saved on the agent itself. */
     agentName: z.string().trim().max(24).optional(),
     agentFace: z.enum(['dusty', 'banjo', 'neo', 'skipper', 'hazel']).optional(),
+    agentLook: AgentLook.optional(),
   }),
   requiredKey: () => manage('set up this Whombat'),
   async apply(tx, ctx, input) {
     if (input.burrowName) await rename(ctx, { name: input.burrowName });
-    if (input.agentName !== undefined || input.agentFace !== undefined) {
+    if (input.agentName !== undefined || input.agentFace !== undefined || input.agentLook !== undefined) {
       await updateAgent.apply(tx, ctx, {
         ...(input.agentName !== undefined ? { name: input.agentName } : {}),
         ...(input.agentFace !== undefined ? { face: input.agentFace } : {}),
+        ...(input.agentLook !== undefined ? { look: input.agentLook } : {}),
       });
     }
     const onboarding = { ...ctx.burrow.onboarding };

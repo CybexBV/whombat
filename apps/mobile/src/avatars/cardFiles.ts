@@ -4,7 +4,9 @@
  * `require` literal.
  */
 import type { DustyCardId } from '@whombat/avatars/cards';
+import { type AvatarLook, friendOf } from '@whombat/avatars/looks';
 import type { ImageSourcePropType } from 'react-native';
+import { LOOK_CARD_FILES } from './lookFiles';
 
 export const CARD_FILES: Record<DustyCardId, ImageSourcePropType> = {
   nas: require('@whombat/avatars/art/cards/nas@3x.webp') as ImageSourcePropType,
@@ -15,3 +17,9 @@ export const CARD_FILES: Record<DustyCardId, ImageSourcePropType> = {
   screen: require('@whombat/avatars/art/cards/screen@3x.webp') as ImageSourcePropType,
   asking: require('@whombat/avatars/art/cards/asking@3x.webp') as ImageSourcePropType,
 };
+
+/** A card with the agent's `look` looking after the thing: the friend's own, or Dusty's where the friend has none yet. */
+export function cardFileFor(card: DustyCardId, look?: AvatarLook | null): ImageSourcePropType {
+  const friend = friendOf(look);
+  return (friend ? LOOK_CARD_FILES[friend][card] : undefined) ?? CARD_FILES[card];
+}

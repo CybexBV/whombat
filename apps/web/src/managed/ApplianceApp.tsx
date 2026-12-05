@@ -11,6 +11,7 @@ import {
   itemsNeedNewerApp,
   leftOut,
   PART_NEEDS_NEWER_APP,
+  theAgentOf,
   withBurrow,
 } from '@whombat/client';
 import {
@@ -42,6 +43,8 @@ import {
 } from '@whombat/client/session';
 import { healthToneFromThings, type WhombatPoolSnapshot } from '@whombat/client/unified';
 import {
+  type AgentLook,
+  agentLookOf,
   burrowAccentOf,
   burrowIsolationRisk,
   type ConversationSummary,
@@ -62,6 +65,7 @@ import { COPY } from '../i18n/managed';
 import { useWebI18n } from '../i18n/provider';
 import type { DirectEnvironment } from './connect';
 import type { EndpointKey } from './keys';
+import type { ManagedAgents } from './knownAgents';
 import styles from './managed.module.css';
 import { PASSKEYS, webAuthnExists } from './passkeyEnv';
 import { createOpening, type Opening } from './prepareOpening';
@@ -132,6 +136,11 @@ export interface ApplianceAppProps {
   onPoolSync?: (patch: Partial<WhombatPoolSnapshot>) => void;
   /** Optional callback receiving the live session handle (used by BoxRoot for one-click app.whombat.com handoff). */
   onSession?: (session: ApplianceSession | null) => void;
+  /**
+   * The person's Whombats' agents as this browser remembers them: this Whombat's agent is remembered there when its
+   * bootstrap is read, and its screens compare with the others (agent-looks.md). Absent on the box's own page.
+   */
+  agents?: ManagedAgents;
 }
 
 export function ApplianceApp({
@@ -161,6 +170,7 @@ export function ApplianceApp({
   onPurposeChanged,
   onPoolSync,
   onSession,
+  agents,
 }: ApplianceAppProps) {
   const [setup, setSetup] = useState<Setup | null>(null);
   const [state, setState] = useState<ConnectionState>({ status: 'idle' });
@@ -208,6 +218,7 @@ export function ApplianceApp({
       edition,
       unified,
       ...(onPurposeChanged && { onPurposeChanged: (u) => callbacks.current.onPurposeChanged?.(u) }),
+      agents,
       whombats: whombats && {
         list: () => callbacks.current.whombats?.list() ?? Promise.resolve([]),
         known: (d) => callbacks.current.whombats?.known(d),
@@ -342,6 +353,29 @@ export function ApplianceApp({
       }
     });
   }, [setup]);
+
+  // This Whombat's agent as its bootstrap says it: remembered with the Whombat, so the name menu, All Whombats and the
+  // other Whombats' look pickers know it (agent-looks.md), and handed to the name's menu at once.
+  const agentsRef = useRef(agents);
+  agentsRef.current = agents;
+  useEffect(() => {
+    if (!setup) return;
+    const cache = setup.services.queryClient.getQueryCache();
+    const take = (data: unknown) => {
+      const agent = agentOfBootstrap(data);
+      if (!agent) return;
+      agentsRef.current?.remember(device, agent);
+      poolSyncCb.current?.(agent);
+    };
+    for (const query of cache.findAll({ queryKey: ['whombat', 'conversations.bootstrap'] }))
+      take(query.state.data);
+    return cache.subscribe((ev) => {
+      if (ev.type !== 'updated' || ev.action.type !== 'success') return;
+      const key = ev.query.queryKey;
+      if (Array.isArray(key) && key[0] === 'whombat' && key[1] === 'conversations.bootstrap')
+        take(ev.query.state.data);
+    });
+  }, [setup, device]);
 
   useEffect(() => {
     if (state.status === 'closed' && state.reason === 'not_enrolled') onNotEnrolled();
@@ -502,6 +536,15 @@ export function LeftOutStrip() {
 
 const RELOAD = 'Reload';
 
+/** The agent a `conversations.bootstrap` answer names: its name and look (Dusty's when the box sends none). */
+export function agentOfBootstrap(data: unknown): { assistantName: string; assistantLook: AgentLook } | null {
+  const principals = (data as { principals?: unknown } | null | undefined)?.principals;
+  if (!Array.isArray(principals)) return null;
+  const agent = theAgentOf(principals as readonly { kind: string; name?: unknown; look?: AgentLook }[]);
+  const name = typeof agent?.name === 'string' ? agent.name.trim() : '';
+  return agent && name ? { assistantName: name, assistantLook: agentLookOf(agent) } : null;
+}
+
 /**
  * Where a clicked browser notification leads: the link its ref resolves to; the inbox with a quiet note when the
  * appliance doesn't find it (gone, or no longer visible to this person); by its kind over the inbox only when the
@@ -582,6 +625,7 @@ function createSetup(input: {
   edition: Edition | undefined;
   unified?: UnifiedSwitch | undefined;
   onPurposeChanged?: ((update: { purpose: string | null; accent: string | null }) => void) | undefined;
+  agents?: ManagedAgents | undefined;
 }): Setup {
   const { env, orgId, appliance, keyPair } = input;
   const { session: raw, timing } = input.opening ?? createOpening(input);
@@ -603,6 +647,7 @@ function createSetup(input: {
       ...(input.whombats && { whombats: input.whombats }),
       ...(input.unified && { unified: input.unified }),
       ...(input.onPurposeChanged && { onPurposeChanged: input.onPurposeChanged }),
+      ...(input.agents && { agents: input.agents }),
       ...(env.control
         ? {
             push: createManagedWebPush({ control: env.control, session: raw, device: appliance.device }),

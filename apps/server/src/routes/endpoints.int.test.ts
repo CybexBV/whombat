@@ -86,8 +86,11 @@ describe('every endpoint', () => {
       burrow: { diggerAllTurns: false },
       eventId: null,
     });
-    await call(api.onboarding.get, b);
-    await call(api.onboarding.update, b, { step: 2 });
+    expect(await call(api.onboarding.get, b)).toMatchObject({ agentLook: 'dusty' });
+    expect(await call(api.onboarding.update, b, { step: 2, agentLook: 'penny' })).toMatchObject({
+      agentLook: 'penny',
+    });
+    await call(api.onboarding.update, b, { agentLook: 'dusty' });
     const repos = await call(api.repos.list, b);
     await call(api.repos.update, { repoId: repos.repos[1].id }, { enabled: true });
     await call(api.repos.sync, b);
@@ -164,10 +167,13 @@ describe('every endpoint', () => {
     // The agent (one-agent.md OA-09): read it, its schedules (RA-30; pause, resume and remove:
     // schedules/schedules.int.test.ts), its name and keys, and whose sign-in it runs on.
     const profile = await call(api.agent.get, b);
-    expect(profile.agent).toMatchObject({ name: 'Dusty', handle: 'dusty', face: 'dusty' });
+    expect(profile.agent).toMatchObject({ name: 'Dusty', handle: 'dusty', face: 'dusty', look: 'dusty' });
     expect(await call(api.schedules.list, b)).toEqual({ schedules: [] });
-    const renamed = await call(api.agent.update, b, { name: 'Bramble', face: 'banjo' });
-    expect(renamed.agent).toMatchObject({ name: 'Bramble', face: 'banjo' });
+    const renamed = await call(api.agent.update, b, { name: 'Bramble', face: 'banjo', look: 'bram' });
+    expect(renamed.agent).toMatchObject({ name: 'Bramble', face: 'banjo', look: 'bram' });
+    // Members see the same character in their channels' people.
+    const people = await call(api.channels.people, b);
+    expect(people.people.find((p: { kind: string }) => p.kind === 'agent')).toMatchObject({ look: 'bram' });
     const keys = await call(api.agent.setKeys, b, {
       grants: [
         { keyId: 'messages.search', tier: 'can' },

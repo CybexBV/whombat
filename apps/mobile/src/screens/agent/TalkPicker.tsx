@@ -1,25 +1,25 @@
 /**
- * Settings → Agent → Way of talking on the phone: the four ways side by side, each Dusty dressed for it with its short
- * name, the picked one in ink with a tick; under them its line and how it answers one example question, as two chat
- * bubbles. One radio group for TalkBack and VoiceOver; each tile is at least 44dp.
+ * Settings → Agent → Way of talking on the phone: the four ways side by side, each the agent in its own look (Dusty or
+ * a friend) dressed for it with its short name, the picked one in ink with a tick; under them its line and how it
+ * answers one example question, as two chat bubbles. One radio group for TalkBack and VoiceOver; each tile is at least
+ * 44dp.
  */
-import { AGENT_ACCENT, agentTalkSample } from '@whombat/client';
-import type { TalkFace } from '@whombat/core';
+import { agentLookAccent, agentTalkSample } from '@whombat/client';
+import type { AgentLook, TalkFace } from '@whombat/core';
 import { Image as PictureView } from 'expo-image';
 import { View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
-import { VOICE_FILES } from '../../avatars/voiceFiles';
+import { voiceFileFor } from '../../avatars/voiceFiles';
 import { talkChoices } from '../../data/agentName';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
+import { tint } from '../../ui/glanceColors';
 import { Touchable } from '../../ui/Touchable';
-
-/** Dusty's colour at 14% behind each picture, as on the web. */
-const FACE_BACKGROUND = `${AGENT_ACCENT}24`;
 
 export function TalkPicker({
   label,
   agentName,
+  look,
   locale,
   value,
   onChange,
@@ -29,12 +29,16 @@ export function TalkPicker({
   label: string;
   /** The agent's name, for its picture beside the example answer. */
   agentName: string;
+  /** The agent's look: who the pictures show. */
+  look: AgentLook;
   locale?: string;
   value: TalkFace;
   onChange: (value: TalkFace) => void;
   disabled?: boolean;
 }) {
   const theme = useTheme();
+  // The look's colour at 14% behind each picture, as on the web.
+  const faceBackground = tint(agentLookAccent(look), 0.14);
   const choices = talkChoices(locale);
   const picked = choices.find((c) => c.value === value) ?? choices[0];
   const sample = agentTalkSample(value, locale);
@@ -81,11 +85,11 @@ export function TalkPicker({
                   height: 52,
                   borderRadius: 26,
                   overflow: 'hidden',
-                  backgroundColor: FACE_BACKGROUND,
+                  backgroundColor: faceBackground,
                 }}
               >
                 <PictureView
-                  source={VOICE_FILES[c.value]}
+                  source={voiceFileFor(c.value, look)}
                   style={{ width: 52, height: 52 }}
                   contentFit="cover"
                   cachePolicy="memory"
@@ -165,11 +169,11 @@ export function TalkPicker({
               height: 28,
               borderRadius: 14,
               overflow: 'hidden',
-              backgroundColor: FACE_BACKGROUND,
+              backgroundColor: faceBackground,
             }}
           >
             <PictureView
-              source={VOICE_FILES[value]}
+              source={voiceFileFor(value, look)}
               style={{ width: 28, height: 28 }}
               contentFit="cover"
               cachePolicy="memory"

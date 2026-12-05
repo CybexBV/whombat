@@ -1,5 +1,5 @@
 import type { WhombatPoolSnapshot } from '@whombat/client/unified';
-import type { BurrowAccent } from '@whombat/core';
+import type { AgentLook, BurrowAccent } from '@whombat/core';
 import { createContext, useContext } from 'react';
 import type { AppServices } from '../../app/services';
 import type { UnifiedSwitch } from './unifiedSwitch';
@@ -14,6 +14,8 @@ export interface AllBox {
   burrow: string | null;
   /** Its assistant's name as it last said it. */
   assistant: string;
+  /** Its assistant's look as it last said it; null until known (its pictures show Dusty until then). */
+  look: AgentLook | null;
   /** Its data over the app's session to it; null while there is none. */
   services: AppServices | null;
 }

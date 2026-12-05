@@ -25,7 +25,7 @@ export function SearchResultRow({ result, author, whombat, onOpen }: SearchResul
   return (
     <button type="button" className={styles.row} onClick={onOpen}>
       {author?.kind === 'agent' ? (
-        <WhombatAvatar crop="head" size={28} label={author.name} />
+        <WhombatAvatar crop="head" size={28} label={author.name} look={author.look ?? null} />
       ) : author?.kind === 'person' ? (
         <PersonAvatar
           avatarUrl={author.avatarUrl}

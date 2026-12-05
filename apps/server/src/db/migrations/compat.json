@@ -687,6 +687,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Whombat Finance (docs/decisions/finance.md): nullable finance_dossiers.before_start_at marking a document set aside as dated before its business's first day (status not_invoice, set_aside_at null, so it stays in the archive and Files). The release before it reads and writes past the column and sees such a row as an ordinary not-an-invoice kept in the archive. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0113_agent_look": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Agent looks (docs/decisions/agent-looks.md): nullable principals.agent_look, the character the agent looks like (null: Dusty). The release before it reads and writes past the column and shows Dusty, as it always did. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

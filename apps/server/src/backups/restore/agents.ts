@@ -7,6 +7,7 @@ import {
   AGENT_NAME_MAX,
   AGENT_NAME_PATTERN,
   type AgentFace,
+  type AgentLook,
   type AgentModelRuntime,
   type BackupAgentRecord,
   type BackupAgentsLine,
@@ -38,6 +39,7 @@ import {
   loadAgentRow,
   loadGrants,
   loadPrincipalRow,
+  lookOf,
   type PrincipalRow,
 } from '../../read/principals';
 import type { RecordOutcome, RestoreRun } from './run';
@@ -113,14 +115,22 @@ function runtimeHere(run: RestoreRun, r: BackupAgentRecord): z.output<typeof Age
   return offered;
 }
 
-/** The name and face the file gives the agent, when they are ones it can take and differ (BF-S03…BF-S05, OA-08). */
-function namingOf(r: BackupAgentRecord, row: PrincipalRow): { name: string; face: AgentFace | null } | null {
+/** What the file names the agent, says about its talking and look, where they can be taken and differ (BF-S03…BF-S05). */
+interface Naming {
+  name: string;
+  face: AgentFace | null;
+  look: AgentLook | null;
+}
+
+/** The name, face and look the file gives the agent, when they are ones it can take and differ (BF-S03…BF-S05, OA-08). */
+function namingOf(r: BackupAgentRecord, row: PrincipalRow): Naming | null {
   const wanted = r.name.trim();
   const name = wanted !== row.name && nameTakes(wanted) ? wanted : row.name;
   const face = r.face;
   const faceDiffers = face !== faceOf(row);
-  if (name === row.name && !faceDiffers) return null;
-  return { name, face: faceDiffers ? face : null };
+  const look = r.look && r.look !== lookOf(row) ? r.look : null;
+  if (name === row.name && !faceDiffers && !look) return null;
+  return { name, face: faceDiffers ? face : null, look };
 }
 
 /** A name a rename would take (BF-S05): one capitalised word, not reserved, not too long. */
@@ -128,22 +138,23 @@ function nameTakes(name: string): boolean {
   return name.length <= AGENT_NAME_MAX && AGENT_NAME_PATTERN.test(name) && !isReservedAgentName(name);
 }
 
-/** Gives the agent the file's name and face (BF-S03): a rename's own writes and its signed event. */
-async function renameAgent(
-  run: RestoreRun,
-  row: PrincipalRow,
-  naming: { name: string; face: AgentFace | null },
-): Promise<void> {
+/** Gives the agent the file's name, face and look (BF-S03): a rename's own writes and its signed event. */
+async function renameAgent(run: RestoreRun, row: PrincipalRow, naming: Naming): Promise<void> {
   const ctx = run.ctx;
   const renamed = naming.name !== row.name;
   await run.tx
     .update(principals)
-    .set({ name: naming.name, ...(naming.face ? { agentFace: naming.face } : {}) })
+    .set({
+      name: naming.name,
+      ...(naming.face ? { agentFace: naming.face } : {}),
+      ...(naming.look ? { agentLook: naming.look } : {}),
+    })
     .where(eq(principals.id, row.id));
   const dms = renamed ? await renameAgentDms(run.tx, row.id, naming.name) : [];
   const texts = [
     ...(renamed ? [`Renamed ${row.name} to ${naming.name}`] : []),
     ...(naming.face ? [`Changed how ${naming.name} talks`] : []),
+    ...(naming.look ? [`Changed how ${naming.name} looks`] : []),
   ];
   const event = await ctx.emit({
     type: 'agent.updated',
@@ -156,6 +167,7 @@ async function renameAgent(
       agentId: row.id,
       ...(renamed ? { name: naming.name, from: row.name } : {}),
       ...(naming.face ? { face: naming.face } : {}),
+      ...(naming.look ? { look: naming.look } : {}),
       restored: true,
     },
   });
@@ -164,7 +176,7 @@ async function renameAgent(
 }
 
 /**
- * The agent here (BF-04): the same, or different — kept, or the file's name, face, model and keys with “Use the
+ * The agent here (BF-04): the same, or different — kept, or the file's name, face, look, model and keys with “Use the
  * backup”. Keys pass the limits Settings → Agent has and are saved with its signed events, so the apps hear them
  * (BF-S07); the model is one this Whombat offers (BF-S06).
  */

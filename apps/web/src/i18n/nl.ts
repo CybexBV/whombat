@@ -1629,9 +1629,9 @@ export const NL = {
     'Kies de AI waarop je agent draait en log dan in met je eigen abonnement of een API-sleutel. De andere kun je later toevoegen.',
   'onboarding.step2.tip': 'Je logt in met je eigen account. Als je me iets vraagt, ga ik ermee aan de slag.',
   'onboarding.step3.t': 'Maak kennis met je agent',
-  'onboarding.step3.d': 'Geef hem een naam',
+  'onboarding.step3.d': 'Geef je agent een naam',
   'onboarding.step3.sub':
-    'Hij antwoordt je in je chat en zorgt voor je servers en koppelingen. Je kunt zijn naam later wijzigen in Instellingen.',
+    'Je agent antwoordt je in je chat en zorgt voor je servers en koppelingen. Je kunt de naam later wijzigen in Instellingen.',
   'onboarding.step3.tip': 'Noem me maar hoe je wilt. Ik word niet boos.',
   'onboarding.skip': 'Nu overslaan',
   'onboarding.preparing': 'Je Whombat klaarmaken…',

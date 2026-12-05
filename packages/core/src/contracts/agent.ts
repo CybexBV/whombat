@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import { CommandAllowance } from '../commands/schemas.js';
 import { AgentFace, AgentModelRuntimeUpdate, AgentName } from '../domain/agent.js';
+import { AgentLook } from '../domain/agent-look.js';
 import { Count, Timestamp } from '../domain/common.js';
 import { Grant, GrantInput } from '../domain/grant.js';
 import { LinkRef } from '../domain/links.js';
@@ -52,8 +53,10 @@ export type AgentProfile = z.infer<typeof AgentProfile>;
 export const UpdateAgentBody = z.object({
   /** Its name (OA-08): well-formed and not reserved (`validation_failed` on `name`, `AGENT_NAME_FORM_TEXT`). */
   name: AgentName.optional(),
-  /** Its face (OA-08). A rename never changes it. */
+  /** Its way of talking (the stored face). A rename never changes it. */
   face: AgentFace.optional(),
+  /** Which character it looks like (agent-looks.md). A rename never changes it. */
+  look: AgentLook.optional(),
   /** The model (it runs on the person's own sign-in for its provider, OP-09). */
   runtime: AgentModelRuntimeUpdate.optional(),
 });

@@ -192,5 +192,9 @@ function SubjectTile({
 /** The assistant's face, round on a quiet disc, as its chats show it. */
 function AgentFace({ burrow, size }: { burrow: string; size: number }) {
   const { agent } = useTheAgent(burrow);
-  return <span className={styles.face}>{agent ? <WhombatAvatar size={size} crop="head" /> : null}</span>;
+  return (
+    <span className={styles.face}>
+      {agent ? <WhombatAvatar size={size} crop="head" look={agent.look ?? null} /> : null}
+    </span>
+  );
 }

@@ -74,6 +74,7 @@ import { Button, Loading } from '../ui/primitives';
 import { StartHold } from '../ui/StartHold';
 import { ApplianceRoot, storageScopeOf } from './ApplianceRoot';
 import { AppUpdatePrompt } from './AppUpdatePrompt';
+import { agentRecordProps } from './agentRecord';
 import { BringBackFlow } from './BringBack';
 import {
   CommunityApp,
@@ -1354,6 +1355,7 @@ function SignedIn({
             bump((n) => n + 1);
           }
         }}
+        {...agentRecordProps(registry, active.device, () => bump((n) => n + 1))}
         onNotEnrolled={() => {
           registry.put({ ...active, enrolled: false });
           void clearDepartingStatusWidget(WhombatLive, active.device);

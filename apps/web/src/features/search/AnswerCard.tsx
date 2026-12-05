@@ -1,3 +1,4 @@
+import type { AvatarLook } from '@whombat/avatars';
 import { WhombatAvatar } from '@whombat/avatars/react';
 
 import type { AnswerAction, SearchAnswer } from '@whombat/core';
@@ -12,6 +13,8 @@ export interface AnswerCardProps {
   answer: SearchAnswer;
   /** The agent's name and face, for the avatar and heading ("Dusty"). */
   agentName: string;
+  /** The agent's look; absent: the look around it (its Whombat's). All Whombats passes each Whombat's. */
+  look?: AvatarLook | null;
   onAction: (action: AnswerAction) => void;
   /** Where citation `n` opens (its result's own link); a citation without one stays a plain marker. */
   citationHref?: (n: number) => string | null;
@@ -19,10 +22,10 @@ export interface AnswerCardProps {
 }
 
 /** The Dusty answer card: avatar, receipts meta, cited answer text, and its action buttons. */
-export function AnswerCard({ answer, agentName, onAction, citationHref, onNavigate }: AnswerCardProps) {
+export function AnswerCard({ answer, agentName, look, onAction, citationHref, onNavigate }: AnswerCardProps) {
   return (
     <div className={styles.card}>
-      <WhombatAvatar size={48} label={agentName} />
+      <WhombatAvatar size={48} label={agentName} look={look} />
       <div className={styles.body}>
         <div className={styles.heading}>
           <span className={styles.name}>{agentName}</span>
@@ -89,6 +92,8 @@ export function AnswerCard({ answer, agentName, onAction, citationHref, onNaviga
 
 export interface AskCardProps {
   agentName: string;
+  /** The agent's look; absent: the look around it. */
+  look?: AvatarLook | null;
   onAsk: () => void;
 }
 
@@ -96,10 +101,10 @@ export interface AskCardProps {
  * The answer slot before anyone asked (web-efficiency.md WE-10): the researcher and “Ask Dusty”. Asking is an agent
  * turn, so it waits for the person (this button, or Enter in the field), never for a pause in typing.
  */
-export function AskCard({ agentName, onAsk }: AskCardProps) {
+export function AskCard({ agentName, look, onAsk }: AskCardProps) {
   return (
     <div className={styles.card} data-answer-slot="ask">
-      <WhombatAvatar size={48} label={agentName} />
+      <WhombatAvatar size={48} label={agentName} look={look} />
       <div className={styles.body}>
         <div className={styles.heading}>
           <span className={styles.name}>{agentName}</span>

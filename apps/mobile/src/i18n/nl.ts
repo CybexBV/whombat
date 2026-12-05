@@ -374,6 +374,7 @@ export const NL = {
   'all.rowOn': '{label}, op {name}',
   'all.whoAnswers': '{who}. Kies wie antwoordt',
   'all.whoAnswersTitle': 'Wie antwoordt',
+  'all.withAgent': '{whombat}, met {agent}',
   'places.title': 'Plekken',
   'places.close': 'Plekken sluiten',
   'places.line.chat': 'Jij en {assistant}',

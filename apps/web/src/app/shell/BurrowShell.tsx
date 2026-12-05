@@ -14,6 +14,7 @@ import {
 } from '@whombat/client/react';
 import { topics } from '@whombat/core/contracts';
 import { lazy, Suspense, useCallback, useMemo } from 'react';
+import { BurrowAgentLook } from '../../features/agent/look';
 import { useInboxSplit } from '../../features/chats/inboxNav';
 import { DeskUnlockNotice } from '../../features/desk/DeskUnlock';
 import { useDeskHere } from '../../features/desk/useDeskHere';
@@ -70,7 +71,12 @@ export function BurrowShell() {
   const member = role.known ? role.role === 'member' : isRememberedMember(burrow);
   // What is on screen, so the Whombat keeps back a push for what the person is reading already.
   useReportScreenView(burrow, !member);
-  return member ? <MemberShell burrow={burrow} /> : <OwnerShell burrow={burrow} />;
+  return (
+    // Every picture of the agent in this Whombat shows its own look (Dusty or one of his friends).
+    <BurrowAgentLook burrow={burrow}>
+      {member ? <MemberShell burrow={burrow} /> : <OwnerShell burrow={burrow} />}
+    </BurrowAgentLook>
+  );
 }
 
 function OwnerShell({ burrow }: { burrow: string }) {

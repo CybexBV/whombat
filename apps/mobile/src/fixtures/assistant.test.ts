@@ -172,7 +172,7 @@ describe('the one-Whombat demo world', () => {
     expect(b.data.sidebar.dms.map((d) => [d.id, d.link])).toEqual([[DEFAULT_CHAT_ID, { type: 'dm' }]]);
   });
 
-  it('renames Neo with the server’s checks, gives it another face, and its chat follows (AP-1551)', async () => {
+  it('renames Neo with the server’s checks, gives it another face and look, and its chat follows (AP-1551)', async () => {
     await s.client.request(api.conversations.bootstrap, { params: { burrow } });
     const patch = (body: unknown): RequestInit => ({ ...post(body), method: 'PATCH' });
     const refusal = async (body: unknown) => {
@@ -195,6 +195,13 @@ describe('the one-Whombat demo world', () => {
       name: 'Banjo',
       face: 'skipper',
     });
+    // A look changes only the look; one the server doesn't know changes nothing.
+    const friend = await raw(s, api.agent.update, '/agent', patch({ look: 'clover' }));
+    expect((friend.data as { agent: { look: string; face: string } }).agent).toMatchObject({
+      look: 'clover',
+      face: 'skipper',
+    });
+    await s.server.fetch(`${FIXTURE_ORIGIN}/api/v1/burrows/${burrow}/agent`, patch({ look: 'gizmo' }));
     expect(s.events.map((e) => [e.topic, e.event.type])).toContainEqual([
       `burrow:${BURROW_ID}`,
       'agent.updated',
@@ -204,6 +211,7 @@ describe('the one-Whombat demo world', () => {
     expect(b.data.principals.find((p) => p.id === ASSISTANT_ID)).toMatchObject({
       name: 'Banjo',
       face: 'skipper',
+      look: 'clover',
     });
     const list = await s.client.request(api.chats.list, { params: { burrow } });
     if (list.status !== 'ok') throw new Error(list.status);

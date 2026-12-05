@@ -176,8 +176,9 @@ export async function loadSeedWorld(
         handle: a.handle,
         ...keys,
         createdAt: date(a.createdAt),
-        // The world's one agent (one-agent.md OA-01) and its face (OA-08).
+        // The world's one agent (one-agent.md OA-01), its way of talking (OA-08) and its look.
         agentFace: a.face,
+        agentLook: a.look,
         status: a.status,
         doing: a.doing,
         runtime: a.runtime,

@@ -42,10 +42,12 @@ export async function renderOnPhone(
     onRequest?: (url: string, init?: RequestInit) => void;
     /** Opens the session before the first render, for a page that waits for the box's protocol. */
     open?: boolean;
+    /** What answers the burrow's own reads (`@whombat/fixtures/fetch`'s world, for a page inside a burrow); none. */
+    inner?: (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
   } = {},
 ) {
   const server = createFixtureServer({
-    inner: async () => new Response(null, { status: 404 }),
+    inner: options.inner ?? (async () => new Response(null, { status: 404 })),
     now: () => new Date(),
     replyDelayMs: 0,
   });

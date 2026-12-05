@@ -68,6 +68,7 @@ function agent(handle: string, name: string, status: Agent['status'], doing: str
     fingerprint,
     createdAt: '2026-01-05T09:00:00.000Z',
     face: 'dusty',
+    look: 'dusty',
     status,
     doing,
     runtime: { ...DEFAULT_AGENT_RUNTIME },

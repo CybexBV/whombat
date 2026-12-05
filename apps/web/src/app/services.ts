@@ -34,6 +34,7 @@ import { VOICE_QUERY_KEY } from '@whombat/client/voice/react';
 import { createObjectUrlCache, type ObjectUrlCache } from '@whombat/client/web';
 import type { Edition } from '@whombat/protocol/session';
 import type { UnifiedSwitch } from '../features/unified/unifiedSwitch';
+import type { ManagedAgents } from '../managed/knownAgents';
 import type { ManagedWebPush } from '../managed/webPush';
 import type { WebFixtureOptions } from './fixtureFetch';
 import { type FixtureMode, fixtureMode } from './fixtureMode';
@@ -159,6 +160,11 @@ export interface ManagedContext {
   unified?: UnifiedSwitch;
   /** Called when the user edits this Whombat's purpose or accent colour, so the name's menu shows it at once. */
   onPurposeChanged?: (update: { purpose: string | null; accent: string | null }) => void;
+  /**
+   * The person's Whombats' agents as this browser remembers them (agent-looks.md): the look picker, the name ideas and
+   * the name clash notice compare with them. Absent where no other Whombat can be known (the box's own page, fixtures).
+   */
+  agents?: ManagedAgents;
   /** Browser notifications through control (MA-18). */
   push?: ManagedWebPush;
   /** Control (the cloud account's session) and this appliance's organization: organization invitations (G-01). */

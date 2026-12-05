@@ -8,8 +8,10 @@ import {
   createBoxWebPush,
   hasSavedBoxPush,
   localPushStore,
+  pushIconPath,
   readPushDeviceMapSync,
   resolvePushFromDevice,
+  syncPushWhombatNames,
 } from './webPush';
 
 describe('the saved push registration when local storage can’t be reached (AP-594)', () => {
@@ -193,5 +195,56 @@ describe('the saved push registration when local storage can’t be reached (AP-
     expect(await push.registered('https://push.example/1')).toBe(true);
     await push.disable();
     expect(fallback.disable).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('each Whombat’s agent on its notifications', () => {
+  /** A service worker controlling the page, whose messages the test reads. */
+  function controlled() {
+    const postMessage = vi.fn();
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: { controller: { postMessage } },
+    });
+    return postMessage;
+  }
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, 'serviceWorker');
+  });
+
+  it('tells the service worker each Whombat’s name and agent picture by its from code', () => {
+    const postMessage = controlled();
+    const endpoint = 'https://push.example/sub';
+    const iconOf = (look: string | null | undefined) => (look ? `/assets/${look}-idle-160.webp` : null);
+    syncPushWhombatNames(
+      endpoint,
+      [
+        { device: 'home', name: 'Home', look: 'dusty' },
+        { device: 'books', name: 'Books', look: 'penny' },
+        { device: 'lab', name: 'Lab' },
+      ],
+      {},
+      iconOf,
+    );
+    const home = pushFromCode(endpoint, 'home');
+    const books = pushFromCode(endpoint, 'books');
+    const lab = pushFromCode(endpoint, 'lab');
+    expect(postMessage).toHaveBeenCalledWith({
+      type: 'whombats',
+      names: { [home]: 'Home', [books]: 'Books', [lab]: 'Lab' },
+      icons: { [home]: '/assets/dusty-idle-160.webp', [books]: '/assets/penny-idle-160.webp' },
+    });
+  });
+
+  it('says nothing about one Whombat alone', () => {
+    const postMessage = controlled();
+    syncPushWhombatNames('https://push.example/sub', [{ device: 'home', name: 'Home', look: 'romy' }], {});
+    expect(postMessage).toHaveBeenCalledWith({ type: 'whombats', names: {}, icons: {} });
+  });
+
+  it('uses only a picture served from the page’s own origin, as a path', () => {
+    const here = pushIconPath('penny', window.location.origin);
+    expect(here).toMatch(/^\/[^/].*\.webp$/);
+    expect(pushIconPath('penny', 'https://elsewhere.example')).toBeNull();
   });
 });

@@ -1,7 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import { AgentLookProvider } from './lookContext';
 import { HumanAvatar, WhombatAvatar } from './react';
-import { AVATAR_URLS, SMALL_AVATAR_URL } from './urls';
+import { AVATAR_URLS, avatarUrl, SMALL_AVATAR_URL } from './urls';
 
 describe('<WhombatAvatar>', () => {
   it('is one still image with explicit size, lazy and async, not draggable', () => {
@@ -32,6 +33,21 @@ describe('<WhombatAvatar>', () => {
     expect(renderToStaticMarkup(<WhombatAvatar state="thinking" size={24} crop="bust" />)).toContain(
       SMALL_AVATAR_URL,
     );
+  });
+
+  it('draws the look it is given, else the one around it, else Dusty', () => {
+    expect(renderToStaticMarkup(<WhombatAvatar size={64} />)).toContain('data-look="dusty"');
+    const own = renderToStaticMarkup(<WhombatAvatar size={64} look="penny" />);
+    expect(own).toContain('data-look="penny"');
+    expect(own).toContain(`src="${avatarUrl('idle', 64, 'auto', 'penny')}"`);
+    const around = renderToStaticMarkup(
+      <AgentLookProvider value="romy">
+        <WhombatAvatar size={64} />
+        <WhombatAvatar size={64} look="bram" />
+      </AgentLookProvider>,
+    );
+    expect(around).toContain('data-look="romy"');
+    expect(around).toContain('data-look="bram"');
   });
 
   it('is an empty box of the same size while loading, with no request', () => {

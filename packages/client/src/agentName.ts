@@ -42,6 +42,11 @@ export interface AgentWords {
   renamed: (to: string) => string;
   /** The toast after another way of talking: “Rex has a new way of talking.” */
   newFace: string;
+  /** The toast after another look: “Rex has a new look.” */
+  newLook: string;
+  /** Settings → Agent's choice of character: “Look”, and under it “Who Rex looks like in the app. …” */
+  lookTitle: string;
+  lookLine: string;
   /** Settings → Agent's choice of voice: “Way of talking”, and under it “How Rex talks to you.” */
   talkTitle: string;
   talkLine: string;
@@ -73,6 +78,9 @@ export function agentWords(name: string | null | undefined, locale?: string | nu
     nameHint: tr.t('agent.nameHint', { Name: N }),
     renamed: (to) => tr.t('agent.renamed', { Name: N, to }),
     newFace: tr.t('agent.newFace', { Name: N }),
+    newLook: tr.t('agent.newLook', { Name: N }),
+    lookTitle: tr.t('agent.look.title'),
+    lookLine: tr.t('agent.look.line', { name: n }),
     talkTitle: tr.t('agent.talk.title'),
     talkLine: tr.t('agent.talk.line', { name: n }),
     chatSub: tr.t('agent.chatSub', { name: n }),

@@ -214,7 +214,7 @@ export const HOSTED_PASSKEY_ENROLL_MINOR = 89;
 export const BOX_WEBPUSH_MINOR = 89;
 
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 96 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 97 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -514,6 +514,13 @@ export const FINANCE_AI_SHARED_MAIL_MINOR = 95;
  * minor, as an older app drops what it doesn't know; an app reading an older box gets none and shows the stored day.
  */
 export const FINANCE_ARRIVAL_LOOKUP_MINOR = 96;
+
+/**
+ * Session protocol minor (major 5) whose agent has a look (Whombat agent-looks.md): `Agent.look` and the onboarding
+ * state's `agentLook` say which character to draw, and `agent.update` and the onboarding step take a `look`. An app
+ * offers the look picker only at this minor; an older box's agent reads as Dusty and keeps him.
+ */
+export const AGENT_LOOK_MINOR = 97;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

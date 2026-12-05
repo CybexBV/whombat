@@ -223,7 +223,7 @@ describe('TalkBack/VoiceOver reading order', () => {
     expect(add).not.toMatch(/zIndex|row-reverse/);
   });
 
-  it('reads Name and way of talking top to bottom, with nothing laid over it', () => {
+  it('reads Name and look top to bottom, with nothing laid over it', () => {
     const source = readFileSync(new URL('screens/agent/NameAndFacePart.tsx', SRC), 'utf8');
     expect(source).not.toMatch(/position:\s*'absolute'|zIndex|row-reverse/);
     // The page's head (its name, with Dusty) first, then the name's field, then the way of talking.
@@ -232,6 +232,14 @@ describe('TalkBack/VoiceOver reading order', () => {
     expect(head).toBeGreaterThan(0);
     expect(name).toBeGreaterThan(head);
     expect(name).toBeLessThan(source.indexOf('<TalkPicker'));
+    // The name's ideas under it, then Look, then the way of talking.
+    expect(source.indexOf('<NameIdeas')).toBeGreaterThan(name);
+    expect(source.indexOf('<LookPicker')).toBeGreaterThan(source.indexOf('<NameIdeas'));
+    expect(source.indexOf('<LookPicker')).toBeLessThan(source.indexOf('<TalkPicker'));
+    for (const part of ['screens/agent/LookPicker.tsx', 'screens/agent/NameIdeas.tsx'])
+      expect(readFileSync(new URL(part, SRC), 'utf8')).not.toMatch(
+        /position:\s*'absolute'|zIndex|row-reverse/,
+      );
     // The ways of talking: only the picked tile's tick sits over its corner, after the tile's name in the tree.
     const picker = readFileSync(new URL('screens/agent/TalkPicker.tsx', SRC), 'utf8');
     expect(picker).not.toMatch(/zIndex|row-reverse/);

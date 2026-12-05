@@ -6,7 +6,7 @@
 import { HEAD_SMALL_MAX_SIZE } from '@whombat/avatars';
 import { agentNowFor, isAutomationPrincipal } from '@whombat/client';
 import { useAgentNow, useTyping } from '@whombat/client/react';
-import type { Principal } from '@whombat/core';
+import { type AgentLook, agentLookOf, type Principal } from '@whombat/core';
 import { PrincipalAvatar, WhombatAvatar } from './Avatars';
 import { replyFaceState } from './faceState';
 
@@ -32,16 +32,27 @@ export function ReplyFace({
   const agent = principal?.kind === 'agent' && !isAutomationPrincipal(principal) ? principal : null;
   if (!live || !agent || size <= HEAD_SMALL_MAX_SIZE)
     return <PrincipalAvatar principal={principal} size={size} />;
-  return <LiveReplyFace agentId={agent.id} size={size} place={live} failed={failed} />;
+  return (
+    <LiveReplyFace
+      agentId={agent.id}
+      look={agent.look ? agentLookOf(agent) : undefined}
+      size={size}
+      place={live}
+      failed={failed}
+    />
+  );
 }
 
 function LiveReplyFace({
   agentId,
+  look,
   size,
   place,
   failed,
 }: {
   agentId: string;
+  /** The agent's own look; without it, the Whombat's on screen. */
+  look: AgentLook | undefined;
   size: number;
   place: ReplyPlace;
   failed: boolean;
@@ -50,5 +61,7 @@ function LiveReplyFace({
   const agentNow = useAgentNow(place.conversationId);
   const thinking = typing.some((t) => t.principalId === agentId);
   const acting = !!agentNowFor(agentNow, agentId, place.threadRootId, Date.now())?.title.trim();
-  return <WhombatAvatar size={size} state={replyFaceState({ typing: thinking, acting, failed })} />;
+  return (
+    <WhombatAvatar size={size} look={look} state={replyFaceState({ typing: thinking, acting, failed })} />
+  );
 }

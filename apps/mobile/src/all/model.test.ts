@@ -155,6 +155,41 @@ describe('sheetView', () => {
     const view = sheetView(input);
     for (const r of view.rows) expect(r.label.startsWith(r.name)).toBe(true);
   });
+
+  it('wears each Whombat’s agent on its mark: the open one’s bootstrap, the pool, else what the phone remembers', () => {
+    const remembered: Record<string, Pick<KnownAppliance, 'assistantName' | 'assistantLook'>> = {
+      home: { assistantName: 'Old name', assistantLook: 'dusty' },
+      support: { assistantName: 'Penny', assistantLook: 'penny' },
+      lab: { assistantName: 'Dusty' },
+    };
+    const view = sheetView({
+      ...input,
+      known: (d) => ({ ...known(), ...remembered[d] }),
+      agentHere: { name: 'Rex', look: 'bram' },
+    });
+    expect(view.rows.map((r) => [r.device, r.agent])).toEqual([
+      ['home', { name: 'Rex', look: 'bram' }],
+      ['support', { name: 'Penny', look: 'penny' }],
+      // An older record knows only the name: Dusty's look.
+      ['lab', { name: 'Dusty', look: 'dusty' }],
+    ]);
+    // The screen reader hears the agent with the Whombat.
+    expect(view.rows[1]?.label).toContain('Penny');
+    expect(view.rows[1]?.label.startsWith('Support')).toBe(true);
+
+    const pooled = sheetView({
+      ...input,
+      all: true,
+      known: (d) => ({ ...known(), ...remembered[d] }),
+      pool: [box('support', 'Support', { assistantName: 'Clover', assistantLook: 'clover' })],
+    });
+    expect(pooled.rows.find((r) => r.device === 'support')?.agent).toEqual({
+      name: 'Clover',
+      look: 'clover',
+    });
+    // Nothing known yet: no badge rather than a guess.
+    expect(sheetView(input).rows.every((r) => r.agent === null)).toBe(true);
+  });
 });
 
 describe('mergeChatRows', () => {
@@ -262,6 +297,22 @@ describe('answerers', () => {
     const list = answerers({ boxes: [box('lab', 'Lab')], mounted });
     expect(list.map((a) => a.device)).toEqual(['home', 'lab']);
     expect(list[1]?.agent).toBe(DEFAULT_AGENT_NAME);
+  });
+
+  it('shows each assistant in its own look, Dusty’s until the pool knows it', () => {
+    const list = answerers({
+      boxes: [
+        box('home', 'Home'),
+        box('lab', 'Lab', { assistantName: 'Romy', assistantLook: 'romy' }),
+        box('x', 'X'),
+      ],
+      mounted: { ...mounted, look: 'penny' },
+    });
+    expect(list.map((a) => [a.device, a.look])).toEqual([
+      ['home', 'penny'],
+      ['lab', 'romy'],
+      ['x', 'dusty'],
+    ]);
   });
 });
 

@@ -1,14 +1,49 @@
-import { type WhombatHealthTone, whombatLetter } from '@whombat/client/unified';
-import type { BurrowAccent } from '@whombat/core';
+import { WhombatAvatar } from '@whombat/avatars/react';
+import { agentLookBackground } from '@whombat/client';
+import {
+  unifiedWords,
+  type WhombatHealthTone,
+  type WhombatPoolSnapshot,
+  whombatLetter,
+} from '@whombat/client/unified';
+import { type AgentLook, type BurrowAccent, DEFAULT_AGENT_LOOK } from '@whombat/core';
 import { Layers } from 'lucide-react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { useWebI18n } from '../../i18n/provider';
 import styles from './unified.module.css';
 import { accentClassName } from './WhombatPill';
+
+/** A Whombat's agent as its mark's badge shows it. */
+export interface MarkAgent {
+  name: string;
+  look: AgentLook;
+}
+
+/** The agent a Whombat's snapshot names, for its mark's badge; null until its name is known. */
+export function markAgentOf(
+  box: Pick<WhombatPoolSnapshot, 'assistantName' | 'assistantLook'> | null | undefined,
+): MarkAgent | null {
+  const name = box?.assistantName?.trim();
+  return name ? { name, look: box?.assistantLook ?? DEFAULT_AGENT_LOOK } : null;
+}
+
+/**
+ * A row's spoken label with its agent's name after the Whombat's (“Home, Penny, Online”): the mark is hidden from
+ * screen readers, so the badge's name is said here.
+ */
+export function labelWithAgent(label: string, whombat: string, agent: MarkAgent | null): string {
+  if (!agent) return label;
+  return label.startsWith(whombat)
+    ? `${whombat}, ${agent.name}${label.slice(whombat.length)}`
+    : `${label}, ${agent.name}`;
+}
 
 /**
  * A Whombat's mark (unified-app.md): the first letter of its name on its own colour, as the phone's switcher draws it,
  * with its state at the corner (green while healthy, amber when something needs attention, red on a problem, grey offline).
+ * With its agent known, the agent's small head sits at the lower right (agent-looks.md), so someone with several
+ * Whombats sees whose each one is; the state moves to the upper right then.
  */
 export function WhombatMark({
   name,
@@ -17,6 +52,7 @@ export function WhombatMark({
   health,
   small = false,
   all = false,
+  agent = null,
 }: {
   name: string;
   accent?: BurrowAccent | null;
@@ -26,7 +62,11 @@ export function WhombatMark({
   health?: WhombatHealthTone | null;
   small?: boolean;
   all?: boolean;
+  /** Its agent, drawn as a badge; absent or null: none. */
+  agent?: MarkAgent | null;
 }) {
+  const badge = all ? null : agent;
+  const badgeSize = small ? 16 : 18;
   const dotClass = !online
     ? styles.markOff
     : health === 'bad'
@@ -40,6 +80,7 @@ export function WhombatMark({
         styles.mark,
         small && styles.markSmall,
         all ? styles.markAll : accentClassName(accent ?? null),
+        badge && styles.markWithAgent,
       )}
       aria-hidden="true"
     >
@@ -50,27 +91,60 @@ export function WhombatMark({
           data-health={online ? (health ?? 'ok') : 'offline'}
         />
       ) : null}
+      {badge ? (
+        <span
+          className={styles.markAgent}
+          style={{
+            width: badgeSize,
+            height: badgeSize,
+            // The look's tint over the surface, so the letter under it doesn't show through.
+            backgroundImage: `linear-gradient(${agentLookBackground(badge.look)}, ${agentLookBackground(badge.look)})`,
+          }}
+          data-mark-agent={badge.name}
+        >
+          <WhombatAvatar look={badge.look} size={badgeSize} decorative />
+        </span>
+      ) : null}
     </span>
   );
 }
 
 /**
  * The Whombat a row belongs to in All Whombats: its name, quiet, after a dot in its colour (where a thread's repository
- * name sits). Read as part of the row's own words.
+ * name sits). Read as part of the row's own words. With its agent (a thread's head): “Penny on Finance”, after the
+ * agent's small head ringed in the Whombat's colour.
  */
 export function WhombatTag({
   name,
   accent,
+  agent = null,
   className,
 }: {
   name: string;
   accent?: BurrowAccent | null;
+  agent?: MarkAgent | null;
   className?: string;
 }) {
+  const { tag: uiLocale } = useWebI18n();
   return (
     <span className={cx(styles.tag, accentClassName(accent ?? null), className)} data-whombat-tag="">
-      <span className={styles.tagDot} aria-hidden="true" />
-      {name}
+      {agent ? (
+        <span
+          className={styles.tagAgent}
+          style={{
+            backgroundImage: `linear-gradient(${agentLookBackground(agent.look)}, ${agentLookBackground(agent.look)})`,
+          }}
+          aria-hidden="true"
+        >
+          <WhombatAvatar look={agent.look} size={TAG_AGENT_SIZE} decorative />
+        </span>
+      ) : (
+        <span className={styles.tagDot} aria-hidden="true" />
+      )}
+      {agent ? unifiedWords(uiLocale).switcher.agentOn(agent.name, name) : name}
     </span>
   );
 }
+
+/** The agent's head in a tag: the small head, as tall as the tag's words. */
+const TAG_AGENT_SIZE = 16;

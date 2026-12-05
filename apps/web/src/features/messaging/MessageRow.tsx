@@ -1,7 +1,8 @@
 import type { FaceState } from '@whombat/avatars';
+import { useAgentLook } from '@whombat/avatars/look-context';
 import { WhombatAvatar } from '@whombat/avatars/react';
 import {
-  AGENT_FACE_BACKGROUND,
+  agentLookBackground,
   attachmentsBesideCard,
   isAutomationPrincipal,
   lastReplyLabel,
@@ -137,12 +138,13 @@ export interface MessageRowProps {
 }
 
 /**
- * The assistant's face in a task chat (mock 3, `.msg .face`): its head, 30px, on a 34px disc of Dusty's colour at 14%,
+ * The assistant's face in a task chat (mock 3, `.msg .face`): its head, 30px, on a 34px disc of its look's colour at 14%,
  * not clipped. The name is printed beside it. Beside its newest message it shows what the agent does (`state`).
  */
 function ChatAgentFace({ state }: { state: FaceState | null }) {
+  const look = useAgentLook();
   return (
-    <span className={styles.chatFace} style={{ background: AGENT_FACE_BACKGROUND }} aria-hidden="true">
+    <span className={styles.chatFace} style={{ background: agentLookBackground(look) }} aria-hidden="true">
       <WhombatAvatar size={30} crop="head" state={state ?? 'idle'} decorative />
     </span>
   );
@@ -150,14 +152,16 @@ function ChatAgentFace({ state }: { state: FaceState | null }) {
 
 /** One of a thread link's faces, 24px: a person's avatar (photo or initials), an agent's head on its role's tint. */
 function ThreadHead({ principal: p }: { principal: Principal | undefined }) {
+  const around = useAgentLook();
   if (p?.kind === 'person')
     return <PersonAvatar avatarUrl={p.avatarUrl} initials={p.initials} tone={p.tone} size={24} />;
   if (p?.kind !== 'agent') return <PrincipalAvatar principal={undefined} size={24} />;
   if (isAutomationPrincipal(p)) return <PrincipalAvatar principal={p} size={24} />;
+  const look = p.look ?? around;
   return (
-    // The small head on a 14% tint of Dusty's colour, not clipped.
-    <span className={styles.threadHead} style={{ background: AGENT_FACE_BACKGROUND }}>
-      <WhombatAvatar size={20} />
+    // The small head on a 14% tint of its look's colour, not clipped.
+    <span className={styles.threadHead} style={{ background: agentLookBackground(look) }}>
+      <WhombatAvatar size={20} look={look} />
     </span>
   );
 }

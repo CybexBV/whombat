@@ -4,6 +4,8 @@
  * literal for Vite to see them.
  */
 import { type AvatarCrop, avatarVariant, type FaceState } from './index';
+import { type AvatarLook, friendOf } from './looks';
+import { LOOK_SMALL_URLS, LOOK_STATE_URLS } from './lookUrls';
 
 /** Each state's three files. The small head is one file for every state (`SMALL_AVATAR_URL`). */
 export interface StateUrls {
@@ -73,8 +75,18 @@ export const AVATAR_URLS: Record<FaceState, StateUrls> = {
 /** The small head, for 24 px and below in every state. */
 export const SMALL_AVATAR_URL: string = new URL('../art/dusty-small.webp', import.meta.url).href;
 
-/** The URL of the picture the agent shows in `state` at `size`. */
-export function avatarUrl(state: FaceState, size: number, crop: AvatarCrop = 'auto'): string {
+/**
+ * The URL of the picture the agent shows in `state` at `size`, as `look` draws it (Dusty by default). A picture a friend
+ * lacks is Dusty's.
+ */
+export function avatarUrl(
+  state: FaceState,
+  size: number,
+  crop: AvatarCrop = 'auto',
+  look?: AvatarLook | null,
+): string {
   const variant = avatarVariant(size, crop);
-  return variant === 'small' ? SMALL_AVATAR_URL : AVATAR_URLS[state][variant];
+  const friend = friendOf(look);
+  if (variant === 'small') return (friend && LOOK_SMALL_URLS[friend]) || SMALL_AVATAR_URL;
+  return (friend && LOOK_STATE_URLS[friend][state]?.[variant]) || AVATAR_URLS[state][variant];
 }

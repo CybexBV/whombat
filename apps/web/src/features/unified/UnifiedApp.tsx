@@ -28,7 +28,13 @@ import {
 } from '@whombat/client/session';
 import type { WhombatPoolSnapshot } from '@whombat/client/unified';
 import { createTabCoordinator } from '@whombat/client/web';
-import { type BurrowAccent, type BurrowPurpose, burrowAccentOf, burrowIsolationRisk } from '@whombat/core';
+import {
+  type BurrowAccent,
+  type BurrowPurpose,
+  burrowAccentOf,
+  burrowIsolationRisk,
+  DEFAULT_AGENT_LOOK,
+} from '@whombat/core';
 import { BOX_WEBPUSH_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { type AppServices, createAppServices } from '../../app/services';
@@ -36,6 +42,7 @@ import { ApplianceApp } from '../../managed/ApplianceApp';
 import { type DirectEnvironment, WEB_CLIENT } from '../../managed/connect';
 import { findEnrolledForIntent, parseHostedOpenIntent } from '../../managed/HostedDirectEnroll';
 import type { EndpointKey } from '../../managed/keys';
+import { registryAgents } from '../../managed/knownAgents';
 import { PASSKEYS, webAuthnExists } from '../../managed/passkeyEnv';
 import {
   BOX_LINK_PUSH_HANDLE,
@@ -258,12 +265,18 @@ export function UnifiedApp({
           client: WEB_CLIENT,
           expect: 'app',
         }),
-      onMetadata: ({ device, name, purpose, accent }) => {
+      onMetadata: ({ device, name, purpose, accent, assistantName, assistantLook }) => {
         const existing = registryRef.current.get(device);
         if (!existing) return;
         if (existing.name !== name || existing.purpose !== purpose || existing.accent !== accent) {
           registryRef.current.put({ ...existing, name, purpose, accent });
         }
+        // Its agent's name and look, so the name menu shows it at once next time and the others can compare.
+        if (assistantName)
+          registryAgents(registryRef.current).remember(device, {
+            assistantName,
+            assistantLook: assistantLook ?? DEFAULT_AGENT_LOOK,
+          });
       },
     });
     instance.sync(appliancesRef.current);
@@ -438,7 +451,7 @@ export function UnifiedApp({
       if (!saved?.address) return;
       syncPushWhombatNames(
         saved.address,
-        displaySnapshots.map((b) => ({ device: b.device, name: b.name })),
+        displaySnapshots.map((b) => ({ device: b.device, name: b.name, look: b.assistantLook ?? null })),
       );
       if (!pool || !saved.handle) return;
       const boxLink = !env.control && saved.handle === BOX_LINK_PUSH_HANDLE;
@@ -613,6 +626,7 @@ export function UnifiedApp({
         status: s.status,
         burrow: s.burrowSlug,
         assistant: s.assistantName ?? '',
+        look: s.assistantLook ?? null,
         services,
       };
     });
@@ -669,6 +683,7 @@ export function UnifiedApp({
             onGone={(reason) => onGone(selectedAppliance.device, reason, selectedAppliance.name)}
             hasOthers={stableAppliances.length > 1}
             {...(whombats && { whombats })}
+            agents={registryAgents(registry)}
             onAccount={(accountId) => {
               const cur = registryRef.current.get(selectedAppliance.device) ?? selectedAppliance;
               if (cur.accountId !== accountId) registryRef.current.put({ ...cur, accountId });

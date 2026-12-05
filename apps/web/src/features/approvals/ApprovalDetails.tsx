@@ -2,6 +2,7 @@ import { WhombatAvatar } from '@whombat/avatars/react';
 import { type AutomationAsker, automationAskerWords, stopAskingServer } from '@whombat/client';
 import {
   type AgentFace,
+  type AgentLook,
   type Approval,
   type ApprovalView,
   alwaysAllowRow,
@@ -22,8 +23,8 @@ export interface ApprovalDetailsProps {
   /** `approvalView()` for the viewer at this moment (labels, notes, CTA, who may decide). */
   view: ApprovalView;
   /** The agent asking ("NEO IS ASKING"). */
-  /** The agent that asks: its name and face (OA-08). */
-  requester: { name: string; face?: AgentFace | null };
+  /** The agent that asks: its name, its way of talking and the character it looks like (absent: the Whombat's). */
+  requester: { name: string; face?: AgentFace | null; look?: AgentLook | null };
   /** An automation asks instead (AP-997): its mark, and “AN AUTOMATION IS ASKING”. */
   asker?: AutomationAsker | null;
   onApprove?: () => void;
@@ -75,7 +76,12 @@ export function ApprovalDetails({
           <AutomationAvatar size={64} label={asker.label} />
         ) : (
           // It waits for the person while the question is open, then rests.
-          <WhombatAvatar size={64} label={requester.name} state={pending ? 'needs' : 'idle'} />
+          <WhombatAvatar
+            size={64}
+            label={requester.name}
+            state={pending ? 'needs' : 'idle'}
+            look={requester.look ?? null}
+          />
         )}
         <div className={styles.heading}>
           <SectionLabel tone={pending ? 'warn' : view.tone === 'neutral' ? 'mut' : view.tone}>

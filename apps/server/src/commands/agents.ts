@@ -8,6 +8,7 @@ import {
   AGENT_NAME_PATTERN,
   AGENT_NAME_RESERVED_TEXT,
   AgentFace,
+  AgentLook,
   type AgentModelRuntime,
   AgentModelRuntimeUpdate,
   type AgentRuntime,
@@ -62,6 +63,7 @@ import {
   loadAgentRow,
   loadGrants,
   loadPrincipalRow,
+  lookOf,
   type PrincipalRow,
   toAgent,
 } from '../read/principals';
@@ -400,7 +402,8 @@ export function assertAgentName(name: string): void {
 }
 
 /**
- * Settings → Agent (OA-08, OA-09): its name, its face and its model (provider, model, effort, fast replies). Owners only.
+ * Settings → Agent (OA-08, OA-09): its name, its way of talking (face), its look and its model (provider, model, effort,
+ * fast replies). Owners only.
  */
 export const updateAgent = defineCommand({
   name: 'update_agent',
@@ -408,6 +411,7 @@ export const updateAgent = defineCommand({
     /** One capitalised word, at most 24 letters; empty: Dusty. */
     name: z.string().trim().max(AGENT_NAME_MAX).optional(),
     face: AgentFace.optional(),
+    look: AgentLook.optional(),
     runtime: AgentModelRuntimeUpdate.optional(),
   }),
   requiredKey: () => personChanges('change the agent'),
@@ -418,6 +422,8 @@ export const updateAgent = defineCommand({
     if (renamed !== undefined) assertAgentName(renamed);
     const face = faceOf(agent);
     const changedFace = input.face !== undefined && input.face !== face ? input.face : undefined;
+    const look = lookOf(agent);
+    const changedLook = input.look !== undefined && input.look !== look ? input.look : undefined;
     const texts: string[] = [];
     const set: Partial<typeof principals.$inferInsert> = {};
     if (renamed !== undefined) {
@@ -428,6 +434,10 @@ export const updateAgent = defineCommand({
     if (changedFace !== undefined) {
       set.agentFace = changedFace;
       texts.push(`Changed how ${shownName} talks`);
+    }
+    if (changedLook !== undefined) {
+      set.agentLook = changedLook;
+      texts.push(`Changed how ${shownName} looks`);
     }
     const current = agentRuntimeOf(agent.runtime);
     // The whole model runtime every time: provider, model, effort and fast replies. Omitting `backgroundModel`
@@ -485,6 +495,7 @@ export const updateAgent = defineCommand({
         agentId: agent.id,
         ...(renamed !== undefined ? { name: renamed } : {}),
         ...(changedFace !== undefined ? { face: changedFace } : {}),
+        ...(changedLook !== undefined ? { look: changedLook } : {}),
         ...(input.runtime ? { runtime: input.runtime } : {}),
       }),
     });

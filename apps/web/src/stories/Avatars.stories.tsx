@@ -1,6 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { avatarVariant, FACE_STATES, HUMAN_TONES } from '@whombat/avatars';
+import { AVATAR_LOOKS, avatarVariant, FACE_STATES, HUMAN_TONES } from '@whombat/avatars';
 import { HumanAvatar, WhombatAvatar } from '@whombat/avatars/react';
+import { agentLookBackground } from '@whombat/client';
+import { agentLookCharacter } from '@whombat/core';
 import type { CSSProperties, ReactNode } from 'react';
 
 const meta = {
@@ -70,6 +72,38 @@ export const States: Story = {
   name: 'Dusty’s states',
   render: () => <AgentGrid />,
 };
+
+/** Each look (Dusty and his friends) in each state at 64, on its own colour's chip; a picture not painted yet is Dusty's. */
+export const Looks: Story = {
+  name: 'Looks',
+  render: () => (
+    <Grid columns={FACE_STATES.length}>
+      <span />
+      {FACE_STATES.map((state) => (
+        <span key={state} style={caption}>
+          {state}
+        </span>
+      ))}
+      {AVATAR_LOOKS.map((look) => (
+        <LookRow key={look} look={look} />
+      ))}
+    </Grid>
+  ),
+};
+
+function LookRow({ look }: { look: (typeof AVATAR_LOOKS)[number] }) {
+  const name = agentLookCharacter(look).name;
+  return (
+    <>
+      <span style={{ ...caption, alignSelf: 'center' }}>{name}</span>
+      {FACE_STATES.map((state) => (
+        <div key={state} style={{ ...cell, borderRadius: 16, background: agentLookBackground(look) }}>
+          <WhombatAvatar size={64} state={state} look={look} eager label={name} />
+        </div>
+      ))}
+    </>
+  );
+}
 
 export const Silhouette: Story = {
   name: 'Silhouette (loading / unknown)',

@@ -17,6 +17,7 @@ import {
 } from '@whombat/client/react';
 import {
   type AnswerAction,
+  agentLookOf,
   api,
   type Principal,
   SEARCH_FILTERS,
@@ -405,6 +406,7 @@ export function SearchScreen({ burrow, q, type, filters: asked = {}, onChange }:
             <AnswerCard
               answer={answer}
               agentName={answerAgent.name}
+              look={answerAgent.kind === 'agent' ? agentLookOf(answerAgent) : null}
               onAction={handleAction}
               citationHref={(n) => {
                 // A receipt opens the exact decision, step or result it cites (WS-25).
@@ -564,7 +566,7 @@ export function SearchScreen({ burrow, q, type, filters: asked = {}, onChange }:
                 );
               })}
               {!answer && researcher && data && !searching && typed && (
-                <AskCard agentName={researcher.name} onAsk={() => askFor(q)} />
+                <AskCard agentName={researcher.name} look={agentLookOf(researcher)} onAsk={() => askFor(q)} />
               )}
             </>
           )}

@@ -4,6 +4,7 @@
  */
 import type {
   AgentFace,
+  AgentLook,
   AgentModelFallback,
   AgentRuntime,
   AgentStatus,
@@ -87,6 +88,11 @@ export const principals = pgTable(
      * `hazel`); null: Dusty's. The person picks it in setup and Settings → Agent.
      */
     agentFace: text('agent_face').$type<AgentFace>(),
+    /**
+     * The character it looks like (agent-looks.md): `dusty` or one of his friends (`penny`, `clover`, `bram`, `romy`);
+     * null: Dusty. The person picks it in setup and Settings → Agent; a look this version doesn't know reads as Dusty.
+     */
+    agentLook: text('agent_look').$type<AgentLook>(),
     status: text('status').$type<AgentStatus>(),
     doing: text('doing'),
     job: text('job'),

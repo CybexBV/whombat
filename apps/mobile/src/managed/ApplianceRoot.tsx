@@ -50,8 +50,8 @@ import {
   scopeKey,
   sessionOps,
 } from '@whombat/client/session';
-import type { BurrowAccent, BurrowPurpose } from '@whombat/core';
-import { api, DEFAULT_AGENT_NAME, ONBOARDING_STEP_COUNT } from '@whombat/core';
+import type { AgentLook, BurrowAccent, BurrowPurpose } from '@whombat/core';
+import { agentLookOf, api, DEFAULT_AGENT_NAME, ONBOARDING_STEP_COUNT } from '@whombat/core';
 import {
   type DirectAddresses,
   protocolAtLeast,
@@ -70,7 +70,7 @@ import {
 import { AppState, Linking, View } from 'react-native';
 import type { Sha256 } from '../../modules/whombat-crypto';
 import { WhombatLive } from '../../modules/whombat-live';
-import { BurrowProvider, useBurrow } from '../data/BurrowProvider';
+import { BurrowProvider, useBurrow, useBurrowBase } from '../data/BurrowProvider';
 import { pickBurrow } from '../data/config';
 import { MemberBurrow } from '../data/MemberBurrow';
 import { roleOfMe } from '../data/memberApp';
@@ -310,6 +310,12 @@ export interface ApplianceRootProps {
   onName?: (name: string) => void;
   /** Persists purpose and accent updates seen from bootstrap or Settings into this phone's registry. */
   onPurpose?: (update: { purpose: BurrowPurpose | null; accent: BurrowAccent | null }) => void;
+  /** Persists the agent's name and look, as the bootstrap has them, into this phone's registry. */
+  onAgent?: (update: { name: string | null; look: AgentLook | null }) => void;
+  /** “Keep both”: remembers that the person keeps this agent name although another Whombat's agent has it too. */
+  onKeepAgentName?: (name: string) => void;
+  /** Every Whombat this phone remembers (its registry), with their agents as last seen. */
+  knownWhombats?: () => readonly KnownAppliance[];
   /** Other Whombats this phone knows (they'll ask to let it in again too). */
   hasOthers: boolean;
   /** Switch Whombat's sheet (whombat-switcher.md AP-3084). */
@@ -615,6 +621,13 @@ function Shell({
       purposeSeen: (u: { purpose: BurrowPurpose | null; accent: BurrowAccent | null }) => {
         cb.current.onPurpose?.(u);
       },
+      agentSeen: (u: { name: string | null; look: AgentLook | null }) => {
+        cb.current.onAgent?.(u);
+      },
+      keepAgentName: (name: string) => {
+        cb.current.onKeepAgentName?.(name);
+      },
+      knownWhombats: () => cb.current.knownWhombats?.() ?? [],
     }),
     [hasKit, hasBringBack, keepOwnAddress],
   );
@@ -800,6 +813,7 @@ function ManagedBurrow({
             clock={REAL_CLOCK}
             renderState={renderState}
           >
+            <AgentSyncBridge />
             {children}
           </MemberBurrow>
         ) : (
@@ -813,6 +827,7 @@ function ManagedBurrow({
             <LiveActivityBridge />
             <StatusWidgetBridge />
             <PurposeSyncBridge />
+            <AgentSyncBridge />
             {children}
           </BurrowProvider>
         )}
@@ -827,11 +842,6 @@ function RoleProvider({ role, access, admin, children }: RoleView & { children: 
   return <RoleContext.Provider value={value}>{children}</RoleContext.Provider>;
 }
 
-/**
- * A freshly claimed Whombat has no burrow yet: you name one here (onboarding's step 1, the web's words; the other
- * steps — Set up your AI, Meet your agent — are the web's, Whombat one-agent.md OA-13; app AP-4963), starting with the
- * organization's name (AP-75). The tip is the agent's, Dusty until the Whombat exists.
- */
 /** Syncs `bootstrap.burrow.purpose` and `accent` into the phone's appliance registry so the switcher reflects them. */
 function PurposeSyncBridge() {
   const managed = useManaged();
@@ -845,6 +855,28 @@ function PurposeSyncBridge() {
   return null;
 }
 
+/**
+ * Keeps the agent's name and look, as the bootstrap has them, in the phone's registry: the switcher shows each Whombat's
+ * agent from it, and the app compares the agents' names across the person's Whombats with it, on a phone with one open
+ * Whombat at a time too.
+ */
+function AgentSyncBridge() {
+  const managed = useManaged();
+  const agent = useBurrowBase().people.agent;
+  const name = agent?.name ?? null;
+  const look = agent ? agentLookOf(agent) : null;
+  const seen = managed?.agentSeen;
+  useEffect(() => {
+    if (name) seen?.({ name, look });
+  }, [seen, name, look]);
+  return null;
+}
+
+/**
+ * A freshly claimed Whombat has no burrow yet: you name one here (onboarding's step 1, the web's words; the other
+ * steps — Set up your AI, Meet your agent — are the web's, Whombat one-agent.md OA-13; app AP-4963), starting with the
+ * organization's name (AP-75). The tip is the agent's, Dusty until the Whombat exists.
+ */
 function FirstBurrow({ suggestedName, onCreated }: { suggestedName: string | null; onCreated: () => void }) {
   const { tClient } = useI18n();
   const { t: tMobile } = useMobileT();
