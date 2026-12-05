@@ -18,9 +18,9 @@ import { type ApplianceLine, aiLine, type SettingsTone, settingsText } from './l
 
 /**
  * The pages a phone has a screen for: every shared page but Finance, which is the web's (the phone has only Finance's
- * Inbox item, which opens the web app; Whombat finance.md).
+ * Inbox item, which opens the web app; Whombat finance.md), and Software development, which is the web's too.
  */
-export type PhonePageId = Exclude<SettingsPageId, 'finance'>;
+export type PhonePageId = Exclude<SettingsPageId, 'finance' | 'software'>;
 
 /** The screen each page is on the phone. */
 export const PAGE_ROUTES = {
@@ -47,7 +47,7 @@ export const PAGE_ROUTES = {
 
 /** The screen a page is on; Settings' list for a page the phone has none of. */
 export function pageRoute(page: SettingsPageId): string {
-  return page === 'finance' ? 'Settings' : PAGE_ROUTES[page];
+  return page === 'finance' || page === 'software' ? 'Settings' : PAGE_ROUTES[page];
 }
 
 /**
@@ -109,7 +109,9 @@ export interface PhonePagesHere {
  * where they apply), and Notifications only on a Whombat — the demo world has no account to keep them.
  */
 export function phonePagesHere(here: PhonePagesHere): SettingsPageId[] {
-  return settingsPagesHere(here).filter((id) => id !== 'finance' && (id !== 'notifications' || here.managed));
+  return settingsPagesHere(here).filter(
+    (id) => id !== 'finance' && id !== 'software' && (id !== 'notifications' || here.managed),
+  );
 }
 
 /** The Whombat's own status as the list reads it: the shared Overview's two lists and the update waiting for a yes. */

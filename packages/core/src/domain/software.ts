@@ -5,7 +5,7 @@
  */
 import { z } from 'zod';
 import { RepoFullName, Timestamp } from './common.js';
-import { COUNCIL_MEMBERS_MAX, COUNCIL_ROUNDS_MOST, CouncilScore } from './council.js';
+import { COUNCIL_MEMBERS_MAX, COUNCIL_ROUNDS_ASKED_MAX, CouncilScore } from './council.js';
 
 /** The kinds of coding work, each with its own builder and reviewers. A project's stages are the first five. */
 export const WORK_KINDS = [
@@ -62,7 +62,7 @@ export const SoftwareCouncil = z.object({
     .max(COUNCIL_MEMBERS_MAX)
     .refine((s) => s.length !== 1, 'A council has two members at least.')
     .default([]),
-  rounds: z.number().int().min(1).max(COUNCIL_ROUNDS_MOST).nullable().default(null),
+  rounds: z.number().int().min(1).max(COUNCIL_ROUNDS_ASKED_MAX).nullable().default(null),
   target: CouncilScore.nullable().default(null),
 });
 export type SoftwareCouncil = z.infer<typeof SoftwareCouncil>;

@@ -6,6 +6,7 @@ import {
   Bell,
   Bluetooth,
   BookOpen,
+  Code2,
   Contrast,
   KeyRound,
   LifeBuoy,
@@ -32,6 +33,8 @@ export const PAGE_ICONS: Record<SettingsPageId, LucideIcon> = {
   people: Users,
   assistant: Smile,
   ai: Sparkles,
+  // Never on the phone's list (Software development is the web's), kept so every shared page has an icon.
+  software: Code2,
   may: KeyRound,
   skills: BookOpen,
   connections: Plug,

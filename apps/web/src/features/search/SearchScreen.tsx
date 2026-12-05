@@ -9,6 +9,7 @@ import {
   useBootstrap,
   useChats,
   useHomeOverview,
+  useMyRole,
   useSearchPages,
   useSessionProtocol,
   useTheAgent,
@@ -176,6 +177,9 @@ export function SearchScreen({ burrow, q, type, filters: asked = {}, onChange }:
   const news = placeNewsShown(protocol);
   // Settings → Finance is found by its owner only, as the list shows it only to them.
   const finance = useFinanceStatus(burrow).available;
+  // Settings → Software development is the owner's.
+  const role = useMyRole(burrow);
+  const software = role.known && role.role === 'owner';
   const catalog = useMemo(
     () =>
       searchCatalog({
@@ -185,10 +189,11 @@ export function SearchScreen({ burrow, q, type, filters: asked = {}, onChange }:
           managed: managed !== null,
           looksAhead,
           finance,
+          software,
         },
         news,
       }),
-    [home?.things, words.name, managed, looksAhead, news, finance],
+    [home?.things, words.name, managed, looksAhead, news, finance, software],
   );
   const found = useMemo(() => matchCatalog(catalog, q), [catalog, q]);
 
