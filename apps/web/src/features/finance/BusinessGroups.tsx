@@ -12,6 +12,7 @@ import { invalidateFinance } from '@whombat/client/query';
 import { useSessionProtocol, useWhombat } from '@whombat/client/react';
 import type { FinanceAdministration, FinanceBusinessGroup, FinanceBusinessGroupDossier } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
+import { administrationActiveOn } from '@whombat/core/finance';
 import { FINANCE_BUSINESS_GROUPS_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { useState } from 'react';
 import { cx } from '../../components/cx';
@@ -101,7 +102,11 @@ function GroupCard({
   const line = by === 'addressee' ? t('fin.group.from', { suppliers: list }) : t('fin.group.supplierLine');
   const [topPayer] = paidByBusiness(group);
   const payer = topPayer ? admins.find((a) => a.id === topPayer[0]) : undefined;
-  const offered = businessesToOffer(admins, payer?.id ?? null);
+  // Only businesses each of its invoices can be for: one stopped before any of their days is left out.
+  const offered = businessesToOffer(
+    admins.filter((a) => group.dossiers.every((d) => administrationActiveOn(a, d.issueDate))),
+    payer?.id ?? null,
+  );
   const ticked = groupAnswerDossiers(group, leftOut);
   const shown = open ? dossiers : dossiers.slice(0, SHORT);
 

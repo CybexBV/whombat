@@ -4,7 +4,12 @@
  * which business each of an invoice's buyer details points to.
  */
 import type { FinanceAdministration, FinanceBusinessGroup, InvoiceParty } from '@whombat/core';
-import { normalizeName, normalizeRegistrationId, normalizeVatId } from '@whombat/core/finance';
+import {
+  administrationActiveOn,
+  normalizeName,
+  normalizeRegistrationId,
+  normalizeVatId,
+} from '@whombat/core/finance';
 
 type Business = Pick<FinanceAdministration, 'id' | 'name'>;
 
@@ -15,6 +20,17 @@ export function paidByBusiness(group: Pick<FinanceBusinessGroup, 'dossiers'>): [
     if (d.paidFromAdministrationId)
       paid.set(d.paidFromAdministrationId, (paid.get(d.paidFromAdministrationId) ?? 0) + 1);
   return [...paid].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+}
+
+/**
+ * The businesses a document dated `day` can be for: one that stopped before that day, or that stopped at all for an
+ * undated document, is left out, as routing leaves it out.
+ */
+export function businessesOn<T extends Pick<FinanceAdministration, 'endedOn'>>(
+  admins: readonly T[],
+  day: string | null | undefined,
+): T[] {
+  return admins.filter((a) => administrationActiveOn(a, day));
 }
 
 /**

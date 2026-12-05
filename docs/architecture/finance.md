@@ -556,7 +556,9 @@ the pages' text and works out the dossier:
    lists them in `source_ref.adminIds`; an upload allows all, and its `administrationId` only puts that business first
    among the choices. A stopped business (`endedOn`) is ignored whenever the document has no issue date or its issue
    date is after `endedOn` (`administrationActiveOn`), across names, former names, addresses, VAT ids, VAT tax numbers
-   and KVK numbers; documents dated on or before `endedOn` still route to it normally. Routing reads only our side of the document: the buyer on a purchase, the seller on a sale. A
+   and KVK numbers; documents dated on or before `endedOn` still route to it normally. “Which business?” offers it the
+   same way: To do's row, a group's card and the document's page list only the businesses `administrationActiveOn`
+   allows for the invoice's day (a group, for each of its invoices). Routing reads only our side of the document: the buyer on a purchase, the seller on a sale. A
    business's VAT tax number counts as its VAT id (a BV's is the same `NL…B01`, and owners often fill in only one). An
    invoice dated before a business changed its VAT id is compared with the VAT id the business had that day (from
    `finance_admin_changes`, read by their days: the change saved last counts from its day on, and before every change's

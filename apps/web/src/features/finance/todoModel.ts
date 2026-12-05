@@ -15,7 +15,7 @@ import type {
   PeriodKey,
   SamePurchaseReason,
 } from '@whombat/core';
-import { extractTaxPaymentReference, suspenseAnswerFor } from '@whombat/core/finance';
+import { administrationActiveOn, extractTaxPaymentReference, suspenseAnswerFor } from '@whombat/core/finance';
 import { copyQuestion } from './copyModel';
 import { deadlinePeriodLabel } from './format';
 import {
@@ -122,6 +122,7 @@ export interface TodoContext {
   admins: readonly (Pick<FinanceAdministration, 'id' | 'name' | 'legalName' | 'baseCurrency'> & {
     officialFiler?: FinanceAdministration['officialFiler'];
     fiscalYearStartMonth?: FinanceAdministration['fiscalYearStartMonth'];
+    endedOn?: FinanceAdministration['endedOn'];
   })[];
   /** The assistant's name, for a draft it made. */
   assistant: string;
@@ -572,7 +573,9 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
       ]
         .filter(Boolean)
         .join(' ');
-      const routes: TodoAction[] = [...ctx.admins]
+      // A business that stopped before the invoice's day isn't one it can be for.
+      const routes: TodoAction[] = ctx.admins
+        .filter((a) => administrationActiveOn(a, d.issueDate))
         .sort((a, b) => a.name.localeCompare(b.name))
         .map((a) => ({
           kind: 'route' as const,

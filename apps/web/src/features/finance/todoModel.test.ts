@@ -112,6 +112,18 @@ describe('a To do row', () => {
     );
   });
 
+  it('leaves out a business that stopped before the invoice’s day', () => {
+    const ask = item({ group: 'choice', question: question('choose_administration'), dossier });
+    const stopped = { ...ctx, admins: [{ ...admins[0], endedOn: '2026-12-31' }, admins[1]] } as TodoContext;
+    const routes = (c: TodoContext, d = dossier) =>
+      todoRow({ ...ask, dossier: d }, c).actions.flatMap((a) =>
+        a.kind === 'route' ? [a.administrationId] : [],
+      );
+    expect(routes(stopped)).toEqual(['fad_trade']);
+    // An invoice from before the stop can still be for it.
+    expect(routes(stopped, { ...dossier, issueDate: '2026-11-02' })).toEqual(['fad_trade', 'fad_hold']);
+  });
+
   it('offers Private after the businesses on a box that takes it', () => {
     const ask = item({ group: 'choice', question: question('choose_administration'), dossier });
     expect(todoRow(ask, ctx).actions.some((a) => a.kind === 'private')).toBe(false);

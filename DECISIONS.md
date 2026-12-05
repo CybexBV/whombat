@@ -159,6 +159,7 @@ decision gets a row in the section it belongs to.
 | FIN-2242 | Bank-line matching, To do, deadlines, VAT periods and year-end stop after the stop period while keeping the final return, final year-end and later settlements. (`finance.md`) |
 | FIN-2243 | Overview shows a stopped business calmly without post-stop alarms and hides the VAT tile once its final return is done; mail sources keep listing it. (`finance.md`) |
 | FIN-2244 | Imports include other businesses' `vatTaxNumber` in `othersVatIds` alongside `vatId`, matching routing without nagging for a separate VAT id. (`finance.md`) |
+| FIN-2245 | “Which business?” in To do, its group cards and the document page leaves out a business that stopped before the invoice's day. (`finance.md`) |
 | FIN-2260…FIN-2269 | To do opens with what is missing from the books and each business's next VAT return with its filter; a payment waits under its invoice's row. (`finance.md`) |
 | HRM-01 | Whombat House is gone: its service, screens, contracts, data and pushes; Home Assistant stays a connection like any other. (`house-removed.md`) |
 | HRM-02…HRM-09 | What House left that may still arrive stays readable and is refused or ignored: its backup category and schemas, checkpoint source, topic, upload target, refs and ids. (`house-removed.md`) |

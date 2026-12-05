@@ -94,7 +94,7 @@ import {
 import type { FinanceSearch } from './search';
 import { useSettled } from './settled';
 import { WhatGetsBooked } from './WhatGetsBooked';
-import { buyerPointers } from './whichBusinessModel';
+import { businessesOn, buyerPointers } from './whichBusinessModel';
 
 const f = api.finance;
 
@@ -865,10 +865,12 @@ function BusinessCard({
   // The business whose account paid it says the most while it asks: said, and offered first where the routing lets it
   // be one of the choices. Evidence only: nothing is chosen for the owner.
   const payer = !choosing && paidFrom ? admins.find((a) => a.id === paidFrom.administrationId) : undefined;
+  // A business that stopped before the invoice's day isn't one it can be for.
+  const active = businessesOn(admins, dossier.fields.issueDate);
   const listed =
     routing?.candidates.length && !choosing
-      ? admins.filter((a) => routing.candidates.includes(a.id))
-      : admins.filter((a) => a.id !== dossier.administrationId);
+      ? active.filter((a) => routing.candidates.includes(a.id))
+      : active.filter((a) => a.id !== dossier.administrationId);
   const candidates = [...listed].sort((a, b) => Number(b.id === payer?.id) - Number(a.id === payer?.id));
   const ask = routing?.reason ?? 'no_evidence';
   const pointers = !choosing && ask === 'conflict' ? buyerPointers(dossier.fields.buyer, admins) : [];
