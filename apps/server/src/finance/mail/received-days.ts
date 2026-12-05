@@ -29,6 +29,7 @@ import {
   type FolderMailReader,
   GoogleApiError,
   MailFolderGoneError,
+  mailHeaderMs,
 } from '../../connectors/types';
 import { connections, financeDocumentSources, financeModule } from '../../db/schema/index';
 import type { Services } from '../../services';
@@ -341,7 +342,8 @@ async function askMailbox(
         return mailbox.reader.folderMessage(mailbox.token, at.folderId, at.messageId);
       });
       mailbox.failsInARow = 0;
-      const day = header ? Date.parse(header.date) : Number.NaN;
+      // A message the mailbox gives no date for says nothing: the next place may, else it couldn't be dated.
+      const day = header ? mailHeaderMs(header) : Number.NaN;
       if (Number.isFinite(day)) return new Date(day).toISOString();
     } catch (err) {
       if (err instanceof FinanceOff) throw err;

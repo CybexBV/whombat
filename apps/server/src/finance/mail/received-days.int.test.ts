@@ -393,6 +393,24 @@ describe('the day stored mail came in', () => {
     expect(rows).not.toContain(draftId);
   });
 
+  it('asks the owner when the mailbox gives a message no date, rather than dating it', async () => {
+    const { admin } = await covered('Mailbox undated BV');
+    deliver('undated', '2025-04-02T10:00:00Z');
+    const { dossierId, documentId } = await storedMail(admin, '2025-03-20', 'undated');
+    await drafted(dossierId);
+    const ask = fake.folderMessage.bind(fake);
+    vi.spyOn(fake, 'folderMessage').mockImplementation(async (token, folderId, messageId) => {
+      const header = await ask(token, folderId, messageId);
+      return header && { ...header, date: null };
+    });
+
+    expect(await round()).toMatchObject({ dated: 0, missing: 1 });
+    expect(await refOf(documentId)).toMatchObject({ receivedAtMissing: true });
+    expect(await refOf(documentId)).not.toHaveProperty('receivedAt');
+    expect(await arrival(dossierId)).toMatchObject({ state: 'ask', suggested: null, arrivedOn: null });
+    expect((await liveDraft(dossierId)).entryDate).toBe('2025-03-20');
+  });
+
   it('falls back to asking the owner when the message left its folder, without offering the day it was stored', async () => {
     const { admin } = await covered('Mailbox gone BV');
     deliver('moved', '2025-02-12T10:00:00Z', ['INBOX']);

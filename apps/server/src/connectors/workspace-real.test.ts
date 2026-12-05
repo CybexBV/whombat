@@ -782,6 +782,40 @@ describe('mail', () => {
     expect(looped.more).toBeUndefined();
     expect(looped.cursor).toEqual({ kind: 'gmail', historyId: '888' });
   });
+
+  it('carries a message Gmail gives no date for as undated, never as 1 January 1970', async () => {
+    const message = (id: string, internalDate?: string) => ({
+      id,
+      threadId: `t_${id}`,
+      labelIds: ['Label_bills'],
+      ...(internalDate ? { internalDate } : {}),
+      payload: { headers: [{ name: 'Subject', value: `Invoice ${id}` }] },
+    });
+    const { workspace } = mockGoogle((c) => {
+      if (c.url.pathname.endsWith('/labels/Label_bills')) return { json: { id: 'Label_bills' } };
+      if (c.url.pathname.endsWith('/messages'))
+        return { json: { messages: [{ id: 'undated' }, { id: 'dated' }] } };
+      if (c.url.pathname.endsWith('/messages/undated')) return { json: message('undated') };
+      if (c.url.pathname.endsWith('/messages/dated')) return { json: message('dated', '1761638400000') };
+      return undefined;
+    });
+
+    const header = await workspace.folderMessage('tok', 'Label_bills', 'undated');
+    expect(header).toMatchObject({ id: 'undated', date: null });
+    expect((await workspace.folderMessage('tok', 'Label_bills', 'dated'))?.date).toBe(
+      new Date(1761638400000).toISOString(),
+    );
+    // In a folder's list it is kept, after the dated ones.
+    const page = await workspace.folderPage('tok', 'Label_bills', {
+      since: new Date('2025-10-01T00:00:00Z'),
+      pageToken: null,
+      limit: 10,
+    });
+    expect(page.headers.map((h) => [h.id, h.date])).toEqual([
+      ['dated', new Date(1761638400000).toISOString()],
+      ['undated', null],
+    ]);
+  });
 });
 
 describe('calendar', () => {

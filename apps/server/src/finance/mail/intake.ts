@@ -27,6 +27,7 @@ import {
   type GoogleWorkspace,
   MailFolderGoneError,
   type MailHeader,
+  mailHeaderMs,
   normalizeRfcMessageId,
   receivedAtOrAfter,
 } from '../../connectors/types';
@@ -125,7 +126,7 @@ class StopRun extends Error {}
 function oldestOf(headers: readonly MailHeader[]): number | null {
   let oldest: number | null = null;
   for (const h of headers) {
-    const at = Date.parse(h.date);
+    const at = mailHeaderMs(h);
     if (Number.isFinite(at) && (oldest === null || at < oldest)) oldest = at;
   }
   return oldest;
@@ -494,7 +495,8 @@ export class FinanceMailIntake {
    * commit. A read that fails queues a retry; a message deleted meanwhile is `gone`.
    */
   private async take(run: Run, header: MailHeader, attempts: number): Promise<void> {
-    const received = Date.parse(header.date);
+    // A mail without a date of its own is stored without one: the lookup then finds the mailbox can't say.
+    const received = mailHeaderMs(header);
     const id = {
       messageId: header.id,
       rfcMessageId: normalizeRfcMessageId(header.messageId) ?? null,
