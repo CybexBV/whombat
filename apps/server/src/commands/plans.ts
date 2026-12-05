@@ -562,6 +562,7 @@ export async function linkWorkToStep(
     steps: replace(plan.steps, index, next),
     text: null,
     payload: { ...work },
+    roadmap: 'skip',
   });
   return true;
 }

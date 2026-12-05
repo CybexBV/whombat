@@ -33,6 +33,7 @@ import { AppBindError, bindAppUpdateArgs } from '../hosts/tools-apps';
 import { withImage } from '../mcp/image';
 import type { ToolContext, ToolHandler } from '../mcp/tools';
 import { turnReadsAsMember } from '../members/approval-view';
+import { projectThreadRefusal } from '../projects/guards';
 import { loadConversationRow } from '../read/conversations';
 import { loadGrants, shortName } from '../read/principals';
 import { dispatchPerson } from '../runtime/person';
@@ -308,6 +309,9 @@ export const CONNECTION_TOOL_HANDLERS: {
       const wait = await settleRefusal(services, c.row, args);
       if (wait) return { status: 'blocked', eventId: null, message: wait };
     }
+    // A project's threads are Whombat's to send on (projects.md).
+    const projectThread = await projectThreadRefusal(services.db, c.row, tool.name, args);
+    if (projectThread) return { status: 'blocked', eventId: null, message: projectThread };
     // A job whose plan waits for the person's go-ahead can be sent on only in a turn their own message started.
     if (c.row.catalogId === 't3code') {
       const planWait = await goAheadRefusal(services, c.row, tool.name, args, ctx.dispatch);
