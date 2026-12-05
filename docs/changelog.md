@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 5 December 2026
 
+- On a Whombat that gets Beta updates, you can let Whombat run a large project for you through T3 Code: it asks what
+  you want, drafts a roadmap, and starts only when you tap Go ahead (Settings → your assistant).
 - The Software page's council card keeps every reviewer at the table until the round is over, also the one that
   answers first, and calls GPT Sol “Sol”.
 - Finance's To do no longer suggests booking a payment with an invoice when it came from an account several suppliers

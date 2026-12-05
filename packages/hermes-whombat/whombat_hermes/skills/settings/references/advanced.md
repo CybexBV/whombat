@@ -10,6 +10,7 @@ The AI programs, Digger (on Beta), the AI gateway and a custom AI model (an Open
 - Use Digger to run the assistant, or switch back — `burrows.setDiggerAllTurns` · change
 - Use Digger for new private chats only, or switch off — `burrows.setDiggerNewChats` · change
 - Set a custom AI model (https service or network server; may need a key) — `burrows.setLocalModel` · theirs: send them there
+- Let Whombat run projects through T3 Code, or stop — `burrows.setProjects` · change
 - Turn on web search with a Brave Search key — `burrows.setWebSearch` · theirs: send them there
 - Test the custom AI model — `burrows.testLocalModel` · theirs: send them there
 - Check the web search key again — `burrows.testWebSearch` · read, checks again now

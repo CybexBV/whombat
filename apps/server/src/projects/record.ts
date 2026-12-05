@@ -118,6 +118,7 @@ export function newMilestone(
     uses: null,
     sensitive: [],
     check: null,
+    councils: [],
     state: 'queued',
     stage: null,
     fails: {},

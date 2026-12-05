@@ -1735,6 +1735,8 @@
   "client:cwSettings.onePassword.syncing": "280e76e7291b6774",
   "client:cwSettings.onePassword.vaultLabel": "20aa95b9d96ff702",
   "client:cwSettings.onePassword.vaultUnknown": "97361c0166d40992",
+  "client:cwSettings.projects.hint": "7c7407bb78f1abcf",
+  "client:cwSettings.projects.label": "d901062bb1fd515d",
   "client:cwSettings.signin.autoUpdates": "8871796e5ac5924d",
   "client:cwSettings.signin.choose": "46f2caa241e23459",
   "client:cwSettings.signin.clientBlurb.claude": "72bec57a087e9e72",

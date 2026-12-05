@@ -98,6 +98,8 @@ export type SetDiggerNewChatsBody = z.input<typeof SetDiggerNewChatsBody>;
 
 /** Developer switch: every turn Digger can run starts on Digger (docs/digger/plan.md). */
 export const SetDiggerAllTurnsBody = z.object({ diggerAllTurns: z.boolean() });
+export const SetProjectsBody = z.object({ projects: z.boolean() });
+export type SetProjectsBody = z.input<typeof SetProjectsBody>;
 export type SetDiggerAllTurnsBody = z.input<typeof SetDiggerAllTurnsBody>;
 
 /**
@@ -209,6 +211,16 @@ export const burrowEndpoints = {
       'Turn “every turn Digger can run starts on it” on or off (key burrow.manage): new threads in every room, runs, automations, schedules, Feedback assessments, Looks ahead, update notes, search answers and every provider and route run on Digger while on (existing Hermes threads stay on Hermes); turning it off falls back to Hermes. Signs `burrow.digger_all_turns_changed` (System).',
     params: B,
     body: SetDiggerAllTurnsBody,
+    response: z.object({ burrow: Burrow, eventId: EventId.nullable() }),
+  }),
+  setProjects: endpoint({
+    id: 'burrows.setProjects',
+    method: 'PUT',
+    path: '/burrows/:burrow/projects',
+    summary:
+      'Let Whombat run projects, or stop (key burrow.manage; Whombat projects.md): while on, the assistant can interview the person, draft a roadmap and, once they approve it, run its milestones through T3 Code by itself; off pauses every project at once (nothing starts, wakes or lands) and keeps them as they are. Only while this Whombat gets Beta updates. Signs `burrow.projects_changed` (System).',
+    params: B,
+    body: SetProjectsBody,
     response: z.object({ burrow: Burrow, eventId: EventId.nullable() }),
   }),
   setAiGateway: endpoint({

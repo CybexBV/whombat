@@ -60,6 +60,7 @@ import { financeReadTurnLines } from './finance-read';
 import { ghLines } from './gh';
 import { personalLines } from './personal';
 import { planStepLines } from './plans';
+import { projectTurnLines } from './projects';
 import { trackerTurnLines } from './tracker';
 import { updateNoteTurnLines } from './update-note';
 import { AGENT_VOICES, replyLanguageOf, voiceCueLines, voiceLimits } from './voices';
@@ -799,6 +800,8 @@ export function turnPrompt(ctx: DispatchContext, options: TurnPromptOptions = {}
     ...taskFinishedTurnLines(ctx),
     ...t3ThreadTurnLines(ctx, NO_REPLY),
     ...councilTurnLines(ctx, NO_REPLY),
+    // The project this thread is (projects.md).
+    ...projectTurnLines(ctx),
     // Tasks handed to T3 Code ended, or the person wrote where their card is (delegate.md).
     ...delegationTurnLines(ctx, NO_REPLY),
     ...undoRequestLines(ctx),

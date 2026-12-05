@@ -93,6 +93,7 @@ import { NEWS_MCP_TOOLS } from './mcp-news.js';
 import { ONE_MCP_TOOLS } from './mcp-one.js';
 import { PAGES_MCP_TOOLS } from './mcp-pages.js';
 import { PREVIEW_MCP_TOOLS } from './mcp-preview.js';
+import { PROJECT_MCP_TOOLS } from './mcp-project.js';
 import { SCHEDULE_MCP_TOOLS } from './mcp-schedules.js';
 import { SETTINGS_MCP_TOOLS } from './mcp-settings.js';
 import { SETUP_MCP_TOOLS } from './mcp-setup.js';
@@ -1018,6 +1019,8 @@ export const MCP_TOOLS = {
   ...COUNCIL_MCP_TOOLS,
   // Tasks the agent hands to T3 Code from a checklist card (Whombat delegate.md): only in the person's turn.
   ...DELEGATE_MCP_TOOLS,
+  // Projects Whombat runs through T3 Code (Whombat projects.md): while projects are on, in the project's turns.
+  ...PROJECT_MCP_TOOLS,
   // Whombat's settings, read and changed for the person as their tap would (Whombat assistant-settings.md): their turn.
   ...SETTINGS_MCP_TOOLS,
   ...TAILNET_MCP_TOOLS,

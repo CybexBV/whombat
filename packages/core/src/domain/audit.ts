@@ -194,6 +194,7 @@ export const EVENT_TYPES = {
   // Developer switches for Digger (docs/digger/plan.md).
   'burrow.digger_new_chats_changed': 'System',
   'burrow.digger_all_turns_changed': 'System',
+  'burrow.projects_changed': 'System',
   'profile.changed': 'System',
   'notes.changed': 'Keys',
   'schedule.created': 'System',
