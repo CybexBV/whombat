@@ -7,8 +7,8 @@
  *   filed or done.
  * - An item belongs to a period when its booking day falls in it, as the VAT return dates it: a document by its draft's
  *   day, else by the rule's (its invoice date, a late purchase's arrival, every day it may fall on while the owner is
- *   still asked); a bank line, its draft or a question about it by its day. Overdue invoices, deadlines and receipts
- *   that only ask how they were paid book nothing in a return.
+ *   still asked); a bank line, its draft or a question about it by its day. A document dated before its business's
+ *   first day, overdue invoices, deadlines and receipts that only ask how they were paid book nothing in a return.
  * - A setup fact shows until it is gone or the owner left it out for good (by its key).
  */
 import type { FinanceDate, PeriodKey, TodoKind } from '../domain/finance.js';
@@ -35,8 +35,9 @@ const BOOKS_NOTHING: ReadonlySet<TodoKind> = new Set(['overdue_invoice', 'deadli
 
 /**
  * The days an item books on: one about a bank line (the line, its draft, a question about it) its own day, also when it
- * names an invoice; a document's as the server dated it (`dossierDays`); else the item's own day. Null for what books
- * nothing in a return, or an item without a day.
+ * names an invoice; a document's as the server dated it (`dossierDays`: null for one that books in no return, as it is
+ * dated before its business's first day); else the item's own day. Null for what books nothing in a return, or an item
+ * without a day.
  */
 export function todoBookingSpan(
   place: TodoDatedPlace,
@@ -45,8 +46,8 @@ export function todoBookingSpan(
   if (BOOKS_NOTHING.has(place.kind)) return null;
   // A payment books on its own day: another business's payment of a March invoice in April is April's.
   if (place.bankLineId) return place.date ? { from: place.date, to: place.date } : null;
-  const dated = place.dossierId ? dossierDays.get(place.dossierId) : undefined;
-  if (dated) return dated;
+  // A document from before the books books in none of them, whatever day someone's draft of it has.
+  if (place.dossierId && dossierDays.has(place.dossierId)) return dossierDays.get(place.dossierId) ?? null;
   return place.date ? { from: place.date, to: place.date } : null;
 }
 

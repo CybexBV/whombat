@@ -212,3 +212,30 @@ export function whichBusinessGroups<T extends WhichBusinessWaiting>(
   );
   return [...byAddressee, ...bySupplier];
 }
+
+/**
+ * What of `waiting` (oldest first) groups under a group's key now, also when too few are left for the group to show
+ * as the others were answered elsewhere: for an addressee's group the documents addressed to that person; for a
+ * supplier's, that supplier's documents no addressee group takes. What a group's answer still takes of the documents To
+ * do showed in it. `isKey` tells the group's key (the caller compares it as it sent it).
+ */
+export function waitingUnderKey<T extends WhichBusinessWaiting>(
+  waiting: readonly T[],
+  businesses: readonly GroupingBusiness[],
+  by: WhichBusinessGroupBy,
+  isKey: (key: string) => boolean,
+): T[] {
+  if (by === 'addressee')
+    return waiting.filter((w) => {
+      const key = addresseeGroupKey(w.buyer, businesses);
+      return key !== null && isKey(key);
+    });
+  const taken = new Set(
+    whichBusinessGroups(waiting, businesses).flatMap((g) =>
+      g.by === 'addressee' ? g.members.map((m) => m.dossierId) : [],
+    ),
+  );
+  return waiting.filter(
+    (w) => w.counterpartyId !== null && !taken.has(w.dossierId) && isKey(supplierGroupKey(w.counterpartyId)),
+  );
+}

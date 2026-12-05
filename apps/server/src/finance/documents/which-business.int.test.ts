@@ -3,7 +3,8 @@
  * - To do groups the questions by the person they are addressed to (none of the businesses), else by supplier, each
  *   document once, and an older app hears of none;
  * - answering a group answers each listed document that is still as shown and still in that group, as answering it
- *   alone would; one changed since, or in another group now, is left as it is and counted; an addressee group's
+ *   alone would, also the one left of a group of two whose other was answered alone; one changed since, or in another
+ *   group now, is left as it is and counted; an addressee group's
  *   *Private* never marks a supplier, a supplier's *Private* for all it had waiting does;
  * - *Private*, *Not an invoice* and *Duplicate* let Whombat's own draft go and still refuse one someone made or
  *   changed, and *Private* takes an invoice out of the business it was routed to;
@@ -213,6 +214,37 @@ describe('“Which business?” in groups', () => {
     expect((await dossier(placed)).adminId).toBe(holding);
     expect((await dossier(edited)).adminId).toBeNull();
     for (const id of rest) expect((await dossier(id)).adminId).toBe(trading);
+  });
+
+  it('answers the one left of a group of two whose other was answered alone meanwhile', async () => {
+    const lisa = { name: 'Lisa Bakker', address: { ...HOME, street: 'Voorbeeldweg 3', postcode: '1234 EF' } };
+    const pairs = [
+      [
+        await waiting(await party('Voorbeeld Gas B.V.'), lisa),
+        await waiting(await party('Voorbeeld Net B.V.'), lisa),
+      ],
+      await (async () => {
+        const shop = await party('Voorbeeld Tweetal B.V.');
+        return [await waiting(shop, { name: null }), await waiting(shop, { name: null })];
+      })(),
+    ] as [string, string][];
+    for (const [first, second] of pairs) {
+      const card = groupOf(await groups(), first);
+      expect(card?.dossiers.map((d) => d.id)).toEqual([first, second]);
+      await apiCall('finance.dossiersRoute', {
+        params: { dossierId: first },
+        body: { expectedVersion: (await dossier(first)).version, administrationId: holding },
+      });
+      // A group of one isn't shown any more, yet the card the owner answered showed the other.
+      expect(groupOf(await groups(), second)).toBeNull();
+      expect(await answerGroup(card, { to: 'business', administrationId: trading })).toEqual({
+        done: 1,
+        changed: 1,
+        supplierPrivate: false,
+      });
+      expect((await dossier(first)).adminId).toBe(holding);
+      expect((await dossier(second)).adminId).toBe(trading);
+    }
   });
 
   it('never marks a supplier for a person’s group; marks it for Private on all a supplier had waiting', async () => {

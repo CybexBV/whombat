@@ -4,6 +4,7 @@ import {
   groupName,
   personAddressee,
   type WhichBusinessWaiting,
+  waitingUnderKey,
   whichBusinessGroups,
 } from './which-business.js';
 
@@ -145,6 +146,42 @@ describe('“Which business?” in groups', () => {
     const groups = whichBusinessGroups([...a, ...b, single], BUSINESSES);
     expect(groups.map((g) => g.members.length)).toEqual([3, 2]);
     expect(groups.every((g) => g.by === 'addressee')).toBe(true);
+  });
+});
+
+describe('what still groups under a group’s key', () => {
+  const other = { ...HOME, street: 'Andere Straat 1', postcode: '9999 ZZ' };
+  const is = (key: string) => (k: string) => k === key;
+
+  it('is the one left of a group of two, the other answered elsewhere', () => {
+    const left = waiting({}, 'fcp_a');
+    expect(whichBusinessGroups([left], BUSINESSES)).toEqual([]);
+    expect(
+      ids(waitingUnderKey([left], BUSINESSES, 'addressee', is('addressee:sam de vries|1234AB 12'))),
+    ).toEqual([left.dossierId]);
+    const supplier = waiting({ name: null }, 'fcp_b');
+    expect(ids(waitingUnderKey([supplier], BUSINESSES, 'supplier', is('supplier:fcp_b')))).toEqual([
+      supplier.dossierId,
+    ]);
+  });
+
+  it('is what the group holds while it shows', () => {
+    const all = [waiting({}, 'fcp_a'), waiting({}, 'fcp_b'), waiting({ name: null }, 'fcp_a')];
+    for (const g of whichBusinessGroups(all, BUSINESSES))
+      expect(ids(waitingUnderKey(all, BUSINESSES, g.by, is(g.key)))).toEqual(ids(g.members));
+  });
+
+  it('leaves out a supplier’s document a person’s group takes now, and one of another key', () => {
+    const household = waiting({ name: 'Kim Jansen', address: other }, 'fcp_c');
+    const newBill = waiting({ name: 'Kim Jansen', address: other }, 'fcp_d');
+    const plain = waiting({ name: null }, 'fcp_c');
+    const under = (w: WhichBusinessWaiting[]) =>
+      ids(waitingUnderKey(w, BUSINESSES, 'supplier', is('supplier:fcp_c')));
+    expect(under([household, plain])).toEqual([household.dossierId, plain.dossierId]);
+    expect(under([household, newBill, plain])).toEqual([plain.dossierId]);
+    expect(waitingUnderKey([plain], BUSINESSES, 'addressee', is('addressee:kim jansen|9999ZZ 1'))).toEqual(
+      [],
+    );
   });
 });
 

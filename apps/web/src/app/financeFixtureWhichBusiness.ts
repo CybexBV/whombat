@@ -17,14 +17,7 @@ import type {
   FinanceSameSupplierAnswer,
 } from '@whombat/core';
 import { FINANCE_BUSINESS_GROUP_MAX, FINANCE_BUSINESS_GROUPS_MAX } from '@whombat/core';
-import {
-  addMonths,
-  addresseeGroupKey,
-  groupName,
-  monthOf,
-  supplierGroupKey,
-  whichBusinessGroups,
-} from '@whombat/core/finance';
+import { addMonths, groupName, monthOf, waitingUnderKey, whichBusinessGroups } from '@whombat/core/finance';
 import { fixtureWaitsForBusiness, supplierOf } from './financeFixtureSameSupplier';
 import { addDossier, type DossierSeed, dayOf, HOLD, TRADE, type World } from './financeFixtureWorld';
 
@@ -202,8 +195,9 @@ export function fixtureBusinessGroups(
 }
 
 /**
- * A group's answer: each listed one that is still as shown and still in the group answered as `answerOne` answers one,
- * oldest first; the supplier marked private only when none of its own wait any more. Null for a business that isn't one.
+ * A group's answer: each listed one that is still as shown and still under the group's key (core's `waitingUnderKey`,
+ * also the last one left of it) answered as `answerOne` answers one, oldest first; the supplier marked private only when
+ * none of its own wait any more. Null for a business that isn't one.
  */
 export function fixtureAnswerGroup(
   world: World,
@@ -215,13 +209,10 @@ export function fixtureAnswerGroup(
   if (answer.to === 'business' && !admins.some((a) => a.id === answer.administrationId)) return null;
   const shown = new Map(body.dossiers.map((d) => [d.id, d.version]));
   const supplier = body.by === 'supplier' && body.key.startsWith('supplier:') ? body.key.slice(9) : null;
-  const inGroup = (d: FinanceDossier) =>
-    body.by === 'addressee'
-      ? addresseeGroupKey(d.fields.buyer, admins) === body.key
-      : !!supplier && supplierOf(d) === supplier && supplierGroupKey(supplier) === body.key;
+  const under = waitingUnderKey(waiting(world), admins, body.by, (key) => key === body.key);
   let done = 0;
-  for (const { dossier: d } of waiting(world)) {
-    if (shown.get(d.id) !== d.version || !inGroup(d)) continue;
+  for (const { dossier: d } of under) {
+    if (shown.get(d.id) !== d.version) continue;
     answerOne(d, answer);
     done++;
   }
