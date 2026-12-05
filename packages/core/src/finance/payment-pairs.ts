@@ -89,6 +89,9 @@ export interface PairInvoiceFacts {
 /** Whether `line` is a payment of exactly `invoice`, as the header says. Pure. */
 export function paymentFits(line: PairPaymentFacts, invoice: PairInvoiceFacts): boolean {
   if (invoice.paid || !isPaymentPairKind(invoice.kind) || !invoice.amount || !invoice.currency) return false;
+  // A credit note's amounts are positive; one read below zero says nothing sure about which way its money goes.
+  if (invoice.amount < 0 && (invoice.kind === 'purchase_credit_note' || invoice.kind === 'sales_credit_note'))
+    return false;
   if (invoice.administrationId !== null && invoice.administrationId !== line.administrationId) return false;
   if (invoice.currency.toUpperCase() !== line.currency.toUpperCase()) return false;
   if (line.amount !== PAYMENT_SIGN[invoice.kind] * invoice.amount) return false;

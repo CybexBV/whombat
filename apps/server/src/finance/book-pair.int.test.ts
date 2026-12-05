@@ -5,8 +5,9 @@
  * - a payment of an invoice booked already pairs with what is open on it, and a tap on what changed is refused whole;
  * - a tap weighs the pair again: another invoice of the same amount since To do read it refuses it, nothing booked;
  * - when the payment's part fails after the invoice's booking, neither is booked;
- * - two invoices of the same price, or a payment its draft took, pair with nothing;
- * - “Which business?” names the business whose account paid, and suggests it;
+ * - two invoices of the same price, a payment its draft took, or an invoice another draft takes from too, pair with
+ *   nothing; another supplier's bill of the same amount doesn't stop a pair by name;
+ * - “Which business?” names the business whose account paid, and suggests it; support's read says when Finance is off;
  * - a payment under another known supplier's name pairs by that supplier's account only, never by a number alone;
  * - a booked payment teaches its supplier's account, never a payment provider's nor one under another name.
  * Needs Postgres: the pairs read open items, reservations and drafts in To do's snapshot, and the tap posts through the
@@ -19,6 +20,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   financeCounterparties,
   financeDossiers,
+  financeModule,
   financeProposals,
   financeQuestions,
 } from '../db/schema/index';
@@ -427,6 +429,154 @@ describe('payment pairs in To do', () => {
     );
     expect(booked.line.status).toBe('booked');
     expect(await ibansOf(party)).toEqual([]);
+  });
+
+  it('books a pair by name while another supplier has a bill of the same amount open', async () => {
+    const tiles = await seedParty(adminId, 'Voorbeeld Tegels B.V.', {
+      accountCode: '4220',
+      vatCode: 'nl_high',
+    });
+    const otherBill = await seedDossier({
+      adminId,
+      counterpartyId: tiles,
+      issueDate: '2026-09-01',
+      invoiceNumber: 'VT-3001',
+      net: 4_000,
+      vat: 840,
+      vatRate: '21',
+      supplierName: 'Voorbeeld Tegels B.V.',
+    });
+    const otherDraft = await draftForDossier(otherBill);
+    const approved = await t.commit(IDS.mara, financeApproveProposal, {
+      proposalId: otherDraft.id,
+      expectedVersion: otherDraft.version,
+      idempotencyKey: key(),
+    });
+    expect(approved.status).toBe('ok');
+    const flowers = await seedParty(adminId, 'Voorbeeld Bloemen B.V.', {
+      accountCode: '4220',
+      vatCode: 'nl_high',
+    });
+    const dossierId = await seedDossier({
+      adminId,
+      counterpartyId: flowers,
+      issueDate: '2026-09-02',
+      invoiceNumber: 'VB-2026-12',
+      net: 4_000,
+      vat: 840,
+      vatRate: '21',
+      supplierName: 'Voorbeeld Bloemen B.V.',
+    });
+    const draft = await draftForDossier(dossierId);
+    const lineId = await seedBankLine({
+      adminId,
+      bankAccountId,
+      amount: -4_840,
+      bookingDate: '2026-09-05',
+      counterpartyName: 'Voorbeeld Bloemen B.V.',
+      counterpartyIban: 'NL83ABNA0123400006',
+      description: 'Bloemen september',
+    });
+    const pair = row(await todo({ administrationId: adminId }), `b:${lineId}`)?.pair;
+    expect(pair).toMatchObject({ dossier: { id: dossierId }, proposal: { id: draft.id } });
+
+    const booked = await apiCall(
+      'finance.bookPair',
+      {
+        params: { bankLineId: lineId },
+        body: {
+          proposal: { id: draft.id, expectedVersion: draft.version },
+          item: null,
+          idempotencyKey: key(),
+        },
+      },
+      MINOR,
+    );
+    expect(booked.payment).toMatchObject({ status: 'posted' });
+    expect(booked.line.status).toBe('booked');
+  });
+
+  it('pairs nothing while another draft takes from the invoice’s item too', async () => {
+    const party = await seedParty(adminId, 'Voorbeeld Snoep B.V.', {
+      accountCode: '4220',
+      vatCode: 'nl_high',
+    });
+    const dossierId = await seedDossier({
+      adminId,
+      counterpartyId: party,
+      issueDate: '2026-09-10',
+      invoiceNumber: 'VS-2026-88',
+      net: 2_500,
+      vat: 525,
+      vatRate: '21',
+      supplierName: 'Voorbeeld Snoep B.V.',
+    });
+    const draft = await draftForDossier(dossierId);
+    const lineId = await seedBankLine({
+      adminId,
+      bankAccountId,
+      amount: -3_025,
+      bookingDate: '2026-09-12',
+      counterpartyName: 'Voorbeeld Snoep B.V.',
+      counterpartyIban: 'NL56ABNA0123400007',
+      description: 'Factuur VS-2026-88',
+    });
+    expect(row(await todo({ administrationId: adminId }), `b:${lineId}`)?.pair).toBeDefined();
+
+    // A credit note's draft on the same invoice: after both, less is open than the payment pays.
+    const [invoiceDraft] = await db()
+      .select()
+      .from(financeProposals)
+      .where(eq(financeProposals.id, draft.id));
+    const onItem = invoiceDraft?.lines.find((l) => l.itemRef);
+    const itemRef = onItem?.itemRef;
+    if (!onItem || !itemRef) throw new Error('no invoice item');
+    const base = { ...onItem, vatCode: null, vatRate: null, vatBase: null, itemRef: null };
+    await db()
+      .insert(financeProposals)
+      .values({
+        id: newId('financeProposal'),
+        burrowId: TEST_BURROW_ID,
+        adminId,
+        kind: 'purchase',
+        status: 'draft',
+        version: 1,
+        entryDate: '2026-09-11',
+        description: 'Credit',
+        lines: [
+          {
+            ...base,
+            accountCode: onItem.accountCode,
+            debit: 1_000,
+            credit: 0,
+            itemRef,
+          },
+          { ...base, accountCode: '4220', debit: 0, credit: 1_000 },
+        ],
+        madeBy: 'person',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+    const items = await todo({ administrationId: adminId });
+    expect(row(items, `b:${lineId}`)?.pair).toBeUndefined();
+    expect(row(items, `p:${draft.id}`)?.pair).toBeUndefined();
+  });
+
+  it('answers support’s read of To do with “Finance is off” while it is off', async () => {
+    const off = (enabled: boolean) =>
+      db().update(financeModule).set({ enabled }).where(eq(financeModule.burrowId, TEST_BURROW_ID));
+    await off(false);
+    try {
+      const root = await rootAnswer(
+        t.services,
+        'GET',
+        `/finance/todo?administrationId=${adminId}&limit=10&burrowId=${TEST_BURROW_ID}`,
+        undefined,
+      );
+      expect(root).toMatchObject({ status: 409, body: { error: { code: 'finance_off' } } });
+    } finally {
+      await off(true);
+    }
   });
 
   it('pairs nothing when two invoices of the same price could be the one', async () => {

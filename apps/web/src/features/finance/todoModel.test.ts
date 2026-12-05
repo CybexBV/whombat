@@ -872,6 +872,18 @@ describe('a payment and the one invoice it pays', () => {
     expect(row.line).toContain('fin.todo.pairItemUnnamed');
   });
 
+  it('says a payment pays an invoice ready to book when the invoice has no number, never naming its party as one', () => {
+    const row = todoRow(
+      item({
+        kind: 'bank_line',
+        bankLine: line({ canPaysItem: true }),
+        pair: { ...draftPair, dossier: { ...draftPair.dossier, invoiceNumber: null } },
+      }),
+      { ...ctx, paysItemOn: true },
+    );
+    expect(row.line).toContain('fin.todo.pairDraftUnnamed');
+  });
+
   it('keeps a payment of an imported invoice off an older document of the same amount', () => {
     const row = todoRow(
       item({

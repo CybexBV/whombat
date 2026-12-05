@@ -6,7 +6,8 @@
  * amount came in, its account turned out to be another supplier's), nothing is booked. Then:
  * - with the invoice's draft, the draft is booked with what *Book all* checks (its problems and what it still has to
  *   be looked at for), then the payment is drafted against the open item that booking made, as *Pays an invoice*
- *   drafts it (`payBankLineItem`), and booked with the same checks;
+ *   drafts it (`payBankLineItem`), and booked with the same checks, but for another bill of the same amount: the pair
+ *   weighed that already, among the supplier's own bills, where `look` counts every supplier's;
  * - with an invoice booked already, only the payment, drafted and booked the same way.
  * The payment settles what is open on the invoice exactly. It all runs in the command's one transaction, so when any
  * part refuses nothing is booked. The tap's key makes the invoice's booking `<key>-inv` and the payment's `<key>-pay`:
@@ -191,6 +192,9 @@ export async function bookPair(
       expectedVersion: drafted.proposal.version,
       idempotencyKey: keys.payment,
       checkAsBookAll: true,
+      // Another supplier's bill of the same amount is no doubt here: the pair took this payment for this supplier's one
+      // bill by its name or account, and set it apart from the supplier's own bills of that amount.
+      weighed: ['same_amount_other_item'],
       ...minor,
     },
     ownerId,
