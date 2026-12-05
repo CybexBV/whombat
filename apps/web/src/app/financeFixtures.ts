@@ -68,6 +68,7 @@ import {
   fixtureWaitsForBusiness,
 } from './financeFixtureSameSupplier';
 import { businessFigures, fixtureCanPaysItem, todoAnswer } from './financeFixtureTodo';
+import type { FixtureSetupDismissals } from './financeFixtureTodoTop';
 import { createVatFilingFixture } from './financeFixtureVatFiling';
 import {
   addDocument,
@@ -166,6 +167,8 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
   const corrected = new Set<string>();
   const vatAnswers = new Map<string, unknown>();
   const vatFiling = createVatFilingFixture(world);
+  // What the owner left out of To do's setup list, by business.
+  const setupDismissed: FixtureSetupDismissals = new Map();
   /**
    * The bank line that pays a document, as the box finds it: one of its business for the invoice's total, naming its
    * number or its supplier, with that line's draft or booking.
@@ -621,7 +624,7 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
       }
       // To do and the overview's figures, from the stand-in in financeFixtureTodo.ts.
       case f.todo.id:
-        return json(todoAnswer(world, query, today(), deadlines, links));
+        return json(todoAnswer(world, query, today(), deadlines, links, setupDismissed));
       case f.overview.id: {
         const only = q('administrationId');
         const day = today();
@@ -1577,6 +1580,13 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
       case f.bankLinkRemove.id: {
         links.links = links.links.filter((l) => l.id !== params.linkId);
         return json({ ok: true });
+      }
+      case f.setupDismiss.id: {
+        const a = adminOf(params.administrationId);
+        if (!a) return notFound();
+        const { key } = await body<{ key: string }>(req);
+        setupDismissed.set(a.id, (setupDismissed.get(a.id) ?? new Set()).add(key));
+        return json({ administrationId: a.id, key });
       }
       case f.bankLinkAccountRemove.id:
         return ((link) => (link ? json(link) : notFound()))(fixtureForget(links, params));

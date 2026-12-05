@@ -1,11 +1,12 @@
 /**
- * Finance → To do (`/finance/todo?admin=<id|staging>&reason=<reason>`; Whombat finance.md, docs/design-handoff/finance):
- * everything that waits for the owner in one list, one row per subject, in three sections by the effort it asks.
- * Ready to book (checked and balanced: Book, or Book all), Your choice (one button in the row answers it) and Needs a
- * look (Open). Each section comes a page at a time from the box (`finance.todo` with its group) with Show more, and
- * hides when empty. A bank link that needs the owner comes first, in a section of its own. An Inbox item's reason in
- * the address shows only that reason's questions. After an answer the row
- * leaves as the list is read again; a refusal says why in the row.
+ * Finance → To do (`/finance/todo?admin=<id|staging>&reason=<reason>&needs=<period>`; Whombat finance.md,
+ * docs/design-handoff/finance): everything that waits for the owner in one list, one row per subject, in three
+ * sections by the effort it asks. Ready to book (checked and balanced: Book, or Book all), Your choice (one button in
+ * the row answers it) and Needs a look (Open). Each section comes a page at a time from the box (`finance.todo` with
+ * its group) with Show more, and hides when empty. Above them, in this order: a bank link that needs the owner, what is
+ * missing from the books, each business's next VAT return (with its filter to only what that return needs), the
+ * other parts' cards (`TodoCards`) and the year end. An Inbox item's reason in the address shows only that reason's
+ * questions. After an answer the row leaves as the list is read again; a refusal says why in the row.
  */
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useSearch } from '@tanstack/react-router';
@@ -23,6 +24,7 @@ import type {
   FinanceBankLine,
   FinanceDossierSummary,
   FinanceTodoItem,
+  FinanceTodoList,
   TodoGroup,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
@@ -34,10 +36,11 @@ import {
   FINANCE_PAYS_ITEM_MINOR,
   FINANCE_PRIVATE_MINOR,
   FINANCE_RECEIPTS_MINOR,
+  FINANCE_TODO_SETUP_MINOR,
   FINANCE_YEAR_END_MINOR,
   protocolAtLeast,
 } from '@whombat/protocol/session';
-import { type ReactNode, useState } from 'react';
+import { type ComponentType, type ReactNode, useState } from 'react';
 import { cx } from '../../components/cx';
 import { useToast } from '../../components/Toast';
 import { useWebI18n } from '../../i18n/provider';
@@ -66,6 +69,7 @@ import {
   withSame,
 } from './SameSupplierOffer';
 import { type FinanceSearch, STAGING } from './search';
+import { SetupTodo, VatReturnTodo } from './TodoTop';
 import {
   purchasePairBody,
   type TodoAction,
@@ -97,6 +101,38 @@ const GROUPS: readonly { group: TodoGroup; title: string; line: string }[] = [
   { group: 'look', title: 'fin.todo.look', line: 'fin.todo.lookLine' },
 ];
 
+/** What a card at the top of To do reads: the place it is in and the first page of each section the box gave. */
+export interface TodoCardProps {
+  burrow: string;
+  admins: readonly FinanceAdministration[];
+  search: FinanceSearch;
+  onSearch: (next: FinanceSearch) => void;
+  /** The first page of each section, for what the box says about the whole of To do. */
+  first: readonly FinanceTodoList[];
+  fmt: FinanceFormat;
+}
+
+/**
+ * The cards other parts of Finance put at the top of To do, below the next VAT return's lines and above the year end,
+ * in this order: the suppliers' cards (`SupplierCards`), then the cards of each group of businesses
+ * (`BusinessGroupCards`). Each card renders nothing when it has nothing to say; with none listed, the slot is empty.
+ */
+export const TODO_CARDS: readonly { name: string; Card: ComponentType<TodoCardProps> }[] = [];
+
+/** The slot of `TODO_CARDS` (or of `cards`), in their order. */
+export function TodoCards({
+  cards = TODO_CARDS,
+  ...props
+}: TodoCardProps & { cards?: readonly { name: string; Card: ComponentType<TodoCardProps> }[] }) {
+  return (
+    <>
+      {cards.map(({ name, Card }) => (
+        <Card key={name} {...props} />
+      ))}
+    </>
+  );
+}
+
 /** The address's business as To do's query: one business, what waits for one, or all. */
 export function todoFilter(admin: string | undefined): { administrationId?: string; staging?: true } {
   if (admin === STAGING) return { staging: true };
@@ -120,12 +156,15 @@ export function TodoTab({
   const formsOn = protocolAtLeast(protocol, FINANCE_FORMS_MINOR);
   const answersOn = protocolAtLeast(protocol, FINANCE_ANSWERS_MINOR);
   const deadlinesOn = protocolAtLeast(protocol, FINANCE_DEADLINES_MINOR);
+  const setupOn = protocolAtLeast(protocol, FINANCE_TODO_SETUP_MINOR);
+  // Only what one VAT return needs: the box filters by the days the return dates each item on (an older box can't).
+  const needs = setupOn ? search.needs : undefined;
   // Where Book all stopped and which rows it passed over for needing a look, kept here across refetches.
   const [stopped, setStopped] = useState<string | null>(null);
   const [skipped, setSkipped] = useState<Record<string, string>>({});
   const [stripNotices, setStripNotices] = useState<string[]>([]);
   // The offer after a “Which business?” answer in a row, shown where that row was; cleared when scope or filter changes.
-  const scopeKey = `${burrow}|${search.admin ?? ''}|${search.reason ?? ''}|${search.only ?? ''}`;
+  const scopeKey = `${burrow}|${search.admin ?? ''}|${search.reason ?? ''}|${search.only ?? ''}|${needs ?? ''}`;
   const [sameScope, setSameScope] = useState(scopeKey);
   const [same, setSame] = useState<TodoSameAsk | null>(null);
   if (sameScope !== scopeKey) {
@@ -150,6 +189,7 @@ export function TodoTab({
       ...todoFilter(search.admin),
       ...(search.reason ? { reason: search.reason } : {}),
       ...(allowedOnly ? { only: allowedOnly } : {}),
+      ...(needs ? { period: needs } : {}),
     },
   });
   const sections = {
@@ -159,6 +199,11 @@ export function TodoTab({
   };
   const all = Object.values(sections);
   const loaded = all.every((s) => s.loaded);
+  const first = all.flatMap((s) => (s.pages[0] ? [s.pages[0]] : []));
+  // What the box says above the groups (from the To do setup minor); an Inbox item's filter leaves it out.
+  const top = setupOn && !search.reason && !search.only;
+  const setup = top ? (first.find((p) => p.setup)?.setup ?? []) : [];
+  const vatLines = top ? (first.find((p) => p.vatLines)?.vatLines ?? []) : [];
   const counts = sections.ready.pages[0]?.counts ?? sections.choice.pages[0]?.counts ?? null;
   const strips = formsOn
     ? (sections.ready.pages[0]?.strips ??
@@ -206,6 +251,7 @@ export function TodoTab({
     !same &&
     yearEnd.length === 0 &&
     bankLinks.length === 0 &&
+    setup.length === 0 &&
     GROUPS.every(({ group }) => items(group).length === 0);
   // Payments that wait only for a receipt's draft to be booked: Book all books each right after it.
   const followers = bookAllFollowers([...items('ready'), ...items('look')]);
@@ -232,6 +278,20 @@ export function TodoTab({
           <span data-todo-vat-held={totalVatHeld}>{fmt.tp('fin.strip.vatHeld', totalVatHeld)}</span>
         </Notice>
       ) : null}
+      <BankLinkTodo burrow={burrow} links={bankLinks} fmt={fmt} />
+      <SetupTodo burrow={burrow} facts={setup} admins={admins} fmt={fmt} />
+      <VatReturnTodo lines={vatLines} admins={admins} search={search} onSearch={onSearch} fmt={fmt} />
+      {search.reason || search.only ? null : (
+        <TodoCards
+          burrow={burrow}
+          admins={admins}
+          search={search}
+          onSearch={onSearch}
+          first={first}
+          fmt={fmt}
+        />
+      )}
+      <YearEndTodo rows={yearEnd} admins={admins} fmt={fmt} />
       {search.reason ? (
         <p className={fin.only} data-todo-only={search.reason}>
           <span>{t('fin.todo.only', { reason: t(`fin.q.${search.reason}`) })}</span>
@@ -280,12 +340,23 @@ export function TodoTab({
           </button>
         </p>
       ) : null}
+      {needs ? (
+        <p className={fin.only} data-todo-only="needs">
+          <span>{t('fin.todo.onlyNeeds', { period: fmt.period(needs) })}</span>
+          <button
+            type="button"
+            className={fin.linkish}
+            onClick={() => onSearch({ ...search, needs: undefined })}
+          >
+            {t('fin.todo.everything')}
+          </button>
+        </p>
+      ) : null}
       {stopped && items('ready').length === 0 ? (
         <p className={cx(fin.rowError, fin.secNote)} role="alert" data-book-all-stopped="">
           {stopped}
         </p>
       ) : null}
-      <BankLinkTodo burrow={burrow} links={bankLinks} fmt={fmt} />
       {empty ? (
         <EmptyCard title={t('fin.ov.nothing')} />
       ) : (
@@ -322,7 +393,7 @@ export function TodoTab({
                       onClick={pages.more}
                     >
                       {/* With a filter shown, the box's count is of every item, not of those shown. */}
-                      {search.reason || search.only
+                      {search.reason || search.only || needs
                         ? t('fin.showMore')
                         : fmt.tp('fin.todo.showMore', Math.max(1, Math.min(PAGE, total - shown.length)))}
                     </button>
@@ -334,7 +405,6 @@ export function TodoTab({
           );
         })
       )}
-      <YearEndTodo rows={yearEnd} admins={admins} fmt={fmt} />
       {counts?.reading ? <p className={fin.quiet}>{fmt.tp('fin.ov.reading', counts.reading)}</p> : null}
     </div>
   );
@@ -949,6 +1019,7 @@ function TodoRowView({
     <div
       className={cx(fin.todoRow, error || skippedLine ? fin.todoRowWrap : undefined)}
       data-todo-row={row.key}
+      data-payments-here={row.paymentsHere}
     >
       <span className={fin.kindChip}>{t(`fin.todo.chip.${row.chip}`)}</span>
       <div className={fin.todoMain}>

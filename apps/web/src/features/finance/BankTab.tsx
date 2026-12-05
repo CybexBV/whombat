@@ -40,6 +40,7 @@ import {
   FINANCE_PAYS_ITEM_MINOR,
   FINANCE_RECEIPTS_MINOR,
   FINANCE_TODO_MINOR,
+  FINANCE_TODO_SETUP_MINOR,
   protocolAtLeast,
 } from '@whombat/protocol/session';
 import { Landmark } from 'lucide-react';
@@ -100,8 +101,12 @@ export function BankTab({
   const answersOn = protocolAtLeast(protocol, FINANCE_ANSWERS_MINOR);
   const receiptsOn = protocolAtLeast(protocol, FINANCE_RECEIPTS_MINOR);
   const { words: agentWords } = useTheAgent(burrow);
+  // From the To do setup minor a payment waits under its invoice's row; the bank lines' own list keeps it in its row.
+  const linesOnly = protocolAtLeast(protocol, FINANCE_TODO_SETUP_MINOR) ? { only: 'bank' as const } : {};
   const todo = useFinanceTodo(
-    todoOn ? { params: { burrow }, query: { ...scope, group: 'look', limit: FINANCE_LIST_MAX } } : null,
+    todoOn
+      ? { params: { burrow }, query: { ...scope, group: 'look', limit: FINANCE_LIST_MAX, ...linesOnly } }
+      : null,
   );
   const invoiceOf = new Map(
     (todo.data?.items ?? []).flatMap((i) =>

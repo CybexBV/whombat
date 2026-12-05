@@ -460,15 +460,39 @@ function BankTile({
         </button>
       </div>
     );
+  const without = bank.withoutStatements ?? 0;
+  // No account has a statement yet: the books' balance isn't the bank's, so the tile asks for statements instead.
+  if (without > 0 && without >= bank.accounts)
+    return (
+      <div className={fin.tile} data-finance-tile="bank" data-bank-statements="none">
+        <span className={fin.label}>{t('fin.fig.bank')}</span>
+        <span className={fin.tileV}>—</span>
+        <span className={fin.tileS}>
+          {t('fin.fig.noStatements')} ·{' '}
+          <TabLink
+            tab="import"
+            search={{ admin: figures.administrationId, kind: 'camt053' }}
+            className={fin.linkish}
+            data-bank-import=""
+          >
+            {t('fin.fig.importStatements')}
+          </TabLink>
+        </span>
+      </div>
+    );
   const sub = bank.unexplained ? (
-    <span className={cx(fin.tileS, fin.tileWarn)}>
-      {t('fin.fig.unexplained', { amount: fmt.money(Math.abs(bank.unexplained), figures.currency) })}
-    </span>
+    <>
+      <span className={cx(fin.tileS, fin.tileWarn)}>
+        {t('fin.fig.unexplained', { amount: fmt.money(Math.abs(bank.unexplained), figures.currency) })}
+      </span>
+      {without > 0 ? <span className={fin.tileS}>{fmt.tp('fin.fig.withoutStatements', without)}</span> : null}
+    </>
   ) : (
     <span className={fin.tileS}>
       {[
         bank.at ? t('fin.fig.bankOn', { day: fmt.dayShort(bank.at) }) : t('fin.fig.fromBooks'),
         bank.accounts > 1 ? fmt.tp('fin.fig.accounts', bank.accounts) : null,
+        without > 0 ? fmt.tp('fin.fig.withoutStatements', without) : null,
       ]
         .filter(Boolean)
         .join(' · ')}

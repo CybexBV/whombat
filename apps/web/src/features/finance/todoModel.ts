@@ -106,6 +106,8 @@ export interface TodoRow {
   target: TodoTarget | null;
   /** Set when this row waits on confirming how this business files VAT, so To do can link to its strip or Settings. */
   vatUnconfirmedAdminId?: string;
+  /** How many payments wait under this row, off To do until it is booked. */
+  paymentsHere?: number;
 }
 
 /** What the rows need from the screen: words, dates and amounts in the page's language, the businesses, a chart. */
@@ -289,19 +291,21 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
     !['booked', 'not_invoice', 'duplicate'].includes(receipt.status)
       ? [{ kind: 'type_receipt', dossierId: receipt.id }]
       : [];
+  const plural = (key: string, count: number, values?: Record<string, string | number>) =>
+    ctx.tp ? ctx.tp(key, count, values) : t(key, { count, ...values });
+  // Payments that wait only for this invoice stay off To do until it is booked; its row says they are here.
+  const paymentsHere = item.paymentsHere ? plural('fin.todo.paymentsHere', item.paymentsHere) : null;
   const row = (line: string, actions: TodoAction[]): TodoRow => ({
     key: item.key,
     group: item.group,
     chip: todoChip(item),
     title,
-    line,
+    line: paymentsHere ? [line, paymentsHere].filter(Boolean).join(' · ') : line,
     amount: amountOf(item),
     actions: [...typeReceipt, ...actions],
     target: open,
+    ...(item.paymentsHere ? { paymentsHere: item.paymentsHere } : {}),
   });
-
-  const plural = (key: string, count: number, values?: Record<string, string | number>) =>
-    ctx.tp ? ctx.tp(key, count, values) : t(key, { count, ...values });
 
   if (item.kind === 'overdue_invoice' && item.overdueInvoice) {
     const inv = item.overdueInvoice;
@@ -620,7 +624,7 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
         ? t('fin.q.paid_by_other.lineFrom', { business: payer.legalName })
         : t(`fin.q.${q.reason}`);
     const paidOn = item.related?.bankLine?.bookingDate;
-    if (paidOn) line = `${line} · ${t('fin.todo.paymentWaits', { day: day(paidOn) })}`;
+    if (paidOn && !paymentsHere) line = `${line} · ${t('fin.todo.paymentWaits', { day: day(paidOn) })}`;
     if (q.reason === 'paid_by_other' && ctx.answersOn && item.bankLine?.paidByOtherAnswer) {
       const answerKind = suspenseAnswerFor(payer?.officialFiler ?? 'accountant');
       return row(line, [

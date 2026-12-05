@@ -86,14 +86,16 @@ describe('To do', () => {
     const choice = await section('Your choice');
     const look = await section('Needs a look');
     expect(rowsOf(choice).length).toBe(5);
-    expect(rowsOf(look).length).toBe(8);
+    // Two payments wait under the invoice each pays, so they aren't rows of their own.
+    expect(rowsOf(look).length).toBe(6);
     const groups = [...document.querySelectorAll<HTMLElement>('[data-todo-group]')].map(
       (g) => g.dataset.todoGroup,
     );
-    // The fixture world's bank link needs the owner too: its section comes first.
-    expect(groups).toEqual(['bank_link', 'ready', 'choice', 'look']);
+    // The fixture world's bank link needs the owner too: its section comes first, then what is missing from the books
+    // and the next VAT returns.
+    expect(groups).toEqual(['bank_link', 'setup', 'vat_return', 'ready', 'choice', 'look']);
     const tab = document.querySelector('[data-finance-tab="todo"]') as HTMLElement;
-    await waitFor(() => expect(tab.textContent).toContain('16'));
+    await waitFor(() => expect(tab.textContent).toContain('14'));
     // Each ready row has Book; a look row only Open.
     for (const row of rowsOf(ready)) expect(within(row).getByRole('button', { name: 'Book' })).toBeTruthy();
     for (const row of rowsOf(look)) expect(within(row).queryAllByRole('button').length).toBe(0);
@@ -369,7 +371,7 @@ describe('the overview', () => {
       if (!el || el.dataset.financeWait === '0') throw new Error('not yet');
       return el;
     });
-    expect(bar.dataset.financeWait).toBe('16');
+    expect(bar.dataset.financeWait).toBe('14');
     expect(within(bar).getByRole('link', { name: 'Start' }).getAttribute('href')).toBe('/finance/todo');
     const hold = document.querySelector(`[data-finance-business="${HOLD}"]`) as HTMLElement;
     await waitFor(() => expect(hold.querySelectorAll('[data-finance-tile]').length).toBe(4));
