@@ -387,8 +387,8 @@ export interface NewConnectionInput {
   /** A session's trusted-device token from its sign-in with a code (SG-09); null for every other connection. */
   remembered?: string | null;
   /**
-   * When a token itself ends, for a service that gives one Whombat can't renew (T3 Code's sign-in, 30 days,
-   * docs/decisions/t3code.md T3-05): kept as `accessExpiresAt`, with no access token beside it. Null for every other.
+   * When a token itself ends, for a service that gives one Whombat can't renew (T3 Code's sign-in, 30 days, moved
+   * out by T3 Code itself when it is a link's, docs/decisions/t3code.md T3-05, T3-73): kept as `accessExpiresAt`, with no access token beside it. Null for every other.
    */
   expiresAt?: Date | null;
   /** Lock matching open `add_connection` cards and wake the assistant (default true; false when caller locks the card). */
@@ -1527,7 +1527,7 @@ function signInAgainOf(
  * provisioner runs at the connection's own level, address and fields, the new token is checked, then it replaces the
  * old one with its end and the name the service gave; the connection, its tools' tiers and its page stay. The old
  * sign-in isn't ended in the service: T3 Code ends an outside agent's sign-in only for a sign-in that may manage access,
- * which an outside agent never gets, so it runs out by itself (30 days) or the person removes it in T3 Code.
+ * which an outside agent never gets, so it runs out by itself (30 days unused) or the person removes it in T3 Code.
  */
 async function signInAgain(
   services: Services,

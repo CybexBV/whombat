@@ -3,7 +3,7 @@ import { BEARER, type CatalogEntryInput, urlField } from './shared.js';
 /**
  * T3 Code (docs/decisions/t3code.md): one computer's T3 Code, the coding agents' control surface, through its own MCP
  * server for outside agents (`/mcp`). Whombat signs in as T3 Code links two of its own computers: a pairing code from
- * its Sharing & access, exchanged on the server for a sign-in of its own that lasts 30 days.
+ * its Sharing & access, exchanged on the server for a sign-in of its own that stays while Whombat uses it.
  */
 export const entry = {
   id: 't3code',
@@ -29,7 +29,7 @@ export const entry = {
       },
       secondFactor: 'never',
       creates:
-        'A sign-in named Whombat in T3 Code: Read only to look, Full access to manage. It lasts 30 days; Whombat says when it’s nearly over and asks for a new code.',
+        'A sign-in named Whombat in T3 Code: Read only to look, Full access to manage. It stays while Whombat uses it, when Linked environments is on in T3 Code (Settings → Labs); you can end it there in Sharing & access.',
       serviceLimits: true,
     },
     {
@@ -70,6 +70,8 @@ export const entry = {
       't3_worktree_status',
       't3_attachment_.*',
       't3_thread_send_attachments',
+      // Offered only to a link, for another T3 Code moving a thread here.
+      't3_thread_import',
     ],
     // Reads T3 Code doesn't mark as reads.
     reads: [

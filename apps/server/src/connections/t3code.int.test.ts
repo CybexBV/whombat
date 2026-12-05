@@ -1,8 +1,9 @@
 /**
- * T3 Code end to end against a real Postgres (docs/decisions/t3code.md T3-02…T3-05), with a stand-in T3 Code behind a
+ * T3 Code end to end against a real Postgres (docs/decisions/t3code.md T3-02…T3-05, T3-73), with a stand-in T3 Code behind a
  * home-network address: `connections.create` with a pairing code (no account) stores the token T3 Code gave as the
  * entry's token sign-in with when it ends; its tools as served (the thread-only ones never, a thread read as a read);
- * an agent's calls through `connection_call` with the per-call access on Look only; a sign-in that ended marks the
+ * an agent's calls through `connection_call` with the per-call access on Look only; a link's sign-in whose end moves
+ * out as it is used (T3-73); a sign-in that ended marks the
  * connection, and `connections.setSecret` with a new pairing code signs in again with its tools' tiers kept. Postgres
  * because all of it goes through the commit pipeline, the stored row and the agent's MCP door.
  */
@@ -170,6 +171,32 @@ describe('adding T3 Code with a pairing code (T3-02, T3-03)', () => {
     ]);
     expect(tools.find((x) => x.name === 't3_thread_read')?.access).toBe('read');
     expect(tools.find((x) => x.name === 't3_pending_request')?.access).toBe('write');
+  });
+});
+
+describe('a link’s sign-in stays while it is used (T3-73)', () => {
+  it('keeps the later end T3 Code answers a call with, and never moves it back', async () => {
+    expect(t3.issued.at(-1)?.link).toBe(true);
+    const made = (await rowOf(manageId)).accessExpiresAt?.getTime() ?? 0;
+    const later = t.services.clock().getTime() + 10 * DAY_MS;
+    t3.clock = () => new Date(later);
+    const mcp = await turn();
+    try {
+      const listed = await tool(mcp, 'connection_call', {
+        connection: 't3',
+        tool: 't3_project_list',
+        arguments: {},
+      });
+      expect(listed).toMatchObject({ status: 'ok', isError: false });
+      expect((await rowOf(manageId)).accessExpiresAt?.getTime()).toBe(later + 30 * DAY_MS);
+      // An answer with an earlier end (T3 Code's clock set back) leaves the kept one.
+      t3.clock = () => new Date(made - DAY_MS);
+      await tool(mcp, 'connection_call', { connection: 't3', tool: 't3_project_list', arguments: {} });
+      expect((await rowOf(manageId)).accessExpiresAt?.getTime()).toBe(later + 30 * DAY_MS);
+    } finally {
+      t3.clock = () => new Date();
+      await mcp.close();
+    }
   });
 });
 

@@ -11,6 +11,9 @@
  * change (CX-24).
  */
 import { CONNECTION_CALL_DEADLINE_MS, CONNECTION_OUTPUT_MAX } from '@whombat/core';
+import { and, eq } from 'drizzle-orm';
+import { outsideCommandScope } from '../commit/scope';
+import { catalogConnections } from '../db/schema/index';
 import { McpClientPool, type McpPoolTarget } from '../mcp/client-pool';
 import type { Services } from '../services';
 import { VAULT_POOL_IDLE_MS } from '../vault/limits';
@@ -25,6 +28,46 @@ import { type CatalogConnectionRow, ConnectionAuthError } from './types';
 export const CONNECTION_CALLS_IN_FLIGHT_MAX = 4;
 /** A raw JSON-RPC answer is read up to this much. */
 const ANSWER_MAX = 1024 * 1024;
+
+/**
+ * T3 Code answers a link's call with when its sign-in now ends, moved back out to 30 days by that call
+ * (docs/decisions/t3code.md T3-05). Only T3 Code's own header is read, and only for a T3 Code connection.
+ */
+const RENEWED_UNTIL_HEADER = 't3-link-expires-at';
+const RENEWS_ON_USE = new Set(['t3code']);
+/** A stored end is moved only when the answer is this much later: T3 Code itself moves it at most once a day. */
+const RENEWED_STEP_MS = 60 * 60_000;
+
+/**
+ * Keeps the end T3 Code answered as the connection's `access_expires_at`, so the page and its sign-in warning follow
+ * the renewed sign-in. Written only for the credential that made the call, and never moved back.
+ */
+async function keepRenewedEnd(
+  services: Services,
+  row: CatalogConnectionRow,
+  header: string | string[] | undefined,
+): Promise<void> {
+  if (!RENEWS_ON_USE.has(row.catalogId) || typeof header !== 'string') return;
+  const until = new Date(header);
+  const at = until.getTime();
+  if (Number.isNaN(at) || at <= services.clock().getTime()) return;
+  if (row.accessExpiresAt && at - row.accessExpiresAt.getTime() < RENEWED_STEP_MS) return;
+  await outsideCommandScope(() =>
+    services.pipeline.transactAccount((tx) =>
+      tx
+        .update(catalogConnections)
+        .set({ accessExpiresAt: until })
+        .where(
+          and(
+            eq(catalogConnections.id, row.id),
+            eq(catalogConnections.credentialVersion, row.credentialVersion),
+          ),
+        ),
+    ),
+  ).catch(() => {
+    // Kept on the next call that answers it; the call itself went through.
+  });
+}
 
 /** One server's connection pool and in-flight counts (one per `Services`). */
 export class ConnectionService {
@@ -79,7 +122,7 @@ export class ConnectionService {
         const now = await currentRow(services, row.id);
         keepTarget(now, fingerprint);
         if (now?.status === 'needs_reauth') throw new VaultCallError('rejected', 'needs_reauth', 401);
-        return signedConnectionFetch(
+        const res = await signedConnectionFetch(
           services,
           now ?? row,
           { method: 'POST', url: mcpUrl, headers, body },
@@ -99,6 +142,9 @@ export class ConnectionService {
           if (err instanceof ConnectionAuthError) throw new VaultCallError('rejected', 'needs_reauth', 401);
           throw err;
         });
+        if (res.status >= 200 && res.status < 300)
+          await keepRenewedEnd(services, now ?? row, res.headers[RENEWED_UNTIL_HEADER]);
+        return res;
       },
     };
   }

@@ -23,7 +23,7 @@ export const T3_DESCRIPTOR = {
   platform: { os: 'linux', arch: 'x64', machine: 'desktop' },
   serverVersion: '0.1.3',
   orchestrationProtocolVersion: 2,
-  capabilities: { repositoryIdentity: true, connectionProbe: true, threadStop: true },
+  capabilities: { repositoryIdentity: true, connectionProbe: true, threadStop: true, peerLinks: true },
 };
 
 type Access = 'read-only' | 'full-access';
@@ -136,8 +136,8 @@ export interface T3CodeStub {
   seen: T3Seen[];
   /** The client names Whombat registered with, in order. */
   registered: string[];
-  /** The tokens T3 Code issued, in order, with their access. */
-  issued: { token: string; access: Access }[];
+  /** The tokens T3 Code issued, in order, with their access and whether each is a link's (renewed on use). */
+  issued: { token: string; access: Access; link: boolean }[];
   /** `initialize` requests `/mcp` answered (a new session each). */
   sessionsOpened: number;
   /** The tools called on `/mcp`, with their arguments. */
@@ -183,6 +183,10 @@ export interface T3CodeStub {
     old: boolean;
     /** Before 0.1.5: a code that can't give the access asked is used up all the same. */
     spendsShortCode: boolean;
+    /** Linked environments is off: registering as a link is refused (`invalid_client_metadata`). */
+    linksOff: boolean;
+    /** Before links: the descriptor has no `peerLinks`, and a link's registration is taken as an outside agent's. */
+    noLinks: boolean;
     /** The next this many `t3_thread_interrupt` calls fail (the thread keeps running). */
     failInterrupts: number;
     /** Worktree bases the person's checkout doesn't have: a launch from one is refused, as T3 Code does. */
@@ -230,12 +234,14 @@ export async function startT3Code(): Promise<T3CodeStub> {
   let n = 0;
   const next = (prefix: string) => `${prefix}-${++n}`;
   const codes = new Map<string, { kind: 'full' | 'read'; used: boolean }>();
-  const clients = new Map<string, { name: string; redirects: string[] }>();
+  const clients = new Map<string, { name: string; redirects: string[]; link: boolean }>();
   const grants = new Map<
     string,
-    { clientId: string; redirect: string; challenge: string; resource: string; access: Access }
+    { clientId: string; redirect: string; challenge: string; resource: string; access: Access; link: boolean }
   >();
   const tokens = new Map<string, Access>();
+  /** Links' tokens: each call to `/mcp` answers when the sign-in now ends, 30 days from T3 Code's time. */
+  const links = new Set<string>();
   const sessions = new Map<string, string>();
 
   const stub: T3CodeStub = {
@@ -354,6 +360,8 @@ export async function startT3Code(): Promise<T3CodeStub> {
     knobs: {
       old: false,
       spendsShortCode: false,
+      linksOff: false,
+      noLinks: false,
       failInterrupts: 0,
       missingBases: [],
       holdsWaits: false,
@@ -389,16 +397,29 @@ export async function startT3Code(): Promise<T3CodeStub> {
     // The issuer and resource are the request's own origin, as T3 Code reads them.
     const origin = `http://${req.headers.host}`;
 
-    if (req.method === 'GET' && url.pathname === '/.well-known/t3/environment')
-      return send(res, 200, T3_DESCRIPTOR);
+    if (req.method === 'GET' && url.pathname === '/.well-known/t3/environment') {
+      if (!stub.knobs.noLinks) return send(res, 200, T3_DESCRIPTOR);
+      const { peerLinks: _, ...capabilities } = T3_DESCRIPTOR.capabilities;
+      return send(res, 200, { ...T3_DESCRIPTOR, capabilities });
+    }
 
     if (url.pathname.startsWith('/oauth/mcp/') && stub.knobs.old)
       return send(res, 404, { error: 'not found' });
 
     if (req.method === 'POST' && url.pathname === '/oauth/mcp/register') {
-      const sent = JSON.parse(body) as { client_name?: string; redirect_uris?: string[] };
+      const sent = JSON.parse(body) as {
+        client_name?: string;
+        redirect_uris?: string[];
+        software_id?: string;
+      };
+      const link = sent.software_id === 't3code-peer-link' && !stub.knobs.noLinks;
+      if (link && stub.knobs.linksOff)
+        return send(res, 400, {
+          error: 'invalid_client_metadata',
+          error_description: 'Linked environments is off on that machine. Turn it on in its Settings → Labs.',
+        });
       const clientId = next('client');
-      clients.set(clientId, { name: sent.client_name ?? '', redirects: sent.redirect_uris ?? [] });
+      clients.set(clientId, { name: sent.client_name ?? '', redirects: sent.redirect_uris ?? [], link });
       stub.registered.push(sent.client_name ?? '');
       return send(res, 201, {
         client_id: clientId,
@@ -454,6 +475,7 @@ export async function startT3Code(): Promise<T3CodeStub> {
         challenge: a.code_challenge as string,
         resource: `${origin}/mcp`,
         access: d.access,
+        link: client.link,
       });
       back.searchParams.set('code', grant);
       return send(res, 200, { redirectTo: back.toString() });
@@ -477,7 +499,8 @@ export async function startT3Code(): Promise<T3CodeStub> {
         });
       const token = `t3tok-${grant.access}-${++n}`;
       tokens.set(token, grant.access);
-      stub.issued.push({ token, access: grant.access });
+      if (grant.link) links.add(token);
+      stub.issued.push({ token, access: grant.access, link: grant.link });
       return send(res, 200, {
         access_token: token,
         token_type: 'Bearer',
@@ -491,6 +514,11 @@ export async function startT3Code(): Promise<T3CodeStub> {
       const access = tokens.get(token);
       if (!access)
         return send(res, 401, { error: 'invalid_mcp_credential' }, { 'www-authenticate': 'Bearer' });
+      if (links.has(token))
+        res.setHeader(
+          't3-link-expires-at',
+          new Date(stub.clock().getTime() + THIRTY_DAYS_S * 1000).toISOString(),
+        );
       const msg = JSON.parse(body) as { id?: number; method: string; params?: Record<string, unknown> };
       if (msg.method === 'initialize') {
         const sid = next('session');

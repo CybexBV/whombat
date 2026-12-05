@@ -598,7 +598,7 @@ function failureOf(text: string): T3Failure {
   }
 }
 
-/** Whombat's sign-in there was refused or ended (it lasts 30 days and isn't renewed). */
+/** Whombat's sign-in there was refused or ended (ended in Sharing & access, or 30 days unused). */
 const signedOut = (err: unknown) =>
   err instanceof VaultCallError &&
   (err.status === 401 || err.status === 403 || err.message === 'needs_reauth');
