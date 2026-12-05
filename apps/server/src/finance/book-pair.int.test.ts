@@ -562,6 +562,49 @@ describe('payment pairs in To do', () => {
     expect(row(items, `p:${draft.id}`)?.pair).toBeUndefined();
   });
 
+  it('pairs nothing when the draft puts the invoice under another supplier than its document’s', async () => {
+    const party = await seedParty(adminId, 'Voorbeeld Lampen B.V.', {
+      accountCode: '4220',
+      vatCode: 'nl_high',
+    });
+    const other = await seedParty(adminId, 'Voorbeeld Kabels B.V.');
+    const dossierId = await seedDossier({
+      adminId,
+      counterpartyId: party,
+      issueDate: '2026-10-05',
+      invoiceNumber: 'VL-4410',
+      net: 4_000,
+      vat: 840,
+      vatRate: '21',
+      supplierName: 'Voorbeeld Lampen B.V.',
+    });
+    const draft = await draftForDossier(dossierId);
+    const lineId = await seedBankLine({
+      adminId,
+      bankAccountId,
+      amount: -4_840,
+      bookingDate: '2026-10-08',
+      counterpartyName: 'Voorbeeld Lampen B.V.',
+      counterpartyIban: 'NL13ABNA0123400008',
+      description: 'Factuur VL-4410',
+    });
+    expect(row(await todo({ administrationId: adminId }), `b:${lineId}`)?.pair).toBeDefined();
+
+    // Someone put the draft's invoice under the other supplier: booking it would pay that one.
+    const [invoiceDraft] = await db()
+      .select()
+      .from(financeProposals)
+      .where(eq(financeProposals.id, draft.id));
+    if (!invoiceDraft) throw new Error('no draft');
+    await db()
+      .update(financeProposals)
+      .set({ lines: invoiceDraft.lines.map((l) => (l.itemRef ? { ...l, counterpartyId: other } : l)) })
+      .where(eq(financeProposals.id, draft.id));
+    const items = await todo({ administrationId: adminId });
+    expect(row(items, `b:${lineId}`)?.pair).toBeUndefined();
+    expect(row(items, `p:${draft.id}`)?.pair).toBeUndefined();
+  });
+
   it('answers support’s read of To do with “Finance is off” while it is off', async () => {
     const off = (enabled: boolean) =>
       db().update(financeModule).set({ enabled }).where(eq(financeModule.burrowId, TEST_BURROW_ID));

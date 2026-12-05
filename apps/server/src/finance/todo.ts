@@ -62,7 +62,13 @@ import { type BankLineRow, toFinanceBankLine } from './bank/views';
 import { bankLinkNeeds, readsBankLink } from './bank-link/views';
 import { computeBankAnswerFlags } from './booking/answers-read';
 import { readyDossierNoDraftReasons } from './booking/dossiers';
-import { dayBlockedReason, type OpenItemRow, openItems, postingBounds } from './booking/facts';
+import {
+  counterpartyIdOfRef,
+  dayBlockedReason,
+  type OpenItemRow,
+  openItems,
+  postingBounds,
+} from './booking/facts';
 import { evaluateDraftLook, loadLookSnapshot } from './booking/look';
 import { computeCanPaysItem } from './booking/pays-item';
 import { withProblems } from './booking/proposals';
@@ -352,6 +358,10 @@ function planPair(
     const dossier = dossierOf.get(dossierId);
     if (!pay || !draft || !dossier || !draftSettledBy(draft, dossier.kind, pay.amount)) return null;
     if (openInBooks(draft)) return null;
+    // A draft whose item was put under another party than its document's pays that party: the pair weighed the document's.
+    const onItem = draft.lines.find((l) => l.itemRef !== null);
+    const itemParty = onItem?.counterpartyId ?? counterpartyIdOfRef(onItem?.itemRef);
+    if (dossier.counterpartyId && itemParty !== dossier.counterpartyId) return null;
     return {
       bankLineId: pay.bankLineId,
       dossierId,

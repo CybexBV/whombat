@@ -175,7 +175,11 @@ const itemKey = (i: Pick<PairItem, 'administrationId' | 'side' | 'itemRef'>) =>
 /** By business: `list` as it falls to each. */
 function byAdmin<T extends { administrationId: string }>(list: readonly T[]): Map<string, T[]> {
   const out = new Map<string, T[]>();
-  for (const x of list) out.set(x.administrationId, [...(out.get(x.administrationId) ?? []), x]);
+  for (const x of list) {
+    const group = out.get(x.administrationId);
+    if (group) group.push(x);
+    else out.set(x.administrationId, [x]);
+  }
   return out;
 }
 
@@ -309,7 +313,7 @@ export function findTodoPairs(world: PairWorld): TodoPairs {
         administrationId: i.administrationId,
         kind: 'receipt',
         amount: open,
-        billed: Math.abs(i.original),
+        billed: i.original ? Math.abs(i.original) : null,
         currency: i.currency,
         date: i.documentDate ?? i.entryDate,
         counterpartyId: i.counterpartyId,
@@ -337,7 +341,7 @@ export function findTodoPairs(world: PairWorld): TodoPairs {
       administrationId: i.administrationId,
       kind: i.side === 'payable' ? 'purchase_invoice' : 'sales_invoice',
       amount: open,
-      billed: Math.abs(i.original),
+      billed: i.original ? Math.abs(i.original) : null,
       currency: i.currency,
       date: i.documentDate ?? i.entryDate,
       counterpartyId: i.counterpartyId,
@@ -606,7 +610,11 @@ async function readPairWorld(db: Reader, burrowId: string, scan: number): Promis
     ]);
   if (Math.max(dossiers.length, counterLines.length, parties.length) >= scan) return null;
   const nameHolders = new Map<string, string[]>();
-  for (const r of parties) nameHolders.set(r.nameNorm, [...(nameHolders.get(r.nameNorm) ?? []), r.id]);
+  for (const r of parties) {
+    const ids = nameHolders.get(r.nameNorm);
+    if (ids) ids.push(r.id);
+    else nameHolders.set(r.nameNorm, [r.id]);
+  }
   return {
     lines,
     counterLines,

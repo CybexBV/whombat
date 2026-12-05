@@ -151,6 +151,38 @@ describe('paymentPairs', () => {
     ).toBe(true);
   });
 
+  it('takes an exact name over a name that only contains the invoice party’s', () => {
+    // “Voorbeeld Print Holding” is a party of its own, though its name contains “Voorbeeld Print”.
+    const holding = payment({
+      counterpartyName: 'Voorbeeld Print Holding',
+      counterpartyIban: null,
+      description: 'Factuur F-77001',
+      nameHolderIds: ['fcp_holding'],
+      nameMatchIds: ['fcp_holding', 'fcp_1'],
+    });
+    expect(paymentFits(holding, invoice({ counterpartyName: 'Voorbeeld Print' }))).toBe(false);
+    expect(
+      paymentFits(
+        holding,
+        invoice({ counterpartyId: 'fcp_holding', counterpartyName: 'Voorbeeld Print Holding' }),
+      ),
+    ).toBe(true);
+  });
+
+  it('fits a payment from an account several parties hold only by its name or a reference', () => {
+    // A factoring firm's account, known for two suppliers.
+    const factor = payment({
+      counterpartyName: 'Voorbeeld Factoring B.V.',
+      counterpartyIban: 'NL02ABNA0123400003',
+      description: 'Betaling',
+      ibanHolderIds: ['fcp_1', 'fcp_2'],
+    });
+    const owned = invoice({ counterpartyIbans: ['NL02ABNA0123400003'] });
+    expect(paymentFits(factor, owned)).toBe(false);
+    expect(paymentFits({ ...factor, description: 'Factuur F-77001' }, owned)).toBe(true);
+    expect(paymentFits({ ...factor, ibanHolderIds: ['fcp_1'] }, owned)).toBe(true);
+  });
+
   it('pairs nothing with a payment that names two of the invoices it fits', () => {
     const glass = invoice({
       id: 'fds_glass',
@@ -275,6 +307,24 @@ describe('paymentPairs', () => {
       const paidElsewhere = { ...fee('fds_jul', '2027-07-12'), administrationId: 'fad_b', paid: true };
       const august = fee('fds_aug', '2027-08-12');
       expect(paymentPairs([debit('fbl_sep', '2027-09-15')], [paidElsewhere, august]).invoiceOf.size).toBe(1);
+    });
+
+    it('counts no bill of nothing as one that recurs', () => {
+      // Two credit notes whose items came to nothing as read: neither holds back the other's refund.
+      const note = (id: string, amount: number, invoiceNumber: string): PairInvoiceFacts =>
+        invoice({
+          id,
+          kind: 'purchase_credit_note',
+          amount,
+          billed: 0,
+          invoiceNumber,
+          date: '2027-08-20',
+          counterpartyName: 'Payroll Example B.V.',
+        });
+      const refund = { ...debit('fbl_cn', '2027-09-01'), amount: 605 };
+      expect(
+        paymentPairs([refund], [note('fds_cn1', 605, 'CN-1'), note('fds_cn2', 990, 'CN-2')]).invoiceOf.size,
+      ).toBe(1);
     });
 
     it('pairs nothing when a payment names two of the bills', () => {
