@@ -177,8 +177,9 @@ describe('adding T3 Code with a pairing code (T3-02, T3-03)', () => {
 describe('a link’s sign-in stays while it is used (T3-73)', () => {
   it('keeps the later end T3 Code answers a call with, and never moves it back', async () => {
     expect(t3.issued.at(-1)?.link).toBe(true);
-    const made = (await rowOf(manageId)).accessExpiresAt?.getTime() ?? 0;
-    const later = t.services.clock().getTime() + 10 * DAY_MS;
+    const stored = (await rowOf(manageId)).accessExpiresAt?.getTime() ?? 0;
+    // T3 Code's time ten days on: the call moves the end out by those ten days.
+    const later = stored - 20 * DAY_MS;
     t3.clock = () => new Date(later);
     const mcp = await turn();
     try {
@@ -188,11 +189,11 @@ describe('a link’s sign-in stays while it is used (T3-73)', () => {
         arguments: {},
       });
       expect(listed).toMatchObject({ status: 'ok', isError: false });
-      expect((await rowOf(manageId)).accessExpiresAt?.getTime()).toBe(later + 30 * DAY_MS);
+      expect((await rowOf(manageId)).accessExpiresAt?.getTime()).toBe(stored + 10 * DAY_MS);
       // An answer with an earlier end (T3 Code's clock set back) leaves the kept one.
-      t3.clock = () => new Date(made - DAY_MS);
+      t3.clock = () => new Date(later - 5 * DAY_MS);
       await tool(mcp, 'connection_call', { connection: 't3', tool: 't3_project_list', arguments: {} });
-      expect((await rowOf(manageId)).accessExpiresAt?.getTime()).toBe(later + 30 * DAY_MS);
+      expect((await rowOf(manageId)).accessExpiresAt?.getTime()).toBe(stored + 10 * DAY_MS);
     } finally {
       t3.clock = () => new Date();
       await mcp.close();
