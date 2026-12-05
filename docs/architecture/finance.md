@@ -1070,7 +1070,8 @@ customer's items teaches that row the bank line's IBAN (`booking/learn-iban.ts`,
 an IBAN that isn't well formed, one a payment provider collects on for many shops (the line's name says “via” or names
 Mollie, Stripe, PayPal, escrow foundations (“derdengelden”) and the like, core's `collectedByProvider`), a batch's, one
 of the burrow's own accounts, one any counterparty already holds, or one on a line whose name isn't the row's own as
-rows compare names (`normalizeCounterpartyName`; one that only contains it is another party's). A row's
+rows compare names (`normalizeCounterpartyName`; one that only contains it is another party's), is also another row's
+name, or carries another legal form (“Voorbeeld Beheer C.V.” for “Voorbeeld Beheer B.V.”, `legalFormOf`). A row's
 name follows its documents (`counterparty-names.ts`): an hourly round, first soon after a start, gives each row the
 name most of its invoices, credit notes and receipts give (copies, letters that are no invoice and unreadable files
 left out), the newest of them when
@@ -2443,10 +2444,12 @@ take, in the books' currency, not a batch, not to another of the business's own 
 money is exactly what it comes to (once booked, what is still open on it after pending drafts) the right way, it is
 dated from 14 days before to 60 days after the invoice's date, and the double check on costs calls the two the same
 party (`pairParties`: the line's account is the party's, it names the invoice's number or payment reference in full,
-else the names match; an account another party is known by is another party; a line whose name is another known
-party's as bank lines compare names (`counterpartyNamesMatch`), or the name of several, fits only by the invoice party's
-own account). A credit note read below zero fits
-nothing. A line held by a receipt, one whose reference hits only a bill paid already (its `settled_reference` note,
+else the names match; an account another party is known by is another party; a line whose name is exactly another
+known party's, or else is another's as bank lines compare names (`counterpartyNamesMatch`, also when it is the invoice
+party's as well), or is the name of several, fits only by the invoice party's own account; an account several parties
+hold fits only with the name or a reference as well; on a line a provider collected (“… via Stichting Mollie
+Payments”) only the name before “via” counts, and its account, the provider's, says nothing). A credit note read
+below zero fits nothing. A line held by a receipt, one whose reference hits only a bill paid already (its `settled_reference` note,
 read on both sides, so a second refund of a credit note counts), or one a line of the opposite amount from the same
 sender (by account when both carry one, else by name) undoes within two weeks, booked or not (a reversed direct debit),
 is no waiting payment. Invoices are the dossiers not booked yet (`needs_review`, `ready`, `proposed`, not set aside) and the open items of booked ones (items
@@ -2458,7 +2461,8 @@ with it has its own value in that field that a payment could name, which the lin
 one invoice it names apart,
 an invoice several lines fit takes the one line that names it, and a line that names two of the invoices it fits pairs
 with nothing. A bill whose party has another bill of the same amount in the line's business (as billed, before part
-payments), open or paid, at any date (a monthly fee), pairs only with a line that names it apart from those; a bill in the same business whose
+payments; a bill of nothing or of an unknown total has no amount), open or paid, at any date (a monthly fee), pairs
+only with a line that names it apart from those; a bill in the same business whose
 party isn't known counts for every party. A line that names another of its party's invoices pairs with nothing. A pair
 stands only when the payment's own check would book it as the tap does (`evaluatePaysItemChoice` in
 `booking/match.ts`): a line whose name is another party's as rows compare names, without a reference of seven
@@ -2470,8 +2474,9 @@ years, the lines of any status that could undo a payment, and every party with i
 its page has a bank line, a ready draft or a “Which business?” question. When any of these reads, or any of To do's
 own (`TODO_SCAN`), stops at its limit (`PAIR_SCAN`), nothing pairs: what was left out could make a pair two-way. Then:
 
-- a `ready` invoice draft whose booking leaves one open item the payment settles exactly (`draftSettledBy`), with none
-  open on that item in the books already and no other draft taking from it (a credit note's, a payment's), and its
+- a `ready` invoice draft whose booking leaves one open item the payment settles exactly (`draftSettledBy`), under its
+  document's party, with none open on that item in the books already and no other draft taking from it (a credit
+  note's, a payment's), and its
   payment's row, carry `pair` with the line, the dossier and the draft (`proposal`: id and version);
 - a payment of a booked invoice carries `pair` with the item (`itemRef`, `side`, `open`);
 - “Which business?” carries `paidFrom` (the paying business and its line) and suggests that business, unless the

@@ -24,6 +24,7 @@ import {
   openAmountOf,
   type PairInvoiceFacts,
   type PairPaymentFacts,
+  payeeName,
   paymentPairs,
 } from '@whombat/core/finance';
 import { and, asc, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
@@ -175,7 +176,11 @@ const itemKey = (i: Pick<PairItem, 'administrationId' | 'side' | 'itemRef'>) =>
 /** By business: `list` as it falls to each. */
 function byAdmin<T extends { administrationId: string }>(list: readonly T[]): Map<string, T[]> {
   const out = new Map<string, T[]>();
-  for (const x of list) out.set(x.administrationId, [...(out.get(x.administrationId) ?? []), x]);
+  for (const x of list) {
+    const group = out.get(x.administrationId);
+    if (group) group.push(x);
+    else out.set(x.administrationId, [x]);
+  }
   return out;
 }
 
@@ -261,7 +266,9 @@ export function findTodoPairs(world: PairWorld): TodoPairs {
   if (lines.length === 0) return NO_PAIRS;
   const payments = lines.map((l): PairPaymentFacts & { nameMatchIds?: string[] } => {
     const iban = normalizeIban(l.counterpartyIban);
-    const name = l.counterpartyName ? normalizeCounterpartyName(l.counterpartyName) : '';
+    // Named as the payment's payee: on one a provider collected, the shop before “via”.
+    const payee = payeeName(l.counterpartyName);
+    const name = payee ? normalizeCounterpartyName(payee) : '';
     return {
       id: l.id,
       administrationId: l.adminId,
@@ -309,7 +316,7 @@ export function findTodoPairs(world: PairWorld): TodoPairs {
         administrationId: i.administrationId,
         kind: 'receipt',
         amount: open,
-        billed: Math.abs(i.original),
+        billed: i.original ? Math.abs(i.original) : null,
         currency: i.currency,
         date: i.documentDate ?? i.entryDate,
         counterpartyId: i.counterpartyId,
@@ -337,7 +344,7 @@ export function findTodoPairs(world: PairWorld): TodoPairs {
       administrationId: i.administrationId,
       kind: i.side === 'payable' ? 'purchase_invoice' : 'sales_invoice',
       amount: open,
-      billed: Math.abs(i.original),
+      billed: i.original ? Math.abs(i.original) : null,
       currency: i.currency,
       date: i.documentDate ?? i.entryDate,
       counterpartyId: i.counterpartyId,
@@ -371,9 +378,10 @@ export function findTodoPairs(world: PairWorld): TodoPairs {
     invoices.flatMap((i) => (!i.paid && i.amount && i.currency ? [moneyKey(i.amount, i.currency)] : [])),
   );
   for (const p of payments) {
-    if (!p.counterpartyName || !amounts.has(moneyKey(p.amount, p.currency))) continue;
+    const payee = payeeName(p.counterpartyName);
+    if (!payee || !amounts.has(moneyKey(p.amount, p.currency))) continue;
     p.nameMatchIds = world.counterparties.flatMap((c) =>
-      counterpartyNamesMatch(p.counterpartyName, c.name) ? [c.id] : [],
+      counterpartyNamesMatch(payee, c.name) ? [c.id] : [],
     );
   }
   const pairs = paymentPairs(payments, invoices);
@@ -606,7 +614,11 @@ async function readPairWorld(db: Reader, burrowId: string, scan: number): Promis
     ]);
   if (Math.max(dossiers.length, counterLines.length, parties.length) >= scan) return null;
   const nameHolders = new Map<string, string[]>();
-  for (const r of parties) nameHolders.set(r.nameNorm, [...(nameHolders.get(r.nameNorm) ?? []), r.id]);
+  for (const r of parties) {
+    const ids = nameHolders.get(r.nameNorm);
+    if (ids) ids.push(r.id);
+    else nameHolders.set(r.nameNorm, [r.id]);
+  }
   return {
     lines,
     counterLines,

@@ -3,6 +3,7 @@ import {
   collectedByProvider,
   type PairInvoiceFacts,
   type PairPaymentFacts,
+  payeeName,
   paymentFits,
   paymentPairs,
 } from './payment-pairs.js';
@@ -142,13 +143,61 @@ describe('paymentPairs', () => {
     expect(paymentFits({ ...cleaner, nameHolderIds: ['fcp_1'] }, invoice())).toBe(true);
     // Two firms of that name: only the invoice party's own account says which one paid.
     expect(paymentFits({ ...cleaner, nameHolderIds: ['fcp_1', 'fcp_2'] }, invoice())).toBe(false);
-    // A name that contains another party's, as bank lines compare names, is that party's too.
+    // A name that contains another party's, as bank lines compare names, is that party's too, also when it matches
+    // the invoice party's as well (“Voorbeeld Print Holding B V” contains both firms' names).
     expect(paymentFits({ ...cleaner, nameHolderIds: [], nameMatchIds: ['fcp_clean'] }, invoice())).toBe(
       false,
     );
     expect(
       paymentFits({ ...cleaner, nameHolderIds: [], nameMatchIds: ['fcp_clean', 'fcp_1'] }, invoice()),
+    ).toBe(false);
+    expect(paymentFits({ ...cleaner, nameHolderIds: [], nameMatchIds: ['fcp_1'] }, invoice())).toBe(true);
+  });
+
+  it('takes an exact name over a name that only contains the invoice party’s', () => {
+    // “Voorbeeld Print Holding” is a party of its own, though its name contains “Voorbeeld Print”.
+    const holding = payment({
+      counterpartyName: 'Voorbeeld Print Holding',
+      counterpartyIban: null,
+      description: 'Factuur F-77001',
+      nameHolderIds: ['fcp_holding'],
+      nameMatchIds: ['fcp_holding', 'fcp_1'],
+    });
+    expect(paymentFits(holding, invoice({ counterpartyName: 'Voorbeeld Print' }))).toBe(false);
+    expect(
+      paymentFits(
+        holding,
+        invoice({ counterpartyId: 'fcp_holding', counterpartyName: 'Voorbeeld Print Holding' }),
+      ),
     ).toBe(true);
+  });
+
+  it('reads a payment a provider collected by the shop’s name before “via”, never by the provider’s', () => {
+    // Mollie's own fee invoice, with the account Mollie collects through.
+    const mollie = invoice({
+      id: 'fds_mollie',
+      counterpartyId: 'fcp_mollie',
+      counterpartyName: 'Stichting Mollie Payments',
+      counterpartyIbans: ['NL91ABNA0417164300'],
+      invoiceNumber: 'MOL-2027-01',
+    });
+    const shop = payment({ counterpartyName: 'Voorbeeld Shop B.V. via Stichting Mollie Payments' });
+    expect(paymentFits(shop, mollie)).toBe(false);
+    expect(paymentFits(shop, invoice({ counterpartyName: 'Voorbeeld Shop B.V.' }))).toBe(true);
+  });
+
+  it('fits a payment from an account several parties hold only by its name or a reference', () => {
+    // A factoring firm's account, known for two suppliers.
+    const factor = payment({
+      counterpartyName: 'Voorbeeld Factoring B.V.',
+      counterpartyIban: 'NL02ABNA0123400003',
+      description: 'Betaling',
+      ibanHolderIds: ['fcp_1', 'fcp_2'],
+    });
+    const owned = invoice({ counterpartyIbans: ['NL02ABNA0123400003'] });
+    expect(paymentFits(factor, owned)).toBe(false);
+    expect(paymentFits({ ...factor, description: 'Factuur F-77001' }, owned)).toBe(true);
+    expect(paymentFits({ ...factor, ibanHolderIds: ['fcp_1'] }, owned)).toBe(true);
   });
 
   it('pairs nothing with a payment that names two of the invoices it fits', () => {
@@ -277,6 +326,24 @@ describe('paymentPairs', () => {
       expect(paymentPairs([debit('fbl_sep', '2027-09-15')], [paidElsewhere, august]).invoiceOf.size).toBe(1);
     });
 
+    it('counts no bill of nothing as one that recurs', () => {
+      // Two credit notes whose items came to nothing as read: neither holds back the other's refund.
+      const note = (id: string, amount: number, invoiceNumber: string): PairInvoiceFacts =>
+        invoice({
+          id,
+          kind: 'purchase_credit_note',
+          amount,
+          billed: 0,
+          invoiceNumber,
+          date: '2027-08-20',
+          counterpartyName: 'Payroll Example B.V.',
+        });
+      const refund = { ...debit('fbl_cn', '2027-09-01'), amount: 605 };
+      expect(
+        paymentPairs([refund], [note('fds_cn1', 605, 'CN-1'), note('fds_cn2', 990, 'CN-2')]).invoiceOf.size,
+      ).toBe(1);
+    });
+
     it('pairs nothing when a payment names two of the bills', () => {
       expect(
         paymentPairs(
@@ -285,6 +352,15 @@ describe('paymentPairs', () => {
         ).invoiceOf.size,
       ).toBe(0);
     });
+  });
+});
+
+describe('payeeName', () => {
+  it('takes the shop’s name before “via”, else the whole name', () => {
+    expect(payeeName('Allekabels B.V. via Stichting Mollie Payments')).toBe('Allekabels B.V.');
+    expect(payeeName('Stichting Mollie Payments')).toBe('Stichting Mollie Payments');
+    expect(payeeName('Via Voorbeeld B.V.')).toBe('Via Voorbeeld B.V.');
+    expect(payeeName(null)).toBe(null);
   });
 });
 

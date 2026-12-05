@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 5 December 2026
 
+- Finance's To do no longer suggests booking a payment with an invoice when it came from an account several suppliers
+  share, from a company whose name only looks like the supplier's, or through Mollie or Stripe for a shop and the
+  invoice is Mollie's or Stripe's own.
 - Watch your Whombat's screens in the app: turn on Screens in the app in Settings → Screens, and Screens in the menu
   shows each screen live, with a full screen button.
 - A council's card shows each reviewer and their score as they answer, and Dusty picks up the council's answer as soon

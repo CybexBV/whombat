@@ -339,7 +339,7 @@ describe('payment pairs in To do', () => {
       amount: -10_890,
       bookingDate: '2026-08-05',
       counterpartyName: 'J. Voorbeeldman',
-      counterpartyIban: 'NL02ABNA0123400003',
+      counterpartyIban: 'NL42ABNA0123400003',
       description: 'Factuur VH-2026080',
     });
     const booked = await apiCall(
@@ -382,7 +382,7 @@ describe('payment pairs in To do', () => {
       amount: -3_630,
       bookingDate: '2026-08-12',
       counterpartyName: 'Voorbeeld Glas B.V.',
-      counterpartyIban: 'NL13ABNA0123400004',
+      counterpartyIban: 'NL15ABNA0123400004',
       description: 'GP-2026001',
     });
     const items = await todo({ administrationId: adminId });
@@ -412,8 +412,49 @@ describe('payment pairs in To do', () => {
       amount: -7_260,
       bookingDate: '2026-08-24',
       counterpartyName: 'Voorbeeld Druk Holding B.V.',
-      counterpartyIban: 'NL40ABNA0123400005',
+      counterpartyIban: 'NL85ABNA0123400005',
       description: 'Factuur VDR-2026-41',
+    });
+    const booked = await apiCall(
+      'finance.bookPair',
+      {
+        params: { bankLineId: lineId },
+        body: {
+          proposal: { id: draft.id, expectedVersion: draft.version },
+          item: null,
+          idempotencyKey: key(),
+        },
+      },
+      MINOR,
+    );
+    expect(booked.line.status).toBe('booked');
+    expect(await ibansOf(party)).toEqual([]);
+  });
+
+  it('learns no account from a sister firm of another legal form', async () => {
+    const party = await seedParty(adminId, 'Voorbeeld Beheer B.V.', {
+      accountCode: '4220',
+      vatCode: 'nl_high',
+    });
+    const dossierId = await seedDossier({
+      adminId,
+      counterpartyId: party,
+      issueDate: '2026-08-21',
+      invoiceNumber: 'VBH-2026-17',
+      net: 5_000,
+      vat: 1_050,
+      vatRate: '21',
+      supplierName: 'Voorbeeld Beheer B.V.',
+    });
+    const draft = await draftForDossier(dossierId);
+    const lineId = await seedBankLine({
+      adminId,
+      bankAccountId,
+      amount: -6_050,
+      bookingDate: '2026-08-25',
+      counterpartyName: 'Voorbeeld Beheer C.V.',
+      counterpartyIban: 'NL20ABNA0123400011',
+      description: 'Factuur VBH-2026-17',
     });
     const booked = await apiCall(
       'finance.bookPair',
@@ -474,7 +515,7 @@ describe('payment pairs in To do', () => {
       amount: -4_840,
       bookingDate: '2026-09-05',
       counterpartyName: 'Voorbeeld Bloemen B.V.',
-      counterpartyIban: 'NL83ABNA0123400006',
+      counterpartyIban: 'NL58ABNA0123400006',
       description: 'Bloemen september',
     });
     const pair = row(await todo({ administrationId: adminId }), `b:${lineId}`)?.pair;
@@ -518,7 +559,7 @@ describe('payment pairs in To do', () => {
       amount: -3_025,
       bookingDate: '2026-09-12',
       counterpartyName: 'Voorbeeld Snoep B.V.',
-      counterpartyIban: 'NL56ABNA0123400007',
+      counterpartyIban: 'NL31ABNA0123400007',
       description: 'Factuur VS-2026-88',
     });
     expect(row(await todo({ administrationId: adminId }), `b:${lineId}`)?.pair).toBeDefined();
@@ -557,6 +598,49 @@ describe('payment pairs in To do', () => {
         createdAt: new Date(),
         updatedAt: new Date(),
       });
+    const items = await todo({ administrationId: adminId });
+    expect(row(items, `b:${lineId}`)?.pair).toBeUndefined();
+    expect(row(items, `p:${draft.id}`)?.pair).toBeUndefined();
+  });
+
+  it('pairs nothing when the draft puts the invoice under another supplier than its document’s', async () => {
+    const party = await seedParty(adminId, 'Voorbeeld Lampen B.V.', {
+      accountCode: '4220',
+      vatCode: 'nl_high',
+    });
+    const other = await seedParty(adminId, 'Voorbeeld Kabels B.V.');
+    const dossierId = await seedDossier({
+      adminId,
+      counterpartyId: party,
+      issueDate: '2026-10-05',
+      invoiceNumber: 'VL-4410',
+      net: 4_000,
+      vat: 840,
+      vatRate: '21',
+      supplierName: 'Voorbeeld Lampen B.V.',
+    });
+    const draft = await draftForDossier(dossierId);
+    const lineId = await seedBankLine({
+      adminId,
+      bankAccountId,
+      amount: -4_840,
+      bookingDate: '2026-10-08',
+      counterpartyName: 'Voorbeeld Lampen B.V.',
+      counterpartyIban: 'NL47ABNA0123400010',
+      description: 'Factuur VL-4410',
+    });
+    expect(row(await todo({ administrationId: adminId }), `b:${lineId}`)?.pair).toBeDefined();
+
+    // Someone put the draft's invoice under the other supplier: booking it would pay that one.
+    const [invoiceDraft] = await db()
+      .select()
+      .from(financeProposals)
+      .where(eq(financeProposals.id, draft.id));
+    if (!invoiceDraft) throw new Error('no draft');
+    await db()
+      .update(financeProposals)
+      .set({ lines: invoiceDraft.lines.map((l) => (l.itemRef ? { ...l, counterpartyId: other } : l)) })
+      .where(eq(financeProposals.id, draft.id));
     const items = await todo({ administrationId: adminId });
     expect(row(items, `b:${lineId}`)?.pair).toBeUndefined();
     expect(row(items, `p:${draft.id}`)?.pair).toBeUndefined();
@@ -612,7 +696,7 @@ describe('payment pairs in To do', () => {
       amount: -4_235,
       bookingDate: '2026-10-03',
       counterpartyName: 'Voorbeeld Bouwmarkt B.V.',
-      counterpartyIban: 'NL24ABNA0123400008',
+      counterpartyIban: 'NL04ABNA0123400008',
       description: 'Pinbetaling',
     });
     const pairOf = async () => {
@@ -659,7 +743,7 @@ describe('payment pairs in To do', () => {
       amount: -1_210,
       bookingDate: '2026-10-07',
       counterpartyName: 'Voorbeeld Papier V.O.F.',
-      counterpartyIban: 'NL35ABNA0123400009',
+      counterpartyIban: 'NL74ABNA0123400009',
       description: 'Factuur VPA-2026-0042',
     });
     // Either firm could have this account: no pair, and booking it by hand teaches neither.
