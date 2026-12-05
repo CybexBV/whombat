@@ -7,7 +7,7 @@
  * and so does one whose fields the assistant changed: routing never moves a dossier on the assistant's word. The hourly
  * round does the same for every box, so an update whose routing places more reaches the invoices already waiting.
  */
-import { type DossierKind, FinanceDossierId, type FinanceRouting, type JsonObject } from '@whombat/core';
+import { type DossierKind, FinanceDossierId, type FinanceRouting } from '@whombat/core';
 import { routedAdministration } from '@whombat/core/finance';
 import { and, asc, eq, inArray, isNotNull, isNull, notInArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -15,10 +15,7 @@ import type { ApplyContext } from '../../commit/types';
 import type { Db, Tx } from '../../db/client';
 import {
   financeAdministrations,
-  financeDocumentSources,
-  financeDossierDocuments,
   financeDossiers,
-  financeMailSources,
   financeModule,
   financeProposals,
   financeQuestions,
@@ -31,10 +28,10 @@ import { financePrincipal } from '../principal';
 import { followReceiptPayment } from '../receipts/follow';
 import { type RoutingAdministration, routeFor, routingAdministrations, sourceHints } from '../routing/facts';
 import { lockDossier } from './commands';
-import { meantForDossier } from './intake';
 import { creditedInvoice, linkWaitingCreditNotes } from './plan';
 import { closeQuestions } from './questions';
 import { routed, saveDossier } from './save';
+import { sourcesToday } from './sources-today';
 import { SETTLED, untouchedInStoppedBusiness } from './stopped';
 import type { DossierRow } from './views';
 
@@ -53,39 +50,6 @@ function waits(row: DossierRow): boolean {
     row.routing?.decision === 'ask' &&
     !Object.values(row.evidence).some((e) => e.source === 'assistant')
   );
-}
-
-/**
- * Where a dossier's documents came from, with each mail source's businesses as its mail folder has them today: the
- * owner who adds a business to a folder means its waiting mail too. A folder Finance no longer reads keeps its list.
- */
-export async function sourcesToday(db: Reader, dossierId: string) {
-  const rows = (
-    await db
-      .select({ source: financeDocumentSources.source, sourceRef: financeDocumentSources.sourceRef })
-      .from(financeDossierDocuments)
-      .innerJoin(
-        financeDocumentSources,
-        eq(financeDocumentSources.documentId, financeDossierDocuments.documentId),
-      )
-      .where(eq(financeDossierDocuments.dossierId, dossierId))
-  ).filter(meantForDossier);
-  const folderIds = [
-    ...new Set(
-      rows.flatMap((r) =>
-        r.source === 'mail' && typeof r.sourceRef.mailSourceId === 'string' ? [r.sourceRef.mailSourceId] : [],
-      ),
-    ),
-  ];
-  if (folderIds.length === 0) return rows;
-  const folders = await db
-    .select({ id: financeMailSources.id, adminIds: financeMailSources.adminIds })
-    .from(financeMailSources)
-    .where(inArray(financeMailSources.id, folderIds));
-  return rows.map((r) => {
-    const folder = r.source === 'mail' ? folders.find((f) => f.id === r.sourceRef.mailSourceId) : undefined;
-    return folder ? { ...r, sourceRef: { ...r.sourceRef, adminIds: [...folder.adminIds] } as JsonObject } : r;
-  });
 }
 
 /** What routing makes of a waiting dossier now. */

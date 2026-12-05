@@ -23,7 +23,12 @@ import {
 } from '../../db/schema/index';
 import { toFinanceDocument } from '../archive';
 import { untypedReceiptUpload } from '../receipts/untyped';
-import { readsFinanceAiReading, readsFinanceRatesBeforeStart, readsFinanceReceipts } from '../views';
+import {
+  readsFinanceAiReading,
+  readsFinanceAiSharedMail,
+  readsFinanceRatesBeforeStart,
+  readsFinanceReceipts,
+} from '../views';
 
 export type DossierRow = typeof financeDossiers.$inferSelect;
 export type QuestionRow = typeof financeQuestions.$inferSelect;
@@ -214,14 +219,20 @@ export function isBeforeStart(row: Pick<DossierRow, 'status' | 'beforeStartAt'>)
  * - below `FINANCE_RECEIPTS_MINOR`, `receipt` and `typeFirst` are omitted;
  * - below `FINANCE_AI_READING_MINOR`, `aiRead` and a typed receipt's `aiPrefilled` are omitted and `'ai'` evidence maps
  *   to `'assistant'`;
- * - below `FINANCE_RATES_BEFORE_START_MINOR`, `beforeStart` is omitted.
+ * - below `FINANCE_RATES_BEFORE_START_MINOR`, `beforeStart` is omitted;
+ * - below `FINANCE_AI_SHARED_MAIL_MINOR`, `aiRead.askedByOwner` is omitted.
  */
 export function dossierForMinor(dossier: FinanceDossier, protocolMinor: number | undefined): FinanceDossier {
   const keepsReceipts = readsFinanceReceipts(protocolMinor);
   const keepsAi = readsFinanceAiReading(protocolMinor);
   const keepsBeforeStart = readsFinanceRatesBeforeStart(protocolMinor);
-  if (keepsReceipts && keepsAi && keepsBeforeStart) return dossier;
+  const keepsSharedMail = readsFinanceAiSharedMail(protocolMinor);
+  if (keepsReceipts && keepsAi && keepsBeforeStart && keepsSharedMail) return dossier;
   let next: FinanceDossier = dossier;
+  if (!keepsSharedMail && next.aiRead?.askedByOwner !== undefined) {
+    const { askedByOwner: _, ...aiRead } = next.aiRead;
+    next = { ...next, aiRead };
+  }
   if (!keepsBeforeStart && next.beforeStart !== undefined) {
     const { beforeStart: _, ...rest } = next;
     next = rest;

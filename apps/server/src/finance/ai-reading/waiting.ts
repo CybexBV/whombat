@@ -3,9 +3,10 @@
  * `finance.aiReadingReadWaiting`, `finance.dossiersGet`).
  *
  * Counts only documents that qualify under `dossierNeedsWaitingAiRead`, have a readable image or PDF (no UBL), have
- * full consent (either their routed business or every business their shared source serves on the document's day with the
- * same model and place, `governingAdminIdsOn`), and whose chosen model is ready at the consented route. Switching AI reading on never starts these reads by
- * itself; only the owner's tap on `finance.aiReadingReadWaiting` queues them through `financeStartAiRead`.
+ * full consent (either their routed business or every business their shared source's folder serves today, on the
+ * document's day, with the same model and place, `governingAdminIdsOn`), and whose chosen model is ready at the
+ * consented route. Switching AI reading on never starts these reads by itself; only the owner's tap on
+ * `finance.aiReadingReadWaiting` queues them through `financeStartAiRead`.
  */
 import {
   type AgentProvider,
@@ -28,6 +29,7 @@ import {
 import { loadAgentRow, type PrincipalRow } from '../../read/principals';
 import { providerReadiness } from '../../runtime/readiness';
 import type { Services } from '../../services';
+import { withBusinessesToday } from '../documents/sources-today';
 import type { DossierRow } from '../documents/views';
 import {
   dossierNeedsWaitingAiRead,
@@ -174,14 +176,18 @@ export async function collectWaitingAiReads(
 
   const sourcesByDoc = new Map<string, { source: string; sourceRef: JsonObject }[]>();
   if (unroutedDocIds.size > 0) {
-    const sourceRows = await services.db
-      .select({
-        documentId: financeDocumentSources.documentId,
-        source: financeDocumentSources.source,
-        sourceRef: financeDocumentSources.sourceRef,
-      })
-      .from(financeDocumentSources)
-      .where(inArray(financeDocumentSources.documentId, [...unroutedDocIds]));
+    // A mail source serves the businesses its folder serves today, as on the document's page and for the read itself.
+    const sourceRows = await withBusinessesToday(
+      services.db,
+      await services.db
+        .select({
+          documentId: financeDocumentSources.documentId,
+          source: financeDocumentSources.source,
+          sourceRef: financeDocumentSources.sourceRef,
+        })
+        .from(financeDocumentSources)
+        .where(inArray(financeDocumentSources.documentId, [...unroutedDocIds])),
+    );
     for (const s of sourceRows) {
       const list = sourcesByDoc.get(s.documentId) ?? [];
       list.push({ source: s.source, sourceRef: s.sourceRef });

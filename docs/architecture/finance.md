@@ -717,7 +717,9 @@ dossiers that wait for a business — and any untouched rule-routed dossiers in 
 or without an issue date — are routed again after that change commits, on Finance's serial lane, the stopped
 business's first, then oldest first, at most 2,000 a round: not set aside or private, not a duplicate or booked, not
 placed by a person or assistant, not a typed receipt and without an edited or non-rule draft. A document
-that came by mail counts with the businesses its mail folder (`sourceRef.mailSourceId`) reads for today. Each one
+that came by mail counts with the businesses its mail folder (`sourceRef.mailSourceId`) reads for today
+(`documents/sources-today.ts`, which AI reading's consent shares; a folder Finance no longer reads keeps the list the
+document came in with). Each one
 routing now sees otherwise is saved by one `finance_route_again` command, signed by Finance's signer and planned as the
 intake plans a new one (superseding any untouched version-1 rule draft and withdrawing stale `unknown_vat` questions
 when moving out of a stopped business), so it may become ready or ask “Which business?”; a round where nothing changed
@@ -2404,9 +2406,10 @@ answer, a receipt's `aiPrefilled` and a 409's dossier).
 
 **Starting a read.** When a receipt photo, a scanned PDF, or a PDF missing any required field (`requiredMissing`,
 checked by `dossierNeedsAutoAiRead`) arrives in, is routed to, or is changed by read-again in a business with AI
-reading on — or arrives from a shared mail folder whose every served business (`finance_document_sources.source_ref.adminIds`)
-has AI reading on with the exact same provider, model and consented route (`sameAiRoute`; a business stopped before
-the document's day, or stopped at all for an undated one, isn't counted, by the one rule `governingAdminIdsOn` that the
+reading on — or arrives from a shared mail folder whose every served business (the businesses the folder serves today,
+as routing reads them, `sourcesToday`) has AI reading on with the exact same provider, model and consented route
+(`sameAiRoute`; a business stopped before the document's day, or stopped at all for an undated one, isn't counted, by
+the one rule `governingAdminIdsOn` that the
 document's page, Settings' waiting count and every read share) — or the owner clicks
 *Read with AI* (`finance.dossiersReadWithAi`, not offered on a typed receipt), `finance_start_ai_read` records a
 `finance_ai_reads` row (using the routed business, or the canonical first sorted governing business for an unrouted
@@ -2421,7 +2424,8 @@ unrouted documents so the document page can name which business is off or differ
 documents now* in Settings calls `finance.aiReadingReadWaiting` (owner-only), which queues up to 50 eligible documents
 per tap (`FINANCE_AI_READ_WAITING_MAX`) through `finance_start_ai_read`, which checks each again under the dossier's
 lock: one changed since the scan found it (the owner filled something in) isn't read. A read Finance starts on arrival
-is checked the same way (`dossierNeedsAutoAiRead`); the owner's own *Read with AI* isn't. A model that isn't ready
+is checked the same way (`dossierNeedsAutoAiRead`); the owner's own *Read with AI* isn't, and its read says so
+(`aiRead.askedByOwner`, omitted below minor 94). A model that isn't ready
 fails the read (`provider_not_ready`), also a turn the gateway's route refuses at its claim; no other model is tried, by
 the runner (no fallback for `finance_read`) or the gateway (never the vendor directly). While the release gate says the rollback target doesn't know these reads yet
 (`financeAiReadingReady`), a read Finance asks for waits (`aiRead.problem: not_yet`) and `resumeWaitingAiReads` starts
@@ -2432,11 +2436,12 @@ ask (including `finance.aiReadingReadWaiting`) is refused (`ai_not_yet`), and Se
 
 **Consent at every step** (`consent.ts`, `aiReadRefusal`). The turn's context, each file it fetches
 (`financeReadAttachment`) and its report each check that every governing business (`governingAdminIdsOf`: the routed
-business, or every business the unrouted document's sources serve) still has the read's choice (on, same model, same
-route) and that the document is not private, not put aside and not a typed receipt. When the turn is handed to a
+business, or every business the unrouted document's sources serve, a mail folder's as it has them today) still has
+the read's choice (on, same model, same route) and that the document is not private, not put aside and not a typed receipt. When the turn is handed to a
 runner and for each file it fetches, the read also goes on only while the dossier is unchanged since the read was asked
-for or still waits for reading (`readStillWanted`), so a read that waited in the queue never takes a document the owner
-filled in meanwhile. A refusal at the start ends the read (`finance_stop_ai_read`), and a refused file stops the turn in the runner, which removes the
+for or still waits for reading (`readStillWanted`), so a read Finance asked for that waited in the queue never takes a
+document the owner filled in meanwhile; a read the owner asked for (`aiRead.askedByOwner`, matched to the read by its
+start) goes on whatever changed on the document meanwhile. A refusal at the start ends the read (`finance_stop_ai_read`), and a refused file stops the turn in the runner, which removes the
 files it already fetched, so a document is never read in part. The AI gateway's relay (`gateway/relay.ts`) forwards a
 `finance_read` turn only through the connection and address the read agreed to, and only while the read passes the same
 consent check against that connection, asked right before it forwards (`financeReadRelayAllowed`), else 403.

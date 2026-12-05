@@ -1628,6 +1628,64 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
     expect((await getDossier(scan.id)).aiRead?.status).toBe('done');
   });
 
+  it('keeps reading what the owner asked for when the document changes while its read waits', async () => {
+    const scan = await dossierForDocument(
+      await uploadFile({
+        name: 'asked-then-edited.pdf',
+        bytes: scannedPdf('asked-then-edited', 1),
+        purpose: 'dossier',
+        administrationId: adminAId,
+      }),
+    );
+    // The owner fills the supplier in, so Finance's own read stops when a runner comes for it; then, as the page
+    // offers once nothing reads, they ask for a read themselves.
+    const filled = await call('PATCH', `/dossiers/${scan.id}/fields`, {
+      expectedVersion: scan.version,
+      fields: { ...scan.fields, supplier: { ...scan.fields.supplier, name: 'Drukkerij Voorbeeld' } },
+    });
+    expect(filled.statusCode, filled.body).toBe(200);
+    const own = await readOf(scan.id);
+    await onlyQueued(own.dispatch.id);
+    expect(
+      await t.services.runtime.claim({
+        runnerId: RUNNER,
+        providers: ['claude', 'codex', 'local'],
+        engines: ['hermes', 'digger'],
+        waitMs: 0,
+      }),
+    ).toBeNull();
+    expect((await getDossier(scan.id)).aiRead).toMatchObject({ status: 'failed', problem: 'stopped' });
+    const asked = await call('POST', `/dossiers/${scan.id}/ai-read`, {
+      expectedVersion: (await getDossier(scan.id)).version,
+    });
+    expect(asked.statusCode, asked.body).toBe(200);
+    expect(asked.json().dossier.aiRead).toMatchObject({ status: 'reading', askedByOwner: true });
+    const { read, dispatch } = await readOf(scan.id);
+
+    // While it waits in the queue, the owner types the invoice number too.
+    const typed = await call('PATCH', `/dossiers/${scan.id}/fields`, {
+      expectedVersion: (await getDossier(scan.id)).version,
+      fields: { ...(await getDossier(scan.id)).fields, invoiceNumber: 'AE-2026-01' },
+    });
+    expect(typed.statusCode, typed.body).toBe(200);
+    await onlyQueued(dispatch.id);
+    const claimed = await t.services.runtime.claim({
+      runnerId: RUNNER,
+      providers: ['claude', 'codex', 'local'],
+      engines: ['hermes', 'digger'],
+      waitMs: 0,
+    });
+    expect(claimed?.dispatch.id).toBe(dispatch.id);
+    expect(
+      await financeReadAttachment(t.services, dispatch, financeReadOriginalAttId(read.id)),
+    ).not.toBeNull();
+    const done = await report(dispatch.id, { fields: { totalGross: 12100, currency: 'EUR' } });
+    expect(done.isError).toBe(false);
+    const after = await getDossier(scan.id);
+    expect(after.aiRead).toMatchObject({ status: 'done', askedByOwner: true });
+    expect(dossierForMinor(after, FINANCE_AI_READING_MINOR).aiRead?.askedByOwner).toBeUndefined();
+  });
+
   it('ends a read that runs past its time: its turn is stopped where it is, and the read says why', async () => {
     const docId = await uploadFile({
       name: 'alpha-slow.jpg',

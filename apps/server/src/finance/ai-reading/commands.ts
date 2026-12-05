@@ -54,6 +54,7 @@ import {
   type FinanceAiReadRow,
   governingAdminIdOf,
   governingAdminIdsOf,
+  readAskedByOwner,
   readableDocumentOf,
   resolveDossierAiConsent,
   SKIP_STATUSES,
@@ -367,6 +368,8 @@ export const financeStartAiRead = financeCommand({
       suggestedVat: row.aiRead?.suggestedVat ?? [],
       coverage: row.aiRead?.coverage ?? null,
       ...(row.aiRead?.coverageUnknown ? { coverageUnknown: true } : {}),
+      // The owner's own ask goes on whatever changes on the document while it waits (`readStillWanted`).
+      ...(input.manual ? { askedByOwner: true } : {}),
     };
 
     const [updated] = await tx
@@ -463,6 +466,7 @@ export const financeApplyAiRead = defineCommand({
       suggestedVat: applied.suggestedVat,
       coverage: input.coverage ?? null,
       ...(input.coverageUnknown ? { coverageUnknown: true } : {}),
+      ...(readAskedByOwner(readRow, row) ? { askedByOwner: true } : {}),
     };
     await saveDossier(
       tx,

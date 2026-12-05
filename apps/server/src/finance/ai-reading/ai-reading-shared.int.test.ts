@@ -13,13 +13,14 @@
  * all go through the commit pipeline and database constraints.
  */
 import { readFile, writeFile } from 'node:fs/promises';
-import type {
-  FinanceAdministration,
-  FinanceAiSharedBlocked,
-  FinanceAiWaitingCounts,
-  FinanceDossier,
-  FinanceDossierAiConsent,
-  JsonObject,
+import {
+  type FinanceAdministration,
+  type FinanceAiSharedBlocked,
+  type FinanceAiWaitingCounts,
+  type FinanceDossier,
+  type FinanceDossierAiConsent,
+  type JsonObject,
+  newId,
 } from '@whombat/core';
 import { FINANCE_AI_SHARED_MAIL_MINOR } from '@whombat/protocol/session';
 import { desc, eq, inArray } from 'drizzle-orm';
@@ -35,6 +36,7 @@ import {
   financeAiReads,
   financeDossierDocuments,
   financeDossiers,
+  financeMailSources,
   financeProposals,
   principals,
 } from '../../db/schema/index';
@@ -182,14 +184,19 @@ const storeMailed = financeCommand({
   },
 });
 
-async function mailed(name: string, bytes: Uint8Array, adminIds: string[]): Promise<FinanceDossier> {
+async function mailed(
+  name: string,
+  bytes: Uint8Array,
+  adminIds: string[],
+  mailSourceId = 'fml_shared_test',
+): Promise<FinanceDossier> {
   const staged = await financeArchive(t.services).stage([bytes], name);
   const result = await t.commit(IDS.mara, storeMailed, {
     staged: staged.staged,
     mediaType: staged.mediaType,
     name,
     ref: {
-      mailSourceId: 'fml_shared_test',
+      mailSourceId,
       messageId: `msg_${name}`,
       sender: 'billing@example.com',
       subject: name,
@@ -857,6 +864,91 @@ describe('Finance shared-source AI reading and waiting tap', () => {
         .update(financeDossiers)
         .set({ setAsideAt: new Date() })
         .where(eq(financeDossiers.id, scan.id));
+    }
+  });
+
+  it('asks every business the mail folder serves today, also one added after the document came in', async () => {
+    await setAiReading(adminAId, { enabled: true, ...LOCAL });
+    await setAiReading(adminBId, { enabled: true, ...LOCAL });
+    await setAiReading(adminCId, { enabled: false, ...LOCAL });
+    const two = [adminAId, adminBId].sort();
+    const three = [adminAId, adminBId, adminCId].sort();
+    // The folder as the owner set it up, for A and B (not read here: its connection is a stand-in).
+    const folderId = newId('financeMailSource');
+    await db().insert(financeMailSources).values({
+      id: folderId,
+      burrowId: TEST_BURROW_ID,
+      connectionId: 'con_folder_today',
+      provider: 'google',
+      folderId: 'Label_folder_today',
+      folderName: 'Invoices',
+      adminIds: two,
+      activeFrom: '2026-01-01',
+      enabled: false,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    const created: string[] = [];
+    try {
+      // A scan comes in while the folder serves A and B, who agree: Finance reads it.
+      const queued = await mailed('folder-today-1.pdf', scannedPdf('folder-today-1'), two, folderId);
+      created.push(queued.id);
+      expect(queued.aiRead?.status).toBe('reading');
+      const { read, dispatch } = await readOf(queued.id);
+      const original = financeReadOriginalAttId(read.id);
+      expect(await financeReadAttachment(t.services, dispatch, original)).not.toBeNull();
+
+      // The owner adds C, whose AI reading is off, to the folder: routing now counts C for its mail.
+      await db()
+        .update(financeMailSources)
+        .set({ adminIds: three })
+        .where(eq(financeMailSources.id, folderId));
+      expect(await governingAdminIdsOf(db(), { id: queued.id, adminId: null })).toEqual(three);
+      // The read that waits takes nothing more to the model, and what it reports doesn't count.
+      expect(await financeReadAttachment(t.services, dispatch, original)).toBeNull();
+      const late = await report(dispatch.id, { fields: { invoiceNumber: 'FT-1' } });
+      expect(late.isError || (late.body as { stored?: boolean }).stored === false).toBe(true);
+      expect((await getDossier(queued.id)).aiRead).toMatchObject({ status: 'failed', problem: 'stopped' });
+
+      // Mail that came in before the change, as the folder had it then, isn't read on arrival either.
+      const waiting = await mailed('folder-today-2.pdf', scannedPdf('folder-today-2'), two, folderId);
+      created.push(waiting.id);
+      expect(waiting.aiRead ?? null).toBeNull();
+      const page = await apiAt<{ aiConsent?: FinanceDossierAiConsent }>(
+        'finance.dossiersGet',
+        FINANCE_AI_SHARED_MAIL_MINOR,
+        { params: { dossierId: waiting.id } },
+      );
+      expect(page.body.aiConsent).toEqual({
+        status: 'off',
+        administrationIds: three,
+        offAdministrationIds: [adminCId],
+      });
+      // Settings holds it back with C named, and neither its tap nor the owner's own ask sends it.
+      const summary = await collectWaitingAiReads(t.services, TEST_BURROW_ID, (await access()).principal);
+      expect(summary.candidates.some((c) => c.dossierId === waiting.id)).toBe(false);
+      expect(summary.sharedBlocked.find((g) => g.administrationIds.join() === three.join())).toMatchObject({
+        reason: 'off',
+        offAdministrationIds: [adminCId],
+      });
+      const tap = await call('POST', '/ai-reading/read-waiting', {});
+      expect(tap.statusCode, tap.body).toBe(200);
+      expect((tap.json() as { dossierIds: string[] }).dossierIds).not.toContain(waiting.id);
+      const own = await call('POST', `/dossiers/${waiting.id}/ai-read`, {
+        expectedVersion: (await getDossier(waiting.id)).version,
+      });
+      expect(own.statusCode).toBe(409);
+      expect(
+        await db().select().from(financeAiReads).where(eq(financeAiReads.dossierId, waiting.id)),
+      ).toEqual([]);
+    } finally {
+      for (const id of [adminAId, adminBId]) await setAiReading(id, { enabled: false, ...LOCAL });
+      if (created.length > 0)
+        await db()
+          .update(financeDossiers)
+          .set({ setAsideAt: new Date() })
+          .where(inArray(financeDossiers.id, created));
+      await db().delete(financeMailSources).where(eq(financeMailSources.id, folderId));
     }
   });
 

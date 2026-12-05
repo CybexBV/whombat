@@ -9,6 +9,7 @@ import type {
 } from '@whombat/core';
 import { emptyInvoiceFields } from '@whombat/core/finance';
 import { describe, expect, it } from 'vitest';
+import { withFolderBusinesses } from '../documents/sources-today';
 import type { DossierRow } from '../documents/views';
 import {
   dossierNeedsAutoAiRead,
@@ -16,6 +17,8 @@ import {
   evaluateAiConsent,
   governingAdminIdsFromSources,
   governingAdminIdsOn,
+  readAskedByOwner,
+  readStillWanted,
   waitingCategoryOf,
 } from './consent';
 
@@ -337,6 +340,98 @@ describe('governingAdminIdsOn', () => {
     expect(
       governingAdminIdsOn(unrouted(null), [{ source: 'mail', sourceRef: { adminIds: [HOLDING] } }], admins),
     ).toEqual([]);
+  });
+});
+
+describe('governing businesses of a shared mail folder today', () => {
+  const A = 'fad_0000000000000000000000000a';
+  const B = 'fad_0000000000000000000000000b';
+  const C = 'fad_0000000000000000000000000c';
+  const came = [
+    { source: 'mail', sourceRef: { mailSourceId: 'fml_shared', adminIds: [A, B] } },
+    { source: 'mail', sourceRef: { mailSourceId: 'fml_gone', adminIds: [B] } },
+  ];
+  const admins = new Map([
+    [A, { endedOn: null }],
+    [B, { endedOn: null }],
+    [C, { endedOn: '2025-06-30' }],
+  ]);
+  const unrouted = (issueDate: string | null) => ({ adminId: null, fields: { issueDate } });
+
+  it('counts a business added to the folder after the document came in, as routing does', () => {
+    const today = withFolderBusinesses(came, new Map([['fml_shared', [A, B, C]]]));
+    expect(today[0]?.sourceRef.adminIds).toEqual([A, B, C]);
+    // A folder Finance no longer reads keeps the list the document came in with.
+    expect(today[1]?.sourceRef.adminIds).toEqual([B]);
+    expect(governingAdminIdsOn(unrouted('2025-03-01'), today, admins)).toEqual([A, B, C]);
+  });
+
+  it('still leaves out a business added to the folder that stopped before the document’s day', () => {
+    const today = withFolderBusinesses(came, new Map([['fml_shared', [A, B, C]]]));
+    expect(governingAdminIdsOn(unrouted('2026-02-10'), today, admins)).toEqual([A, B]);
+    expect(governingAdminIdsOn(unrouted(null), today, admins)).toEqual([A, B]);
+  });
+
+  it('leaves uploads and mail without a folder as they came', () => {
+    const upload = { source: 'upload', sourceRef: { administrationId: A, mailSourceId: 'fml_shared' } };
+    const noFolder = { source: 'mail', sourceRef: { adminIds: [B] } };
+    expect(withFolderBusinesses([upload, noFolder], new Map([['fml_shared', [C]]]))).toEqual([
+      upload,
+      noFolder,
+    ]);
+  });
+});
+
+describe('readStillWanted', () => {
+  const startedAt = new Date('2026-04-02T10:00:00Z');
+  const read = { startedAt };
+  const reading: FinanceAiReadState = {
+    status: 'reading',
+    provider: 'local',
+    model: 'qwen2.5-vl-7b',
+    modelLabel: 'Qwen',
+    where: { kind: 'local', label: 'Studio', host: 'http://10.100.0.12:11434/v1' },
+    startedAt: startedAt.toISOString(),
+    finishedAt: null,
+    problem: null,
+    totalsCheck: null,
+    unconfirmedFields: [],
+    receipt: null,
+  };
+  const later = new Date('2026-04-02T10:05:00Z');
+
+  it('goes on while the dossier is unchanged or still waits, and stops a read Finance asked for once filled in', () => {
+    const missing = completeFields({ invoiceNumber: null });
+    expect(readStillWanted(read, dossier({ aiRead: reading, updatedAt: startedAt }))).toBe(true);
+    expect(readStillWanted(read, dossier({ aiRead: reading, fields: missing, updatedAt: later }))).toBe(true);
+    expect(readStillWanted(read, dossier({ aiRead: reading, updatedAt: later }))).toBe(false);
+  });
+
+  it('keeps the owner’s own ask whatever changed on the document meanwhile', () => {
+    const owners = { ...reading, askedByOwner: true };
+    expect(readAskedByOwner(read, dossier({ aiRead: owners }))).toBe(true);
+    expect(readStillWanted(read, dossier({ aiRead: owners, updatedAt: later }))).toBe(true);
+    // Routed and with a credit note linked, as the owner filled it in: still theirs to have read.
+    expect(
+      readStillWanted(
+        read,
+        dossier({
+          aiRead: owners,
+          adminId: 'fad_0000000000000000000000000b',
+          relatedDossierId: 'fds_00000000000000000000000009',
+          evidence: {
+            invoiceNumber: { source: 'person', documentId: null, page: null, path: null, text: null },
+          },
+          updatedAt: later,
+        }),
+      ),
+    ).toBe(true);
+  });
+
+  it('holds only the read the owner asked for, not a later one Finance asked for', () => {
+    const earlier = { ...reading, askedByOwner: true, startedAt: '2026-04-02T09:00:00.000Z' };
+    expect(readAskedByOwner(read, dossier({ aiRead: earlier }))).toBe(false);
+    expect(readStillWanted(read, dossier({ aiRead: earlier, updatedAt: later }))).toBe(false);
   });
 });
 
