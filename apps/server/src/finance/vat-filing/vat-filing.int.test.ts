@@ -37,6 +37,7 @@ const {
   refused,
   balance,
   approve,
+  update,
 } = kit;
 
 beforeAll(() => kit.init());
@@ -289,6 +290,44 @@ describe('a VAT return marked filed', () => {
       query: { administrationId: admin, from: '2025-01-01', to: '2025-03-31' },
     });
     expect(report.items.filter((i: { kind: string }) => i.kind === 'vat_opening_balance')).toHaveLength(1);
+  });
+
+  it('needs statements of a business that stopped within the period only up to its stop day', async () => {
+    // Statements through the stop day, then one from after it whose opening doesn't meet: no gap counts.
+    const admin = await createBv('Stopped BV');
+    const bank = await addBank(admin, 'NL02EXMP0123456791');
+    await statement(admin, bank, '2025-10-01', '2025-11-15', { opening: 0, closing: 50_000 });
+    await statement(admin, bank, '2025-12-01', '2025-12-20', { opening: 90_000, closing: 90_000 });
+    // A second account whose statements start only after the stop day: the owner may confirm it was quiet.
+    const later = await addBank(admin, 'NL61EXMP0123456792');
+    await statement(admin, later, '2025-11-20', '2025-12-20', { opening: 30_000, closing: 30_000 });
+    const before = await view(admin, '2025-Q4');
+    expect(
+      before.blocks.filter((b: { kind: string; confirmable?: boolean }) => b.kind === 'statements' && !b.confirmable),
+    ).toHaveLength(2);
+
+    await update(admin, { endedOn: '2025-11-15' });
+    const [stopped] = await db()
+      .select({ endedOn: financeAdministrations.endedOn })
+      .from(financeAdministrations)
+      .where(eq(financeAdministrations.id, admin));
+    expect(stopped?.endedOn).toBe('2025-11-15');
+    const waiting = await view(admin, '2025-Q4');
+    expect(waiting.unavailable).toBeNull();
+    expect(waiting.blocks).toEqual([
+      expect.objectContaining({ kind: 'statements', bankAccountId: later, gap: 'before', confirmable: true }),
+    ]);
+    await refused(file(admin, '2025-Q4', 0, waiting.figuresKey, { filedOn: '2026-01-10' }), 'not_ready');
+    const filed = await file(admin, '2025-Q4', waiting.fiveGWhole, waiting.figuresKey, {
+      filedOn: '2026-01-10',
+      quietAccounts: [later],
+    });
+    if (filed.status !== 'ok') throw new Error(JSON.stringify(filed));
+    // The confirmation is kept up to the stop day, not past it.
+    const kept = await view(admin, '2025-Q4');
+    expect(kept.filing.quietAccounts).toEqual([
+      expect.objectContaining({ bankAccountId: later, lastDay: '2025-11-15' }),
+    ]);
   });
 
   it('is not offered under the cash scheme', async () => {

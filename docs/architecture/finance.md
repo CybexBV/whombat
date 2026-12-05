@@ -2978,7 +2978,8 @@ pages, read on the day core's `VAT_FILING_FACTS_READ_ON` names.
   these books, and the accountant does it. A return already marked filed stays in view, with its payment and *Not
   filed after all*, whatever changed since, its scheme included; the view's `periods` (`vatPeriodsBack`) offer every
   period marked filed and every period the cadence of its days gives, which Reports' picker shows.
-- What waits (`blocks`): statements for every bank account and every day of the period (`coverage.ts`), documents not
+- What waits (`blocks`): statements for every bank account and every day of the period, up to `endedOn` for a business
+  that stopped within it (`statementDays`; `coverage.ts`), documents not
   booked yet whose booking day falls in the period (`documents.ts`: their draft's day, or the rule's when they have
   none or the draft waits on the day they arrived: the invoice date, the day a late purchase arrived, the arrival of
   one without an invoice date; not booked, a duplicate, not an invoice, set aside or private; one whose arrival the
@@ -2989,7 +2990,8 @@ pages, read on the day core's `VAT_FILING_FACTS_READ_ON` names.
   first's closing balance; days before the first are known when it opens at zero, after the last when the account was
   left at zero before the period. An account with no statement up to the period's end, none at all, or none from the
   period's start is `confirmable` (the words say so): the owner imports one or confirms it had no movement, which the
-  filing keeps (`quietAccounts`) up to the last day its statements cover, at most the period's own last day. The bank
+  filing keeps (`quietAccounts`) up to the last day its statements cover, at most the period's own last day (its stop
+  day, once stopped within it). The bank
   link's days count as an imported statement's (`linkSpans`, read by `facts.ts`'s `bankStatementSpans`): its stored
   statements hold the days with lines, and the days its account's last settled day (`through`) proves, from the day
   after the day it started from or from its last statement, count as days without movement; the days after it stay

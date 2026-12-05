@@ -38,7 +38,7 @@ import { settlementPlanOf } from './plan';
 import { draftVatSettlement, storeSettledPeriods } from './refresh';
 import { assessmentKindOf, taxAssessmentsOf } from './set-aside';
 import { filingCorrection } from './status';
-import { filingBlocks, filingFacts, filingUnavailable } from './view';
+import { filingBlocks, filingFacts, filingUnavailable, statementDays } from './view';
 
 async function administration(tx: Tx, burrowId: string, id: string): Promise<AdministrationRow> {
   const [row] = await tx
@@ -113,7 +113,7 @@ export const financeVatFile = financeCommand({
     const unavailable = filingUnavailable(admin, input.period, today, schemes, cadenceOn, filings, settled);
     if (unavailable === 'not_eur') throw financeError('vat_not_eur', UNAVAILABLE.not_eur);
     if (unavailable) throw financeError('not_ready', UNAVAILABLE[unavailable], { reason: unavailable });
-    const { from, to } = periodRange(input.period);
+    const { to } = periodRange(input.period);
     if (input.filedOn <= to || input.filedOn > today)
       throw badRequest('Pick the day it was filed: after the period ended, and not later than today.');
     // Read again inside the lock: the owner files the figures they saw, or nothing.
@@ -131,14 +131,16 @@ export const financeVatFile = financeCommand({
         role: plan.role,
       });
     // The accounts the owner confirmed had no movement, kept with the filing as they stood: the last day a statement
-    // covered, or the period's own last day when they start only after it.
+    // covered, or the period's own last day (a stopped business's stop day) when they start only after it.
+    const days = statementDays(admin, input.period);
     const quietAccounts = (await bankStatementSpans(tx, admin.id)).flatMap((account) =>
-      quiet.has(account.id) && statementGaps(account.statements, from, to).some((g) => g.confirmable)
+      quiet.has(account.id) &&
+      statementGaps(account.statements, days.from, days.to).some((g) => g.confirmable)
         ? [
             {
               bankAccountId: account.id,
               bankAccountName: account.name.slice(0, 80),
-              lastDay: lastCoveredDay(account.statements, to),
+              lastDay: lastCoveredDay(account.statements, days.to),
             },
           ]
         : [],
