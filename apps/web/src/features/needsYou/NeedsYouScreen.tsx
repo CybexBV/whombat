@@ -64,7 +64,7 @@ import {
   Star,
   TriangleAlert,
 } from 'lucide-react';
-import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from 'react';
 import { useAppServices } from '../../app/providers';
 import { useNavigateHref, useSearchUpdate } from '../../app/routing/navigation';
 import { LoadErrorNote } from '../../app/runtime';
@@ -90,6 +90,9 @@ import { useThingLinkProps } from '../things/prefetch';
 import { useThingCard } from '../things/useKnownThings';
 import { PurposePromptBanner } from '../unified/PurposePicker';
 import styles from './NeedsYouScreen.module.css';
+
+/** A row drawn by whoever lists it (All Whombats), with whether a link names it. */
+type RenderRow = (row: NeedsYouListRow, focused: boolean) => ReactNode;
 
 export interface NeedsYouScreenProps {
   burrow: string;
@@ -299,6 +302,7 @@ function SettledBar({
   focus,
   busy,
   onPress,
+  renderRow,
 }: {
   group: NeedsYouListGroupView;
   burrow: string;
@@ -307,6 +311,8 @@ function SettledBar({
   focus: string | null;
   busy: string | null;
   onPress: (row: NeedsYouListRow, button: NeedsYouButton) => void;
+  /** Draws each row itself (All Whombats), as `Group`'s. */
+  renderRow?: RenderRow;
 }) {
   const NEEDS_YOU_WORDS = useNeedsYouWords();
   const holdsFocus = group.rows.some((r) => r.id === focus);
@@ -329,18 +335,22 @@ function SettledBar({
             <p className={cx(styles.settledInner, styles.settledNone)}>{NEEDS_YOU_WORDS.noneSettled}</p>
           ) : (
             <div className={cx(styles.settledInner, styles.rows)}>
-              {group.rows.map((row) => (
-                <Row
-                  key={row.id}
-                  row={row}
-                  burrow={burrow}
-                  timeZone={timeZone}
-                  name={name}
-                  focused={row.id === focus}
-                  busy={busy === row.id}
-                  onPress={(b) => onPress(row, b)}
-                />
-              ))}
+              {group.rows.map((row) =>
+                renderRow ? (
+                  <Fragment key={row.id}>{renderRow(row, row.id === focus)}</Fragment>
+                ) : (
+                  <Row
+                    key={row.id}
+                    row={row}
+                    burrow={burrow}
+                    timeZone={timeZone}
+                    name={name}
+                    focused={row.id === focus}
+                    busy={busy === row.id}
+                    onPress={(b) => onPress(row, b)}
+                  />
+                ),
+              )}
             </div>
           )}
         </div>
@@ -407,6 +417,7 @@ function Group({
   onReply,
   cardFor,
   footer = null,
+  renderRow,
 }: {
   group: NeedsYouListGroupView;
   burrow: string;
@@ -420,6 +431,8 @@ function Group({
   cardFor?: (row: NeedsYouListRow) => ThingCard | null;
   /** A line under the rows: how many more need the person than the list holds. */
   footer?: string | null;
+  /** Draws each row itself (All Whombats: each row on its own Whombat); the other row props are then unused. */
+  renderRow?: RenderRow;
 }) {
   const holdsFocus = group.rows.some((r) => r.id === focus);
   // Unfolded by the person (or a link to one of its rows); until then as the group says, so an empty Settled that gets
@@ -450,20 +463,24 @@ function Group({
       ) : null}
       {open ? (
         <div id={`${id}-rows`} className={styles.rows}>
-          {group.rows.map((row) => (
-            <Row
-              key={row.id}
-              row={row}
-              burrow={burrow}
-              timeZone={timeZone}
-              name={name}
-              focused={row.id === focus}
-              busy={busy === row.id}
-              onPress={(b) => onPress(row, b)}
-              onReply={onReply ? (text) => onReply(row, text) : undefined}
-              thing={cardFor?.(row) ?? null}
-            />
-          ))}
+          {group.rows.map((row) =>
+            renderRow ? (
+              <Fragment key={row.id}>{renderRow(row, row.id === focus)}</Fragment>
+            ) : (
+              <Row
+                key={row.id}
+                row={row}
+                burrow={burrow}
+                timeZone={timeZone}
+                name={name}
+                focused={row.id === focus}
+                busy={busy === row.id}
+                onPress={(b) => onPress(row, b)}
+                onReply={onReply ? (text) => onReply(row, text) : undefined}
+                thing={cardFor?.(row) ?? null}
+              />
+            ),
+          )}
           {footer ? <p className={styles.notShown}>{footer}</p> : null}
         </div>
       ) : null}
@@ -481,6 +498,7 @@ function Row({
   onPress,
   onReply,
   thing = null,
+  whombat = null,
 }: {
   row: NeedsYouListRow;
   burrow: string;
@@ -492,6 +510,8 @@ function Row({
   onReply?: (text: string) => Promise<boolean>;
   /** The Dusty card of the thing it is about. */
   thing?: ThingCard | null;
+  /** The Whombat it is on, at the start of its line (All Whombats). */
+  whombat?: ReactNode;
 }) {
   const NEEDS_YOU_WORDS = useNeedsYouWords();
   const { t, tag: uiLocale } = useWebI18n();
@@ -523,6 +543,7 @@ function Row({
         focused={focused}
         busy={busy}
         onPress={onPress}
+        whombat={whombat}
       />
     );
   return (
@@ -553,7 +574,13 @@ function Row({
         </h3>
         {row.body ? <p className={styles.body}>{row.body}</p> : null}
         {row.item.ahead?.sources.length ? <AheadSources sources={row.item.ahead.sources} /> : null}
-        {meta ? <p className={styles.meta}>{meta}</p> : null}
+        {meta || whombat ? (
+          <p className={styles.meta}>
+            {whombat}
+            {whombat && meta ? ' · ' : null}
+            {meta}
+          </p>
+        ) : null}
         {row.item.kind === 'ahead' && row.item.ahead && row.group === 'you' && onReply ? (
           <AheadReplyForm name={name} disabled={busy} onSubmit={onReply} />
         ) : null}
@@ -679,6 +706,7 @@ function ApprovalRow({
   focused,
   busy,
   onPress,
+  whombat = null,
 }: {
   ref: RefObject<HTMLElement | null>;
   row: NeedsYouListRow;
@@ -687,6 +715,7 @@ function ApprovalRow({
   focused: boolean;
   busy: boolean;
   onPress: (button: NeedsYouButton) => void;
+  whombat?: ReactNode;
 }) {
   const NEEDS_YOU_WORDS = useNeedsYouWords();
   const { t, tag: uiLocale } = useWebI18n();
@@ -752,6 +781,7 @@ function ApprovalRow({
           ) : null
         }
       />
+      {whombat ? <p className={styles.meta}>{whombat}</p> : null}
       {more.length ? (
         <div className={styles.approvalMore} data-row-actions="">
           <MenuButton
@@ -1099,3 +1129,12 @@ function useListActions(burrow: string, timeZone: string, words: { name: string;
 
   return { press, replyAhead, askAboutRead, busy: busy ?? actions.busy };
 }
+
+/** The Inbox's parts, for All Whombats' Inbox (unified-app.md): the same groups, rows and buttons, each on its Whombat. */
+export {
+  DayOff as NeedsYouDayOff,
+  Group as NeedsYouGroup,
+  Row as NeedsYouRow,
+  SettledBar as NeedsYouSettledBar,
+  useListActions as useNeedsYouListActions,
+};

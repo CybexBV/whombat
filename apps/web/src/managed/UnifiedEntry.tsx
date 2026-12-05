@@ -13,6 +13,7 @@ import {
 import { unifiedWords } from '@whombat/client/unified';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AccountMobilePage } from '../features/mobile';
+import { isAllPath } from '../features/unified/allContext';
 import { UnifiedApp } from '../features/unified/UnifiedApp';
 import { COPY } from '../i18n/managed';
 import { useWebI18n } from '../i18n/provider';
@@ -421,9 +422,7 @@ export function OrgUnifiedEntry({
       orgId={orgId}
       orgName={orgName}
       accountScope={accountScope}
-      initialSelection={
-        path === '/all' ? { kind: 'all', tab: 'inbox' } : { kind: 'box', device: activeDevice }
-      }
+      initialSelection={isAllPath(path) ? { kind: 'all' } : { kind: 'box', device: activeDevice }}
       onAddWhombat={() => navigate('/add')}
       onAccount={() => navigate('/account')}
       onSignOut={signOut}

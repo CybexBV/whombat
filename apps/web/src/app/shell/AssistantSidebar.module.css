@@ -86,6 +86,12 @@
   box-shadow: var(--shadow-modal);
 }
 
+/* With All Whombats the rows carry a state line and a count: the menu is wider than the sidebar, as the mockup. */
+.whombatsWide {
+  right: auto;
+  width: 304px;
+}
+
 .whombatsKicker {
   margin: 0;
   padding: 6px 10px;

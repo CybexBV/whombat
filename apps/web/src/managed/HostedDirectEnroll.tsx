@@ -524,7 +524,7 @@ export function AccountFreeEntryScreen({
                   size="sm"
                   onClick={() => onIntent({ kind: 'open', host, peerId: p.appliance })}
                 >
-                  {w.inbox.open}
+                  {w.handoff.open}
                 </Button>
               </li>
             );

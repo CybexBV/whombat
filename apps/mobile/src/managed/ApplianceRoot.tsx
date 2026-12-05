@@ -120,9 +120,9 @@ import { managedCopy } from './copy';
 import { type EndpointKey, type ManagedEnvironment, phoneClient, phoneLabel } from './env';
 import { expoFileApi } from './expoFiles';
 import { clearResourceFiles } from './files';
-import { MobilePurposePicker } from './MobileUnifiedHost';
 import { type RoleGate, withMemberGate } from './memberGate';
 import { checkedNativeSha256 } from './nativeCrypto';
+import { MobilePurposePicker } from './PurposePicker';
 import { PASSKEY_NUDGE, PASSKEYS } from './passkeyEnv';
 import { clearBoxPush } from './push';
 import { readBackCopy } from './readBackCopy';
@@ -308,8 +308,6 @@ export interface ApplianceRootProps {
   onOwnAddress?: (url: string) => void;
   /** The box's own name, when it differs from the one this phone keeps. */
   onName?: (name: string) => void;
-  /** Opens the native All Whombats (Unified Inbox & Chat) view when >1 Whombat is enrolled. */
-  onUnified?: () => void;
   /** Persists purpose and accent updates seen from bootstrap or Settings into this phone's registry. */
   onPurpose?: (update: { purpose: BurrowPurpose | null; accent: BurrowAccent | null }) => void;
   /** Other Whombats this phone knows (they'll ask to let it in again too). */
@@ -592,12 +590,10 @@ function Shell({
   cb.current = props;
   const hasKit = !!props.onKit;
   const hasBringBack = !!props.onBringBack;
-  const hasUnified = !!props.onUnified;
   const actions = useMemo(
     () => ({
       ...(hasKit && { onKit: () => cb.current.onKit?.() }),
       ...(hasBringBack && { onBringBack: (later: boolean) => cb.current.onBringBack?.(later) }),
-      ...(hasUnified && { openUnified: () => cb.current.onUnified?.() }),
       switchAppliance: () => cb.current.onSwitch(),
       whombats: {
         list: () => cb.current.whombats.list(),
@@ -620,7 +616,7 @@ function Shell({
         cb.current.onPurpose?.(u);
       },
     }),
-    [hasKit, hasBringBack, hasUnified, keepOwnAddress],
+    [hasKit, hasBringBack, keepOwnAddress],
   );
   const { appliance, keyPair, email, taps } = props;
   const [note, setNote] = useState<string | null>(null);

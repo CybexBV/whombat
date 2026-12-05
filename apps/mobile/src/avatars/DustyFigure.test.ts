@@ -47,6 +47,8 @@ describe('Dusty standing on the phone', () => {
     const screen = source('../screens/ChatRoomScreen.tsx');
     expect(screen).toContain('figurePoseAt(new Date().getHours())');
     expect(screen).toMatch(/height >= GREETING_FIGURE_MIN \? <DustyFigure/);
-    expect(screen.match(/<DustyGreeting text=\{words\.chatEmpty\} \/>/g)?.length).toBe(2);
+    // Both empty Chats greet: the room's, and a new chat's (in All Whombats with who answers).
+    expect(screen.match(/<DustyGreeting\s+text=\{/g)?.length).toBe(2);
+    expect(screen).toMatch(/<DustyGreeting\s+text=\{allChat \? [^}]*newChatHint : words\.chatEmpty\}/);
   });
 });

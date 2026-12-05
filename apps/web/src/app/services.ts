@@ -33,6 +33,7 @@ import { type VoiceApi, voiceApi } from '@whombat/client/voice';
 import { VOICE_QUERY_KEY } from '@whombat/client/voice/react';
 import { createObjectUrlCache, type ObjectUrlCache } from '@whombat/client/web';
 import type { Edition } from '@whombat/protocol/session';
+import type { UnifiedSwitch } from '../features/unified/unifiedSwitch';
 import type { ManagedWebPush } from '../managed/webPush';
 import type { WebFixtureOptions } from './fixtureFetch';
 import { type FixtureMode, fixtureMode } from './fixtureMode';
@@ -151,9 +152,12 @@ export interface ManagedContext {
   switchAppliance(): void;
   /** The burrow name's menu (whombat-switcher.md AP-3080): the organization's Whombats, and opening another one. */
   whombats?: ManagedWhombats;
-  /** True when mounted inside UnifiedApp's outer Whombat rail (hides the redundant inner Whombat switcher). */
-  unifiedRail?: boolean;
-  /** Called when the user edits this Whombat's purpose or accent colour so the outer rail updates immediately. */
+  /**
+   * The app holds several Whombats (app.whombat.com, unified-app.md): the name's menu offers All Whombats and each
+   * Whombat with what waits there.
+   */
+  unified?: UnifiedSwitch;
+  /** Called when the user edits this Whombat's purpose or accent colour, so the name's menu shows it at once. */
   onPurposeChanged?: (update: { purpose: string | null; accent: string | null }) => void;
   /** Browser notifications through control (MA-18). */
   push?: ManagedWebPush;

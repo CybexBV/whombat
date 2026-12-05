@@ -1,41 +1,41 @@
 /**
- * Unified multi-Whombat workspace for `https://app.whombat.com`:
+ * Several Whombats in one app at `https://app.whombat.com` (unified-app.md):
  *
+ * - One Whombat at a time looks and works as on its own; its name at the top of the sidebar opens the menu of All
+ *   Whombats and each Whombat (with what waits there), and a red count beside the name says what waits in the others.
+ * - All Whombats is the same app with the Chat and Inbox of every Whombat (`AllWhombats`).
  * - Hosts one `SessionPool` (`yieldFocusedSession: true`) + workspace-scoped `TabCoordinator` created inside
  *   `useEffect` (StrictMode-safe) so multiple browser tabs share one set of interactive-only background sockets,
  *   the focused `ApplianceApp` is the sole session owner for the focused box (zero duplicate sockets), bulk closes
  *   immediately on demotion, and background boxes keep `viewing.set(null)`.
- * - Renders the left `WhombatRail` ("All Whombats" at top, each Whombat below with monogram & accent colour,
- *   plus Add a Whombat and Account & billing).
  * - Resolves desktop Web Push `from` tags synchronously on initial render so the originating Whombat mounts
  *   immediately without another box consuming or wiping the query string.
  */
 
 import {
   type ApplianceRegistry,
+  fingerprintOf,
   type GoneReason,
   type KnownAppliance,
   type ManagedWhombats,
   tellAppliance,
 } from '@whombat/client/managed';
-import { createSecureSession, createSessionPool, type SessionPool } from '@whombat/client/session';
 import {
-  buildUnifiedInbox,
-  type UnifiedChatRow,
-  type UnifiedInboxRow,
-  unifiedWords,
-  type WhombatPoolSnapshot,
-} from '@whombat/client/unified';
+  type ApplianceSession,
+  createSecureSession,
+  createSessionPool,
+  type SessionPool,
+} from '@whombat/client/session';
+import type { WhombatPoolSnapshot } from '@whombat/client/unified';
 import { createTabCoordinator } from '@whombat/client/web';
 import { type BurrowAccent, type BurrowPurpose, burrowAccentOf, burrowIsolationRisk } from '@whombat/core';
-import { Inbox, MessageSquare } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { cx } from '../../components/cx';
-import { useWebI18n } from '../../i18n/provider';
+import { type AppServices, createAppServices } from '../../app/services';
 import { ApplianceApp } from '../../managed/ApplianceApp';
 import { type DirectEnvironment, WEB_CLIENT } from '../../managed/connect';
 import { findEnrolledForIntent, parseHostedOpenIntent } from '../../managed/HostedDirectEnroll';
 import type { EndpointKey } from '../../managed/keys';
+import { PASSKEYS, webAuthnExists } from '../../managed/passkeyEnv';
 import {
   localPushStore,
   readPushTap,
@@ -43,10 +43,16 @@ import {
   resolvePushFromDevice,
   syncPushWhombatNames,
 } from '../../managed/webPush';
-import { type UnifiedChatMessage, UnifiedChatScreen } from './UnifiedChatScreen';
-import { UnifiedInboxScreen } from './UnifiedInboxScreen';
+import { AllWhombats } from './AllWhombats';
+import { type AllBox, isAllPath } from './allContext';
 import styles from './unified.module.css';
-import { type RailSelection, WhombatRail } from './WhombatRail';
+import type { UnifiedSwitch } from './unifiedSwitch';
+
+/**
+ * What the app has open: All Whombats, or one Whombat. `tab` is what history entries of the app before the name's menu
+ * kept; it is read and no longer written.
+ */
+export type RailSelection = { kind: 'all'; tab?: 'inbox' | 'chat' } | { kind: 'box'; device: string };
 
 export interface UnifiedAppProps {
   env: DirectEnvironment;
@@ -75,13 +81,16 @@ export interface UnifiedAppProps {
 
 const EMPTY_SNAPSHOTS: readonly WhombatPoolSnapshot[] = [];
 
+/** How often All Whombats asks again for the sessions a tab that isn't the leader holds only while asked (30 s). */
+const ALL_HOLD_MS = 20_000;
+
 function isValidSelection(
   candidate: unknown,
   appliances: readonly KnownAppliance[],
 ): candidate is RailSelection {
   if (!candidate || typeof candidate !== 'object') return false;
   const sel = candidate as Record<string, unknown>;
-  if (sel.kind === 'all' && (sel.tab === 'inbox' || sel.tab === 'chat')) return true;
+  if (sel.kind === 'all') return true;
   if (sel.kind === 'box' && typeof sel.device === 'string') {
     return appliances.some((a) => a.device === sel.device);
   }
@@ -121,11 +130,8 @@ function initialSelectionFromUrl(
       const hit = findEnrolledForIntent(appliances, openIntent);
       if (hit) return { kind: 'box', device: hit.device };
     }
-    // 4. All Whombats route.
-    if (window.location.pathname === '/all') {
-      const tab = params.get('tab') === 'chat' ? 'chat' : 'inbox';
-      return { kind: 'all', tab };
-    }
+    // 4. All Whombats' pages.
+    if (isAllPath(window.location.pathname)) return { kind: 'all' };
     // 5. History state written by rail switches (preserves selected box across reloads and Back).
     const state = window.history.state as { whombatSelection?: unknown } | null;
     if (isValidSelection(state?.whombatSelection, appliances)) {
@@ -140,22 +146,22 @@ function initialSelectionFromUrl(
   if (appliances.length === 1 && appliances[0]) {
     return { kind: 'box', device: appliances[0].device };
   }
-  return { kind: 'all', tab: 'inbox' };
+  return { kind: 'all' };
 }
 
 function pushSelectionUrl(next: RailSelection, targetPath?: string): void {
   if (typeof window === 'undefined') return;
   const state = { whombatSelection: next };
   if (targetPath) {
-    window.history.pushState(state, '', targetPath);
+    // A page of a Whombat that All Whombats' router has put in the address already: that entry becomes the Whombat's.
+    if (window.location.pathname + window.location.search === targetPath)
+      window.history.replaceState(state, '', targetPath);
+    else window.history.pushState(state, '', targetPath);
     window.dispatchEvent(new PopStateEvent('popstate', { state }));
     return;
   }
   if (next.kind === 'all') {
-    const url = next.tab === 'chat' ? '/all?tab=chat' : '/all';
-    if (window.location.pathname + window.location.search !== url) {
-      window.history.pushState(state, '', url);
-    }
+    if (!isAllPath(window.location.pathname)) window.history.pushState(state, '', '/all');
   } else {
     const url = `/?box=${encodeURIComponent(next.device)}`;
     if (window.location.pathname + window.location.search !== url) {
@@ -185,10 +191,6 @@ export function UnifiedApp({
   onBringBack,
   whombats,
 }: UnifiedAppProps) {
-  const { locale } = useWebI18n();
-  const w = unifiedWords(locale);
-  const railWords = w.rail;
-
   const appliancesKey = appliances
     .map(
       (a) =>
@@ -317,7 +319,7 @@ export function UnifiedApp({
       ? { kind: 'box', device: byPeer.device }
       : stableAppliances.length === 1 && stableAppliances[0]
         ? { kind: 'box', device: stableAppliances[0].device }
-        : { kind: 'all', tab: 'inbox' };
+        : { kind: 'all' };
     selectedPeerIdRef.current = byPeer
       ? byPeer.peerId
       : next.kind === 'box'
@@ -364,9 +366,7 @@ export function UnifiedApp({
       const existing = cur.whombatSelection as RailSelection | undefined;
       const same =
         existing?.kind === selection.kind &&
-        (selection.kind === 'box'
-          ? existing?.kind === 'box' && existing.device === selection.device
-          : existing?.kind === 'all' && existing.tab === selection.tab);
+        (selection.kind === 'box' ? existing?.kind === 'box' && existing.device === selection.device : true);
       if (!same) {
         window.history.replaceState({ ...cur, whombatSelection: selection }, '', window.location.href);
       }
@@ -389,9 +389,8 @@ export function UnifiedApp({
         applyPopSelection(state.whombatSelection);
         return;
       }
-      if (window.location.pathname === '/all') {
-        const tab = new URLSearchParams(window.location.search).get('tab') === 'chat' ? 'chat' : 'inbox';
-        applyPopSelection({ kind: 'all', tab });
+      if (isAllPath(window.location.pathname)) {
+        applyPopSelection({ kind: 'all' });
         return;
       }
       const boxParam = new URLSearchParams(window.location.search).get('box')?.trim();
@@ -490,99 +489,99 @@ export function UnifiedApp({
     pushSelectionUrl(next, targetPath);
   }, []);
 
-  const handleDecideApproval = useCallback(
-    async (row: UnifiedInboxRow, decision: 'approve' | 'decline') => {
-      if (!pool) return;
-      const handle = pool.ensureHandle(row.whombat.device);
-      const burrow = row.whombat.burrowSlug;
-      const number = row.item.approvalNumber;
-      if (!handle || !burrow || number === undefined) return;
-      await handle.client.approvals.decide({
-        params: { burrow, number },
-        body: { decision },
-      });
-      await pool.refresh(row.whombat.device);
-    },
-    [pool],
-  );
-
-  const loadChatMessages = useCallback(
-    async (row: UnifiedChatRow): Promise<UnifiedChatMessage[]> => {
-      if (!pool) return [];
-      const handle = pool.ensureHandle(row.whombat.device);
-      const burrow = row.whombat.burrowSlug;
-      if (!handle || !burrow) return [];
-      const page = await handle.client.messages.list({
-        params: { burrow, conversationId: row.conversation.id },
-        query: { limit: 30 },
-      });
-      const snap = pool.snapshotOf(row.whombat.device);
-      const names = snap?.principalNames ?? {};
-      const agentIds = new Set(snap?.agentPrincipalIds ?? []);
-      const lastMsg = page.messages.at(-1);
-      if (row.conversation.unread > 0 && lastMsg) {
-        void handle.client.conversations
-          .markRead({
-            params: { burrow, conversationId: row.conversation.id },
-            body: { messageId: lastMsg.id },
-          })
-          .then(() => pool.refresh(row.whombat.device))
-          .catch(() => {});
-      }
-      return page.messages.map((m) => {
-        const isAgent = agentIds.has(m.authorId);
-        return {
-          id: m.id,
-          author: names[m.authorId] ?? (isAgent ? snap?.assistantName : null) ?? w.chat.unknownAuthor,
-          text: m.text,
-          at: m.createdAt,
-          isAgent,
-        };
-      });
-    },
-    [pool, w.chat.unknownAuthor],
-  );
-
-  const sendChatMessage = useCallback(
-    async (row: UnifiedChatRow, text: string) => {
-      if (!pool) return;
-      const handle = pool.ensureHandle(row.whombat.device);
-      const burrow = row.whombat.burrowSlug;
-      if (!handle || !burrow) return;
-      await handle.client.messages.send({
-        params: { burrow, conversationId: row.conversation.id },
-        body: {
-          text,
-          clientId: `uni_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
-        },
-      });
-      await pool.refresh(row.whombat.device);
-    },
-    [pool],
-  );
-
   const selectedAppliance = useMemo(
     () =>
       selection.kind === 'box' ? (stableAppliances.find((a) => a.device === selection.device) ?? null) : null,
     [stableAppliances, selection],
   );
 
-  const totalWaiting = useMemo(() => buildUnifiedInbox(displaySnapshots).totalCount, [displaySnapshots]);
-  const totalUnread = displaySnapshots.reduce((sum, b) => sum + b.unreadChatCount, 0);
+  // The name's menu reads the pool through one object for the app's life (a box's services keep it).
+  const displayRef = useRef(displaySnapshots);
+  const switchListeners = useRef(new Set<() => void>());
+  useEffect(() => {
+    displayRef.current = displaySnapshots;
+    for (const listener of switchListeners.current) listener();
+  }, [displaySnapshots]);
+  const actions = useRef({ onAddWhombat, onAccount, onSwitchToList, onSignOut });
+  actions.current = { onAddWhombat, onAccount, onSwitchToList, onSignOut };
+  // Made once: whether there is a way to add a Whombat or to the account doesn't change while the app runs.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: made once, see above
+  const unified = useMemo(
+    (): UnifiedSwitch => ({
+      subscribe(listener) {
+        switchListeners.current.add(listener);
+        return () => switchListeners.current.delete(listener);
+      },
+      snapshots: () => displayRef.current,
+      openAll: () => selectAndPush({ kind: 'all' }),
+      open: (device, path) => selectAndPush({ kind: 'box', device }, path),
+      ...(onAddWhombat && { add: () => actions.current.onAddWhombat?.() }),
+      manage: () => actions.current.onSwitchToList(),
+      ...(onAccount && { account: () => actions.current.onAccount?.() }),
+    }),
+    [selectAndPush],
+  );
+
+  // All Whombats: every Whombat's data over the pool's session to it, made once per session.
+  const allMode = selection.kind === 'all';
+  useEffect(() => {
+    if (!allMode || !pool) return;
+    // A tab that isn't the leader holds its sessions only while asked: All Whombats keeps asking while it is open.
+    const hold = () => {
+      for (const a of appliancesRef.current) if (a.enrolled) pool.ensureHandle(a.device);
+    };
+    hold();
+    const timer = setInterval(hold, ALL_HOLD_MS);
+    return () => clearInterval(timer);
+  }, [allMode, pool]);
+  const servicesBySession = useRef(new WeakMap<ApplianceSession, AppServices>());
+  const allBoxes = useMemo((): AllBox[] => {
+    if (!allMode || !pool) return [];
+    return displaySnapshots.map((s) => {
+      const appliance = appliancesRef.current.find((a) => a.device === s.device);
+      const handle =
+        appliance?.enrolled && s.status !== 'revoked' && s.status !== 'unenrolled'
+          ? pool.handle(s.device)
+          : null;
+      let services: AppServices | null = null;
+      if (handle && appliance) {
+        services = servicesBySession.current.get(handle.session) ?? null;
+        if (!services) {
+          services = createAppServices({
+            session: handle.session,
+            managed: {
+              applianceId: appliance.device,
+              applianceName: appliance.name,
+              deviceFingerprint: keyPair.fingerprint,
+              appliancePeerId: appliance.peerId,
+              applianceFingerprint: fingerprintOf(appliance.peerId),
+              kitPending: false,
+              signOut: () => actions.current.onSignOut(),
+              switchAppliance: () => actions.current.onSwitchToList(),
+              unified,
+              orgId: appliance.orgId,
+              orgName,
+              passkeys: webAuthnExists() ? PASSKEYS : null,
+              devicePeerId: keyPair.peerId,
+            },
+          });
+          servicesBySession.current.set(handle.session, services);
+        }
+      }
+      return {
+        device: s.device,
+        name: s.name,
+        accent: s.accent,
+        status: s.status,
+        burrow: s.burrowSlug,
+        assistant: s.assistantName ?? '',
+        services,
+      };
+    });
+  }, [allMode, pool, displaySnapshots, keyPair, unified, orgName]);
 
   return (
     <div className={styles.shell}>
-      <WhombatRail
-        boxes={displaySnapshots}
-        selection={selection}
-        onSelectAll={() =>
-          selectAndPush(selection.kind === 'all' ? selection : { kind: 'all', tab: 'inbox' })
-        }
-        onSelectBox={(device) => selectAndPush({ kind: 'box', device })}
-        {...(onAddWhombat && { onAdd: onAddWhombat })}
-        {...(onAccount && { onAccount })}
-      />
-
       <div className={styles.main}>
         {selection.kind === 'box' && selectedAppliance ? (
           <ApplianceApp
@@ -592,7 +591,7 @@ export function UnifiedApp({
             orgName={orgName}
             appliance={selectedAppliance}
             keyPair={keyPair}
-            unifiedRail
+            unified={unified}
             onPoolSync={(patch) => {
               if (pool) {
                 pool.patchSnapshot(selectedAppliance.device, patch);
@@ -639,56 +638,7 @@ export function UnifiedApp({
             onSetUpAgain={(then) => onSetUpAgain(selectedAppliance.device, then)}
           />
         ) : (
-          <>
-            <header className={styles.allHeader}>
-              <div className={styles.allTabs} role="tablist" aria-label={railWords.allWhombats}>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={selection.kind === 'all' && selection.tab === 'inbox'}
-                  className={cx(
-                    styles.allTab,
-                    selection.kind === 'all' && selection.tab === 'inbox' && styles.allTabActive,
-                  )}
-                  onClick={() => selectAndPush({ kind: 'all', tab: 'inbox' })}
-                >
-                  <Inbox size={15} aria-hidden="true" />
-                  <span>{railWords.inbox}</span>
-                  {totalWaiting > 0 && <span className={styles.tabCount}>{totalWaiting}</span>}
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={selection.kind === 'all' && selection.tab === 'chat'}
-                  className={cx(
-                    styles.allTab,
-                    selection.kind === 'all' && selection.tab === 'chat' && styles.allTabActive,
-                  )}
-                  onClick={() => selectAndPush({ kind: 'all', tab: 'chat' })}
-                >
-                  <MessageSquare size={15} aria-hidden="true" />
-                  <span>{railWords.chat}</span>
-                  {totalUnread > 0 && <span className={styles.tabCount}>{totalUnread}</span>}
-                </button>
-              </div>
-            </header>
-
-            {selection.kind === 'all' && selection.tab === 'chat' ? (
-              <UnifiedChatScreen
-                boxes={displaySnapshots}
-                onOpenWhombat={(device, targetPath) => selectAndPush({ kind: 'box', device }, targetPath)}
-                loadMessages={loadChatMessages}
-                sendMessage={sendChatMessage}
-                onStartNewChat={(device, targetPath) => selectAndPush({ kind: 'box', device }, targetPath)}
-              />
-            ) : (
-              <UnifiedInboxScreen
-                boxes={displaySnapshots}
-                onOpenWhombat={(device, targetPath) => selectAndPush({ kind: 'box', device }, targetPath)}
-                onDecideApproval={handleDecideApproval}
-              />
-            )}
-          </>
+          <AllWhombats boxes={allBoxes} unified={unified} lastUsed={registry.lastUsed()} />
         )}
       </div>
     </div>
