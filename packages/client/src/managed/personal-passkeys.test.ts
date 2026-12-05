@@ -13,7 +13,7 @@ import {
   signOwnerPasskey,
   verifyOwnerPasskey,
 } from '@whombat/protocol/session';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { fakePeerId } from '../session/fake';
 import { OperationError } from '../session/managed-ops';
 import { type ApplianceSession, NotDeliveredError } from '../session/types';
@@ -22,9 +22,11 @@ import { passkeySetupView } from './passkey-setup';
 import { operationReason, PasskeyCancelled, PasskeyError, type PasskeyPlatform } from './passkeys';
 import {
   createPersonalPasskeyListStore,
+  enrollPersonalPasskeyList,
   joinWithPersonalPasskey,
   linkPersonalPasskey,
   makePersonalPasskey,
+  missingPersonalPasskey,
   PersonalPasskeyListMissing,
   personalPasskeyCreationOptions,
   personalPasskeyNoneHere,
@@ -992,5 +994,55 @@ describe('the one setup status', () => {
         .phase,
     ).toBe('ready');
     expect(passkeySetupView(base).phase).toBe('ready');
+  });
+
+  it('finds enrolled Whombats missing from the signed list or marked unlinked', () => {
+    const { record } = listOf([HOME, CABIN], 2);
+    const known = [
+      { device: 'd-home', peerId: HOME, enrolled: true },
+      { device: 'd-cabin', peerId: CABIN, enrolled: true },
+      { device: 'd-shed', peerId: SHED, enrolled: true },
+      { device: 'd-off', peerId: fakePeerId('off'), enrolled: false },
+    ];
+    expect(missingPersonalPasskey(known, { record, places: [] }, HOME, [CABIN]).map((k) => k.peerId)).toEqual(
+      [CABIN, SHED],
+    );
+    expect(missingPersonalPasskey(known, null, HOME, [])).toEqual([]);
+  });
+
+  it('marks older boxes (< minor 89) as needsBoxTouch on web personal enrollment', async () => {
+    const { owner, record } = listOf([HOME, CABIN], 1);
+    const fakeOldSession = {
+      state: () => ({ status: 'open', info: { protocol: { major: 5, minor: 88 } } }),
+      close: vi.fn(),
+    } as unknown as ApplianceSession;
+    const result = await enrollPersonalPasskeyList({
+      nonce: nonce('a'),
+      response: {
+        id: record.credentialId,
+        rawId: record.credentialId,
+        type: 'public-key',
+        response: {
+          clientDataJSON: 'e30',
+          authenticatorData: 'AA',
+          signature: 'AA',
+          userHandle: owner.userHandle,
+        },
+      },
+      prf: null,
+      list: { record, places: [{ appliance: HOME, host: 'home.whombat.app' }] },
+      endpoint: { peerId: ME, label: 'Browser', platform: 'web' },
+      openEnroll: async ({ host }) => (host ? fakeOldSession : Promise.reject(new Error('no host'))),
+    });
+    expect(result.outcomes[0]).toMatchObject({
+      appliance: HOME,
+      kind: 'refused',
+      needsBoxTouch: true,
+    });
+    expect(result.outcomes[1]).toMatchObject({
+      appliance: CABIN,
+      kind: 'offline',
+      noHost: true,
+    });
   });
 });

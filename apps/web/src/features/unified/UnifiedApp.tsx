@@ -29,6 +29,7 @@ import {
 import type { WhombatPoolSnapshot } from '@whombat/client/unified';
 import { createTabCoordinator } from '@whombat/client/web';
 import { type BurrowAccent, type BurrowPurpose, burrowAccentOf, burrowIsolationRisk } from '@whombat/core';
+import { BOX_WEBPUSH_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { type AppServices, createAppServices } from '../../app/services';
 import { ApplianceApp } from '../../managed/ApplianceApp';
@@ -37,9 +38,11 @@ import { findEnrolledForIntent, parseHostedOpenIntent } from '../../managed/Host
 import type { EndpointKey } from '../../managed/keys';
 import { PASSKEYS, webAuthnExists } from '../../managed/passkeyEnv';
 import {
+  BOX_LINK_PUSH_HANDLE,
   localPushStore,
   readPushTap,
   readSavedPushSync,
+  registerBoxLinkWebPush,
   resolvePushFromDevice,
   syncPushWhombatNames,
 } from '../../managed/webPush';
@@ -437,7 +440,9 @@ export function UnifiedApp({
         saved.address,
         displaySnapshots.map((b) => ({ device: b.device, name: b.name })),
       );
-      if (!env.control || !pool || !saved.handle) return;
+      if (!pool || !saved.handle) return;
+      const boxLink = !env.control && saved.handle === BOX_LINK_PUSH_HANDLE;
+      if (!env.control && !boxLink) return;
       const store = localPushStore();
       for (const box of displaySnapshots) {
         const failKey = `${saved.handle}:${box.device}`;
@@ -445,6 +450,10 @@ export function UnifiedApp({
         if (pushSyncingRef.current.has(failKey) || pushFailedRef.current.has(failKey)) continue;
         const handle = pool.handle(box.device);
         if (!handle) continue;
+        if (boxLink) {
+          const st = handle.session.state();
+          if (st.status !== 'open' || !protocolAtLeast(st.info.protocol, BOX_WEBPUSH_MINOR)) continue;
+        }
         pushSyncingRef.current.add(failKey);
         pushQueueRef.current = pushQueueRef.current.then(async () => {
           try {
@@ -452,7 +461,14 @@ export function UnifiedApp({
             if (!latest?.handle || latest.handle !== saved.handle || latest.appliances.includes(box.device)) {
               return;
             }
-            await tellAppliance(handle.session, store, box.device, latest);
+            if (boxLink) {
+              const reg = await navigator.serviceWorker?.ready;
+              const sub = (await reg?.pushManager?.getSubscription())?.toJSON();
+              if (!sub?.endpoint || sub.endpoint !== latest.address) return;
+              await registerBoxLinkWebPush(handle.session, store, box.device, sub);
+            } else {
+              await tellAppliance(handle.session, store, box.device, latest);
+            }
           } catch {
             pushFailedRef.current.add(failKey);
           } finally {
@@ -518,6 +534,28 @@ export function UnifiedApp({
       ...(onAddWhombat && { add: () => actions.current.onAddWhombat?.() }),
       manage: () => actions.current.onSwitchToList(),
       ...(onAccount && { account: () => actions.current.onAccount?.() }),
+      targets: () =>
+        appliancesRef.current
+          .filter((a) => a.enrolled)
+          .map((a) => ({
+            device: a.device,
+            peerId: a.peerId,
+            name: a.name,
+            connect: () =>
+              createSecureSession({
+                connector: env.connector({
+                  orgId: a.orgId,
+                  device: a.device,
+                  peerId: a.peerId,
+                  channel: 'app',
+                  key: keyPair,
+                  direct: () => registryRef.current.get(a.device)?.direct ?? a.direct,
+                  ownAddress: () => registryRef.current.get(a.device)?.ownAddress ?? a.ownAddress,
+                }),
+                client: WEB_CLIENT,
+                expect: 'app',
+              }),
+          })),
     }),
     [selectAndPush],
   );

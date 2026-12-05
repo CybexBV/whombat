@@ -24,6 +24,7 @@ import { useToast } from '../../components/Toast';
 import { OWN_ADDRESS_TEXT, PASSKEY_COPY, PERSONAL_PASSKEY_TEXT } from '../../i18n/clientWords';
 import { useWebI18n } from '../../i18n/provider';
 import { personalPasskeyHere, usePersonalPasskeySetup } from '../../managed/personalPasskey';
+import { useWebLinkEverywhere } from '../../managed/webLinkEverywhere';
 import styles from './SettingsScreen.module.css';
 
 /** The account this session acts as on the Whombat. */
@@ -90,6 +91,16 @@ export function YourPasskeyRows({
   });
   const mine = myPersonalPasskeys(session, list);
   const hasHere = pageRpId ? mine.some((p) => p.rpId === pageRpId) : mine.length > 0;
+  const everywhere = useWebLinkEverywhere({
+    ...(managed?.unified && { unified: managed.unified }),
+    session,
+    appliance: managed?.appliancePeerId ?? '',
+    name: managed?.applianceName ?? null,
+    endpoint: managed?.devicePeerId ?? null,
+    owner: !member,
+    linkedHere: pageRpId === HOSTED_APP_RP_ID && hasHere,
+    control: managed?.control ?? managed?.personalPasskeys ?? null,
+  });
   const remove = async (id: string) => {
     if (!window.confirm(P.removeConfirm)) return;
     try {
@@ -159,6 +170,44 @@ export function YourPasskeyRows({
         </div>
       ))}
       {setupRow}
+      {everywhere.missing.length > 0 ? (
+        <div className={styles.row} data-row="personal-passkey-all">
+          <span className={styles.passkeySet} aria-hidden="true">
+            <Icon name="key" size={18} />
+          </span>
+          <span className={styles.rowMain}>
+            <span className={styles.rowTitle}>{signInWords.linkAll}</span>
+            <span className={styles.rowMeta}>
+              {signInWords.linkAllMeta(everywhere.missing.map((m) => m.name ?? signInWords.unnamedWhombat))}
+            </span>
+            {(everywhere.prompt ?? everywhere.said) ? (
+              <span className={styles.rowMeta} role="status">
+                {everywhere.prompt ?? everywhere.said}
+              </span>
+            ) : null}
+          </span>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={everywhere.busy}
+            onClick={() => void everywhere.run()}
+          >
+            {PERSONAL_PASSKEY_TEXT.here.use}
+          </Button>
+        </div>
+      ) : everywhere.said ? (
+        <div className={styles.row} data-row="personal-passkey-all">
+          <span className={styles.passkeySet} aria-hidden="true">
+            <Icon name="key" size={18} />
+          </span>
+          <span className={styles.rowMain}>
+            <span className={styles.rowTitle}>{signInWords.linkAll}</span>
+            <span className={styles.rowMeta} role="status">
+              {everywhere.said}
+            </span>
+          </span>
+        </div>
+      ) : null}
     </>
   );
 }

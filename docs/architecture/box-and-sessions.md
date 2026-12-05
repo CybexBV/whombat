@@ -35,8 +35,9 @@ when it can't tell); `updates.channel.get/set` pass the update channel to and fr
 manager (the helper keeps it). Grace is one Inbox item and one push asking to turn on Tailscale and to check the backup
 details' paper copy; once ended, one Inbox item says what still works and how to come back
 (`link/notices.ts`). The screen shows Link's code while it starts and Tailscale's sign-in link (`ConsoleState.reach`). A
-phone gives its own push token to the box (`push.token.set`); the box keeps it on the device's endpoint and registers it
-at control while Link runs (`link/push-tokens.ts`), and pushes go to that handle. Email through Link
+phone or browser on `app.whombat.com` gives its own push token or Web Push subscription to the box (`push.token.set`,
+returning Control's device ID); the box keeps it on the device's endpoint and registers it at control while Link runs
+(`link/push-tokens.ts`), and pushes go to that handle. Email through Link
 (`link/mail.ts`, [link-email.md](../decisions/link-email.md)): the owner's two choices (told when the box goes offline,
 on; notification emails through Link, off) are kept on the box, signed (`link.mail_set`) and told to control whenever it
 knows the box (`link.mail.set`); control emails the Link account when it hasn't heard from the box for two hours, and,

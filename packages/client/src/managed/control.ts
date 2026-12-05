@@ -30,6 +30,7 @@ import {
   type Passkey,
   PasskeyAuthenticateOptions,
   PasskeyRegisterOptions,
+  PasskeySignInResult,
   PersonalPasskeyOptions,
   PersonalPasskeyVerified,
   type PhoneHandoffReport,
@@ -44,6 +45,7 @@ import {
 import {
   type OwnerPasskeyRecord,
   OwnerPasskeyRecord as OwnerRecordSchema,
+  type PERSONAL_PASSKEY_RP_IDS,
   PersonalPasskeyList,
 } from '@whombat/protocol/session';
 
@@ -393,11 +395,22 @@ export interface ControlApi {
   /** Passkey sign-in, step 2: control checks the assertion and answers a cloud session (kept like `verifySignIn`'s). */
   passkeyAuthenticateVerify(challengeId: string, response: unknown): Promise<ControlSession>;
   /**
-   * Your passkey (4.20; Whombat one-passkey.md OPK-09; public): sign-in options under `whombat.app` bound to this
-   * device's key, checked before the touch (`preparePersonalSignIn`). Optional: an older control and test doubles leave
-   * the three out.
+   * Unified passkey sign-in (4.22): one touch under control's RP ID (`app.whombat.com`) resolves to either a cloud
+   * session (`kind: 'account'`) or a personal passkey's owner-signed Whombat list (`kind: 'personal'`, no session).
    */
-  personalPasskeyOptions?(endpoint: string): Promise<PersonalPasskeyOptions>;
+  passkeySignIn?(
+    challengeId: string,
+    response: unknown,
+  ): Promise<{ kind: 'account'; session: ControlSession } | { kind: 'personal'; list: PersonalPasskeyList }>;
+  /**
+   * Your passkey (4.20; 4.22 adds optional `rpId`): sign-in options under `whombat.app` (default) or `app.whombat.com`
+   * bound to this device's key, checked before the touch (`preparePersonalSignIn`). Optional: an older control and
+   * test doubles leave the three out.
+   */
+  personalPasskeyOptions?(
+    endpoint: string,
+    rpId?: (typeof PERSONAL_PASSKEY_RP_IDS)[number],
+  ): Promise<PersonalPasskeyOptions>;
   /**
    * Your passkey, step 2: control checks the touch against the list's public key and answers the list and its places.
    * No account session: the Whombats of the list let the device in themselves.
@@ -940,9 +953,34 @@ export function createHttpControl(
       await tokens.set(s.token);
       return toSession(s);
     },
-    async personalPasskeyOptions(endpoint) {
+    async passkeySignIn(challengeId, response) {
+      try {
+        const r = PasskeySignInResult.safeParse(
+          await call(authApi.passkeySignIn, { body: { challengeId, response }, anonymous: true }),
+        );
+        if (!r.success) throw new ControlError('unavailable', 'Whombat’s service didn’t answer.');
+        if (r.data.kind === 'account') {
+          await tokens.set(r.data.session.token);
+          return { kind: 'account', session: toSession(r.data.session) };
+        }
+        return { kind: 'personal', list: r.data.list };
+      } catch (error) {
+        if (error instanceof ControlError && error.code === 'not_found') {
+          const s = await call<{ token: string } & ControlSession>(authApi.passkeyAuthenticateVerify, {
+            body: { challengeId, response },
+          });
+          await tokens.set(s.token);
+          return { kind: 'account', session: toSession(s) };
+        }
+        throw error;
+      }
+    },
+    async personalPasskeyOptions(endpoint, rpId) {
       const r = PersonalPasskeyOptions.safeParse(
-        await call(authApi.personalPasskeyOptions, { body: { endpoint }, anonymous: true }),
+        await call(authApi.personalPasskeyOptions, {
+          body: { endpoint, ...(rpId ? { rpId } : {}) },
+          anonymous: true,
+        }),
       );
       if (!r.success) throw new ControlError('unavailable', 'Whombat’s service didn’t answer.');
       return r.data;

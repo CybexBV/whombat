@@ -163,6 +163,8 @@ export interface ManagedContext {
   push?: ManagedWebPush;
   /** Control (the cloud account's session) and this appliance's organization: organization invitations (G-01). */
   control?: ControlApi;
+  /** Owner-signed personal passkey list upload to Control (works with or without a Control login). */
+  personalPasskeys?: Pick<ControlApi, 'personalPasskeyPut'>;
   orgId?: string;
   /** The organization's name: a new burrow starts with it (AP-75). */
   orgName?: string | null;

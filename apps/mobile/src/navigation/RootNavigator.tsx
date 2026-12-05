@@ -151,8 +151,7 @@ function tabScreens(member: boolean): Record<TabName, ReactElement> {
         key="Automations"
         name="Automations"
         getComponent={() =>
-          (require('../screens/AutomationsScreen') as typeof import('../screens/AutomationsScreen'))
-            .AutomationsScreen
+          (require('../all/AllAutomations') as typeof import('../all/AllAutomations')).AutomationsTab
         }
       />
     ),

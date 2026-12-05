@@ -390,9 +390,15 @@ function settingsShortcut(): string {
 export function Me({
   model,
   onSignOut,
+  profileLabel,
+  settingsChoices,
 }: {
   model: Pick<AssistantSidebarModel, 'me' | 'member' | 'burrowSlug'>;
   onSignOut: () => void;
+  /** Optional explicit profile subtitle (e.g. “Profile · Home” in All Whombats so it names the box). */
+  profileLabel?: string;
+  /** When set in All Whombats, replaces the single Settings link with an explicit choice per Whombat. */
+  settingsChoices?: readonly { device: string; label: string; onOpen: () => void }[];
 }) {
   const { t } = useWebI18n();
   const reports = useLocaleWords(teamReportWords);
@@ -438,25 +444,43 @@ export function Me({
             <PersonAvatar avatarUrl={me.avatarUrl} initials={me.initials} tone={me.tone} size={36} />
             <span className={styles.whoText}>
               <b>{me.name}</b>
-              <span>{t('account.profile')}</span>
+              <span>{profileLabel ?? t('account.profile')}</span>
             </span>
             <Icon icon={ChevronRight} size={16} className={styles.whoChevron} />
           </Link>
           <ThemeChoices />
           <hr className={styles.menuDivider} />
-          <Link
-            to="/settings"
-            className={styles.menuItem}
-            onClick={close}
-            aria-keyshortcuts="Control+, Meta+,"
-            data-account-settings=""
-          >
-            <Icon icon={Settings2} size={16} className={styles.menuIcon} />
-            {SETTINGS_HOME_TEXT.title}
-            <Kbd className={styles.menuKbd} aria-hidden="true">
-              {settingsShortcut()}
-            </Kbd>
-          </Link>
+          {settingsChoices && settingsChoices.length > 0 ? (
+            settingsChoices.map((choice) => (
+              <button
+                key={choice.device}
+                type="button"
+                className={styles.menuItem}
+                data-account-settings={choice.device}
+                onClick={() => {
+                  close();
+                  choice.onOpen();
+                }}
+              >
+                <Icon icon={Settings2} size={16} className={styles.menuIcon} />
+                {choice.label}
+              </button>
+            ))
+          ) : (
+            <Link
+              to="/settings"
+              className={styles.menuItem}
+              onClick={close}
+              aria-keyshortcuts="Control+, Meta+,"
+              data-account-settings=""
+            >
+              <Icon icon={Settings2} size={16} className={styles.menuIcon} />
+              {SETTINGS_HOME_TEXT.title}
+              <Kbd className={styles.menuKbd} aria-hidden="true">
+                {settingsShortcut()}
+              </Kbd>
+            </Link>
+          )}
           <hr className={styles.menuDivider} />
           {/* Pairing the phone app is the owner's; a member joins on a phone by their own invitation. */}
           {member ? null : (

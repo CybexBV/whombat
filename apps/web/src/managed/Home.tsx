@@ -6,6 +6,7 @@
  */
 import { WhombatLogo } from '@whombat/brand/react';
 import {
+  type ApplianceRegistry,
   type ApplianceSummary,
   type ControlApi,
   ControlError,
@@ -14,23 +15,30 @@ import {
   type HomeRow,
   homePlanLine,
   homeRows,
+  type KnownAppliance,
   type LinkAccount,
   type LinkInterval,
   linkAccountErrorText,
   linkCheckoutInput,
   linkNotice,
   linkSubscribed,
+  type PersonalSignIn,
+  personalPasskeyProblem,
   pollLinkCheckout,
 } from '@whombat/client/managed';
+import { unifiedWords } from '@whombat/client/unified';
+import { burrowAccentOf } from '@whombat/core';
 import { normalizeLinkCode } from '@whombat/protocol';
 import {
   ArrowLeft,
   ArrowRight,
   ChevronDown,
   Download,
+  KeyRound,
   LogOut,
   MoreHorizontal,
   Plus,
+  Settings2,
   Smartphone,
   Trash2,
   User,
@@ -41,6 +49,7 @@ import {
   type ReactNode,
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -49,9 +58,13 @@ import { cx } from '../components/cx';
 import { Icon } from '../components/Icon';
 import { Input } from '../components/Input';
 import { StatusDot } from '../components/StatusDot';
+import unifiedStyles from '../features/unified/unified.module.css';
+import { WhombatTag } from '../features/unified/WhombatMark';
 import { ACCOUNT_TEXT, HOME_TEXT, WHOMBAT_LINK_TEXT as T } from '../i18n/clientWords';
 import { currentLocale } from '../i18n/provider';
+import type { ManagedEnvironment } from './connect';
 import styles from './home.module.css';
+import type { EndpointKey } from './keys';
 import {
   goToStripe,
   keepOpenPage,
@@ -64,7 +77,9 @@ import {
   writeLastOpened,
 } from './LinkAccount';
 import m from './managed.module.css';
+import { webAuthnExists } from './passkeyEnv';
 import { ErrorLine } from './screens';
+import { openAllWithPersonalPasskey, WebPersonalResultScreen } from './WebPersonalSignIn';
 
 /* The frame: the top bar with the logo and the account's menu, then one column ---------------------------- */
 
@@ -192,6 +207,16 @@ export interface HomeScreenProps extends Omit<AccountFrameProps, 'children' | 'o
   account: LinkAccount | null | 'error';
   /** An older organization's Whombats (this site opens them), when the account has one; null while loading. */
   hosted?: readonly ApplianceSummary[] | null;
+  /** Whombats enrolled in this browser, for calm fleet status and direct in-app open/settings actions. */
+  enrolledByRow?: (row: HomeRow) => KnownAppliance | undefined;
+  /** Opens an enrolled Whombat inside `app.whombat.com` (optionally at `/settings`). */
+  onOpenBox?: (device: string, path?: string) => void;
+  /** One-touch “Open all with your passkey” when Link boxes aren't all open in this browser yet. */
+  openAllPasskey?: {
+    busy: boolean;
+    error: string | null;
+    run(): void;
+  };
   lastOpened: string | null;
   onHome?: () => void;
   onRetry: () => void;
@@ -249,6 +274,27 @@ export function HomeScreen(props: HomeScreenProps) {
           <p>{notice}</p>
         </div>
       )}
+      {props.openAllPasskey ? (
+        <div className={unifiedStyles.fleetPasskeyBar} data-testid="home-open-all-passkey">
+          <div>
+            <p className={unifiedStyles.fleetPasskeyText}>
+              {unifiedWords(currentLocale()).signIn.openAllPasskey}
+            </p>
+            {props.openAllPasskey.error ? <ErrorLine text={props.openAllPasskey.error} /> : null}
+          </div>
+          <Button
+            variant="primary"
+            size="sm"
+            disabled={props.openAllPasskey.busy}
+            iconStart={<Icon icon={KeyRound} size={15} />}
+            onClick={props.openAllPasskey.run}
+          >
+            {props.openAllPasskey.busy
+              ? unifiedWords(currentLocale()).signIn.openAllBusy
+              : unifiedWords(currentLocale()).signIn.openAllPasskey}
+          </Button>
+        </div>
+      ) : null}
       {rows.length === 1 && rows[0] ? (
         <OnlyWhombat row={rows[0]} {...props} />
       ) : (
@@ -300,22 +346,59 @@ function Line({ row }: { row: HomeRow }) {
   );
 }
 
+function FleetFacts({ known }: { known?: KnownAppliance }) {
+  if (!known) return null;
+  const w = unifiedWords(currentLocale());
+  const accent =
+    known.purpose || known.accent
+      ? burrowAccentOf({ purpose: known.purpose ?? null, accent: known.accent ?? null })
+      : null;
+  const purposeLabel = known.purpose ? w.purposes[known.purpose].label : null;
+  return (
+    <div className={unifiedStyles.fleetFacts} data-fleet-facts={known.device}>
+      {purposeLabel ? <WhombatTag name={purposeLabel} accent={accent} /> : null}
+      <span className={unifiedStyles.fleetPill}>{w.switcher.fleetEnrolled}</span>
+    </div>
+  );
+}
+
 function OpenButton({
   row,
+  known,
   size,
   variant,
   label,
   onOpen,
+  onOpenBox,
   className,
 }: {
   row: HomeRow;
+  known?: KnownAppliance | undefined;
   size: 'sm' | 'xl';
   variant: 'primary' | 'secondary';
   label: string;
   onOpen: (row: HomeRow) => void;
+  onOpenBox?: ((device: string, path?: string) => void) | undefined;
   className?: string;
 }) {
   const end = <Icon icon={ArrowRight} size={size === 'xl' ? 16 : 15} />;
+  if (known && onOpenBox)
+    return (
+      <Button
+        variant={variant}
+        size={size}
+        iconEnd={end}
+        className={className}
+        aria-label={HOME_TEXT.openName(row.name)}
+        onClick={() => {
+          onOpen(row);
+          onOpenBox(known.device);
+        }}
+        data-testid="home-open"
+      >
+        {label}
+      </Button>
+    );
   if (!row.open) return null;
   if (row.open.kind === 'url')
     return (
@@ -347,7 +430,14 @@ function OpenButton({
   );
 }
 
-function OnlyWhombat({ row, onOpen, onRemove }: { row: HomeRow } & HomeScreenProps) {
+function OnlyWhombat({
+  row,
+  onOpen,
+  onRemove,
+  enrolledByRow,
+  onOpenBox,
+}: { row: HomeRow } & HomeScreenProps) {
+  const known = enrolledByRow?.(row);
   return (
     <div className={styles.hero} data-testid="home-only" data-link-state={row.link?.state}>
       <div className={styles.heroTop}>
@@ -355,22 +445,43 @@ function OnlyWhombat({ row, onOpen, onRemove }: { row: HomeRow } & HomeScreenPro
         <div className={styles.heroText}>
           <span className={styles.heroName}>{row.name}</span>
           <Line row={row} />
+          <FleetFacts known={known} />
         </div>
+        {known && onOpenBox ? (
+          <Button
+            variant="secondary"
+            size="sm"
+            iconStart={<Icon icon={Settings2} size={15} />}
+            onClick={() => onOpenBox(known.device, '/settings')}
+          >
+            {unifiedWords(currentLocale()).switcher.fleetSettings}
+          </Button>
+        ) : null}
         {row.link && <MoreMenu row={row} onRemove={onRemove} />}
       </div>
       <OpenButton
         row={row}
+        known={known}
         size="xl"
         variant="primary"
         label={HOME_TEXT.openName(row.name)}
         onOpen={onOpen}
+        onOpenBox={onOpenBox}
         className={styles.heroOpen}
       />
     </div>
   );
 }
 
-function WhombatRow({ row, lead, onOpen, onRemove }: { row: HomeRow; lead: boolean } & HomeScreenProps) {
+function WhombatRow({
+  row,
+  lead,
+  onOpen,
+  onRemove,
+  enrolledByRow,
+  onOpenBox,
+}: { row: HomeRow; lead: boolean } & HomeScreenProps) {
+  const known = enrolledByRow?.(row);
   return (
     <li className={styles.row} data-whombat={row.device} data-link-state={row.link?.state}>
       <Tile />
@@ -380,14 +491,28 @@ function WhombatRow({ row, lead, onOpen, onRemove }: { row: HomeRow; lead: boole
           {row.openedLast && <span className={styles.tag}>{HOME_TEXT.openedLast}</span>}
         </span>
         <Line row={row} />
+        <FleetFacts known={known} />
       </div>
       <div className={styles.rowEnd}>
+        {known && onOpenBox ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            iconStart={<Icon icon={Settings2} size={15} />}
+            onClick={() => onOpenBox(known.device, '/settings')}
+            aria-label={`${unifiedWords(currentLocale()).switcher.fleetSettings} · ${row.name}`}
+          >
+            {unifiedWords(currentLocale()).switcher.fleetSettings}
+          </Button>
+        ) : null}
         <OpenButton
           row={row}
+          known={known}
           size="sm"
           variant={lead ? 'primary' : 'secondary'}
           label={HOME_TEXT.open}
           onOpen={onOpen}
+          onOpenBox={onOpenBox}
         />
         {row.link && <MoreMenu row={row} onRemove={onRemove} />}
       </div>
@@ -538,13 +663,34 @@ function FirstWhombat({ onAdd }: { onAdd: (code?: string) => void }) {
   );
 }
 
+function hostOf(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    return new URL(url).hostname.toLowerCase();
+  } catch {
+    return (
+      url
+        .trim()
+        .replace(/^https?:\/\//i, '')
+        .replace(/\/.*$/, '')
+        .toLowerCase() || null
+    );
+  }
+}
+
 /** `/`: loads the account's Whombat Link (and an older organization's list), and remembers which one was opened. */
 export function HomeFlow({
   control,
   session,
   hosted,
+  env,
+  keyPair,
+  registry,
   onHome,
   onOpenHere,
+  onOpenAll,
+  onOpenBox,
+  onEnrolledChanged,
   onAdd,
   onAccount,
   onPhone,
@@ -554,9 +700,15 @@ export function HomeFlow({
   session: ControlSession;
   /** An older organization's Whombats, loaded by the caller; undefined when the account has none. */
   hosted?: readonly ApplianceSummary[] | null;
+  env?: ManagedEnvironment;
+  keyPair?: EndpointKey;
+  registry?: ApplianceRegistry;
   onHome?: () => void;
   /** Opens an older organization's Whombat on this site. */
   onOpenHere?: (appliance: ApplianceSummary) => void;
+  onOpenAll?: () => void;
+  onOpenBox?: (device: string, path?: string) => void;
+  onEnrolledChanged?: () => void;
   onAdd: (code?: string) => void;
   onAccount: () => void;
   onPhone: () => void;
@@ -565,6 +717,25 @@ export function HomeFlow({
   const [account, setAccount] = useState<LinkAccount | null | 'error'>(null);
   const [run, setRun] = useState(0);
   const [lastOpened, setLastOpened] = useState<string | null>(readLastOpened);
+  const [passkeyBusy, setPasskeyBusy] = useState(false);
+  const [passkeyError, setPasskeyError] = useState<string | null>(null);
+  const [personalResult, setPersonalResult] = useState<{
+    result: PersonalSignIn;
+    openedCount: number;
+  } | null>(null);
+  const [regEpoch, setRegEpoch] = useState(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `regEpoch` re-reads localStorage registry after passkey enrollment.
+  const enrolledList = useMemo(() => registry?.list().filter((a) => a.enrolled) ?? [], [registry, regEpoch]);
+  const enrolledByRow = useMemo(() => {
+    if (!registry) return undefined;
+    return (row: HomeRow): KnownAppliance | undefined => {
+      const byDevice = enrolledList.find((a) => a.device === row.device);
+      if (byDevice) return byDevice;
+      const rowHost = row.host?.toLowerCase() ?? null;
+      return rowHost ? enrolledList.find((a) => hostOf(a.ownAddress) === rowHost) : undefined;
+    };
+  }, [registry, enrolledList]);
+
   useEffect(() => {
     let live = true;
     const load = control.linkAccount;
@@ -592,11 +763,83 @@ export function HomeFlow({
       live = false;
     };
   }, [control, run]);
+
+  const linkBoxes = account && account !== 'error' ? account.boxes : [];
+  const hasUnenrolledLinkBox =
+    Boolean(env && keyPair && registry && webAuthnExists()) &&
+    linkBoxes.some((b) => {
+      const h = b.host?.toLowerCase() ?? null;
+      return !enrolledList.some((a) => a.device === b.device || (h && hostOf(a.ownAddress) === h));
+    });
+
+  const runOpenAll = async () => {
+    if (!env || !keyPair || !registry || passkeyBusy) return;
+    setPasskeyBusy(true);
+    setPasskeyError(null);
+    try {
+      const { result, kept } = await openAllWithPersonalPasskey({
+        env,
+        keyPair,
+        registry,
+        linkBoxes,
+      });
+      setRegEpoch((n) => n + 1);
+      onEnrolledChanged?.();
+      if (kept.needsResult) {
+        setPersonalResult({ result, openedCount: kept.opened.length });
+      } else if (kept.opened.length >= 2 && onOpenAll) {
+        onOpenAll();
+      } else if (kept.open && onOpenBox) {
+        onOpenBox(kept.open);
+      } else {
+        onHome?.();
+      }
+    } catch (error) {
+      setPasskeyError(personalPasskeyProblem(error, currentLocale()));
+    } finally {
+      setPasskeyBusy(false);
+    }
+  };
+
+  if (personalResult && registry) {
+    return (
+      <WebPersonalResultScreen
+        result={personalResult.result}
+        openedCount={personalResult.openedCount}
+        nameOf={(peer) => registry.list().find((a) => a.peerId === peer)?.name}
+        onContinue={
+          personalResult.openedCount > 0
+            ? () => {
+                const count = personalResult.openedCount;
+                setPersonalResult(null);
+                if (count >= 2 && onOpenAll) onOpenAll();
+                else onHome?.();
+              }
+            : null
+        }
+        onTryAgain={() => {
+          setPersonalResult(null);
+          void runOpenAll();
+        }}
+        onOtherWay={() => setPersonalResult(null)}
+      />
+    );
+  }
+
   return (
     <HomeScreen
       session={session}
       account={account}
       {...(hosted !== undefined && { hosted })}
+      {...(enrolledByRow && { enrolledByRow })}
+      {...(onOpenBox && { onOpenBox })}
+      {...(hasUnenrolledLinkBox && {
+        openAllPasskey: {
+          busy: passkeyBusy,
+          error: passkeyError,
+          run: () => void runOpenAll(),
+        },
+      })}
       {...(onHome && { onHome })}
       lastOpened={lastOpened}
       onRetry={() => {

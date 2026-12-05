@@ -40,7 +40,7 @@ import {
   type ScopeGuard,
   scopeFromInfo,
 } from '@whombat/client/session';
-import type { WhombatPoolSnapshot } from '@whombat/client/unified';
+import { healthToneFromThings, type WhombatPoolSnapshot } from '@whombat/client/unified';
 import {
   burrowAccentOf,
   burrowIsolationRisk,
@@ -60,13 +60,14 @@ import { resetUploads } from '../features/messaging/useUploads';
 import type { UnifiedSwitch } from '../features/unified/unifiedSwitch';
 import { COPY } from '../i18n/managed';
 import { useWebI18n } from '../i18n/provider';
-import type { ManagedEnvironment } from './connect';
+import type { DirectEnvironment } from './connect';
 import type { EndpointKey } from './keys';
 import styles from './managed.module.css';
 import { PASSKEYS, webAuthnExists } from './passkeyEnv';
 import { createOpening, type Opening } from './prepareOpening';
 import { ConnectionGate, IdentityStopScreen } from './screens';
 import {
+  createBoxLinkWebPush,
   createBoxWebPush,
   createManagedWebPush,
   hasSavedBoxPush,
@@ -79,7 +80,7 @@ export interface ApplianceAppProps {
   /** Claim the connection prepared for this pinned appliance, if it is still available. */
   takePrepared?: (appliance: KnownAppliance) => Opening | undefined;
   /** Where its connections come from; the box's own page has no control (no push through it, no other Whombats). */
-  env: Pick<ManagedEnvironment, 'connector'> & { control?: ManagedEnvironment['control'] };
+  env: Pick<DirectEnvironment, 'connector' | 'control' | 'pushVapidKey' | 'personalPasskeyPut'>;
   orgId: string;
   /** The organization's name: a new burrow starts with it (AP-75). */
   orgName: string | null;
@@ -295,11 +296,13 @@ export function ApplianceApp({
       if (key[1] === 'home.overview') {
         const needsYou = (data.needsYouList ?? data.needsYou) as readonly NeedsYouItem[] | undefined;
         const homeChats = data.chats as readonly HomeChat[] | undefined;
+        const things = data.things as readonly { status?: string }[] | undefined;
         if (Array.isArray(needsYou)) {
           sync({
             needsYou,
             waitingCount: countVisibleNeedsYou(needsYou),
             ...(Array.isArray(homeChats) ? { homeChats } : {}),
+            ...(Array.isArray(things) ? { healthTone: healthToneFromThings(things) } : {}),
           });
         }
       } else if (key[1] === 'conversations.bootstrap') {
@@ -604,19 +607,41 @@ function createSetup(input: {
         ? {
             push: createManagedWebPush({ control: env.control, session: raw, device: appliance.device }),
             control: env.control,
+            personalPasskeys: env.control,
           }
-        : // Box-direct Web Push uses a per-box VAPID key; browsers allow only one VAPID key per service worker.
-          // Keep the legacy unscoped storage key on a box's own page, scope per appliance on app.whombat.com,
-          // and keep a disable-only handle if an earlier single-box subscription exists after adding more Whombats.
-          (input.page
-            ? input.page.secure
-            : window.isSecureContext && (!input.hasOthers || hasSavedBoxPush(appliance.device))) && {
-            push: createBoxWebPush({
-              client: createClient({ session: raw }),
-              ...(!input.page && { applianceId: appliance.device }),
-              ...(!input.page && input.hasOthers && { disableOnly: true }),
+        : !input.page && env.pushVapidKey && window.isSecureContext
+          ? {
+              push: createBoxLinkWebPush({
+                pushVapidKey: env.pushVapidKey,
+                session: raw,
+                device: appliance.device,
+                ...((!input.hasOthers || hasSavedBoxPush(appliance.device)) && {
+                  fallback: createBoxWebPush({
+                    client: createClient({ session: raw }),
+                    applianceId: appliance.device,
+                    ...(input.hasOthers && { disableOnly: true }),
+                  }),
+                }),
+              }),
+              ...(env.personalPasskeyPut && {
+                personalPasskeys: { personalPasskeyPut: env.personalPasskeyPut },
+              }),
+            }
+          : // Box-direct Web Push uses a per-box VAPID key; browsers allow only one VAPID key per service worker.
+            // Keep the legacy unscoped storage key on a box's own page, scope per appliance on app.whombat.com,
+            // and keep a disable-only handle if an earlier single-box subscription exists after adding more Whombats.
+            (input.page
+              ? input.page.secure
+              : window.isSecureContext && (!input.hasOthers || hasSavedBoxPush(appliance.device))) && {
+              push: createBoxWebPush({
+                client: createClient({ session: raw }),
+                ...(!input.page && { applianceId: appliance.device }),
+                ...(!input.page && input.hasOthers && { disableOnly: true }),
+              }),
+              ...(env.personalPasskeyPut && {
+                personalPasskeys: { personalPasskeyPut: env.personalPasskeyPut },
+              }),
             }),
-          }),
       orgId,
       orgName: input.orgName,
       // Passkeys belong to the hosted app's name: never on the box's own page (DC-11).

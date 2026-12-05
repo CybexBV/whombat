@@ -47,6 +47,25 @@ const ACCOUNT_PATHS = new Set([
   '/auth/verify',
 ]);
 
+/** `location.pathname + location.search` that follows pushState and popstate for ManagedRoot. */
+export function useManagedLocation(): [string, (path: string) => void] {
+  const [path, setPath] = useState(() => window.location.pathname + window.location.search);
+  useEffect(() => {
+    const on = () => setPath(window.location.pathname + window.location.search);
+    window.addEventListener('popstate', on);
+    window.addEventListener('whombat:navigate', on);
+    return () => {
+      window.removeEventListener('popstate', on);
+      window.removeEventListener('whombat:navigate', on);
+    };
+  }, []);
+  const navigate = useCallback((to: string) => {
+    window.history.pushState(null, '', to);
+    window.dispatchEvent(new Event('whombat:navigate'));
+  }, []);
+  return [path, navigate];
+}
+
 export function isAccountOnlyPath(path: string): boolean {
   return ACCOUNT_PATHS.has(path);
 }
@@ -138,16 +157,19 @@ export function DirectUnifiedEntry({
   const urlIntent = useMemo(() => parseHostedOpenIntent(path, search, hash), [path, search, hash]);
   const intent = localIntent ?? pendingIntent ?? urlIntent;
 
-  // Without a Link account, omit `control` so ApplianceApp uses box-direct Web Push instead of unauthenticated Control calls.
-  const directEnv = useMemo<DirectEnvironment>(
-    () => ({
+  // Without a Link account, omit authenticated `control`, while exposing public VAPID lookup (for box-proxied
+  // Web Push) and signed-list upload (for personal passkeys).
+  const directEnv = useMemo<DirectEnvironment>(() => {
+    const putPersonal = env.control.personalPasskeyPut;
+    return {
       connector: env.connector,
+      pushVapidKey: () => env.control.pushVapidKey(),
+      ...(putPersonal && { personalPasskeyPut: (list) => putPersonal(list) }),
       ...(env.fake !== undefined && { fake: env.fake }),
       ...(env.fakePage && { fakePage: env.fakePage }),
       ...(env.billingRedirectOrigins && { billingRedirectOrigins: env.billingRedirectOrigins }),
-    }),
-    [env],
-  );
+    };
+  }, [env]);
 
   if (addingDirect) {
     return (
@@ -635,6 +657,14 @@ export function AccountOnly({
   }, [cloud.account.accountId]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `registryRev` re-reads after forget/unenroll/enroll.
   const hasEnrolled = useMemo(() => registry.list().some((a) => a.enrolled), [registry, registryRev]);
+  const openBoxFromHome = useCallback(
+    (device: string, targetPath?: string) => {
+      registry.setLastUsed(device);
+      setRegistryRev((n) => n + 1);
+      navigate(targetPath ?? `/?box=${encodeURIComponent(device)}`);
+    },
+    [registry, navigate],
+  );
   const account = accountRoute({
     env,
     cloud,
@@ -650,7 +680,13 @@ export function AccountOnly({
       <HomeFlow
         control={env.control}
         session={cloud}
+        env={env}
+        keyPair={keyPair}
+        registry={registry}
         onHome={() => navigate('/')}
+        onOpenAll={() => navigate('/all')}
+        onOpenBox={openBoxFromHome}
+        onEnrolledChanged={() => setRegistryRev((n) => n + 1)}
         onAdd={(code) => navigate(linkPagePath(code ?? null))}
         onAccount={() => navigate('/account')}
         onPhone={() => navigate('/mobile')}
@@ -697,6 +733,12 @@ export function AccountOnly({
       <HomeFlow
         control={env.control}
         session={cloud}
+        env={env}
+        keyPair={keyPair}
+        registry={registry}
+        onOpenAll={() => navigate('/all')}
+        onOpenBox={openBoxFromHome}
+        onEnrolledChanged={() => setRegistryRev((n) => n + 1)}
         onAdd={(code) => navigate(linkPagePath(code ?? null))}
         onAccount={() => navigate('/account')}
         onPhone={() => navigate('/mobile')}

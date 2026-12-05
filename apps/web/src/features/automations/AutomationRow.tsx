@@ -14,7 +14,7 @@ import {
   schedulePromptLine,
 } from '@whombat/core';
 import { ChevronRight } from 'lucide-react';
-import { Fragment, type MouseEvent } from 'react';
+import { Fragment, type MouseEvent, type ReactNode } from 'react';
 import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
@@ -72,10 +72,13 @@ export function AutomationRow({
   burrow,
   row,
   onOpen,
+  whombat,
 }: {
   burrow: string;
   row: AutomationListRow;
   onOpen: (href: string) => void;
+  /** Optional Whombat tag shown at the start of the metadata line in All Whombats. */
+  whombat?: ReactNode;
 }) {
   const href = automationPaths.one(row.id);
   return (
@@ -93,6 +96,12 @@ export function AutomationRow({
           <span className={styles.listName}>{row.name}</span>
         </span>
         <span className={styles.rowLine}>
+          {whombat ? (
+            <>
+              {whombat}
+              {row.line.length > 0 ? ' · ' : null}
+            </>
+          ) : null}
           {row.line.map((part, i) => (
             <Fragment key={part.key}>
               {i > 0 ? ' · ' : null}
@@ -148,6 +157,7 @@ export function ScheduleRow({
   onSwitch,
   onRemove,
   onTalk,
+  whombat,
 }: {
   schedule: AgentScheduleView;
   timeZone: string;
@@ -157,6 +167,8 @@ export function ScheduleRow({
   onRemove: () => void;
   /** Its thread, where it was made; absent: none. */
   onTalk?: () => void;
+  /** Optional Whombat tag shown at the start of the status line in All Whombats. */
+  whombat?: ReactNode;
 }) {
   const { t } = useWebI18n();
   const words = scheduleRowWords(schedule, timeZone, now);
@@ -174,6 +186,12 @@ export function ScheduleRow({
         </span>
         <span className={styles.listWhen}>{words.when}</span>
         <span className={styles.stateLine}>
+          {whombat ? (
+            <>
+              {whombat}
+              <span className={styles.stateSep}>·</span>
+            </>
+          ) : null}
           <StateDot tone={on ? 'on' : 'off'} />
           <span className={styles.stateLabel}>{words.state}</span>
           {[words.next, words.last].flatMap((w) =>

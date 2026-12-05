@@ -3,13 +3,20 @@ import {
   createRegistry,
   PasskeyError,
   type PasskeySignInOutcome,
+  passkeyCopy,
   passkeySignIn,
 } from '@whombat/client/managed';
+import type { ApplianceSession } from '@whombat/client/session';
 import { WhombatLive } from '../../modules/whombat-live';
 import { switchActiveAppliance } from '../live/statusWidget';
 import { openEnrollSession } from './enrollSession';
 import { type EndpointKey, type ManagedEnvironment, PHONE_PLATFORM, phoneLabel } from './env';
 import { PASSKEYS } from './passkeyEnv';
+
+export type OpenPersonalEnroll = (target: {
+  appliance: string;
+  host: string | null;
+}) => Promise<ApplianceSession | null>;
 
 export function phonePasskeySignIn(
   env: ManagedEnvironment,
@@ -18,6 +25,7 @@ export function phonePasskeySignIn(
   store: Parameters<typeof createRegistry>[1],
   onOpening: (name: string | null) => void,
   locale?: string | null,
+  openPersonalEnroll?: OpenPersonalEnroll,
 ): Promise<PasskeySignInOutcome> {
   if (!PASSKEYS) return Promise.reject(new PasskeyError('unsupported'));
   return passkeySignIn({
@@ -32,8 +40,49 @@ export function phonePasskeySignIn(
       };
     },
     openEnroll: (t) => openEnrollSession(env, keyPair, t),
+    ...(openPersonalEnroll && { openPersonalEnroll }),
     onStep: (step, appliance) => {
       if (step === 'opening') onOpening(appliance?.name ?? null);
     },
   });
+}
+
+export function accountPasskeyNext(
+  outcome: Exclude<PasskeySignInOutcome, { kind: 'personal' }>,
+  locale?: string | null,
+): {
+  route: { name: 'open' } | { name: 'appliances' } | { name: 'identityChanged'; device: string };
+  note: string | null;
+  stop: Extract<PasskeySignInOutcome, { kind: 'setup' }> | null;
+  oweNudge: boolean;
+} {
+  switch (outcome.kind) {
+    case 'open':
+      return { route: { name: 'open' }, note: null, stop: null, oweNudge: false };
+    case 'changed':
+      return {
+        route: { name: 'identityChanged', device: outcome.device },
+        note: null,
+        stop: null,
+        oweNudge: false,
+      };
+    case 'setup':
+      return { route: { name: 'appliances' }, note: null, stop: outcome, oweNudge: false };
+    case 'not_in_org':
+      return {
+        route: { name: 'appliances' },
+        note: passkeyCopy(locale).notInOrg,
+        stop: null,
+        oweNudge: false,
+      };
+    case 'retired':
+      return {
+        route: { name: 'appliances' },
+        note: passkeyCopy(locale).retired(outcome.name),
+        stop: null,
+        oweNudge: true,
+      };
+    default:
+      return { route: { name: 'appliances' }, note: null, stop: null, oweNudge: false };
+  }
 }

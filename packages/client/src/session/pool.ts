@@ -23,6 +23,7 @@ import {
 } from '@whombat/core';
 import { createClient, type WhombatClient } from '../http/client';
 import type { KnownAppliance } from '../managed/registry';
+import { healthToneFromThings } from '../unified/switch';
 import type { WhombatPoolSnapshot, WhombatPoolStatus } from '../unified/types';
 import type { ApplianceSession, ConnectionState, SessionSubscription } from './types';
 import { type ScreenView, ViewingReporter } from './viewing';
@@ -432,6 +433,9 @@ export function createSessionPool(options: SessionPoolOptions): SessionPool {
       const needsYou = overview ? (overview.needsYouList ?? overview.needsYou) : entry.snapshot.needsYou;
       const waitingCount = overview ? countVisibleNeedsYou(needsYou) : entry.snapshot.waitingCount;
       const homeChats = overview ? overview.chats : entry.snapshot.homeChats;
+      const healthTone = overview
+        ? healthToneFromThings(overview.things)
+        : (entry.snapshot.healthTone ?? null);
       const unreadChatCount = conversations.reduce((sum, c) => sum + c.unread, 0);
       entry.bootstrapped = true;
 
@@ -443,6 +447,7 @@ export function createSessionPool(options: SessionPoolOptions): SessionPool {
         isolationRisk: burrowIsolationRisk({ purpose }),
         assistantName: agent?.name ?? entry.snapshot.assistantName,
         viewerRole: 'owner',
+        healthTone,
         needsYou,
         waitingCount,
         conversations,

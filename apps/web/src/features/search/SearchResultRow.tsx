@@ -1,6 +1,7 @@
 import { WhombatAvatar } from '@whombat/avatars/react';
 import type { Principal, SearchResult } from '@whombat/core';
 import { receiptMarker } from '@whombat/core';
+import type { ReactNode } from 'react';
 import { Tag } from '../../components/Tag';
 import { useWebI18n } from '../../i18n/provider';
 import { PersonAvatar } from '../messaging/PersonAvatar';
@@ -10,6 +11,8 @@ export interface SearchResultRowProps {
   result: SearchResult;
   /** Result author, for the avatar and the mono name. */
   author?: Principal;
+  /** Optional Whombat tag shown at the start of the metadata line in All Whombats search. */
+  whombat?: ReactNode;
   onOpen: () => void;
 }
 
@@ -17,7 +20,7 @@ export interface SearchResultRowProps {
  * One search result: `[28px avatar · TYPE tag · where · who · "receipt n" · snippet]`; plans, decisions and automation
  * outcomes add their state pill (WS-21).
  */
-export function SearchResultRow({ result, author, onOpen }: SearchResultRowProps) {
+export function SearchResultRow({ result, author, whombat, onOpen }: SearchResultRowProps) {
   const { t, tag: uiLocale } = useWebI18n();
   return (
     <button type="button" className={styles.row} onClick={onOpen}>
@@ -36,6 +39,7 @@ export function SearchResultRow({ result, author, onOpen }: SearchResultRowProps
       )}
       <span className={styles.content}>
         <span className={styles.metaRow}>
+          {whombat}
           <Tag>{t(`search.type.${result.type}`)}</Tag>
           <span className={styles.where}>{result.where}</span>
           {/* The mock's `r.a.name` binding is the principal's full name here, unlike the audit log's
