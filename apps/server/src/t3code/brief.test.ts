@@ -48,7 +48,7 @@ describe('takeFinishLine', () => {
 });
 
 describe('finishBriefLines and withFinishBrief', () => {
-  it('describes each finish line, the never list, the report leftovers, big-job stop and council rule', () => {
+  it('describes each finish line, the never list, the report leftovers, big-job stop and the council only when asked', () => {
     const pr = finishBriefLines('pr', { trigger: 'dm' }).join('\n');
     expect(pr).toContain(FINISH_BRIEF_MARK);
     expect(pr).toContain('pull request');
@@ -73,9 +73,12 @@ describe('finishBriefLines and withFinishBrief', () => {
         'automations',
         PLAN_WAIT_MARKER,
         'council skill',
-        'failing test',
+        'only when the person asked',
+        'Never start one on your own',
       ])
         expect(text).toContain(fact);
+      // No kind of change sits the council by itself any more.
+      expect(text).not.toContain('sit the council (your council skill) before');
     }
   });
 

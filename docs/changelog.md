@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 5 December 2026
 
+- Work Whombat hands to T3 Code asks the council only when you ask for one, not by itself for bigger changes.
 - From your next sign-in, Whombat stays signed in to T3 Code while it uses it, instead of asking for a new pairing
   code every 30 days, when Linked environments is on in T3 Code. You can still end its sign-in there at any time.
 - Finance's To do pairs a bank payment with the one invoice it pays (same amount, same supplier or customer): one tap
