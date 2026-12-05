@@ -54,15 +54,15 @@ Left as they are:
 John asked to radically improve the suite's quality, speed and reliability, expecting that half of the tests could go.
 Every test file was audited in 100 slices (a quick model read each slice, a stronger one checked each finding against
 the code and made the change), then 13 structural packages followed: long poles, recorded flakes, tests repeated across
-layers, tests of fakes and fixture worlds, and the Go update engine. Measured on the build server, each part alone,
+layers, tests of fakes and fixture worlds, and the Go update engine. Measured on the build server (the unit and integration runs alone, the two Go parts side by side),
 `CI=true` (no kept transform cache), on `deb1b329` before and after:
 
 | Part | Before | After |
 |---|---|---|
-| Unit tests (`vitest run`) | 21,064 tests, 59.4 s | 18,550 tests, 51.9 s |
-| Server integration (`pnpm test:server`) | 4,600 tests, 129.0 s | 4,346 tests, 52.7 s |
+| Unit tests (`vitest run`) | 21,064 tests, 59.4 s | 18,550 tests, 51.3 s |
+| Server integration (`pnpm test:server`) | 4,600 tests, 129.0 s | 4,346 tests, 53.9 s |
 | Appliance part (`full.sh`, Go with `-race`, harness, console) | 379 s | 125 s |
-| Hosts part (Go with `-race`) | 49 s | 17 s |
+| Hosts part (Go with `-race`, beside the appliance part) | 49 s | 40 s |
 | Go test functions | 2,326 | 2,212 (and fewer table rows) |
 
 Half did not hold: about one test in ten was a duplicate, a check of a constant, of a framework or of a fake's content,
