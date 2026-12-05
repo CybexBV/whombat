@@ -188,6 +188,8 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * Minor 96 (`FINANCE_ARRIVAL_LOOKUP_MINOR`) is a purchase whose mail's own date Finance still looks up: `looking_up` on
  * `finance.dossierArrival`, To do's `waitsOn` `arrival_lookup`, and no stored day of a mail offered as the day it
  * arrived.
+ * Minor 100 (`FINANCE_SAME_WAY_MINOR`) is the obvious bank answer first and the same answer for the rest: To do's
+ * `sureAnswer` on a bank line, `sameWay` on `finance.bankAnswer`'s reply and `finance.bankAnswerSame`.
  *
  * Retired: minors 42, 46 to 51, 53, 55 to 60, 63, 64, 69 and 76 to 85 were Whombat House's, whose Beta trial ended. Its
  * ops, events and fields are gone and an app that asks for one gets `unknown_op`; the numbers stay used, so the major
@@ -214,7 +216,7 @@ export const HOSTED_PASSKEY_ENROLL_MINOR = 89;
 export const BOX_WEBPUSH_MINOR = 89;
 
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 96 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 100 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -514,6 +516,14 @@ export const FINANCE_AI_SHARED_MAIL_MINOR = 95;
  * minor, as an older app drops what it doesn't know; an app reading an older box gets none and shows the stored day.
  */
 export const FINANCE_ARRIVAL_LOOKUP_MINOR = 96;
+
+/**
+ * Session protocol minor (major 5) for the obvious bank answer first and the same answer for the rest: To do's
+ * `sureAnswer` on a bank line (an answer its own words make sure of, filled in for one press), `sameWay` on
+ * `finance.bankAnswer`'s reply (the party's other waiting lines) and `finance.bankAnswerSame` (the owner's yes). Below it
+ * the fields are left out and the web offers neither.
+ */
+export const FINANCE_SAME_WAY_MINOR = 100;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

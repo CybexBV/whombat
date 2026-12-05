@@ -59,6 +59,7 @@ import {
   FinanceProposal,
   FinanceProposalId,
   FinanceQuestion,
+  FinanceSameWay,
   FinanceStatementId,
   FinanceStatus,
   FinanceSuggestedRate,
@@ -96,6 +97,7 @@ import { financePairEndpoints } from './finance-pairs.js';
 import { financePaysItemEndpoints } from './finance-pays-item.js';
 import { financeReceiptEndpoints } from './finance-receipts.js';
 import { FinanceSameSupplier, financeSameSupplierEndpoints } from './finance-same-supplier.js';
+import { financeSameWayEndpoints } from './finance-same-way.js';
 import { financeSupplierChoiceEndpoints } from './finance-supplier-choice.js';
 import { financeTodoEndpoints } from './finance-todo.js';
 import { FinanceDocumentUploadAnswer, FinanceDocumentUploadBody } from './finance-uploads.js';
@@ -800,6 +802,8 @@ export type FinanceBankActBody = z.infer<typeof FinanceBankActBody>;
 export const FinanceBankActAnswer = z.object({
   line: FinanceBankLine,
   proposal: FinanceProposal.nullable(),
+  /** After a quick answer: the party's other lines that may take it too (from FINANCE_SAME_WAY_MINOR). */
+  sameWay: FinanceSameWay.optional(),
 });
 
 export { FinanceBankAnswerBody } from './finance-answers.js';
@@ -1471,6 +1475,7 @@ export const financeEndpoints = {
   ...financeAiReadingEndpoints,
   // The same answer for a supplier's other invoices that wait for “Which business?” (session minor 74).
   ...financeSameSupplierEndpoints,
+  ...financeSameWayEndpoints,
   ...financeWhichBusinessEndpoints,
   // Setting aside documents dated before a business's first day in one tap (session minor 94).
   ...financeBeforeStartEndpoints,

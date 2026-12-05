@@ -16,6 +16,7 @@ import { KorEndedNoVatReason, KorThresholdCrossedReason, RevenueKind } from './f
 import { FinanceNoDraftReason } from './finance-no-draft.js';
 import { SamePurchaseReason } from './finance-pairs.js';
 import { FinanceItemAsk, FinanceReceiptFacts } from './finance-receipt-types.js';
+import { FinanceSureAnswer } from './finance-same-way.js';
 import {
   CountryCode,
   CurrencyCode,
@@ -62,6 +63,7 @@ export * from './finance-limits.js';
 export * from './finance-no-draft.js';
 export * from './finance-pairs.js';
 export * from './finance-receipt-types.js';
+export * from './finance-same-way.js';
 export * from './finance-set-aside.js';
 export * from './finance-types.js';
 
@@ -1382,6 +1384,8 @@ export const FinanceTodoItem = z.object({
   paymentsHere: z.number().int().min(1).optional(),
   /** One-tap rate suggestion on a waiting foreign receipt: linked bank line first, else stored ECB rate (minor 94). */
   suggestedRate: FinanceSuggestedRate.optional(),
+  /** A bank line's answer its own words make sure of, filled in for one press (from FINANCE_SAME_WAY_MINOR). */
+  sureAnswer: FinanceSureAnswer.optional(),
 });
 export type FinanceTodoItem = z.infer<typeof FinanceTodoItem>;
 
