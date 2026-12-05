@@ -725,8 +725,8 @@ export type DraftOrigin = z.infer<typeof DraftOrigin>;
 /**
  * Why a live draft needs the owner's look before booking (from the Finance guards minor). Carries a code and the facts
  * the apps' words need; refusal reasons (`item_not_in_books`, `item_not_open`, `bank_line_mismatch`, `draft_outdated`,
- * `dossier_not_ready`, `own_account_line`, `invoice_not_booked`) also mean approval would refuse the draft now, while
- * the rest are `look` notes where explicit *Book* posts and *Book all* skips with `needs_look`.
+ * `dossier_not_ready`, `business_stopped`, `own_account_line`, `invoice_not_booked`) also mean approval would refuse
+ * the draft now, while the rest are `look` notes where explicit *Book* posts and *Book all* skips with `needs_look`.
  */
 export const DraftLookReason = z.discriminatedUnion('code', [
   z.object({
@@ -744,6 +744,9 @@ export const DraftLookReason = z.discriminatedUnion('code', [
   z.object({ code: z.literal('bank_line_mismatch') }),
   z.object({ code: z.literal('draft_outdated') }),
   z.object({ code: z.literal('dossier_not_ready') }),
+  // Whombat's own draft for a document dated after its business stopped: routing moves the document to the right
+  // business (from FINANCE_BUSINESS_STOP_MINOR; `draft_outdated` below it).
+  z.object({ code: z.literal('business_stopped') }),
   z.object({
     code: z.literal('own_account_line'),
     bankAccountId: FinanceBankAccountId,

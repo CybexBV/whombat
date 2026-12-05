@@ -460,7 +460,9 @@ export const FINANCE_BUSINESS_GROUPS_MINOR = 90;
 
 /**
  * Session protocol minor (major 5) for stopping a Finance business from a day: `endedOn` on a business and its summary
- * (the last day the business trades in Whombat). Below it the field is omitted and the web hides and never sends it.
+ * (the last day the business trades in Whombat), and the `business_stopped` look reason on Whombat's draft for an
+ * invoice dated after it. Below it the field is omitted and the web hides and never sends it, and the reason reads as
+ * `draft_outdated`.
  */
 export const FINANCE_BUSINESS_STOP_MINOR = 91;
 

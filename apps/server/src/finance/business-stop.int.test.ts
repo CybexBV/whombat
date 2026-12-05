@@ -119,6 +119,58 @@ async function getAdmin(id: string, minor = MINOR) {
   return apiCall('finance.administrationsGet', { params: { administrationId: id } }, minor);
 }
 
+/** A business of its own for one test, with its supplier, so other tests' documents don't count. */
+async function newBusiness(name: string, vatId: string) {
+  const id = (
+    await apiCall('finance.administrationsCreate', {
+      body: adminBody(name, {
+        legalName: `${name} Voorbeeld B.V.`,
+        vatId,
+        startDate: '2025-01-01',
+        formKind: 'bv',
+        vatFiling: 'returns',
+        vatPeriod: 'quarter',
+      }),
+    })
+  ).administration.id as string;
+  const party = await seedParty(id, 'Voorbeeld Leverancier B.V.', {
+    accountCode: '4220',
+    vatCode: 'nl_high',
+  });
+  const routing: FinanceRouting = {
+    decision: 'assigned',
+    rule: 'buyer_vat_id',
+    evidence: [{ field: 'buyer.vatId', value: vatId }],
+    candidates: [id],
+    reason: null,
+  };
+  /** A purchase invoice routing placed in this business by its VAT id. */
+  const invoice = async (invoiceNumber: string, issueDate: string, createdAt?: Date) => {
+    const dossierId = await seedDossier({
+      adminId: id,
+      counterpartyId: party,
+      issueDate,
+      invoiceNumber,
+      net: 10000,
+      vat: 2100,
+      vatRate: '21',
+    });
+    await db()
+      .update(financeDossiers)
+      .set({
+        fields: purchaseFields(issueDate, { vatId, name: `${name} Voorbeeld B.V.` }),
+        routing,
+        ...(createdAt ? { createdAt } : {}),
+      })
+      .where(eq(financeDossiers.id, dossierId));
+    return dossierId;
+  };
+  /** Saves the stop day as another tab would, before routing again has run. */
+  const stopOn = (endedOn: string | null) =>
+    db().update(financeAdministrations).set({ endedOn }).where(eq(financeAdministrations.id, id));
+  return { id, invoice, stopOn };
+}
+
 async function setEndedOn(id: string, endedOn: string | null) {
   const { administration } = await getAdmin(id);
   return apiCall('finance.administrationsUpdate', {
@@ -760,4 +812,42 @@ describe('stopping a business from a date', () => {
       .set({ endedOn: null })
       .where(eq(financeAdministrations.id, oldCoId));
   });
+  it('keeps a rule draft its stopped business will lose out of Ready and Book all, saying why', async () => {
+    const biz = await newBusiness('LateCo', 'NL000077766B57');
+    const ruleDraft = await draftForDossier(await biz.invoice('LATE-RULE', '2025-10-15'));
+    const ownDraft = await draftForDossier(await biz.invoice('LATE-OWN', '2025-10-15'));
+    await db()
+      .update(financeProposals)
+      .set({ edited: true, version: 2 })
+      .where(eq(financeProposals.id, ownDraft.id));
+    await biz.stopOn('2025-09-30');
+
+    const todo = await financeTodo(
+      db(),
+      TEST_BURROW_ID,
+      { administrationId: biz.id, limit: 50 },
+      MINOR,
+      true,
+      '2026-12-05',
+    );
+    const itemOf = (id: string) => todo.items.find((i) => i.proposal?.id === id);
+    // Needs a look, not Ready (which *Book all* books), with the stop as its reason.
+    expect(itemOf(ruleDraft.id)?.group).toBe('look');
+    expect(itemOf(ruleDraft.id)?.proposal?.refuses).toBe(true);
+    expect(itemOf(ruleDraft.id)?.proposal?.lookReasons).toContainEqual({ code: 'business_stopped' });
+    // The owner's own draft stays theirs to book.
+    expect(itemOf(ownDraft.id)?.proposal?.refuses).toBe(false);
+    expect(itemOf(ownDraft.id)?.proposal?.lookReasons).not.toContainEqual({ code: 'business_stopped' });
+
+    // The document's page says the same; an app from before stopping a business reads a draft that no longer fits.
+    const read = async (minor: number) =>
+      (await apiCall('finance.proposalsGet', { params: { proposalId: ruleDraft.id } }, minor)).proposal;
+    expect((await read(MINOR)).lookReasons).toContainEqual({ code: 'business_stopped' });
+    const older = await read(MINOR - 1);
+    expect(older.refuses).toBe(true);
+    expect(older.lookReasons).toContainEqual({ code: 'draft_outdated' });
+    expect(older.lookReasons).not.toContainEqual({ code: 'business_stopped' });
+    await biz.stopOn(null);
+  });
+
 });

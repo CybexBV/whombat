@@ -721,7 +721,9 @@ intake plans a new one (superseding any untouched version-1 rule draft and withd
 when moving out of a stopped business), so it may become ready or ask “Which business?”; a round where nothing changed
 only reads. Until it has moved, approval refuses the untouched rule draft of such a document in a stopped business
 (`documents/stopped.ts`, `draft_outdated` with `business_stopped`), so a tab that still shows it can't book it there;
-the owner's own answers and drafts stay bookable. One whose fields the
+live `look` marks the dossier (`inStoppedBusiness`) and refuses the draft with the `business_stopped` reason
+(`draft_outdated` below minor 91), so To do, the document's page and *Book all* keep it in *Needs a look* with its own
+words; the owner's own answers and drafts stay bookable. One whose fields the
 assistant changed stays: routing never moves a dossier on the assistant's word. The hourly round (first soon after a
 start) does the same for every box with Finance on, so an update whose routing places more reaches the invoices that
 already wait.
@@ -2049,8 +2051,8 @@ snapshot (`loadSingleDraftLookSnapshot` / `checkDraftLookForApproval`, used unde
 budget). Approval (`checkDraftFits`) also re-checks non-accepted live twins under the write lock and refuses with
 `draft_outdated` (`reason: 'twin_booked'`) when a twin is already booked. Structured `DraftLookReason`s report approval
 refusals first (`item_not_in_books`, `item_not_open`, `bank_line_mismatch`, `draft_outdated`, `dossier_not_ready`,
-`own_account_line`), followed by non-refusal notes (`pending_twin` when a live twin is still pending, sent from
-`FINANCE_NUMBERLESS_MINOR` 38 through `filterDraftLookReasons`; `another_draft_first` from `reservations.ts`,
+`business_stopped` from minor 91, `own_account_line`), followed by non-refusal notes (`pending_twin` when a live twin
+is still pending, sent from `FINANCE_NUMBERLESS_MINOR` 38 through `filterDraftLookReasons`; `another_draft_first` from `reservations.ts`,
 `two_documents` from `openItems`'s opening-direction dossier count `>= 2`, `batch_line` from `financeDraftOnBatchLine`,
 `fee_names_party` from `bankFeeOtherParty`, `other_counterparty_iban` from `matchDraftOtherCounterpartyIban`; on
 `pays_item` drafts via `evaluatePaysItemChoice`: `other_counterparty_name` when the line names another known

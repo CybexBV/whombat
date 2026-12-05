@@ -1165,6 +1165,7 @@ export type RefusalKey =
   | 'fin.err.arrival'
   | 'fin.err.arrival_day'
   | 'fin.err.arrival_lookup'
+  | 'fin.err.business_stopped'
   | 'fin.err.same_supplier_changed'
   | 'fin.err.vat_settlement_codes'
   | 'fin.err.vat_settlement_amounts'
@@ -1195,6 +1196,8 @@ const REASON_REFUSAL_KEYS: Readonly<Record<string, RefusalKey>> = {
   arrival_day: 'fin.err.arrival_day',
   // Finance still looks up in the mailbox when the invoice's mail came in.
   arrival_lookup: 'fin.err.arrival_lookup',
+  // Whombat's draft for an invoice dated after its business stopped: routing moves the invoice.
+  business_stopped: 'fin.err.business_stopped',
   // The invoice a same-supplier offer came from changed since: answer it again for a fresh offer.
   same_supplier_changed: 'fin.err.same_supplier_changed',
   vat_settlement_codes: 'fin.err.vat_settlement_codes',
