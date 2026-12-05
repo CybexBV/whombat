@@ -3889,7 +3889,9 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   a changed legal form, currency or year, never the list from before a save); at
   phone width a
   select. The periods
-  to choose are every VAT period and fiscal year from the business's first day to today; the VAT return offers the
+  to choose are every VAT period and fiscal year from the business's first day to today, or to its stop day once
+  stopped (`reportsLastDay`; one that stopped before its books began has no period and only the books' first fiscal
+  year), and the Opgaaf ICP opens on the newest filing over that began by that day; the VAT return offers the
   business's periods begun by the box's day as the box lists them (`reportPeriods`, each by the cadence in force for
   it, whatever the filing; today's cadence on an older box or without any) and reads or exports nothing until they
   arrive. Profit and loss starts on the fiscal year, the others on the last VAT period that is over, a period carried
