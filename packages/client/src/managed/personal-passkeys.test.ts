@@ -1028,10 +1028,11 @@ describe('the one setup status', () => {
           signature: 'AA',
           userHandle: owner.userHandle,
         },
+        clientExtensionResults: {},
       },
       prf: null,
       list: { record, places: [{ appliance: HOME, host: 'home.whombat.app' }] },
-      endpoint: { peerId: ME, label: 'Browser', platform: 'web' },
+      endpoint: { label: 'Browser', platform: 'web' },
       openEnroll: async ({ host }) => (host ? fakeOldSession : Promise.reject(new Error('no host'))),
     });
     expect(result.outcomes[0]).toMatchObject({
