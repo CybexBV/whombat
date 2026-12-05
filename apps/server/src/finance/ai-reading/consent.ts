@@ -86,7 +86,8 @@ export function readAskedByOwner(
 }
 
 /**
- * Whether a read asked for earlier may still take its document to the model now (pure): the owner asked for it
+ * Whether a read asked for earlier may still take its document to the model, or have its report count, now (pure;
+ * a save that makes it false ends the read at once): the owner asked for it
  * themselves, the dossier is as it was when the read was asked for, or it still waits for reading the way Finance reads
  * one by itself (its own read left aside). A read Finance asked for of a document the owner filled in meanwhile, or that
  * a UBL copy or reading it again completed, waits for nothing any more: it isn't sent. The owner's own ask stands

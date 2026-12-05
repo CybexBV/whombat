@@ -24,10 +24,10 @@ import {
   type JsonObject,
   topics,
 } from '@whombat/core';
-import { FINANCE_AI_READING_MINOR } from '@whombat/protocol/session';
+import { FINANCE_AI_READING_MINOR, FINANCE_BUSINESS_STOP_MINOR } from '@whombat/protocol/session';
 import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 import { PNG } from 'pngjs';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { issueDispatchToken } from '../../auth/agent-tokens';
 import { addTestMember } from '../../channels/testing';
@@ -2087,5 +2087,205 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
     const afterOff = await getDossier(dossierOff.id);
     expect(afterOff.fields.totalGross).toBe(24200);
     expect(afterOff.aiRead ?? null).toBeNull();
+  });
+
+  it('sends nothing of a file when the owner switches reading off while it loads', async () => {
+    const scanOf = async (tag: string) => {
+      const docId = await uploadFile({
+        name: `${tag}.pdf`,
+        bytes: scannedPdf(tag, 1),
+        purpose: 'dossier',
+        administrationId: adminAId,
+      });
+      const dossier = await dossierForDocument(docId);
+      expect(dossier.aiRead?.status).toBe('reading');
+      const [doc] = await db().select().from(financeDocuments).where(eq(financeDocuments.id, docId));
+      return { ...(await readOf(dossier.id)), path: must(doc, 'document').path };
+    };
+    // The owner switches the business off while the archive is still handing over the file's bytes.
+    const offWhileLoading = (path: string) => {
+      const archive = financeArchive(t.services);
+      const open = archive.open.bind(archive);
+      let switched = false;
+      return vi.spyOn(archive, 'open').mockImplementation(async (at, range) => {
+        const stream = await open(at, range);
+        if (at === path && !switched) {
+          switched = true;
+          await setAiReading(adminAId, { enabled: false, ...LOCAL });
+        }
+        return stream;
+      });
+    };
+
+    // A file the runner fetches.
+    const fetched = await scanOf('off-while-fetching');
+    const loading = offWhileLoading(fetched.path);
+    try {
+      const original = financeReadOriginalAttId(fetched.read.id);
+      expect(await financeReadAttachment(t.services, fetched.dispatch, original)).toBeNull();
+      expect(loading).toHaveBeenCalled();
+    } finally {
+      loading.mockRestore();
+      await setAiReading(adminAId, { enabled: true, ...LOCAL });
+    }
+
+    // The pictures made for the turn's start: the turn doesn't start.
+    const started = await scanOf('off-while-starting');
+    disposeReadScan(started.read.id);
+    const making = offWhileLoading(started.path);
+    try {
+      await expect(buildDispatchContext(t.services, started.dispatch)).rejects.toBeInstanceOf(
+        FinanceReadRefused,
+      );
+      expect(making).toHaveBeenCalled();
+    } finally {
+      making.mockRestore();
+      await setAiReading(adminAId, { enabled: true, ...LOCAL });
+    }
+  });
+
+  it('stops a read Finance asked for once the owner fills the document in while the model works', async () => {
+    const scan = await dossierForDocument(
+      await uploadFile({
+        name: 'running-filled.pdf',
+        bytes: scannedPdf('running-filled', 1),
+        purpose: 'dossier',
+        administrationId: adminAId,
+      }),
+    );
+    expect(scan.aiRead?.status).toBe('reading');
+    const { read, dispatch } = await readOf(scan.id);
+    await onlyQueued(dispatch.id);
+    const claimed = await t.services.runtime.claim({
+      runnerId: RUNNER,
+      providers: ['claude', 'codex', 'local'],
+      engines: ['hermes', 'digger'],
+      waitMs: 0,
+    });
+    expect(claimed?.dispatch.id).toBe(dispatch.id);
+
+    const filled = await call('PATCH', `/dossiers/${scan.id}/fields`, {
+      expectedVersion: scan.version,
+      fields: { ...scan.fields, supplier: { ...scan.fields.supplier, name: 'Drukkerij Voorbeeld' } },
+    });
+    expect(filled.statusCode, filled.body).toBe(200);
+    // Stopped there and then: the model is stopped, and the dossier says the read ended.
+    const [turn] = await db().select().from(dispatches).where(eq(dispatches.id, dispatch.id));
+    expect(turn?.state).toBe('cancelled');
+    const [ended] = await db().select().from(financeAiReads).where(eq(financeAiReads.id, read.id));
+    expect(ended).toMatchObject({ state: 'failed', problem: 'stopped' });
+    const after = await getDossier(scan.id);
+    expect(after.aiRead).toMatchObject({ status: 'failed', problem: 'stopped' });
+
+    // What the model reports afterwards changes nothing on the document.
+    const late = await report(dispatch.id, {
+      kind: 'purchase_invoice',
+      fields: { documentType: 'invoice', invoiceNumber: 'RF-2026-01', currency: 'EUR' },
+    });
+    expect(late.isError || (late.body as { stored?: boolean }).stored === false).toBe(true);
+    const last = await getDossier(scan.id);
+    expect(last).toMatchObject({ version: after.version, status: after.status });
+    expect(last.aiRead?.suggested ?? []).toEqual([]);
+  });
+
+  it('doesn’t count the report of a read Finance asked for when its document no longer waits for it', async () => {
+    const scan = await dossierForDocument(
+      await uploadFile({
+        name: 'report-unwanted.pdf',
+        bytes: scannedPdf('report-unwanted', 1),
+        purpose: 'dossier',
+        administrationId: adminAId,
+      }),
+    );
+    const { read, dispatch } = await readOf(scan.id);
+    await onlyQueued(dispatch.id);
+    const claimed = await t.services.runtime.claim({
+      runnerId: RUNNER,
+      providers: ['claude', 'codex', 'local'],
+      engines: ['hermes', 'digger'],
+      waitMs: 0,
+    });
+    expect(claimed?.dispatch.id).toBe(dispatch.id);
+    // The supplier was filled in by the owner without the change ending the read (a change from before the read ran).
+    await db()
+      .update(financeDossiers)
+      .set({
+        fields: { ...scan.fields, supplier: { ...scan.fields.supplier, name: 'Drukkerij Voorbeeld' } },
+        evidence: {
+          'supplier.name': { source: 'person', documentId: null, page: null, path: null, text: null },
+        },
+        updatedAt: new Date(read.startedAt.getTime() + 1000),
+      })
+      .where(eq(financeDossiers.id, scan.id));
+
+    const res = await report(dispatch.id, {
+      kind: 'purchase_invoice',
+      fields: { documentType: 'invoice', invoiceNumber: 'RU-2026-01', currency: 'EUR' },
+    });
+    expect(res.isError || (res.body as { stored?: boolean }).stored === false).toBe(true);
+    const [ended] = await db().select().from(financeAiReads).where(eq(financeAiReads.id, read.id));
+    expect(ended).toMatchObject({ state: 'failed', problem: 'stopped' });
+    const [turn] = await db().select().from(dispatches).where(eq(dispatches.id, dispatch.id));
+    expect(turn?.state).toBe('cancelled');
+    const after = await getDossier(scan.id);
+    expect(after.aiRead).toMatchObject({ status: 'failed', problem: 'stopped' });
+    expect(after.aiRead?.suggested ?? []).toEqual([]);
+    expect(after.fields.invoiceNumber).toBeNull();
+  });
+
+  it('stops a read when its document leaves a stopped business for the documents that wait for one', async () => {
+    const gamma = await call('POST', '/administrations', {
+      ...ADMIN_BASE,
+      name: 'Gamma',
+      legalName: 'Gamma Voorbeeld B.V.',
+      registrationId: '00099933',
+      vatId: 'NL000099933B01',
+    });
+    expect(gamma.statusCode, gamma.body).toBe(201);
+    const gammaId: string = gamma.json().administration.id;
+    await setAiReading(gammaId, { enabled: true, ...LOCAL });
+
+    const scan = await dossierForDocument(
+      await uploadFile({
+        name: 'gamma-undated.pdf',
+        bytes: scannedPdf('gamma-undated', 1),
+        purpose: 'dossier',
+        administrationId: adminAId,
+      }),
+    );
+    const { read, dispatch } = await readOf(scan.id);
+    // Placed in Gamma by its buyer's VAT id, untouched, and read under Gamma's agreement.
+    await db()
+      .update(financeDossiers)
+      .set({
+        adminId: gammaId,
+        routing: {
+          decision: 'assigned',
+          rule: 'buyer_vat_id',
+          evidence: [{ field: 'buyer.vatId', value: 'NL000099933B01' }],
+          candidates: [gammaId],
+          reason: null,
+        },
+        arrivedOn: null,
+      })
+      .where(eq(financeDossiers.id, scan.id));
+    await db().update(financeAiReads).set({ adminId: gammaId }).where(eq(financeAiReads.id, read.id));
+    expect(
+      await financeReadAttachment(t.services, dispatch, financeReadOriginalAttId(read.id)),
+    ).not.toBeNull();
+
+    // Gamma stops: the undated scan goes back to the documents that wait for a business, and its read ends.
+    await apiAt('finance.administrationsUpdate', FINANCE_BUSINESS_STOP_MINOR, {
+      params: { administrationId: gammaId },
+      body: { expectedVersion: (await adminOf(gammaId)).version, changes: { endedOn: '2026-06-30' } },
+    });
+    await t.services.background.settle();
+    const after = await getDossier(scan.id);
+    expect(after.administrationId).toBeNull();
+    expect(after.aiRead).toMatchObject({ status: 'failed', problem: 'stopped' });
+    const [ended] = await db().select().from(financeAiReads).where(eq(financeAiReads.id, read.id));
+    expect(ended).toMatchObject({ state: 'failed', problem: 'stopped' });
+    const [turn] = await db().select().from(dispatches).where(eq(dispatches.id, dispatch.id));
+    expect(turn?.state).toBe('cancelled');
   });
 });

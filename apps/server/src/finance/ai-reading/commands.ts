@@ -4,7 +4,8 @@
  * - `finance_start_ai_read`: starts a quiet `finance_read` turn for one receipt photo or unreadable PDF on the
  *   business's chosen model (callable by Finance's background signer or the owner).
  * - `finance_apply_ai_read`: called ONLY by the `finance_document_report` MCP tool during an active `finance_read`
- *   turn, while the owner's consent still holds (`aiReadRefusal`). Keeps what the model read as suggestions apart from
+ *   turn, while the owner's consent still holds (`aiReadRefusal`) and the document still waits for a read Finance asked
+ *   for itself (`readStillWanted`). Keeps what the model read as suggestions apart from
  *   the dossier's own fields and evidence (`aiRead.suggested`, `suggestedVat`, `receipt`), checks the figures as the
  *   PDF reader does, and changes nothing else: no field, no counterparty, no status.
  * - `finance_tidy_ai_reads`: marks timed-out or ended quiet turns without a report as `failed` and cancels expired
@@ -56,6 +57,7 @@ import {
   governingAdminIdsOf,
   readAskedByOwner,
   readableDocumentOf,
+  readStillWanted,
   resolveDossierAiConsent,
   SKIP_STATUSES,
   stopAiReads,
@@ -434,6 +436,12 @@ export const financeApplyAiRead = defineCommand({
     }
 
     const row = await lockDossier(tx, ctx, readRow.dossierId);
+    // A read Finance asked for by itself counts only while the document still waits for it: one the owner filled in
+    // while the model worked is theirs, and its suggestions would send it back to Needs a look. The owner's own ask counts.
+    if (!readStillWanted(readRow, row)) {
+      await failReads(tx, ctx, [{ read: readRow, problem: 'stopped' }], owner.id);
+      return { stored: false };
+    }
     const governing = await governingAdminIdsOf(tx, row);
     const baseCurrency = await baseCurrencyOfAdmins(
       tx,
