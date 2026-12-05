@@ -1,5 +1,5 @@
 {
-  "id": "8ac57b58-2da6-4bc6-beb1-1696115f4e68",
+  "id": "981d205e-fd6a-4266-8e81-6bf6ef96e57b",
   "prevId": "ca3c892e-a821-4041-8b4e-80556950ed24",
   "version": "7",
   "dialect": "postgresql",
@@ -20339,6 +20339,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "until": {
+          "name": "until",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},
@@ -33040,12 +33046,6 @@
         },
         "agent_face": {
           "name": "agent_face",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "agent_look": {
-          "name": "agent_look",
           "type": "text",
           "primaryKey": false,
           "notNull": false

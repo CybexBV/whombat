@@ -49,7 +49,7 @@ const CLIENT_EN = {
   'agent.newLook': '{Name} has a new look.',
   'agent.look.title': 'Look',
   'agent.look.line':
-    'Who {name} looks like in the app. Give each Whombat its own, so you can tell them apart.',
+    'Who {name} looks like in the app. With a look of its own, each agent is easy to tell apart.',
   'agent.look.usedOn': 'On {whombat}',
   'agent.name.ideas': 'Ideas',
   'agent.name.usedOn': '{whombat} already has a {name}.',
@@ -1270,7 +1270,7 @@ const CLIENT_NL: Record<ClientMessageKey, MessageValue> = {
   'agent.newLook': '{Name} ziet er nu anders uit.',
   'agent.look.title': 'Uiterlijk',
   'agent.look.line':
-    'Hoe {name} eruitziet in de app. Geef elke Whombat een eigen uiterlijk, dan houd je ze uit elkaar.',
+    'Hoe {name} eruitziet in de app. Met een eigen uiterlijk houd je elke agent makkelijk uit elkaar.',
   'agent.look.usedOn': 'Op {whombat}',
   'agent.name.ideas': 'Ideeën',
   'agent.name.usedOn': '{whombat} heeft al een {name}.',

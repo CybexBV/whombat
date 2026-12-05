@@ -98,8 +98,14 @@ export const FinanceOverview = z.object({
 });
 export type FinanceOverview = z.infer<typeof FinanceOverview>;
 
-/** Leave one setup fact out of To do for good (owner only). */
-export const FinanceSetupDismissBody = z.strictObject({ key: FinanceSetupKey });
+/**
+ * Leave one setup fact out of To do for good (owner only), or with `later` (from session minor 97) put it off for four
+ * weeks: the box picks the day it asks again.
+ */
+export const FinanceSetupDismissBody = z.strictObject({
+  key: FinanceSetupKey,
+  later: z.literal(true).optional(),
+});
 export type FinanceSetupDismissBody = z.infer<typeof FinanceSetupDismissBody>;
 
 export const financeTodoEndpoints = {
@@ -128,7 +134,7 @@ export const financeTodoEndpoints = {
     method: 'POST',
     path: `${P}/administrations/:administrationId/setup/dismiss`,
     summary:
-      'Leave one fact of To do’s setup list out for good (owner only): a bank account without statements, statements that stop early, the opening balance or earlier returns.',
+      'Leave one fact of To do’s setup list out for good, or put it off for four weeks with `later` (owner only): a bank account without statements, statements that stop early, the opening balance or earlier returns.',
     params: B.extend({ administrationId: FinanceAdministrationId }),
     body: FinanceSetupDismissBody,
     response: FinanceSetupDismissed,

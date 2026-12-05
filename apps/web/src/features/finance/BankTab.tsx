@@ -32,7 +32,7 @@ import {
   type FinanceProposal,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { extractTaxPaymentReference, suspenseAnswerFor } from '@whombat/core/finance';
+import { bankLineName, extractTaxPaymentReference, suspenseAnswerFor } from '@whombat/core/finance';
 import {
   FINANCE_ANSWERS_MINOR,
   FINANCE_FORMS_MINOR,
@@ -205,7 +205,7 @@ export function BankTab({
   );
 }
 
-/** Lines to book a page holds. */
+/** Payments not booked yet that a page holds. */
 const PAGE = 200;
 
 type LinesPage = z.infer<typeof api.finance.bankLines.response>;
@@ -503,9 +503,7 @@ function BankRow({
     <tr data-bank-line={line.id} data-status={line.status}>
       <td className={fin.date}>{fmt.dayShort(line.bookingDate)}</td>
       <td className={fin.nm}>
-        <b className={ignored ? fin.struck : undefined}>
-          {line.counterpartyName ?? t('fin.bank.unknownWho')}
-        </b>
+        <b className={ignored ? fin.struck : undefined}>{bankLineName(line) ?? t('fin.bank.unknownWho')}</b>
         <small>{line.description.slice(0, 80)}</small>
       </td>
       <td className={fin.num}>{fmt.money(line.amount, line.currency)}</td>

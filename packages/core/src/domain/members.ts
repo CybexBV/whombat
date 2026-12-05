@@ -157,7 +157,7 @@ export const ChannelPerson = z.object({
   removed: z.boolean().optional(),
   /** An admin (minor 26): sees every channel. Absent for a member, the owner and the assistant. */
   admin: z.boolean().optional(),
-  /** The assistant's look, so a member sees the same character as the owner (minor 97). Absent for people. */
+  /** The assistant's look, so a member sees the same character as the owner (minor 101). Absent for people. */
   look: AgentLookRead.optional(),
 });
 export type ChannelPerson = z.infer<typeof ChannelPerson>;

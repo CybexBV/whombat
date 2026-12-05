@@ -508,7 +508,7 @@
     <li><b>One business picker, in the header</b><span>It filters every tab. Reports and Import always show one business. “Waiting for a business” is a choice on To do and Documents only. No tab has a picker of its own.</span></li>
     <li><b>Overview shows how each business is doing</b><span>Money in the bank, the result this year, the VAT so far and who owes what, each tile opening its report. Everything that waits sits in one bar with one Start.</span></li>
     <li><b>Shadow mode is said once</b><span>One quiet line at the bottom of Overview: Whombat keeps these books next to the accountant’s and sends nothing anywhere. No banner, no colour, no repeat on every page.</span></li>
-    <li><b>One To do list, sorted by effort</b><span>Ready to book (one press each, or Book all), Your choice (the answer is a button in the row) and Needs a look (Open). One item per thing: a question hides its document’s own row and draft.</span></li>
+    <li><b>One To do list, sorted by effort</b><span>Ready to book (one press each, or Book all), Questions for you (the answer is a button in the row) and Needs a look (Open). One item per thing: a question hides its document’s own row and draft.</span></li>
     <li><b>A document says what gets booked</b><span>The booking in plain words, the payment it will be matched with and the checks as chips. Approve and book (Enter) opens the next document in To do, so the list is worked through without going back.</span></li>
     <li><b>Where each field came from</b><span>On a document every field carries a small marker: UBL, PDF, You or the assistant’s name. Clicking a field lights up where it sits on the original.</span></li>
     <li><b>Why this business</b><span>The document page says in one sentence why Whombat chose the business, with the evidence. Weak evidence never decides: then the same card asks, and in To do the businesses are buttons in the row.</span></li>
@@ -602,7 +602,7 @@ const TODO = {
   choice: [
     { kind: 'Receipt', title: 'Example Parking B.V. · P-4471', sub: 'Do the fields read from it look right?', amt: 1850, doc: 'parking', acts: [['Looks right'], ['Open', '', 'parking']] },
     { kind: 'Invoice', title: 'Voorbeeld Telecom B.V. · 7781-04', sub: 'Which business is this for? Probably Voorbeeld Holding.', amt: 5445, doc: 'tel', acts: [['Voorbeeld Holding', 'sugg'], ['Example Trading']] },
-    { kind: 'Bank', title: 'Paid Example Trading B.V.', sub: '7 Apr · no match yet', amt: -250000, acts: [['Make a booking'], ['Not to book']] },
+    { kind: 'Bank', title: 'Paid Example Trading B.V.', sub: '7 Apr · What was this for? No invoice fits it.', amt: -250000, acts: [['Make a booking'], ['Not to book']] },
     { kind: 'Invoice', title: 'Acme Cloud B.V. · AC-55120', sub: 'Which business is this for?', amt: 12100, doc: 'cloud', acts: [['Voorbeeld Holding'], ['Example Trading']] },
     { kind: 'Invoice', title: 'Acme Supplies B.V. · 2027-0398', sub: 'Same supplier, number and amount as one from 2 Apr. A copy?', amt: 48400, doc: 'dup', acts: [['Yes, a copy'], ['No, keep both']] },
   ],
@@ -726,7 +726,7 @@ function todo() {
     <div style="margin-top:${P() ? 14 : 20}px">
       ${sec('Ready to book', 'Checked and balanced. Book them one by one or all at once.', `<button class="btn sm primary">Book all ${TODO.ready.length}</button>`, true)}
       ${rows(TODO.ready)}
-      ${sec('Your choice', 'One click each.')}
+      ${sec('Questions for you', 'Answer each one in its row.')}
       ${rows(TODO.choice)}
       ${sec('Needs a look', 'Open these when you have a minute.')}
       ${rows(TODO.look)}
@@ -829,12 +829,12 @@ function bank() {
       <div class="bal"><span class="muted" style="font-size:12.5px">Opening</span><span class="muted" style="font-size:12.5px">Closing</span><span class="muted" style="font-size:12.5px">&nbsp;</span>
         <b>${eur(open)}</b><b>${eur(close)}</b><span>${ok ? chip('ok', 'Balanced') : chip('warn', 'Not balanced')}</span></div>
       ${ok ? '' : `<p class="txt" style="font-size:13.5px">${eur(4500)} is missing between 14 and 15 March. A statement may be missing: import it to fix this.</p>`}
-      <div style="display:flex;gap:8px;align-items:center"><button class="linkish" data-go="import">Add a statement</button><span class="muted" style="font-size:13px;margin-left:auto">${n} to book</span></div></div></section>`;
+      <div style="display:flex;gap:8px;align-items:center"><button class="linkish" data-go="import">Add a statement</button><span class="muted" style="font-size:13px;margin-left:auto">${n} not booked yet</span></div></div></section>`;
   const rows = BANK_LINES;
   const match = (l) => l.match ? `<b>${l.match[0]}</b><small>${l.match[1]}</small>` : l.waits ? `<button class="linkish" data-doc="energy" data-from="documents" style="text-align:left">Probably invoice ${l.waits}, which waits for you</button>` : '<b>No match yet</b>';
   const list = P()
-    ? `<section class="card"><div class="ch"><h3>Lines to book</h3><div class="r"><span>${rows.length}</span></div></div>${rows.map((l) => `<div class="lr"><div class="tx"><b>${l.who}</b><small>${l.date} · ${l.ref} · ${BIZ[l.biz].short}</small><div class="match ${l.match || l.waits ? '' : 'none'}" style="margin-top:6px">${match(l)}</div></div><div class="fg"><b>${eur(l.amt)}</b><button class="btn sm" style="margin-top:6px">${l.act}</button></div></div>`).join('')}</section>`
-    : `<section class="card"><div class="ch"><h3>Lines to book</h3><div class="r"><span>${rows.length}</span></div></div>
+    ? `<section class="card"><div class="ch"><h3>Payments not booked yet</h3><div class="r"><span>${rows.length}</span></div></div>${rows.map((l) => `<div class="lr"><div class="tx"><b>${l.who}</b><small>${l.date} · ${l.ref} · ${BIZ[l.biz].short}</small><div class="match ${l.match || l.waits ? '' : 'none'}" style="margin-top:6px">${match(l)}</div></div><div class="fg"><b>${eur(l.amt)}</b><button class="btn sm" style="margin-top:6px">${l.act}</button></div></div>`).join('')}</section>`
+    : `<section class="card"><div class="ch"><h3>Payments not booked yet</h3><div class="r"><span>${rows.length}</span></div></div>
       <table class="tbl"><thead><tr><th>Date</th><th>From or to</th><th class="num">Amount</th><th>Whombat proposes</th><th>Business</th><th></th></tr></thead><tbody>
       ${rows.map((l) => `<tr><td class="date">${l.date}</td><td class="nm"><b>${l.who}</b><small>${l.ref}</small></td><td class="num">${eur(l.amt)}</td>
         <td><div class="match ${l.match || l.waits ? '' : 'none'}">${match(l)}</div></td><td>${BIZ[l.biz].short}</td>

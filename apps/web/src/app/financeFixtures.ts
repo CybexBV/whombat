@@ -43,6 +43,7 @@ import {
   periodRange,
   profitAndLoss,
   searchedAmount,
+  setupLaterUntil,
   templateForForm,
   VAT_NL_RUBRIC_COVERAGE,
   vatPeriodOf,
@@ -68,13 +69,25 @@ import {
   fixtureOverviewThresholds,
   fixtureThresholdsReport,
 } from './financeFixtureIcpKor';
+import { seedItemPayment } from './financeFixtureItemPayment';
 import { fixtureMailTrial } from './financeFixtureMailTrial';
 import {
   fixtureAnswerSameSupplier,
   fixtureSameSupplier,
   fixtureWaitsForBusiness,
 } from './financeFixtureSameSupplier';
+import {
+  financeSameWaySeeded,
+  fixtureAnswerSameWay,
+  fixtureSameWayOffer,
+  seedSameWay,
+} from './financeFixtureSameWay';
 import { fixtureSupplierChoice, seedSupplierCards } from './financeFixtureSupplierChoice';
+import {
+  financeSupplierHintOn,
+  fixtureSupplierHint,
+  seedSupplierHintExtras,
+} from './financeFixtureSupplierHint';
 import {
   businessFigures,
   fixtureBeforeStartDossiers,
@@ -149,6 +162,21 @@ export function financeFixtureKind(option: FinanceFixtureKind | undefined): Fina
 /** The switch for “Which business?”'s groups in the seeded world: `localStorage['whombat:fixture-finance-groups']`. */
 export const FINANCE_GROUPS_FIXTURE_KEY = 'whombat:fixture-finance-groups';
 
+/** The switch for a booked invoice with its card payment under its row: `whombat:fixture-finance-item-payment`. */
+export const FINANCE_ITEM_PAYMENT_FIXTURE_KEY = 'whombat:fixture-finance-item-payment';
+
+function financeItemPaymentOn(option: boolean | undefined): boolean {
+  if (option !== undefined) return option;
+  try {
+    return (
+      typeof localStorage !== 'undefined' && localStorage.getItem(FINANCE_ITEM_PAYMENT_FIXTURE_KEY) === '1'
+    );
+  } catch {
+    // Storage may be shut: off.
+    return false;
+  }
+}
+
 /** `VITE_FIXTURE_FINANCE_GROUPS`, else the switch in localStorage, else off. */
 function financeGroupsSeeded(): boolean {
   if (import.meta.env.VITE_FIXTURE_FINANCE_GROUPS) return import.meta.env.VITE_FIXTURE_FINANCE_GROUPS === '1';
@@ -185,13 +213,25 @@ const FIXTURE_REGISTER: Record<string, { street: string; city: string }> = {
 };
 
 export function createFinanceFixtures(
-  options: { kind?: FinanceFixtureKind; now?: number; groups?: boolean; aiShared?: boolean } = {},
+  options: {
+    kind?: FinanceFixtureKind;
+    now?: number;
+    groups?: boolean;
+    aiShared?: boolean;
+    itemPayment?: boolean;
+    supplierHint?: boolean;
+    sameWay?: boolean;
+  } = {},
 ) {
   const kind = financeFixtureKind(options.kind);
   const startedAt = options.now ?? Date.now();
   const world = seedWorld(startedAt, kind);
   if (kind === 'seeded' && (options.groups ?? financeGroupsSeeded())) seedWhichBusiness(world, startedAt);
   if (kind === 'seeded' && financeAiSharedOn(options.aiShared)) seedAiSharedExtras(world, startedAt);
+  if (kind === 'seeded' && financeItemPaymentOn(options.itemPayment)) seedItemPayment(world, startedAt);
+  if (kind === 'seeded' && financeSupplierHintOn(options.supplierHint))
+    seedSupplierHintExtras(world, startedAt);
+  if (kind === 'seeded' && (options.sameWay ?? financeSameWaySeeded())) seedSameWay(world);
   const deadlines = createFixtureDeadlines(world, startedAt);
   const links = seedBankLinks(world, startedAt, kind === 'seeded');
   const suppliers = seedSupplierCards(world.accounts, kind === 'seeded');
@@ -608,6 +648,7 @@ export function createFinanceFixtures(
         const paidFrom = asks ? paidFromOf().get(d.id) : undefined;
         const aiConsent = fixtureDossierAiConsent(d, world.admins, world.mail);
         const admin = adminOf(d.administrationId ?? undefined);
+        const supplierHint = fixtureSupplierHint(world, d);
         return json({
           dossier: d,
           payment: paymentOf(d),
@@ -615,6 +656,7 @@ export function createFinanceFixtures(
           suggestedRate: fixtureSuggestedRate(d, admin, world.lines),
           ...(paidFrom ? { paidFrom } : {}),
           ...(aiConsent ? { aiConsent } : {}),
+          ...(supplierHint ? { supplierHint } : {}),
         });
       }
       case f.dossiersUpdateFields.id: {
@@ -759,7 +801,13 @@ export function createFinanceFixtures(
       }
       // To do and the overview's figures, from the stand-in in financeFixtureTodo.ts.
       case f.todo.id: {
-        const page = todoAnswer(world, query, today(), deadlines, links, suppliers, setupDismissed);
+        // The invoices a group's card stands for, beside every business.
+        const grouped = new Set(
+          q('administrationId')
+            ? []
+            : fixtureBusinessGroups(world, () => null).flatMap((g) => g.dossiers.map((d) => d.id)),
+        );
+        const page = todoAnswer(world, query, today(), deadlines, links, suppliers, setupDismissed, grouped);
         // “Which business?” in groups, on the first page of everything or of that question's own list; not beside the
         // filter to a VAT period.
         const groupsShown =
@@ -1383,7 +1431,12 @@ export function createFinanceFixtures(
             ? stale(res.current)
             : refuse(409, 'conflict', 'in_use', { reason: 'missing_transit_role' });
         }
-        return json(res.data);
+        return json({ ...res.data, ...fixtureSameWayOffer(world, params.bankLineId as string, b) });
+      }
+      case f.bankAnswerSame.id: {
+        const b = await body<Parameters<typeof fixtureAnswerSameWay>[2]>(req);
+        const done = fixtureAnswerSameWay(world, params.bankLineId as string, b);
+        return done ? json(done) : refuse(409, 'conflict', 'not_ready', { reason: 'same_way_changed' });
       }
       case f.importsList.id: {
         const only = q('administrationId');
@@ -1742,9 +1795,13 @@ export function createFinanceFixtures(
       case f.setupDismiss.id: {
         const a = adminOf(params.administrationId);
         if (!a) return notFound();
-        const { key } = await body<{ key: string }>(req);
-        setupDismissed.set(a.id, (setupDismissed.get(a.id) ?? new Set()).add(key));
-        return json({ administrationId: a.id, key });
+        const { key, later } = await body<{ key: string; later?: true }>(req);
+        const left = setupDismissed.get(a.id) ?? new Map<string, string | null>();
+        setupDismissed.set(a.id, left);
+        // As the box: left out for good stays so, and *Later* puts it off four weeks from today.
+        if (left.get(key) !== null) left.set(key, later ? setupLaterUntil(today()) : null);
+        const until = left.get(key);
+        return json({ administrationId: a.id, key, ...(until ? { until } : {}) });
       }
       case f.bankLinkAccountRemove.id:
         return ((link) => (link ? json(link) : notFound()))(fixtureForget(links, params));

@@ -12,11 +12,19 @@ import type {
   FinanceProposal,
   FinancePurchasePairBody,
   FinanceSuggestedRate,
+  FinanceSureAnswer,
   FinanceTodoItem,
+  FinanceWhoFrom,
   PeriodKey,
   SamePurchaseReason,
 } from '@whombat/core';
-import { administrationActiveOn, extractTaxPaymentReference, suspenseAnswerFor } from '@whombat/core/finance';
+import {
+  administrationActiveOn,
+  bankLineName,
+  extractTaxPaymentReference,
+  readCardPayment,
+  suspenseAnswerFor,
+} from '@whombat/core/finance';
 import { copyQuestion } from './copyModel';
 import { deadlinePeriodLabel } from './format';
 import {
@@ -28,6 +36,7 @@ import {
 } from './lookWords';
 import { type ItemAnswerAction, itemAnswerActions, itemAskLine, type ReceiptBankLine } from './receiptModel';
 import type { FinanceReport, FinanceSearch } from './search';
+import { supplierHintLine } from './supplierHintModel';
 
 /** The kind chip at a row's left. */
 export type TodoChip =
@@ -59,6 +68,8 @@ export type TodoAction =
   | { kind: 'type_receipt'; dossierId: string }
   | ItemAnswerAction
   | { kind: 'quick_answer'; bankLine: FinanceBankLine }
+  /** The answer the line's own words make sure of, filled in: one press drafts it. */
+  | { kind: 'sure_answer'; bankLineId: string; sure: FinanceSureAnswer }
   | {
       kind: 'suspense_answer';
       bankLineId: string;
@@ -83,11 +94,15 @@ export type TodoAction =
   | { kind: 'reject'; proposal: Pick<FinanceProposal, 'id' | 'version'> }
   | { kind: 'route'; dossierId: string; administrationId: string; label: string; suggested: boolean }
   | { kind: 'private'; dossierId: string }
+  /** The document isn't an invoice at all (a deed, a letter): put aside, kept in the archive, back with *Reopen*. */
+  | { kind: 'not_invoice'; dossierId: string }
   | { kind: 'duplicate'; dossierId: string; of: string }
   | { kind: 'not_duplicate'; dossierId: string }
   | { kind: 'ready'; dossierId: string }
   | { kind: 'propose_dossier'; dossierId: string }
   | { kind: 'use_rate'; dossierId: string; suggestedRate: FinanceSuggestedRate; baseCurrency: string }
+  /** The box's suggestion of who a purchase is from, saved as the owner's own name for its supplier. */
+  | { kind: 'use_supplier'; dossierId: string; name: string }
   | { kind: 'settings'; administrationId: string }
   | { kind: 'propose'; bankLineId: string }
   | { kind: 'own_transfer'; bankLineId: string; expectedDraft: { id: string; version: number } | null }
@@ -254,11 +269,41 @@ export function purchasePairBody(a: Extract<TodoAction, { kind: 'purchase_pair' 
   };
 }
 
+/** The questions about a document whose row also offers *Not an invoice*: where it may be no invoice at all. */
+const NOT_INVOICE_REASONS: ReadonlySet<string> = new Set([
+  'choose_administration',
+  'check_fields',
+  'unreadable',
+]);
+
 /** A row of To do for one item. */
+/**
+ * A `check_fields` row of a purchase without a supplier: with the box's suggestion, “{name}? · invoice {number}”, what it
+ * rests on and *Yes, {name}*; without one, while the supplier is all it waits for, the plain question. Null otherwise.
+ */
+function whoFromRow(
+  d: FinanceDossierSummary,
+  who: FinanceWhoFrom,
+  ctx: TodoContext,
+): { title: string | null; line: string; actions: TodoAction[] } | null {
+  const { t } = ctx;
+  const hint = who.hint;
+  if (hint)
+    return {
+      title: d.invoiceNumber
+        ? t('fin.who.title', { name: hint.name, number: d.invoiceNumber })
+        : t('fin.who.titleNoNumber', { name: hint.name }),
+      line: supplierHintLine(hint, ctx),
+      actions: [{ kind: 'use_supplier', dossierId: d.id, name: hint.name }],
+    };
+  return who.onlySupplier ? { title: null, line: t('fin.who.ask'), actions: [] } : null;
+}
+
 export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
   const { t } = ctx;
   const admin = (id: string | null | undefined) => ctx.admins.find((a) => a.id === id);
-  const party = (line: FinanceBankLine) => line.counterpartyName ?? t('fin.bank.unknownWho');
+  // A card payment the bank gave no name is named by the shop its words name.
+  const party = (line: FinanceBankLine) => bankLineName(line) ?? t('fin.bank.unknownWho');
   const lineTitle = (line: FinanceBankLine) =>
     t(line.amount < 0 ? 'fin.todo.paid' : 'fin.todo.from', { party: party(line) });
   const dossierTitle = (d: FinanceDossierSummary) =>
@@ -300,8 +345,10 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
       : [];
   const plural = (key: string, count: number, values?: Record<string, string | number>) =>
     ctx.tp ? ctx.tp(key, count, values) : t(key, { count, ...values });
-  // Payments that wait only for this invoice stay off To do until it is booked; its row says they are here.
-  const paymentsHere = item.paymentsHere ? plural('fin.todo.paymentsHere', item.paymentsHere) : null;
+  // Payments that wait only for this invoice stay off To do until it is booked; its row says they are here. A booked
+  // invoice's or receipt's row names its one payment in its own words.
+  const paymentsHere =
+    item.paymentsHere && item.kind !== 'item' ? plural('fin.todo.paymentsHere', item.paymentsHere) : null;
   const row = (line: string, actions: TodoAction[], withTypeReceipt = true): TodoRow => ({
     key: item.key,
     group: item.group,
@@ -379,7 +426,24 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
   }
 
   // An open receipt or invoice the bank shows no payment of: how was it paid? A line of its amount may be the payment.
-  if (item.kind === 'item' && asked && item.administrationId)
+  if (item.kind === 'item' && asked && item.administrationId) {
+    // The payment waits under this row and certainly pays it: booked in one press, first.
+    if (asked.paidBy && pairAction && pair?.item) {
+      const card = readCardPayment(asked.paidBy.description);
+      return row(
+        card && card.day <= asked.paidBy.bookingDate
+          ? t('fin.item.paidByCardOn', { day: day(card.day) })
+          : t('fin.item.paidOn', { day: day(asked.paidBy.bookingDate) }),
+        [
+          pairAction,
+          // Another invoice it pays instead is still chosen in the picker.
+          ...(asked.documentKind === 'purchase_invoice'
+            ? [{ kind: 'pays_item' as const, bankLine: asked.paidBy, itemRef: asked.itemRef }]
+            : []),
+          ...openAction,
+        ],
+      );
+    }
     return row(
       itemAskLine(asked, ctx),
       asked.paidBy
@@ -392,6 +456,7 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
           ]
         : [...itemAnswerActions(asked, item.administrationId), ...openAction],
     );
+  }
   // *Add receipt* sits beside *Pays an invoice* on money going out.
   const withReceipt = (pays: TodoAction | null): TodoAction[] =>
     pays?.kind === 'pays_item'
@@ -590,8 +655,12 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
           label: a.name,
           suggested: a.id === suggested?.id,
         }));
-      // For none of the businesses: its supplier's next private invoices are left alone too.
-      return row(line, ctx.privateOn ? [...routes, { kind: 'private', dossierId: d.id }] : routes);
+      // For none of the businesses: its supplier's next private invoices are left alone too. Or no invoice at all.
+      const aside: TodoAction[] = [
+        ...(ctx.privateOn ? [{ kind: 'private' as const, dossierId: d.id }] : []),
+        { kind: 'not_invoice', dossierId: d.id },
+      ];
+      return row(line, [...routes, ...aside]);
     }
     if (q.reason === 'possible_duplicate' && item.duplicateOf) {
       const of = item.duplicateOf;
@@ -604,6 +673,11 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
     }
   }
   if (q) {
+    // A purchase whose text names no supplier: who it may be from, in one tap, or the plain question when only that waits.
+    if (q.reason === 'check_fields' && item.whoFrom && item.dossier) {
+      const who = whoFromRow(item.dossier, item.whoFrom, ctx);
+      if (who) return { ...row(who.line, [...who.actions, ...openAction]), title: who.title ?? title };
+    }
     // A `paid_by_other` question answered with *For my accountant* / *Decide later* shows the owner's draft on its row.
     const payer = admin(item.bankLine?.administrationId);
     if (q.reason === 'paid_by_other' && p) {
@@ -650,7 +724,12 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
         ...openAction,
       ]);
     }
-    return row(line, openAction);
+    // A document Finance can't place or read may be no invoice at all: the row puts it aside without opening it.
+    const notInvoice: TodoAction[] =
+      item.dossier && NOT_INVOICE_REASONS.has(q.reason)
+        ? [{ kind: 'not_invoice', dossierId: item.dossier.id }]
+        : [];
+    return row(line, [...notInvoice, ...openAction]);
   }
   if (item.kind === 'dossier' && item.dossier) {
     // A receipt the owner added is checked by typing it (*Type receipt*): the box refuses *Looks right* for it.
@@ -767,6 +846,15 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
         return bankRow(text, [...ownAction, ignoreAction, suspenseAction]);
       }
       const quickAction: TodoAction = { kind: 'quick_answer', bankLine: line };
+      // The answer its own words make sure of comes first, the menu beside it; a sure answer for the accountant takes
+      // the place of the plain one.
+      const sure = item.sureAnswer;
+      if (sure) {
+        const sureAction: TodoAction = { kind: 'sure_answer', bankLineId: line.id, sure };
+        const suspense =
+          sure.answer === 'for_accountant' || sure.answer === 'decide_later' ? [] : [suspenseAction];
+        return bankRow(text, [sureAction, quickAction, ...paysActions, ...suspense, ignoreAction]);
+      }
       return bankRow(text, [...paysActions, quickAction, suspenseAction, ignoreAction]);
     }
 

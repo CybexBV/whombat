@@ -9,6 +9,7 @@ import { financeRefusal } from '@whombat/client/finance';
 import { useFinanceBankPayItems, useFinanceChange } from '@whombat/client/finance/react';
 import type { BankPayItemChoice, FinanceBankLine, FinanceDossierSummary } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
+import { bankLineName } from '@whombat/core/finance';
 import { useState } from 'react';
 import { cx } from '../../components/cx';
 import type { FinanceFormat } from './format';
@@ -47,7 +48,7 @@ export function PaysItemModal({
   const data = read.data;
   const listed = data ? chosenFirst(data.items, itemRef) : [];
   const currency = data?.currency ?? bankLine.currency;
-  const party = bankLine.counterpartyName ?? t('fin.bank.unknownWho');
+  const party = bankLineName(bankLine) ?? t('fin.bank.unknownWho');
 
   const pick = (item: BankPayItemChoice) => {
     if (!data || item.takenByDraft || pay.isPending) return;

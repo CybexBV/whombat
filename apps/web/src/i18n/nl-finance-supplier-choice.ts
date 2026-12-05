@@ -10,6 +10,7 @@ export const NL_FINANCE_SUPPLIER_CHOICE = {
   'fin.sup.title': 'Leveranciers',
   'fin.sup.line': 'Eén keuze boekt alle facturen van een leverancier',
   'fin.sup.count': { one: '1 factuur', other: '{n} facturen' },
+  'fin.sup.paymentsWait': { one: '1 betaling wacht hierop', other: '{n} betalingen wachten hierop' },
   'fin.sup.ask': 'Waar is dit voor?',
   'fin.sup.c.software': 'Software',
   'fin.sup.c.hosting': 'Hosting',

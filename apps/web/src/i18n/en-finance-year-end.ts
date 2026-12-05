@@ -9,6 +9,7 @@ export const EN_FINANCE_YEAR_END = {
   'fin.ye.progress': '{answered} of {total} answered',
   'fin.ye.handedOn': 'Handed to your accountant on {date}',
   'fin.ye.formUnknown': 'Confirm the legal form in Settings to see all its questions.',
+  'fin.ye.early': 'You can fill this in now. Whombat asks for it on {day}, once the year is over.',
   'fin.ye.formChanged':
     'The legal form changed in Settings. Save to see its questions: what you typed fits them and stays.',
   'fin.ye.leftOut':

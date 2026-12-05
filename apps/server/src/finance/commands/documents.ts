@@ -20,6 +20,7 @@ import { financeStoreExtraction } from '../documents/intake';
 import { financeReadAgain } from '../documents/read-again';
 import { financeRouteAgain } from '../documents/route-again';
 import { financeSameSupplier } from '../documents/same-supplier';
+import { financeFillSupplier } from '../documents/supplier-fill';
 import { financeAnswerGroup } from '../documents/which-business';
 import { financeCommand, financeError, publishFinanceChanged } from '../module';
 
@@ -135,6 +136,7 @@ export const FINANCE_DOCUMENT_COMMANDS = [
   financeReadAgain,
   financePlanCopyAgain,
   financeNameCounterpartyAgain,
+  financeFillSupplier,
   ...FINANCE_DOSSIER_COMMANDS,
   financeSameSupplier,
   financeAnswerGroup,

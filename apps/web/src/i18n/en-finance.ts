@@ -13,8 +13,10 @@ import { EN_FINANCE_PACKAGE } from './en-finance-package';
 import { EN_FINANCE_PAIRS } from './en-finance-pairs';
 import { EN_FINANCE_RECEIPTS } from './en-finance-receipts';
 import { EN_FINANCE_SAME_SUPPLIER } from './en-finance-same-supplier';
+import { EN_FINANCE_SAME_WAY } from './en-finance-same-way';
 import { EN_FINANCE_SETUP } from './en-finance-setup';
 import { EN_FINANCE_SUPPLIER_CHOICE } from './en-finance-supplier-choice';
+import { EN_FINANCE_SUPPLIER_HINT } from './en-finance-supplier-hint';
 import { EN_FINANCE_VAT_FILING } from './en-finance-vat-filing';
 import { EN_FINANCE_VAT_SCHEME } from './en-finance-vat-scheme';
 import { EN_FINANCE_YEAR_END } from './en-finance-year-end';
@@ -156,7 +158,7 @@ export const EN_FINANCE = {
     'Whombat keeps these books next to your accountant’s. It sends nothing to your bank, the tax office or anyone else.',
   'fin.ov.questions': 'Questions for you',
   'fin.ov.documents': 'Documents to check',
-  'fin.ov.bank': 'Bank lines to book',
+  'fin.ov.bank': 'Payments not booked yet',
   'fin.ov.drafts': 'Draft bookings',
   'fin.ov.differences': 'Differences to explain',
   'fin.ov.calm': 'Nothing waits.',
@@ -462,8 +464,8 @@ export const EN_FINANCE = {
     'Earlier on {day}, {amount} is missing. A statement may be missing: import it to fix this.',
   'fin.bank.beforeUnknown':
     'Which statement comes before this one can’t be told, so whether one is missing in between isn’t checked.',
-  'fin.bank.toBook': '{n} to book',
-  'fin.bank.lines': 'Lines to book',
+  'fin.bank.toBook': '{n} not booked yet',
+  'fin.bank.lines': 'Payments not booked yet',
   'fin.bank.col.date': 'Date',
   'fin.bank.col.who': 'From or to',
   'fin.bank.col.amount': 'Amount',
@@ -475,13 +477,13 @@ export const EN_FINANCE = {
   'fin.bank.book': 'Book',
   'fin.bank.chooseMenu': 'Choose…',
   'fin.bank.propose': 'Propose a booking',
-  'fin.bank.fxNeeded': 'This line is in {currency}. Give the exchange rate to book it in {base}.',
+  'fin.bank.fxNeeded': 'This payment is in {currency}. Give the exchange rate to book it in {base}.',
   'fin.bank.ignore': 'Not something to book',
   'fin.bank.ignored': 'Not to book',
   'fin.bank.restore': 'Bring back',
   'fin.bank.unknownWho': 'No name',
-  'fin.bank.emptyTitle': 'No bank lines to book',
-  'fin.bank.emptyLine': 'Import a statement under Import, and its lines come here.',
+  'fin.bank.emptyTitle': 'No payments to book',
+  'fin.bank.emptyLine': 'Import a statement under Import, and its payments come here.',
   'fin.bank.noAccounts': 'No bank account yet. Add one in Settings → Finance.',
   // 6 · Journal
   'fin.jr.entries': { one: '1 entry', other: '{n} entries' },
@@ -503,7 +505,7 @@ export const EN_FINANCE = {
   'fin.jr.trail.approved': 'Approved on {date}',
   'fin.jr.trail.document': 'Open the document',
   'fin.jr.trail.save': 'Save {name}',
-  'fin.jr.trail.bankLines': { one: 'Booked from a bank line', other: 'Booked from {n} bank lines' },
+  'fin.jr.trail.bankLines': { one: 'Booked from a payment', other: 'Booked from {n} payments' },
   'fin.jr.trail.none': 'Nothing more is known about where it came from.',
   'fin.jr.drafts': 'Drafts',
   'fin.jr.emptyTitle': 'No entries yet',
@@ -514,7 +516,7 @@ export const EN_FINANCE = {
   'fin.jr.addLine': 'Add a line',
   'fin.jr.lineAccount': 'Account',
   'fin.jr.chooseAccount': 'Choose an account',
-  'fin.jr.bankLineFixed': 'The line on your bank account stays as the bank gave it.',
+  'fin.jr.bankLineFixed': 'The payment on your bank account stays as the bank gave it.',
   'fin.chartCut': 'This chart has more accounts than Whombat reads here. Only the first {n} can be chosen.',
   'fin.jr.lineDebit': 'Debit',
   'fin.jr.lineCredit': 'Credit',
@@ -1072,8 +1074,8 @@ export const EN_FINANCE = {
   'fin.todo.bookAll': 'Book all {n}',
   'fin.todo.bookedSome': 'Booked {k} of {n}. {name} couldn’t be booked: {reason}',
   'fin.todo.book': 'Book',
-  'fin.todo.choice': 'Your choice',
-  'fin.todo.choiceLine': 'One click each.',
+  'fin.todo.choice': 'Questions for you',
+  'fin.todo.choiceLine': 'Answer each one in its row.',
   'fin.todo.look': 'Needs a look',
   'fin.todo.lookLine': 'Open these when you have a minute.',
   'fin.todo.showMore': { one: 'Show 1 more', other: 'Show {n} more' },
@@ -1103,7 +1105,7 @@ export const EN_FINANCE = {
   'fin.todo.dupNo': 'No, keep both',
   'fin.todo.fieldsLine': 'Do the fields read from it look right?',
   'fin.todo.looksRight': 'Looks right',
-  'fin.todo.noMatch': '{day} · no match yet',
+  'fin.todo.noMatch': '{day} · What was this for? No invoice fits it.',
   'fin.todo.makeBooking': 'Make a booking',
   'fin.todo.notToBook': 'Not to book',
   'fin.todo.probablyInvoice': '{day} · probably invoice {number}, which waits for you',
@@ -1262,7 +1264,7 @@ export const EN_FINANCE = {
   'fin.lineNote.before_start': 'Before this business’s first day: Not to book.',
   'fin.lineNote.before_start.canChange':
     'Before this business’s first day: Not to book, or change the first day in Settings.',
-  'fin.lineNote.closed_period': 'Month closed: reopen it to answer this line.',
+  'fin.lineNote.closed_period': 'Month closed: reopen it to deal with this payment.',
   'fin.lineNote.settled_out': 'The invoice this payment names is already paid or being paid.',
   'fin.lineNote.settled_in': 'This names an invoice that is already settled: check what it is.',
   'fin.lineNote.batch_line': 'This payment holds {count} payments',
@@ -1380,6 +1382,8 @@ export const EN_FINANCE = {
   ...EN_FINANCE_AI_READING,
   ...EN_FINANCE_VAT_FILING,
   ...EN_FINANCE_SAME_SUPPLIER,
+  ...EN_FINANCE_SUPPLIER_HINT,
+  ...EN_FINANCE_SAME_WAY,
   ...EN_FINANCE_GROUPS,
   ...EN_FINANCE_SUPPLIER_CHOICE,
   ...EN_FINANCE_SETUP,

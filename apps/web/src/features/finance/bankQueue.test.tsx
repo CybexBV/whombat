@@ -75,7 +75,8 @@ describe('the lines to book', () => {
     expect(asked.every((q) => q.open === true)).toBe(true);
     expect(
       document.querySelector(`[data-finance-bank-account="${line.bankAccountId}"]`)?.textContent,
-    ).toContain('250 to book');
+    ).toContain('250 not booked yet');
+    expect(screen.getByRole('heading', { name: 'Payments not booked yet' })).toBeTruthy();
     expect(screen.queryByText('Oldest Supplier B.V.')).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'Show more' }));
@@ -176,7 +177,7 @@ describe('the lines to book', () => {
     );
     renderApp('/finance/bank', services);
     await waitFor(() =>
-      expect(document.querySelector('[data-finance-bank]')?.textContent).toContain('0 to book'),
+      expect(document.querySelector('[data-finance-bank]')?.textContent).toContain('0 not booked yet'),
     );
     expect(document.querySelector('[data-bank-line]')).toBeNull();
   });

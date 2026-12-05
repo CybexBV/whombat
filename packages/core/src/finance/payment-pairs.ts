@@ -4,8 +4,9 @@
  *
  * A line *fits* an invoice when the money is exactly what the invoice comes to (once booked, what is still open on it),
  * the right way and in the same currency; the line is dated from 14 days before to 60 days after the invoice's date
- * (C1's document window); and the double check on costs calls the two the same party (`pairParties`: the line's
- * account is the party's, the line names the invoice's number or payment reference in full, else the names match). A
+ * (C1's document window; a card payment by the card's own day); and the double check on costs calls the two the same
+ * party (`pairParties`: the line's account is the party's, the line names the invoice's number or payment reference in
+ * full, else the names match, a card payment's shop standing in for its name). A
  * line of one business fits only that business's invoices; an invoice in no business yet (one that waits for “Which
  * business?”) fits a line of any business, which then tells whose it is. A *pair* is a line and an invoice that each
  * fit only the other: two invoices of the same price, or two payments that could be the one, pair with nothing.
@@ -35,6 +36,7 @@
 import type { DossierKind, FinanceDate } from '../domain/finance.js';
 import { DOCUMENT_FIT_AFTER_DAYS, DOCUMENT_FIT_BEFORE_DAYS } from './answers.js';
 import { isStrongReference, mentionsReference } from './booking.js';
+import { bankLinePaidOn } from './card-payments.js';
 import { normalizeIban, normalizeInvoiceNumber } from './fields.js';
 import { type PairLineFacts, pairParties } from './pairs.js';
 import { addDays, isCalendarDate } from './periods.js';
@@ -109,8 +111,10 @@ export function paymentFits(line: PairPaymentFacts, invoice: PairInvoiceFacts): 
   if (invoice.currency.toUpperCase() !== line.currency.toUpperCase()) return false;
   if (line.amount !== PAYMENT_SIGN[invoice.kind] * invoice.amount) return false;
   if (!invoice.date || !isCalendarDate(invoice.date) || !isCalendarDate(line.bookingDate)) return false;
-  if (line.bookingDate < addDays(invoice.date, -DOCUMENT_FIT_BEFORE_DAYS)) return false;
-  if (line.bookingDate > addDays(invoice.date, DOCUMENT_FIT_AFTER_DAYS)) return false;
+  // A card payment is dated by the card's own day, which its words give; the bank books it a day or two later.
+  const paidOn = bankLinePaidOn(line);
+  if (paidOn < addDays(invoice.date, -DOCUMENT_FIT_BEFORE_DAYS)) return false;
+  if (paidOn > addDays(invoice.date, DOCUMENT_FIT_AFTER_DAYS)) return false;
   // On a payment a provider collected (“… via Stichting Mollie Payments”) the account and the name after “via” are the
   // provider's, which many shops share: only the shop's name before it says whom the payment is for.
   const payee = payeeName(line.counterpartyName);

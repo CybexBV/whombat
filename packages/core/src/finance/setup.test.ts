@@ -5,6 +5,8 @@ import {
   nextVatReturn,
   type SetupBusiness,
   setupFacts,
+  setupLaterUntil,
+  statementsAsk,
   type TodoDatedPlace,
   todoBookingSpan,
   vatLineCounts,
@@ -138,11 +140,12 @@ describe('setupFacts', () => {
   });
   const keys = (b: SetupBusiness, today = '2026-12-05') => setupFacts(b, today).map((f) => f.key);
 
-  it('names an account without statements and one whose statements stop early', () => {
+  it('names an account without statements and one whose statements are behind', () => {
     const b = business({
       accounts: [
         { id: 'fbk_none', name: 'Zakelijk', linked: false, hasStatements: false, stopsOn: null },
-        { id: 'fbk_short', name: 'ING', linked: false, hasStatements: true, stopsOn: '2026-12-04' },
+        { id: 'fbk_short', name: 'ING', linked: false, hasStatements: true, stopsOn: '2026-11-20' },
+        { id: 'fbk_new', name: 'Rabo', linked: false, hasStatements: true, stopsOn: '2026-12-04' },
         { id: 'fbk_whole', name: 'Spaar', linked: false, hasStatements: true, stopsOn: null },
         { id: 'fbk_link', name: 'Linked', linked: true, hasStatements: false, stopsOn: null },
       ],
@@ -151,12 +154,34 @@ describe('setupFacts', () => {
     expect(facts.map((f) => f.key)).toEqual(['no_statements:fbk_none', 'statements_stop:fbk_short:2026-Q4']);
     expect(facts[1]).toMatchObject({
       kind: 'statements_stop',
-      lastDay: '2026-12-04',
+      lastDay: '2026-11-20',
       periodEnd: '2026-12-31',
+      periodEnded: false,
     });
-    // Statements up to today leave nothing to import yet; without a return there is no period to reach.
-    expect(keys(b, '2026-12-04')).toEqual(['no_statements:fbk_none']);
+    // Once the period is over, both are short of its last day.
+    const after = setupFacts(b, '2027-01-02');
+    expect(after.map((f) => f.key)).toEqual([
+      'no_statements:fbk_none',
+      'statements_stop:fbk_short:2026-Q4',
+      'statements_stop:fbk_new:2026-Q4',
+    ]);
+    expect(after.every((f) => f.kind !== 'statements_stop' || f.periodEnded)).toBe(true);
+    // Without a return there is no period to reach.
     expect(keys({ ...b, returnPeriod: null })).toEqual(['no_statements:fbk_none']);
+  });
+
+  it('asks for newer statements only when they can exist', () => {
+    // 5 December: a statement up to yesterday is as new as one gets; one up to 20 November is behind.
+    expect(statementsAsk('2026-12-04', '2026-12-31', '2026-12-05')).toBeNull();
+    expect(statementsAsk('2026-11-20', '2026-12-31', '2026-12-05')).toBe('newer');
+    // A week behind is still fine; more than a week is not.
+    expect(statementsAsk('2026-11-28', '2026-12-31', '2026-12-05')).toBeNull();
+    expect(statementsAsk('2026-11-27', '2026-12-31', '2026-12-05')).toBe('newer');
+    // 2 January: up to 31 December covers the period; up to 30 December leaves its last day out.
+    expect(statementsAsk('2026-12-31', '2026-12-31', '2027-01-02')).toBeNull();
+    expect(statementsAsk('2026-12-30', '2026-12-31', '2027-01-02')).toBe('period_end');
+    // On the period's last day it still runs.
+    expect(statementsAsk('2026-12-30', '2026-12-31', '2026-12-31')).toBeNull();
   });
 
   it('asks once about the opening balance and about earlier returns nobody settled', () => {
@@ -198,6 +223,13 @@ describe('setupFacts', () => {
     expect(
       keys({ ...b, accounts: [{ ...b.accounts[0], stopsOn: '2026-10-31' }] as SetupBusiness['accounts'] }),
     ).toEqual(['statements_stop:fbk_ing:2026-Q4']);
+    // Its last day is over, so they are asked for up to that day.
+    expect(
+      setupFacts(
+        { ...b, accounts: [{ ...b.accounts[0], stopsOn: '2026-11-14' }] as SetupBusiness['accounts'] },
+        '2026-11-16',
+      ),
+    ).toMatchObject([{ periodEnd: '2026-11-15', periodEnded: true }]);
   });
 
   it('leaves out what the owner dismissed, and asks only about returns after those', () => {
@@ -217,5 +249,34 @@ describe('setupFacts', () => {
     expect(
       setupFacts({ ...b, dismissed: new Set([...b.dismissed, 'earlier_returns:2026-Q3']) }, '2026-12-05'),
     ).toEqual([]);
+  });
+
+  it('leaves out a fact put off with Later until the day it asks again, and never a fact left out for good', () => {
+    expect(setupLaterUntil('2026-12-05')).toBe('2027-01-02');
+    const b = business({
+      hasOpening: false,
+      earlierReturns: [{ period: '2026-Q3', settled: false }],
+      later: new Map([
+        ['opening_balance', '2027-01-02'],
+        ['earlier_returns:2026-Q3', '2026-12-05'],
+      ]),
+    });
+    // The opening balance waits until 2 January; the earlier returns' day has come.
+    expect(keys(b, '2026-12-05')).toEqual(['earlier_returns:2026-Q3']);
+    expect(keys(b, '2027-01-01')).toEqual(['earlier_returns:2026-Q3']);
+    expect(keys(b, '2027-01-02')).toEqual(['opening_balance', 'earlier_returns:2026-Q3']);
+    // A later put off covers no earlier periods the way a no does.
+    expect(
+      keys(
+        business({
+          earlierReturns: b.earlierReturns,
+          later: new Map([['earlier_returns:2026-Q2', '2027-01-02']]),
+        }),
+      ),
+    ).toEqual(['earlier_returns:2026-Q3']);
+    // A no stays no, whatever day a Later had.
+    expect(keys({ ...b, dismissed: new Set(['opening_balance']) }, '2027-02-01')).toEqual([
+      'earlier_returns:2026-Q3',
+    ]);
   });
 });

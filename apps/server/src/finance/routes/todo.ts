@@ -11,6 +11,7 @@ import { dayIn } from '../dates';
 import { financeRoute } from '../module';
 import { financeOverview } from '../overview';
 import { financeTodo } from '../todo';
+import { readsFinanceSetupLater } from '../views';
 
 const F = api.finance;
 
@@ -38,7 +39,12 @@ export const financeTodoRoutes: RouteDef[] = [
     ),
   ),
 
-  financeRoute(F.setupDismiss, async (ctx) =>
-    commitAs(ctx, financeSetupDismiss, { administrationId: ctx.params.administrationId, ...ctx.body }),
-  ),
+  financeRoute(F.setupDismiss, async (ctx) => {
+    const { until, ...left } = await commitAs(ctx, financeSetupDismiss, {
+      administrationId: ctx.params.administrationId,
+      ...ctx.body,
+    });
+    // An older app knows only leaving a fact out for good: it never sends *Later*, nor reads its day.
+    return until && readsFinanceSetupLater(ctx.protocolMinor) ? { ...left, until } : left;
+  }),
 ];

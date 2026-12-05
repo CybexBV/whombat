@@ -236,6 +236,43 @@ describe('milestones', () => {
     expect(failLine).toContain('Try 2 of 3');
     expect(failLine).toContain('design stage');
     expect(failLine).toContain('Phone cell overflows');
+
+    // Old failed tries don't re-wake while waiting on the person, after the stage moved on, or on legacy wake keys.
+    expect(
+      wakeEvents(
+        {
+          ...project,
+          ask: { kind: 'design', stepId: 's1', commit: 'abc1234', fingerprint: null, at: recentEvent },
+          milestones: [failed],
+        },
+        now,
+      ),
+    ).toEqual([]);
+    expect(
+      wakeEvents(
+        {
+          ...project,
+          milestones: [
+            { ...failed, stage: 'contract', handoffs: { ...failed.handoffs, progressAt: recentEvent } },
+          ],
+        },
+        now,
+      ),
+    ).toEqual([]);
+    expect(
+      wakeEvents(
+        {
+          ...project,
+          milestones: [
+            {
+              ...failed,
+              handoffs: { ...failed.handoffs, progressAt: recentEvent, 'woke:failed:2': 'dsp_old' },
+            },
+          ],
+        },
+        now,
+      ),
+    ).toEqual([]);
   });
 
   it('are sensitive in Whombat’s own repository by default, and the list only grows', () => {

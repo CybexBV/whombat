@@ -707,8 +707,8 @@ export function createSessionPool(options: SessionPoolOptions): SessionPool {
           name: entry.snapshot.name,
           purpose: entry.snapshot.purpose,
           accent: entry.snapshot.accent,
-          assistantName: entry.snapshot.assistantName,
-          assistantLook: entry.snapshot.assistantLook,
+          ...(entry.snapshot.assistantName ? { assistantName: entry.snapshot.assistantName } : {}),
+          ...(entry.snapshot.assistantLook ? { assistantLook: entry.snapshot.assistantLook } : {}),
         });
       }
     },

@@ -42,12 +42,16 @@ import {
   FINANCE_NAME_MATCH_MINOR,
   FINANCE_NO_DRAFT_REASON_MINOR,
   FINANCE_NUMBERLESS_MINOR,
+  FINANCE_ONE_PAYMENT_ROW_MINOR,
   FINANCE_PAYMENT_PAIRS_MINOR,
   FINANCE_PAYS_ITEM_MINOR,
   FINANCE_RATES_BEFORE_START_MINOR,
   FINANCE_RECEIPTS_MINOR,
   FINANCE_REMATCH_MINOR,
+  FINANCE_SAME_WAY_MINOR,
+  FINANCE_SETUP_LATER_MINOR,
   FINANCE_SUPPLIER_CHOICE_MINOR,
+  FINANCE_SUPPLIER_HINT_MINOR,
   FINANCE_TODO_SETUP_MINOR,
   FINANCE_VAT_FILED_MINOR,
   FINANCE_VAT_SCHEME_MINOR,
@@ -160,11 +164,32 @@ export const readsFinanceArrivalLookup = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_ARRIVAL_LOOKUP_MINOR;
 
 /**
+ * Whether the caller reads one payment in one row of To do: a payment under the item that points to it or the supplier
+ * card that stands for its invoice, and a group of “Which business?” in place of its rows.
+ */
+export const readsFinanceOnePaymentRow = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_ONE_PAYMENT_ROW_MINOR;
+
+/**
+ * Whether the caller reads a bank line's sure answer in To do (`sureAnswer`), the offer after an answer (`sameWay`) and
+ * may send the yes (`finance.bankAnswerSame`).
+ */
+export const readsFinanceSameWay = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_SAME_WAY_MINOR;
+
+/**
  * Whether the caller reads To do's supplier cards (`supplierCards`) and may answer one (`finance.supplierChoice`): only
  * then does To do leave the drafts a card covers out of its list.
  */
 export const readsFinanceSupplierChoice = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_SUPPLIER_CHOICE_MINOR;
+
+/**
+ * Whether the caller reads who a purchase is from when its text doesn't say: evidence from its payment or its mail, and
+ * the suggestion on To do and the document's page.
+ */
+export const readsFinanceSupplierHint = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_SUPPLIER_HINT_MINOR;
 
 /** Whether the caller reads a business's `endedOn` date (stopping a business from a day). */
 export const readsFinanceBusinessStop = (minor: number | undefined): boolean =>
@@ -176,6 +201,13 @@ export const readsFinanceBusinessStop = (minor: number | undefined): boolean =>
  */
 export const readsFinanceTodoSetup = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_TODO_SETUP_MINOR;
+
+/**
+ * Whether the caller knows *Later* on To do's setup list: the day a fact put off asks again (`until`) and whether a
+ * `statements_stop` fact's period is over (`periodEnded`).
+ */
+export const readsFinanceSetupLater = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_SETUP_LATER_MINOR;
 
 /** Whether the caller reads foreign-receipt rate suggestions (`suggestedRate`) and grouped pre-start documents (`beforeStart`). */
 export const readsFinanceRatesBeforeStart = (minor: number | undefined): boolean =>

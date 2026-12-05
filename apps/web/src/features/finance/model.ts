@@ -322,7 +322,7 @@ export function groupQuestions(
 
 /* A dossier ------------------------------------------------------------------------------------------------------- */
 
-export type SourceMark = 'ubl' | 'pdf' | 'you' | 'assistant' | 'import' | 'ai';
+export type SourceMark = 'ubl' | 'pdf' | 'you' | 'assistant' | 'import' | 'ai' | 'payment' | 'mail';
 
 export function sourceMark(evidence: FieldEvidence | undefined): SourceMark | null {
   if (!evidence) return null;
@@ -339,6 +339,10 @@ export function sourceMark(evidence: FieldEvidence | undefined): SourceMark | nu
       return 'import';
     case 'ai':
       return 'ai';
+    case 'payment':
+      return 'payment';
+    case 'mail':
+      return 'mail';
   }
 }
 
@@ -1183,6 +1187,7 @@ export type RefusalKey =
   | 'fin.err.arrival_lookup'
   | 'fin.err.business_stopped'
   | 'fin.err.same_supplier_changed'
+  | 'fin.err.same_way_changed'
   | 'fin.err.vat_settlement_codes'
   | 'fin.err.vat_settlement_amounts'
   | 'fin.err.vat_settlement_day'
@@ -1216,6 +1221,8 @@ const REASON_REFUSAL_KEYS: Readonly<Record<string, RefusalKey>> = {
   business_stopped: 'fin.err.business_stopped',
   // The invoice a same-supplier offer came from changed since: answer it again for a fresh offer.
   same_supplier_changed: 'fin.err.same_supplier_changed',
+  // The bank line a same-way offer came from changed since: answer it again for a fresh offer.
+  same_way_changed: 'fin.err.same_way_changed',
   vat_settlement_codes: 'fin.err.vat_settlement_codes',
   vat_settlement_amounts: 'fin.err.vat_settlement_amounts',
   vat_settlement_day: 'fin.err.vat_settlement_day',

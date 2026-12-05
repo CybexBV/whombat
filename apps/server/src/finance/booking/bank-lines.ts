@@ -20,12 +20,14 @@
  */
 import { type AccountRole, type DraftOrigin, newId, type ProposalLine } from '@whombat/core';
 import {
+  addDays,
   type BankLineFacts,
   type BookingMissing,
   buildPaymentProposal,
   canHoldBankAccount,
   type FxChoice,
   isFxRate,
+  proposalLine,
 } from '@whombat/core/finance';
 import { and, asc, eq, gte, inArray, isNull, lte, ne, not, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -36,6 +38,8 @@ import {
   financeBankAccounts,
   financeBankLines,
   financeDossiers,
+  financeEntries,
+  financeLines,
   financeModule,
   financePeriods,
   financeProposals,
@@ -44,7 +48,13 @@ import {
 import { publishHomeChanged } from '../../home/notify';
 import { badRequest } from '../../lib/errors';
 import type { Services } from '../../services';
-import { isOwnAccountLine, type OwnBankAccount, ownBankAccounts } from '../bank/own-accounts';
+import {
+  isOwnAccountLine,
+  type OwnBankAccount,
+  otherOwnAccount,
+  ownBankAccounts,
+} from '../bank/own-accounts';
+import { OWN_TRANSFER_WINDOW_DAYS } from '../bank/own-transfers';
 import { closeQuestions } from '../documents/questions';
 import { emitFinanceHook, onFinanceHook } from '../hooks';
 import { financeCommand, publishFinanceChanged } from '../module';
@@ -194,6 +204,21 @@ async function bookLine(
     return { kind: 'question', ...(await askPaidByOther(tx, ctx, decision.item, line.id)) };
   }
 
+  // Money between two of the business's own accounts goes through `transit`, as *Own transfer* books it.
+  if (ownAccount && !options.fallback) {
+    const transfer = await ownTransferLines(tx, line, own, bankCode);
+    if (!transfer) return { kind: 'none' };
+    return {
+      kind: 'draft',
+      proposal: await store(transfer.lines, {
+        counterpartyId: null,
+        invoiceNumber: null,
+        description: transfer.description,
+        origin: { kind: 'own_transfer' },
+      }),
+    };
+  }
+
   const item = decision.kind === 'item' ? decision.item : null;
   if (!item && !options.fallback) return { kind: 'none' };
   const built = buildPaymentProposal({
@@ -232,6 +257,109 @@ async function bookLine(
       description: built.description,
       origin: item ? { kind: 'match' } : { kind: 'fallback' },
     }),
+  };
+}
+
+/**
+ * The draft of one leg of a transfer between two of the business's own accounts: bank ↔ `transit` with VAT `none`, as
+ * *Own transfer* books it, so the two legs meet on `transit`. Null (the line waits for the owner as before) when the line
+ * isn't in the books' currency, `transit` isn't one open account on its day, or the other leg's booking or draft already
+ * books this side (an entry or draft between the two bank accounts directly, within five days): that would count the
+ * money twice. The other leg booked or drafted through `transit` is the pair this one completes.
+ */
+async function ownTransferLines(
+  tx: Tx,
+  line: BankLineRow,
+  own: AdminMatching,
+  bankCode: string,
+): Promise<{ lines: ProposalLine[]; description: string } | null> {
+  const { chart } = own;
+  const other = otherOwnAccount(line, own.ownAccounts);
+  if (!other || line.currency !== chart.administration.baseCurrency || line.amount === 0) return null;
+  const day = line.bookingDate;
+  const transits = chart.accounts.filter(
+    (a) =>
+      a.role === 'transit' &&
+      (!a.activeFrom || a.activeFrom <= day) &&
+      (!a.activeUntil || a.activeUntil >= day),
+  );
+  const transit = transits.length === 1 ? transits[0] : undefined;
+  if (!transit) return null;
+  const mine = chart.byCode.get(bankCode);
+  if (!mine) return null;
+  const legs = await tx
+    .select({
+      id: financeBankLines.id,
+      status: financeBankLines.status,
+      proposalId: financeBankLines.proposalId,
+    })
+    .from(financeBankLines)
+    .where(
+      and(
+        eq(financeBankLines.bankAccountId, other.id),
+        eq(financeBankLines.amount, -line.amount),
+        gte(financeBankLines.bookingDate, addDays(day, -OWN_TRANSFER_WINDOW_DAYS)),
+        lte(financeBankLines.bookingDate, addDays(day, OWN_TRANSFER_WINDOW_DAYS)),
+        inArray(financeBankLines.status, ['proposed', 'booked']),
+      ),
+    );
+  const drafted = legs.flatMap((l) => (l.status === 'proposed' && l.proposalId ? [l.proposalId] : []));
+  const booked = legs.flatMap((l) => (l.status === 'booked' ? [l.id] : []));
+  const [drafts, legEntries] = await Promise.all([
+    drafted.length === 0
+      ? []
+      : tx
+          .select({ lines: financeProposals.lines })
+          .from(financeProposals)
+          .where(
+            and(
+              inArray(financeProposals.id, drafted),
+              inArray(financeProposals.status, ['draft', 'approved']),
+            ),
+          ),
+    booked.length === 0
+      ? []
+      : tx
+          .select({ entryId: financeLines.entryId })
+          .from(financeLines)
+          .where(inArray(financeLines.bankLineId, booked)),
+  ]);
+  const entryIds = [...new Set(legEntries.map((e) => e.entryId))];
+  const postedHere =
+    entryIds.length === 0
+      ? []
+      : await tx
+          .select({ id: financeLines.id })
+          .from(financeLines)
+          .innerJoin(financeEntries, eq(financeEntries.id, financeLines.entryId))
+          .where(
+            and(
+              inArray(financeLines.entryId, entryIds),
+              eq(financeLines.accountId, mine.id),
+              isNull(financeLines.bankLineId),
+              isNull(financeEntries.reversesEntryId),
+              sql`not exists (select 1 from finance_entries r where r.reverses_entry_id = ${financeEntries.id})`,
+            ),
+          )
+          .limit(1);
+  if (postedHere.length > 0) return null;
+  // A draft of the other leg books this side when it has a line on this bank's account that isn't its own bank line.
+  const legIds = new Set(legs.map((l) => l.id));
+  if (
+    drafts.some((d) =>
+      d.lines.some((l) => l.accountCode === bankCode && !(l.bankLineId && legIds.has(l.bankLineId))),
+    )
+  )
+    return null;
+  const description =
+    [line.counterpartyName?.trim(), line.description.trim()].filter(Boolean).join(' · ').slice(0, 200) ||
+    'Own transfer';
+  return {
+    description,
+    lines: [
+      proposalLine(bankCode, line.amount, { description, vatCode: 'none', bankLineId: line.id }),
+      proposalLine(transit.code, -line.amount, { description, vatCode: 'none' }),
+    ],
   };
 }
 

@@ -11,8 +11,10 @@ import { NL_FINANCE_PACKAGE } from './nl-finance-package';
 import { NL_FINANCE_PAIRS } from './nl-finance-pairs';
 import { NL_FINANCE_RECEIPTS } from './nl-finance-receipts';
 import { NL_FINANCE_SAME_SUPPLIER } from './nl-finance-same-supplier';
+import { NL_FINANCE_SAME_WAY } from './nl-finance-same-way';
 import { NL_FINANCE_SETUP } from './nl-finance-setup';
 import { NL_FINANCE_SUPPLIER_CHOICE } from './nl-finance-supplier-choice';
+import { NL_FINANCE_SUPPLIER_HINT } from './nl-finance-supplier-hint';
 import { NL_FINANCE_VAT_FILING } from './nl-finance-vat-filing';
 import { NL_FINANCE_VAT_SCHEME } from './nl-finance-vat-scheme';
 import { NL_FINANCE_YEAR_END } from './nl-finance-year-end';
@@ -154,7 +156,7 @@ export const NL_FINANCE = {
     'Whombat houdt deze boekhouding bij naast die van je accountant. Er gaat niets naar je bank, de Belastingdienst of wie dan ook.',
   'fin.ov.questions': 'Vragen voor jou',
   'fin.ov.documents': 'Documenten om te controleren',
-  'fin.ov.bank': 'Bankregels om te boeken',
+  'fin.ov.bank': 'Betalingen nog niet geboekt',
   'fin.ov.drafts': 'Conceptboekingen',
   'fin.ov.differences': 'Verschillen om uit te leggen',
   'fin.ov.calm': 'Er wacht niets.',
@@ -466,8 +468,8 @@ export const NL_FINANCE = {
     'Eerder op {day} ontbreekt {amount}. Misschien mist er een afschrift: importeer het om dit op te lossen.',
   'fin.bank.beforeUnknown':
     'Welk afschrift hiervoor komt is niet te zien, dus of er een tussen mist, wordt niet gecontroleerd.',
-  'fin.bank.toBook': '{n} te boeken',
-  'fin.bank.lines': 'Te boeken',
+  'fin.bank.toBook': '{n} nog niet geboekt',
+  'fin.bank.lines': 'Betalingen nog niet geboekt',
   'fin.bank.col.date': 'Datum',
   'fin.bank.col.who': 'Van of naar',
   'fin.bank.col.amount': 'Bedrag',
@@ -479,13 +481,13 @@ export const NL_FINANCE = {
   'fin.bank.book': 'Boeken',
   'fin.bank.chooseMenu': 'Kiezen…',
   'fin.bank.propose': 'Een boeking voorstellen',
-  'fin.bank.fxNeeded': 'Deze regel is in {currency}. Geef de wisselkoers om hem in {base} te boeken.',
+  'fin.bank.fxNeeded': 'Deze betaling is in {currency}. Geef de wisselkoers om die in {base} te boeken.',
   'fin.bank.ignore': 'Niet om te boeken',
   'fin.bank.ignored': 'Niet te boeken',
   'fin.bank.restore': 'Terugzetten',
   'fin.bank.unknownWho': 'Geen naam',
-  'fin.bank.emptyTitle': 'Geen bankregels om te boeken',
-  'fin.bank.emptyLine': 'Importeer een afschrift bij Importeren, dan komen de regels hier.',
+  'fin.bank.emptyTitle': 'Geen betalingen om te boeken',
+  'fin.bank.emptyLine': 'Importeer een afschrift bij Importeren, dan komen de betalingen hier.',
   'fin.bank.noAccounts': 'Nog geen bankrekening. Voeg er een toe bij Instellingen → Financiën.',
   // 6 · Boekingen
   'fin.jr.entries': { one: '1 boeking', other: '{n} boekingen' },
@@ -508,7 +510,7 @@ export const NL_FINANCE = {
   'fin.jr.trail.approved': 'Goedgekeurd op {date}',
   'fin.jr.trail.document': 'Document openen',
   'fin.jr.trail.save': '{name} bewaren',
-  'fin.jr.trail.bankLines': { one: 'Geboekt vanaf een bankregel', other: 'Geboekt vanaf {n} bankregels' },
+  'fin.jr.trail.bankLines': { one: 'Geboekt vanaf een betaling', other: 'Geboekt vanaf {n} betalingen' },
   'fin.jr.trail.none': 'Meer is er niet bekend over waar het vandaan komt.',
   'fin.jr.drafts': 'Concepten',
   'fin.jr.emptyTitle': 'Nog geen boekingen',
@@ -519,7 +521,7 @@ export const NL_FINANCE = {
   'fin.jr.addLine': 'Regel toevoegen',
   'fin.jr.lineAccount': 'Rekening',
   'fin.jr.chooseAccount': 'Kies een rekening',
-  'fin.jr.bankLineFixed': 'De regel op je bankrekening blijft zoals de bank hem gaf.',
+  'fin.jr.bankLineFixed': 'De betaling op je bankrekening blijft zoals de bank die gaf.',
   'fin.chartCut':
     'Dit rekeningschema heeft meer rekeningen dan Whombat hier leest. Je kunt alleen de eerste {n} kiezen.',
   'fin.jr.lineDebit': 'Debet',
@@ -1092,8 +1094,8 @@ export const NL_FINANCE = {
   'fin.todo.bookAll': 'Alle {n} boeken',
   'fin.todo.bookedSome': '{k} van {n} geboekt. {name} kon niet worden geboekt: {reason}',
   'fin.todo.book': 'Boeken',
-  'fin.todo.choice': 'Jouw keuze',
-  'fin.todo.choiceLine': 'Eén klik per stuk.',
+  'fin.todo.choice': 'Vragen voor jou',
+  'fin.todo.choiceLine': 'Beantwoord ze meteen in de rij.',
   'fin.todo.look': 'Even naar kijken',
   'fin.todo.lookLine': 'Open deze als je even tijd hebt.',
   'fin.todo.showMore': { one: 'Nog 1 tonen', other: 'Nog {n} tonen' },
@@ -1124,7 +1126,7 @@ export const NL_FINANCE = {
   'fin.todo.dupNo': 'Nee, allebei houden',
   'fin.todo.fieldsLine': 'Kloppen de velden die eruit gelezen zijn?',
   'fin.todo.looksRight': 'Klopt',
-  'fin.todo.noMatch': '{day} · nog niets gevonden',
+  'fin.todo.noMatch': '{day} · Waar was dit voor? Er past geen factuur bij.',
   'fin.todo.makeBooking': 'Boeking maken',
   'fin.todo.notToBook': 'Niet boeken',
   'fin.todo.probablyInvoice': '{day} · waarschijnlijk factuur {number}, die op je wacht',
@@ -1297,7 +1299,7 @@ export const NL_FINANCE = {
   'fin.lineNote.before_start': 'Voor de eerste dag van dit bedrijf: Niet boeken.',
   'fin.lineNote.before_start.canChange':
     'Voor de eerste dag van dit bedrijf: Niet boeken, of pas de eerste dag aan bij Instellingen.',
-  'fin.lineNote.closed_period': 'Maand afgesloten: heropen de maand om deze regel te beantwoorden.',
+  'fin.lineNote.closed_period': 'Maand afgesloten: heropen de maand om deze betaling af te handelen.',
   'fin.lineNote.settled_out': 'De factuur die deze betaling noemt is al betaald of wordt al betaald.',
   'fin.lineNote.settled_in': 'Dit noemt een factuur die al verrekend is: kijk wat dit is.',
   'fin.lineNote.batch_line': 'Deze betaling bevat {count} betalingen',
@@ -1417,6 +1419,8 @@ export const NL_FINANCE = {
   ...NL_FINANCE_AI_READING,
   ...NL_FINANCE_VAT_FILING,
   ...NL_FINANCE_SAME_SUPPLIER,
+  ...NL_FINANCE_SUPPLIER_HINT,
+  ...NL_FINANCE_SAME_WAY,
   ...NL_FINANCE_GROUPS,
   ...NL_FINANCE_SUPPLIER_CHOICE,
   ...NL_FINANCE_SETUP,

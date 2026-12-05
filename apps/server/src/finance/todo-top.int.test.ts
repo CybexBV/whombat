@@ -2,28 +2,33 @@
  * What To do shows above its groups (docs/architecture/finance.md, “To do and the overview”): each business's next VAT
  * return with what of To do books in it, the filter to that period by the VAT return's own booking days, a payment that
  * only waits for its invoice counted on the invoice's row until the invoice is booked or set aside, the setup list from
- * facts and leaving one out for good, the overview bank's accounts without statements, and all of it left out for an
- * older app. Needs Postgres: the facts are rows in many tables (statements, filings, the accountant's figures, the
+ * facts, leaving one out for good or putting it off with *Later*, the overview bank's accounts without statements, and
+ * all of it left out for an older app. Needs Postgres: the facts are rows in many tables (statements, filings, the accountant's figures, the
  * journal, dismissals) read together in To do's snapshot, and leaving a fact out goes through the commit pipeline.
  */
 import { randomBytes } from 'node:crypto';
-import { type InvoiceFields, newId } from '@whombat/core';
-import { emptyInvoiceFields } from '@whombat/core/finance';
-import { FINANCE_TODO_SETUP_MINOR } from '@whombat/protocol/session';
-import { eq } from 'drizzle-orm';
+import { api, type InvoiceFields, newId } from '@whombat/core';
+import { emptyInvoiceFields, setupLaterUntil } from '@whombat/core/finance';
+import { FINANCE_SETUP_LATER_MINOR, FINANCE_TODO_SETUP_MINOR } from '@whombat/protocol/session';
+import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { addTestMember } from '../channels/testing';
 import {
+  accounts,
   financeBankLines,
   financeBankStatements,
   financeCounterparties,
   financeDocuments,
   financeDossiers,
   financeReferenceVat,
+  financeSetupDismissals,
 } from '../db/schema/index';
-import { IDS, TEST_BURROW_ID } from '../seed/test-world';
+import { runApiHandler } from '../managed/dispatcher';
+import { ROUTES } from '../routes/index';
+import { IDS, TEST_BURROW_ID, TEST_TZ } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
 import { sessionFor } from '../test/tokens';
+import { dayIn } from './dates';
 import { financeOverview } from './overview';
 import { financeTodo } from './todo';
 
@@ -32,6 +37,7 @@ const BASE = '/api/v1/burrows/burrow-hq/finance';
 const TODAY = '2026-12-05';
 const MINOR = FINANCE_TODO_SETUP_MINOR;
 let owner = '';
+let ownerAccountId = '';
 let memberCookie = '';
 
 const call = (method: string, path: string, payload?: unknown, who = owner) =>
@@ -167,11 +173,47 @@ async function seedLine(amount: number, bookingDate: string, description: string
   return id;
 }
 
-const todo = (query: Record<string, unknown> = {}, minor: number = MINOR) =>
-  financeTodo(db(), TEST_BURROW_ID, { limit: 100, ...query }, minor, true, TODAY);
+const todo = (query: Record<string, unknown> = {}, minor: number = MINOR, today = TODAY) =>
+  financeTodo(db(), TEST_BURROW_ID, { limit: 100, ...query }, minor, true, today);
+
+/** Noon of `TODAY` on the box: the day *Later* counts from. */
+const BOX_NOW = new Date(`${TODAY}T11:00:00Z`);
+
+/** `finance.setupDismiss` as an app at `minor` sends it on `TODAY`, through the route and the commit pipeline. */
+async function dismissAt(minor: number, body: { key: string; later?: true }) {
+  const def = ROUTES.find((r) => r.endpoint.id === api.finance.setupDismiss.id);
+  if (!def) throw new Error('no setupDismiss route');
+  const [account] = await db().select().from(accounts).where(eq(accounts.id, ownerAccountId));
+  const clock = t.services.clock;
+  t.services.clock = () => BOX_NOW;
+  try {
+    const out = await runApiHandler(
+      t.services,
+      def,
+      def.endpoint.id,
+      account ?? null,
+      { params: { burrow: 'burrow-hq', administrationId: holding }, body },
+      minor,
+    );
+    return out.body as { administrationId: string; key: string; until?: string };
+  } finally {
+    t.services.clock = clock;
+  }
+}
+
+/** What the box keeps for a setup fact: whether it is left out, and until when. */
+async function stored(key: string) {
+  const [row] = await db()
+    .select({ until: financeSetupDismissals.until })
+    .from(financeSetupDismissals)
+    .where(and(eq(financeSetupDismissals.adminId, holding), eq(financeSetupDismissals.key, key)));
+  return row ?? null;
+}
 
 beforeAll(async () => {
-  owner = (await sessionFor(t.services, IDS.mara)).cookie;
+  const mara = await sessionFor(t.services, IDS.mara);
+  owner = mara.cookie;
+  ownerAccountId = mara.accountId;
   memberCookie = (await sessionFor(t.services, await addTestMember(t, 'Noor', 'work', IDS.mara))).cookie;
   expect((await call('PUT', '/enabled', { enabled: true })).statusCode).toBe(200);
   const created = await call('POST', '/administrations', ADMINISTRATION);
@@ -298,22 +340,43 @@ describe('a payment that only waits for its invoice', () => {
 describe('the setup list', () => {
   it('names what stands in the next return’s way, from facts', async () => {
     const setup = (await todo()).setup ?? [];
+    // Statements up to yesterday are as new as they get: nothing to import yet.
     expect(setup.map((f) => f.key)).toEqual([
       `no_statements:${savingsBank}`,
-      `statements_stop:${mainBank}:2026-Q4`,
       'opening_balance',
       'earlier_returns:2026-Q3',
     ]);
-    expect(setup.find((f) => f.kind === 'statements_stop')).toMatchObject({
-      lastDay: '2026-12-04',
-      periodEnd: '2026-12-31',
-    });
     // Q2's figures are in: Q1 and Q3 are asked about.
     expect(setup.find((f) => f.kind === 'earlier_returns')).toMatchObject({
       first: '2026-Q1',
       last: '2026-Q3',
       count: 2,
     });
+  });
+
+  it('asks for newer statements once they are over a week behind, and up to the period’s end once it is over', async () => {
+    const behind = ((await todo({}, FINANCE_SETUP_LATER_MINOR, '2026-12-20')).setup ?? []).find(
+      (f) => f.kind === 'statements_stop',
+    );
+    expect(behind).toMatchObject({
+      key: `statements_stop:${mainBank}:2026-Q4`,
+      lastDay: '2026-12-04',
+      periodEnded: false,
+    });
+    const over = ((await todo({}, FINANCE_SETUP_LATER_MINOR, '2027-01-02')).setup ?? []).find(
+      (f) => f.kind === 'statements_stop',
+    );
+    expect(over).toMatchObject({
+      key: `statements_stop:${mainBank}:2026-Q4`,
+      periodEnd: '2026-12-31',
+      periodEnded: true,
+    });
+    // An app from before *Later* reads the fact as it did.
+    const older = ((await todo({}, FINANCE_SETUP_LATER_MINOR - 1, '2026-12-20')).setup ?? []).find(
+      (f) => f.kind === 'statements_stop',
+    );
+    expect(older?.key).toBe(`statements_stop:${mainBank}:2026-Q4`);
+    expect(older).not.toHaveProperty('periodEnded');
   });
 
   it('leaves a fact out for good when the owner says so, and only the owner', async () => {
@@ -327,7 +390,49 @@ describe('the setup list', () => {
     expect((await call('POST', path, { key: 'opening_balance' })).statusCode).toBe(200);
     expect((await call('POST', path, { key: `no_statements:${savingsBank}` })).statusCode).toBe(200);
     const keys = ((await todo()).setup ?? []).map((f) => f.key);
-    expect(keys).toEqual([`statements_stop:${mainBank}:2026-Q4`, 'earlier_returns:2026-Q3']);
+    expect(keys).toEqual(['earlier_returns:2026-Q3']);
+  });
+
+  it('puts a fact off with Later until the day the box picks, and only for the owner', async () => {
+    const path = `/administrations/${holding}/setup/dismiss`;
+    const key = 'earlier_returns:2026-Q3';
+    expect((await call('POST', path, { key, later: true }, memberCookie)).statusCode).toBe(403);
+    expect((await call('POST', path, { key, later: false })).statusCode).toBe(400);
+    const until = setupLaterUntil(dayIn(BOX_NOW, TEST_TZ));
+    expect(until).toBe('2027-01-02');
+    expect(await dismissAt(FINANCE_SETUP_LATER_MINOR, { key, later: true })).toEqual({
+      administrationId: holding,
+      key,
+      until,
+    });
+    expect(await stored(key)).toEqual({ until });
+    // Gone until that day, back on it.
+    const on = (day: string) => todo({}, MINOR, day).then((l) => (l.setup ?? []).map((f) => f.key));
+    expect(await on(TODAY)).not.toContain(key);
+    expect(await on(until)).toContain(key);
+    // Later again puts it off again; a No then leaves it out for good, and a Later never brings it back.
+    expect((await dismissAt(FINANCE_SETUP_LATER_MINOR, { key, later: true })).until).toBe(until);
+    expect(await dismissAt(FINANCE_SETUP_LATER_MINOR, { key })).toEqual({ administrationId: holding, key });
+    expect(await stored(key)).toEqual({ until: null });
+    expect(await dismissAt(FINANCE_SETUP_LATER_MINOR, { key, later: true })).toEqual({
+      administrationId: holding,
+      key,
+    });
+    expect(await stored(key)).toEqual({ until: null });
+    expect(await on(until)).not.toContain(key);
+  });
+
+  it('never tells an app from before Later the day a fact comes back', async () => {
+    const key = `statements_stop:${mainBank}:2026-Q4`;
+    expect(await dismissAt(FINANCE_SETUP_LATER_MINOR - 1, { key, later: true })).toEqual({
+      administrationId: holding,
+      key,
+    });
+    // The box keeps the day all the same: the fact comes back for any app.
+    expect((await stored(key))?.until).not.toBeNull();
+    await db()
+      .delete(financeSetupDismissals)
+      .where(and(eq(financeSetupDismissals.adminId, holding), eq(financeSetupDismissals.key, key)));
   });
 
   it('rides on the first page of a business, not on later pages or staging', async () => {

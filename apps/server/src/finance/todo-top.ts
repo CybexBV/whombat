@@ -172,7 +172,7 @@ export function vatLines(
 /**
  * The setup list of the businesses `loaded` resolved (it was read with their return periods), in the businesses' order:
  * their bank accounts against the next return's days (accounts the bank link reads left to its own rows), whether an
- * opening balance is in, the earlier returns nobody settled, and what the owner left out.
+ * opening balance is in, the earlier returns nobody settled, and what the owner left out or put off.
  */
 export async function setupList(
   db: Reader,
@@ -225,7 +225,11 @@ export async function setupList(
       .from(financeReferenceVat)
       .where(inArray(financeReferenceVat.adminId, adminIds)),
     db
-      .select({ adminId: financeSetupDismissals.adminId, key: financeSetupDismissals.key })
+      .select({
+        adminId: financeSetupDismissals.adminId,
+        key: financeSetupDismissals.key,
+        until: financeSetupDismissals.until,
+      })
       .from(financeSetupDismissals)
       .where(inArray(financeSetupDismissals.adminId, adminIds)),
   ]);
@@ -248,9 +252,13 @@ export async function setupList(
     linked.some((l) => l.iban === a.iban && l.currency === a.currency);
   const hasOpening = new Set(openings.map((o) => o.adminId));
   const given = new Set(references.map((r) => `${r.adminId}|${r.period}`));
+  // Left out for good (no day), or put off with *Later* until a day.
   const dismissedOf = new Map<string, Set<string>>();
-  for (const d of dismissals)
-    dismissedOf.set(d.adminId, (dismissedOf.get(d.adminId) ?? new Set()).add(d.key));
+  const laterOf = new Map<string, Map<string, FinanceDate>>();
+  for (const d of dismissals) {
+    if (d.until === null) dismissedOf.set(d.adminId, (dismissedOf.get(d.adminId) ?? new Set()).add(d.key));
+    else laterOf.set(d.adminId, (laterOf.get(d.adminId) ?? new Map()).set(d.key, d.until));
+  }
   const returnPeriodsOf = new Map(loaded.businesses.map((b) => [b.administrationId, b.vatPeriods ?? []]));
 
   return loaded.admins.flatMap((admin) => {
@@ -292,6 +300,7 @@ export async function setupList(
         hasOpening: hasOpening.has(admin.id),
         earlierReturns,
         dismissed: dismissedOf.get(admin.id) ?? new Set(),
+        later: laterOf.get(admin.id) ?? new Map(),
       },
       today,
     );

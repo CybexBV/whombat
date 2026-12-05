@@ -1,13 +1,18 @@
 /**
  * The top of Finance → To do (Whombat finance.md, “To do and the overview”). What is missing from the books: a bank
  * account without statements, statements that stop before the next return's period ends, the opening balance, earlier
- * returns. Each has one action and a way to leave it out for good. Then each business's next VAT return, with how much
- * of To do comes before it and a filter to only that. The box decides both on To do's first page; these show them.
+ * returns. Each has one action, *Later* to put it off for four weeks (a box from minor 97) and a way to leave it out for
+ * good. Then each business's next VAT return, with how much of To do comes before it and a filter to only that. The box
+ * decides both on To do's first page; these show them.
  */
 import { useFinanceChange } from '@whombat/client/finance/react';
+import { useSessionProtocol } from '@whombat/client/react';
 import type { FinanceAdministration, FinanceSetupFact, FinanceTodoVatLine, ImportKind } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
+import { FINANCE_SETUP_LATER_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { cx } from '../../components/cx';
+import { useToast } from '../../components/Toast';
+import pg from './FinancePages.module.css';
 import type { FinanceFormat } from './format';
 import { fin, Refusal, TabLink } from './parts';
 import type { FinanceSearch } from './search';
@@ -21,7 +26,7 @@ export interface SetupWords {
   /** The import that settles it. */
   kind: ImportKind;
   action: string;
-  /** The words of leaving it out for good. */
+  /** The words of leaving it out for good: what the owner's “no” means for this fact. */
   dismiss: string;
 }
 
@@ -40,11 +45,15 @@ export function setupWords(fact: FinanceSetupFact, business: string, fmt: Financ
     case 'statements_stop':
       return {
         title: t('fin.setup.statements_stop', { business, day: fmt.dayShort(fact.lastDay) }),
-        line: t('fin.setup.statements_stop.line', {
-          period: fmt.period(fact.period),
-          account: fact.bankAccountName,
-          end: fmt.dayShort(fact.periodEnd),
-        }),
+        // While the period still runs the statements are only behind: the words don't promise its last day yet.
+        line:
+          fact.periodEnded === false
+            ? t('fin.setup.statements_stop.lineNewer', { account: fact.bankAccountName })
+            : t('fin.setup.statements_stop.line', {
+                period: fmt.period(fact.period),
+                account: fact.bankAccountName,
+                end: fmt.dayShort(fact.periodEnd),
+              }),
         kind: 'camt053',
         action: t('fin.setup.importStatements'),
         dismiss: t('fin.setup.dismiss'),
@@ -68,7 +77,7 @@ export function setupWords(fact: FinanceSetupFact, business: string, fmt: Financ
         line: t('fin.setup.earlier_returns.line'),
         kind: 'reference_vat_csv',
         action: t('fin.setup.importReturns'),
-        dismiss: t('fin.setup.dismiss'),
+        dismiss: t('fin.setup.dismissNoneFiled'),
       };
     }
   }
@@ -121,7 +130,27 @@ function SetupRow({
   fmt: FinanceFormat;
 }) {
   const dismiss = useFinanceChange(burrow, f.setupDismiss);
+  const toast = useToast();
+  // *Later* only for a box that brings the fact back: an older one knows only leaving it out for good.
+  const laterOn = protocolAtLeast(useSessionProtocol(), FINANCE_SETUP_LATER_MINOR);
   const words = setupWords(fact, business, fmt);
+  const busy = dismiss.isPending || dismiss.isSuccess;
+  const answer = (later: boolean) =>
+    dismiss.mutate(
+      {
+        params: { administrationId: fact.administrationId },
+        body: later ? { key: fact.key, later: true } : { key: fact.key },
+      },
+      {
+        // The row leaves To do: say when it comes back, or that it won't.
+        onSuccess: (done) =>
+          toast.show(
+            done.until
+              ? fmt.t('fin.setup.laterDone', { day: fmt.day(done.until) })
+              : fmt.t('fin.setup.dismissed'),
+          ),
+      },
+    );
   return (
     <div
       className={cx(fin.todoRow, dismiss.error ? fin.todoRowWrap : undefined)}
@@ -134,17 +163,6 @@ function SetupRow({
         <small className={fin.todoLine}>{words.line}</small>
       </div>
       <div className={fin.todoActs}>
-        <button
-          type="button"
-          className={cx(fin.btn, fin.small)}
-          disabled={dismiss.isPending || dismiss.isSuccess}
-          data-setup-dismiss={fact.key}
-          onClick={() =>
-            dismiss.mutate({ params: { administrationId: fact.administrationId }, body: { key: fact.key } })
-          }
-        >
-          {words.dismiss}
-        </button>
         <TabLink
           tab="import"
           search={{ admin: fact.administrationId, kind: words.kind }}
@@ -153,6 +171,26 @@ function SetupRow({
         >
           {words.action}
         </TabLink>
+        {laterOn ? (
+          <button
+            type="button"
+            className={cx(fin.btn, fin.small)}
+            disabled={busy}
+            data-setup-later={fact.key}
+            onClick={() => answer(true)}
+          >
+            {fmt.t('fin.setup.later')}
+          </button>
+        ) : null}
+        <button
+          type="button"
+          className={cx(fin.btn, fin.small, pg.ghost)}
+          disabled={busy}
+          data-setup-dismiss={fact.key}
+          onClick={() => answer(false)}
+        >
+          {words.dismiss}
+        </button>
       </div>
       <Refusal error={dismiss.error} />
     </div>

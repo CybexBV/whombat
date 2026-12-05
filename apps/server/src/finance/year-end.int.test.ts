@@ -750,11 +750,31 @@ describe('the year-end checklist', () => {
     }
   });
 
+  it('asks in To do only once the year is over, while Reports shows it from its last quarter', async () => {
+    const todoYears = async () =>
+      (await call('GET', `/todo?administrationId=${holding}`))
+        .json()
+        .yearEnd.map((r: { fiscalYear: number }) => r.fiscalYear);
+    // 2026 is still running on 15 November: Reports has it, To do only 2025.
+    expect((await list(holding)).map((c) => c.fiscalYear)).toEqual([2026, 2025]);
+    expect(await todoYears()).toEqual([2025]);
+    try {
+      // Its last day is still 2026's; the next day it is asked for, with what is answered so far.
+      at('2026-12-31T22:30:00Z');
+      expect(await todoYears()).toEqual([2025]);
+      at('2026-12-31T23:30:00Z');
+      const todo = await call('GET', `/todo?administrationId=${holding}`);
+      expect(todo.json().yearEnd.map((r: { fiscalYear: number }) => r.fiscalYear)).toEqual([2026, 2025]);
+      expect(todo.json().yearEnd[0]).toMatchObject({ answered: 2, total: 6 });
+    } finally {
+      onToday();
+    }
+  });
+
   it('leaves To do once handed to the accountant, and Reports still shows it for its period', async () => {
     const todo = await call('GET', `/todo?administrationId=${holding}`);
     expect(todo.statusCode, todo.body).toBe(200);
-    expect(todo.json().yearEnd.map((r: { fiscalYear: number }) => r.fiscalYear)).toEqual([2026, 2025]);
-    expect(todo.json().yearEnd[0]).toMatchObject({ answered: 2, total: 6 });
+    expect(todo.json().yearEnd.map((r: { fiscalYear: number }) => r.fiscalYear)).toEqual([2025]);
 
     const handed = await save({
       fiscalYear: 2025,
@@ -766,7 +786,7 @@ describe('the year-end checklist', () => {
     expect(handed.json().checklist.handedOverAt?.slice(0, 10)).toBe(TODAY);
 
     const after = await call('GET', `/todo?administrationId=${holding}`);
-    expect(after.json().yearEnd.map((r: { fiscalYear: number }) => r.fiscalYear)).toEqual([2026]);
+    expect(after.json().yearEnd.map((r: { fiscalYear: number }) => r.fiscalYear)).toEqual([]);
     expect((await list(holding)).map((c) => c.fiscalYear)).toEqual([2026]);
     // The open one shows whatever the period; a handed-over one only for a period that reaches its last quarter.
     const byPeriod = await list(holding, '&from=2025-01-01&to=2025-12-31');
@@ -786,7 +806,14 @@ describe('the year-end checklist', () => {
       TODAY,
     );
     expect(before.yearEnd).toBeUndefined();
-    const from = await financeTodo(t.services.db, TEST_BURROW_ID, query, FINANCE_YEAR_END_MINOR, true, TODAY);
+    const from = await financeTodo(
+      t.services.db,
+      TEST_BURROW_ID,
+      query,
+      FINANCE_YEAR_END_MINOR,
+      true,
+      '2027-01-01',
+    );
     expect(from.yearEnd?.map((r) => r.fiscalYear)).toEqual([2026]);
   });
 
@@ -840,7 +867,7 @@ describe('the year-end checklist', () => {
         .json()
         .yearEnd.map((r: { fiscalYear: number }) => r.fiscalYear),
     });
-    expect(await years()).toEqual({ reports: [2026, 2025], todo: [2026, 2025] });
+    expect(await years()).toEqual({ reports: [2026, 2025], todo: [2025] });
     expect((await list(archive, '&from=2023-01-01&to=2023-12-31')).map((c) => c.fiscalYear)).toContain(2023);
     const saved = await call('POST', '/year-end', {
       administrationId: archive,
@@ -852,7 +879,7 @@ describe('the year-end checklist', () => {
     });
     expect(saved.statusCode, saved.body).toBe(200);
     // Started, not handed over: it stays whatever period Reports shows, and on To do.
-    expect(await years()).toEqual({ reports: [2026, 2025, 2023], todo: [2026, 2025, 2023] });
+    expect(await years()).toEqual({ reports: [2026, 2025, 2023], todo: [2025, 2023] });
     const handed = await call('POST', '/year-end', {
       administrationId: archive,
       fiscalYear: 2023,
@@ -863,7 +890,7 @@ describe('the year-end checklist', () => {
       ...seen(2023),
     });
     expect(handed.statusCode, handed.body).toBe(200);
-    expect(await years()).toEqual({ reports: [2026, 2025], todo: [2026, 2025] });
+    expect(await years()).toEqual({ reports: [2026, 2025], todo: [2025] });
   });
 
   it('keeps an old year open only with answers or a handover: an empty save or cleared answers pin nothing', async () => {
@@ -889,11 +916,11 @@ describe('the year-end checklist', () => {
         expectedFormKind: 'bv',
         ...seen(2023),
       });
-    const usual = { reports: [2026, 2025], todo: [2026, 2025] };
+    const usual = { reports: [2026, 2025], todo: [2025] };
     expect((await save2023({}, 0)).statusCode).toBe(200);
     expect(await years()).toEqual(usual);
     expect((await save2023({ car: 'none' }, 1)).statusCode).toBe(200);
-    expect(await years()).toEqual({ reports: [2026, 2025, 2023], todo: [2026, 2025, 2023] });
+    expect(await years()).toEqual({ reports: [2026, 2025, 2023], todo: [2025, 2023] });
     expect((await save2023({ car: null }, 2)).statusCode).toBe(200);
     expect(await years()).toEqual(usual);
     // Settings counts the same way: nothing is saved, so the currency can still change.

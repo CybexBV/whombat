@@ -7,7 +7,8 @@
  * - settled items in the last two years (and open items pending drafts take in full) stop re-matching onto another
  *   invoice, another business or bank fees;
  * - own-account lines never match invoices, never ask `paid_by_other`, never relate to unbooked documents in To do,
- *   book suspense on Make a booking, and close existing `paid_by_other` questions through Finance's signer;
+ *   are drafted through transit on import, book suspense on Make a booking, and close existing `paid_by_other`
+ *   questions through Finance's signer;
  * - CAMT batch `transaction_count` is stored without changing statement identity and blocks bank-fee drafting;
  * - batched counterparty IBAN lookup uses the GIN index;
  * - pre-start and closed-month lines are skipped and marked looked-at, Make a booking refuses them with words,
@@ -904,9 +905,18 @@ describe('5. Own-account lines and closing paid_by_other questions', () => {
       counterpartyIban: 'NL02RABO0000000302',
       description: 'RESERVE-2027-02',
     });
+    // Matching drafts it as a transfer between the business's own accounts, through transit, never as the invoice.
     expect(
       await matchStoredBankLines(t.services, { burrowId: TEST_BURROW_ID, bankLineIds: [line2] }),
-    ).toEqual({ drafts: 0, questions: 0 });
+    ).toEqual({ drafts: 1, questions: 0 });
+    const [own] = await db().select().from(financeProposals).where(eq(financeProposals.bankLineId, line2));
+    expect(own?.origin).toEqual({ kind: 'own_transfer' });
+    expect((own?.lines ?? []).map((l) => [l.accountCode, l.itemRef])).toEqual([
+      ['1100', null],
+      ['1190', null],
+    ]);
+    const rejected = await call('POST', `/proposals/${own?.id}/reject`, { expectedVersion: own?.version });
+    expect(rejected.statusCode, rejected.body).toBe(200);
     const made = await call('POST', `/bank/lines/${line2}/act`, { action: 'propose' });
     expect(made.statusCode, made.body).toBe(200);
     const prop = made.json().proposal;

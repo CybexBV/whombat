@@ -11,8 +11,9 @@
  * One item per subject: a question about a dossier hides that dossier's own item and its draft; a question about a bank
  * line hides the line and its draft; a dossier or a bank line with a draft is shown as that draft. With
  * `paymentsUnderInvoice`, a bank line that only waits for its invoice, while that invoice waits in To do itself, is
- * counted on the invoice's item (`paymentsHere`) instead of having one of its own; with a filter (`shows`), only while
- * the filter shows that item.
+ * counted on the invoice's item (`paymentsHere`) instead of having one of its own; while a supplier's card stands for
+ * that invoice, on the card (`underCards`); and a line a booked invoice or receipt points to as its payment, on that
+ * item's row. With a filter (`shows`), each only while the filter shows the item or the card's invoice.
  */
 import type {
   DossierKind,
@@ -142,6 +143,38 @@ export interface TodoFacts {
    * when the filter shows that item; else it keeps a row of its own, which the filter weighs by the payment's own day.
    */
   shows?: ((item: TodoPlace) => boolean) | undefined;
+  /**
+   * The booked receipts and purchase invoices whose open item asks how it was paid (kind `item`, in `choice`), each with
+   * the bank line it points to as its payment: with `paymentsUnderInvoice`, that line, when it waits for nothing else,
+   * waits under the item's row.
+   */
+  itemAsks?: readonly TodoItemAskFacts[] | undefined;
+  /**
+   * The documents a supplier's card stands for while it waits for its first choice (they have no row of their own): with
+   * `paymentsUnderInvoice`, a payment that only waits for one of them waits under its card.
+   */
+  cardDossiers?: readonly TodoCardDossierFacts[] | undefined;
+}
+
+/** An open item that asks how it was paid, as To do places it. */
+export interface TodoItemAskFacts {
+  /** `i:<dossier>`. */
+  key: string;
+  administrationId: string;
+  dossierId: string;
+  /** The document's day. */
+  date: string | null;
+  /** The bank line that may be its payment, when one fits it and no other item. */
+  paymentLineId?: string | null | undefined;
+}
+
+/** A document a supplier's card stands for, by the card's key (`<business>|<supplier>`). */
+export interface TodoCardDossierFacts {
+  dossierId: string;
+  administrationId: string | null;
+  /** The document's day, as a filter weighs it. */
+  date: string | null;
+  card: string;
 }
 
 /** Where one item goes and what it is about, by id; the server fills in the objects. */
@@ -178,7 +211,12 @@ const day = (iso: string): string => iso.slice(0, 10);
  * Every item that waits, in the list's order (`compareTodo`), and how many documents are still being read (`new`, no
  * problem, nothing asked: not To do yet).
  */
-export function placeTodo(facts: TodoFacts): { items: TodoPlace[]; reading: number } {
+export function placeTodo(facts: TodoFacts): {
+  items: TodoPlace[];
+  reading: number;
+  /** By supplier card: how many payments wait under it. */
+  underCards: Map<string, number>;
+} {
   const questions = facts.questions.filter((q) => q.status === undefined || q.status === 'open');
   const dossiers = facts.dossiers.filter((d) => !SETTLED.has(d.status) && !d.setAside);
   const drafts = facts.drafts.filter((p) => p.status === undefined || p.status === 'draft');
@@ -279,6 +317,37 @@ export function placeTodo(facts: TodoFacts): { items: TodoPlace[]; reading: numb
 
   // Each document's own item, so a payment that only waits for it can wait under it.
   const itemOfDossier = new Map(items.flatMap((i) => (i.dossierId ? [[i.dossierId, i] as const] : [])));
+  // A booked invoice or receipt asking how it was paid, and the line it points to as its payment.
+  const askOfLine = new Map<string, TodoPlace>();
+  for (const a of facts.itemAsks ?? []) {
+    const place: TodoPlace = {
+      ...none,
+      key: a.key,
+      group: 'choice',
+      kind: 'item',
+      administrationId: a.administrationId,
+      date: a.date,
+      dossierId: a.dossierId,
+    };
+    items.push(place);
+    if (a.paymentLineId) askOfLine.set(a.paymentLineId, place);
+  }
+  // The documents behind a supplier's card, as a filter weighs them where they have no row.
+  const cardOf = new Map(
+    (facts.cardDossiers ?? []).map((c) => {
+      const place: TodoPlace = {
+        ...none,
+        key: `d:${c.dossierId}`,
+        group: 'look',
+        kind: 'dossier',
+        administrationId: c.administrationId,
+        date: c.date,
+        dossierId: c.dossierId,
+      };
+      return [c.dossierId, { card: c.card, place }] as const;
+    }),
+  );
+  const underCards = new Map<string, number>();
   for (const l of lines) {
     if (askedLines.has(l.id) || drafted.has(l.id)) continue;
     const blocked =
@@ -294,6 +363,20 @@ export function placeTodo(facts: TodoFacts): { items: TodoPlace[]; reading: numb
     const invoiceItem = related && facts.paymentsUnderInvoice ? itemOfDossier.get(related) : undefined;
     if (invoiceItem && (!facts.shows || facts.shows(invoiceItem))) {
       invoiceItem.paymentsHere = (invoiceItem.paymentsHere ?? 0) + 1;
+      continue;
+    }
+    const card = related && facts.paymentsUnderInvoice ? cardOf.get(related) : undefined;
+    if (card && (!facts.shows || facts.shows(card.place))) {
+      underCards.set(card.card, (underCards.get(card.card) ?? 0) + 1);
+      continue;
+    }
+    // A payment nothing else claims, which a booked invoice or receipt points to: it waits under that item's row.
+    const ask =
+      facts.paymentsUnderInvoice && l.status === 'new' && !l.proposalId && !blocked && !related
+        ? askOfLine.get(l.id)
+        : undefined;
+    if (ask && (!facts.shows || facts.shows(ask))) {
+      ask.paymentsHere = (ask.paymentsHere ?? 0) + 1;
       continue;
     }
     items.push({
@@ -343,7 +426,7 @@ export function placeTodo(facts: TodoFacts): { items: TodoPlace[]; reading: numb
     });
   }
 
-  return { items: items.sort(compareTodo), reading };
+  return { items: items.sort(compareTodo), reading, underCards };
 }
 
 /** The list's order: `ready`, `choice`, `look`; in a group the oldest day first (none last), then by key. */
@@ -459,12 +542,24 @@ export function paysInvoice(
   invoice: TodoInvoiceFacts,
   ownIbans?: OwnAccountIbans,
 ): boolean {
-  if (namesOwnAccount(line, ownIbans)) return false;
+  return payment(line, invoice, ownIbans) !== null;
+}
+
+/**
+ * How a bank line pays an invoice, as `paysInvoice` weighs it: null when it doesn't, else whether the line names this
+ * invoice's own number or payment reference (`byNumber`), which sets it apart from the supplier's other bills.
+ */
+function payment(
+  line: TodoPaymentFacts,
+  invoice: TodoInvoiceFacts,
+  ownIbans?: OwnAccountIbans,
+): { byNumber: boolean } | null {
+  if (namesOwnAccount(line, ownIbans)) return null;
   const side = SIDE[invoice.kind];
-  if (!side || invoice.totalGross === null || invoice.totalGross === 0 || !invoice.currency) return false;
-  if (invoice.administrationId !== line.administrationId || invoice.setAside) return false;
+  if (!side || invoice.totalGross === null || invoice.totalGross === 0 || !invoice.currency) return null;
+  if (invoice.administrationId !== line.administrationId || invoice.setAside) return null;
   if (invoice.status === 'booked' || invoice.status === 'duplicate' || invoice.status === 'not_invoice')
-    return false;
+    return null;
   const match = scoreBankMatch(
     { ...line, id: line.id, bookingDate: '1970-01-01' },
     {
@@ -480,28 +575,50 @@ export function paysInvoice(
     },
   );
   const has = (s: (typeof match.signals)[number]) => match.signals.includes(s);
-  return (
-    has('amount_exact') && (has('invoice_number') || has('payment_reference') || has('iban') || has('name'))
-  );
+  if (!has('amount_exact')) return null;
+  const byNumber = has('invoice_number') || has('payment_reference');
+  return byNumber || has('iban') || has('name') ? { byNumber } : null;
 }
 
-/** The one invoice a bank line pays (`paysInvoice`), or null when none or several fit. */
+/**
+ * The one of several fits that the line's own number or reference names. A supplier's same-amount bills (one every
+ * month) all fit a payment by its name and amount; the bill number in the payment's text says which one it pays.
+ */
+function theOneByNumber<T>(fits: readonly { item: T; byNumber: boolean }[]): T | null {
+  if (fits.length === 1) return fits[0]?.item ?? null;
+  const named = fits.filter((f) => f.byNumber);
+  return named.length === 1 ? (named[0]?.item ?? null) : null;
+}
+
+/**
+ * The one invoice a bank line pays (`paysInvoice`), or null when none fits or several fit and its number doesn't
+ * name exactly one of them.
+ */
 export function relatedInvoice(
   line: TodoPaymentFacts,
   invoices: readonly TodoInvoiceFacts[],
   ownIbans?: OwnAccountIbans,
 ): string | null {
   if (namesOwnAccount(line, ownIbans)) return null;
-  const fits = invoices.filter((i) => paysInvoice(line, i, ownIbans));
-  return fits.length === 1 ? (fits[0]?.id ?? null) : null;
+  const fits = invoices.flatMap((i) => {
+    const how = payment(line, i, ownIbans);
+    return how ? [{ item: i.id, byNumber: how.byNumber }] : [];
+  });
+  return theOneByNumber(fits);
 }
 
-/** The one bank line that pays an invoice (`paysInvoice`), or null when none or several fit. */
+/**
+ * The one bank line that pays an invoice (`paysInvoice`), or null when none fits or several fit and not exactly one
+ * of them names its number.
+ */
 export function relatedPayment(
   invoice: TodoInvoiceFacts,
   lines: readonly TodoPaymentFacts[],
   ownIbans?: OwnAccountIbans,
 ): string | null {
-  const fits = lines.filter((l) => paysInvoice(l, invoice, ownIbans));
-  return fits.length === 1 ? (fits[0]?.id ?? null) : null;
+  const fits = lines.flatMap((l) => {
+    const how = payment(l, invoice, ownIbans);
+    return how ? [{ item: l.id, byNumber: how.byNumber }] : [];
+  });
+  return theOneByNumber(fits);
 }

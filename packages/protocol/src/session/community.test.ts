@@ -46,6 +46,7 @@ import {
 } from './tailscale.js';
 import * as version from './version.js';
 import {
+  AGENT_LOOK_MINOR,
   APP_UPDATES_MINOR,
   AUTOMATIONS_WITHOUT_AI_MINOR,
   BOX_WEBPUSH_MINOR,
@@ -73,6 +74,7 @@ import {
   FINANCE_NAME_MATCH_MINOR,
   FINANCE_NO_DRAFT_REASON_MINOR,
   FINANCE_NUMBERLESS_MINOR,
+  FINANCE_ONE_PAYMENT_ROW_MINOR,
   FINANCE_PAYMENT_PAIRS_MINOR,
   FINANCE_PAYS_ITEM_MINOR,
   FINANCE_PERIOD_PACKAGE_MINOR,
@@ -80,7 +82,10 @@ import {
   FINANCE_RECEIPTS_MINOR,
   FINANCE_REMATCH_MINOR,
   FINANCE_SAME_SUPPLIER_MINOR,
+  FINANCE_SAME_WAY_MINOR,
+  FINANCE_SETUP_LATER_MINOR,
   FINANCE_SUPPLIER_CHOICE_MINOR,
+  FINANCE_SUPPLIER_HINT_MINOR,
   FINANCE_TODO_MINOR,
   FINANCE_TODO_SETUP_MINOR,
   FINANCE_VAT_FILED_MINOR,
@@ -136,7 +141,8 @@ describe('the edition (CT-1300, CT-1301)', () => {
   });
 
   it('counts the additions in the session minor: 1 is the local claim’s proof round, 2 the hello’s claim link, 3 mail automations, 4 Find My, 5 its timeline, 6 own names, 7 account pages, 8 the 1Password sync', () => {
-    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: FINANCE_ARRIVAL_LOOKUP_MINOR });
+    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: AGENT_LOOK_MINOR });
+    expect(AGENT_LOOK_MINOR).toBe(101);
     expect(HOSTED_PASSKEY_ENROLL_MINOR).toBe(89);
     expect(BOX_WEBPUSH_MINOR).toBe(89);
     expect(UNIFIED_APP_MINOR).toBe(88);
@@ -146,7 +152,11 @@ describe('the edition (CT-1300, CT-1301)', () => {
     expect(FINANCE_TODO_SETUP_MINOR).toBe(93);
     expect(FINANCE_RATES_BEFORE_START_MINOR).toBe(94);
     expect(FINANCE_AI_SHARED_MAIL_MINOR).toBe(95);
+    expect(FINANCE_SAME_WAY_MINOR).toBe(100);
     expect(FINANCE_ARRIVAL_LOOKUP_MINOR).toBe(96);
+    expect(FINANCE_SETUP_LATER_MINOR).toBe(97);
+    expect(FINANCE_ONE_PAYMENT_ROW_MINOR).toBe(99);
+    expect(FINANCE_SUPPLIER_HINT_MINOR).toBe(98);
     expect(SCREENS_IN_APP_MINOR).toBe(87);
     // 76 to 85 were Whombat House's, retired with it.
     expect(FINANCE_PAYMENT_PAIRS_MINOR).toBe(86);
