@@ -181,6 +181,7 @@ export const SECRET_OPS = [
   'finance.accountsUpsert',
   'finance.administrationsCreate',
   'finance.administrationsUpdate',
+  'finance.aiReadingReadWaiting',
   'finance.aiReadingSet',
   'finance.bankAccountsUpsert',
   'finance.bankAct',

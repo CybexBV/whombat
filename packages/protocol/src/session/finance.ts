@@ -64,6 +64,7 @@ export const FINANCE_CHANGE_OPS = [
   'finance.bankLinkRemove',
   'finance.bankLinkAccountRemove',
   'finance.aiReadingSet',
+  'finance.aiReadingReadWaiting',
   'finance.dossiersReadWithAi',
   'finance.receiptDropEarly',
 ] as const satisfies readonly FinanceOpName[];

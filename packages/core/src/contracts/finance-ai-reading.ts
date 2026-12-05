@@ -9,10 +9,13 @@
 import { z } from 'zod';
 import {
   AgentProvider,
+  FINANCE_AI_READ_WAITING_MAX,
   FinanceAdministration,
   FinanceAdministrationId,
   FinanceAiModelChoice,
   FinanceAiModelWhere,
+  FinanceAiSharedBlocked,
+  FinanceAiWaitingCounts,
   FinanceDocumentId,
   FinanceDossier,
   FinanceDossierId,
@@ -40,6 +43,16 @@ export const FinanceAiModelsAnswer = z.object({
    * the box has taken the next update, and Settings says so instead of “ready”.
    */
   waitsForUpdate: z.boolean().optional(),
+  /**
+   * Waiting documents currently consented and ready to read when the owner taps *Read waiting documents* (omitted below
+   * `FINANCE_AI_SHARED_MAIL_MINOR`).
+   */
+  waiting: FinanceAiWaitingCounts.optional(),
+  /**
+   * Waiting documents from shared mail folders that stay unread because a business they serve has AI reading off or
+   * uses another model or place (omitted below `FINANCE_AI_SHARED_MAIL_MINOR`).
+   */
+  sharedBlocked: z.array(FinanceAiSharedBlocked).max(20).optional(),
 });
 export type FinanceAiModelsAnswer = z.infer<typeof FinanceAiModelsAnswer>;
 
@@ -63,8 +76,29 @@ export type FinanceAiReadingSetBody = z.infer<typeof FinanceAiReadingSetBody>;
 
 export const FinanceAiReadingSetAnswer = z.object({
   administration: FinanceAdministration,
+  /**
+   * Waiting documents currently consented and ready to read on tap after this change; switching on starts nothing by
+   * itself (omitted below `FINANCE_AI_SHARED_MAIL_MINOR`).
+   */
+  waiting: FinanceAiWaitingCounts.optional(),
 });
 export type FinanceAiReadingSetAnswer = z.infer<typeof FinanceAiReadingSetAnswer>;
+
+export const FinanceAiReadWaitingBody = z.strictObject({
+  /** Limit to waiting documents governed by one business; omit to read every consented waiting document. */
+  administrationId: FinanceAdministrationId.optional(),
+});
+export type FinanceAiReadWaitingBody = z.infer<typeof FinanceAiReadWaitingBody>;
+
+export const FinanceAiReadWaitingAnswer = z.object({
+  /** How many waiting documents started reading in this tap. */
+  started: z.number().int().min(0),
+  /** How many consented waiting documents remain past this tap's batch limit. */
+  remaining: z.number().int().min(0),
+  /** The dossier ids whose reading started in this tap. */
+  dossierIds: z.array(FinanceDossierId).max(FINANCE_AI_READ_WAITING_MAX),
+});
+export type FinanceAiReadWaitingAnswer = z.infer<typeof FinanceAiReadWaitingAnswer>;
 
 export const FinanceDossierReadWithAiBody = z.strictObject({
   expectedVersion: ExpectedVersion,
@@ -102,6 +136,16 @@ export const financeAiReadingEndpoints = {
     params: BA,
     body: FinanceAiReadingSetBody,
     response: FinanceAiReadingSetAnswer,
+  }),
+  aiReadingReadWaiting: endpoint({
+    id: 'finance.aiReadingReadWaiting',
+    method: 'POST',
+    path: `${P}/ai-reading/read-waiting`,
+    summary:
+      'Start quiet AI reading for waiting documents that have consent, up to the batch limit (owner only, no assistant form).',
+    params: B,
+    body: FinanceAiReadWaitingBody,
+    response: FinanceAiReadWaitingAnswer,
   }),
   dossiersReadWithAi: endpoint({
     id: 'finance.dossiersReadWithAi',

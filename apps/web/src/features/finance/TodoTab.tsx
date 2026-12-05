@@ -27,6 +27,7 @@ import type {
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import {
+  FINANCE_AI_SHARED_MAIL_MINOR,
   FINANCE_ANSWERS_MINOR,
   FINANCE_DEADLINES_MINOR,
   FINANCE_FORMS_MINOR,
@@ -41,6 +42,7 @@ import { type ReactNode, useState } from 'react';
 import { cx } from '../../components/cx';
 import { useToast } from '../../components/Toast';
 import { useWebI18n } from '../../i18n/provider';
+import { readDismissedAiHints, todoAiHintRows, writeDismissedAiHints } from './aiReadingModel';
 import { BankAnswerModal } from './BankAnswerModal';
 import { BankLinkTodo, useBankLinkOn } from './BankLink';
 import { BusinessGroups } from './BusinessGroups';
@@ -122,6 +124,23 @@ export function TodoTab({
   const formsOn = protocolAtLeast(protocol, FINANCE_FORMS_MINOR);
   const answersOn = protocolAtLeast(protocol, FINANCE_ANSWERS_MINOR);
   const deadlinesOn = protocolAtLeast(protocol, FINANCE_DEADLINES_MINOR);
+  const sharedAiOn = protocolAtLeast(protocol, FINANCE_AI_SHARED_MAIL_MINOR);
+  // Dismissed To do AI-reading hints (once per business, kept per burrow in localStorage).
+  const [hintBurrow, setHintBurrow] = useState(burrow);
+  const [dismissedAiHints, setDismissedAiHints] = useState<Set<string>>(() => readDismissedAiHints(burrow));
+  if (hintBurrow !== burrow) {
+    setHintBurrow(burrow);
+    setDismissedAiHints(readDismissedAiHints(burrow));
+  }
+  const dismissAiHint = (scope: string) => {
+    setDismissedAiHints((prev) => {
+      if (prev.has(scope)) return prev;
+      const next = new Set(prev);
+      next.add(scope);
+      writeDismissedAiHints(burrow, next);
+      return next;
+    });
+  };
   // Where Book all stopped and which rows it passed over for needing a look, kept here across refetches.
   const [stopped, setStopped] = useState<string | null>(null);
   const [skipped, setSkipped] = useState<Record<string, string>>({});
@@ -338,6 +357,10 @@ export function TodoTab({
               followers={group === 'ready' ? followers : undefined}
               same={same?.group === group ? same : null}
               onSame={setSame}
+              aiHints={
+                sharedAiOn && group === 'look' ? todoAiHintRows(shown, admins, dismissedAiHints) : undefined
+              }
+              onDismissAiHint={dismissAiHint}
               more={
                 pages.hasMore ? (
                   <div className={cx(fin.row, fin.center)}>
@@ -383,6 +406,8 @@ function TodoSection({
   followers,
   same,
   onSame,
+  aiHints,
+  onDismissAiHint,
   fmt,
 }: {
   burrow: string;
@@ -406,6 +431,9 @@ function TodoSection({
   /** The offer after an answer in this section, in place of the row answered. */
   same: TodoSameAsk | null;
   onSame: (ask: TodoSameAsk | null) => void;
+  /** Row key -> business id (or `'staging'`) for rows carrying the calm AI-reading-off hint. */
+  aiHints?: ReadonlyMap<string, string> | undefined;
+  onDismissAiHint?: ((scope: string) => void) | undefined;
   fmt: FinanceFormat;
 }) {
   const { t } = fmt;
@@ -482,6 +510,8 @@ function TodoSection({
                 onReceipt={setReceipting}
                 onType={setTyping}
                 onSame={(ask) => onSame(ask ? { ...ask, rowKey: r.key, group, index } : null)}
+                aiHintScope={aiHints?.get(r.key) ?? null}
+                onDismissAiHint={onDismissAiHint}
                 fmt={fmt}
               />
             ),
@@ -844,6 +874,8 @@ function TodoRowView({
   onReceipt,
   onType,
   onSame,
+  aiHintScope,
+  onDismissAiHint,
   fmt,
 }: {
   burrow: string;
@@ -857,6 +889,8 @@ function TodoRowView({
   onType: (dossierId: string) => void;
   /** After a “Which business?” answer: the offer for the supplier's other invoices, or null. */
   onSame: (ask: SameSupplierAsk | null) => void;
+  aiHintScope?: string | null | undefined;
+  onDismissAiHint?: ((scope: string) => void) | undefined;
   fmt: FinanceFormat;
 }) {
   const { t } = fmt;
@@ -974,7 +1008,7 @@ function TodoRowView({
   const skippedLine = !error && skippedReason && skippedReason !== row.line ? skippedReason : null;
   return (
     <div
-      className={cx(fin.todoRow, error || skippedLine ? fin.todoRowWrap : undefined)}
+      className={cx(fin.todoRow, error || skippedLine || aiHintScope ? fin.todoRowWrap : undefined)}
       data-todo-row={row.key}
     >
       <span className={fin.kindChip}>{t(`fin.todo.chip.${row.chip}`)}</span>
@@ -1036,6 +1070,24 @@ function TodoRowView({
         <p className={fin.rowError} role="status" data-todo-skipped="">
           {skippedLine}
         </p>
+      ) : null}
+      {aiHintScope ? (
+        <div className={fin.todoHint} data-todo-ai-hint={aiHintScope}>
+          <span>
+            {t('fin.ai.todoHintLead')}{' '}
+            <Link to="/settings" search={{ tab: 'finance' } as never} className={fin.linkish}>
+              {t('fin.ai.todoHintLink')}
+            </Link>
+          </span>
+          <button
+            type="button"
+            className={cx(fin.linkish, fin.todoHintDismiss)}
+            data-todo-ai-hint-dismiss={aiHintScope}
+            onClick={() => onDismissAiHint?.(aiHintScope)}
+          >
+            {t('fin.ai.todoHintDismiss')}
+          </button>
+        </div>
       ) : null}
     </div>
   );

@@ -39,6 +39,55 @@ export const EN_FINANCE_AI_READING = {
   'fin.ai.pickAgree': 'Send documents to {model} from now on?',
   'fin.ai.pickCancel': 'Keep the current one',
   'fin.ai.notYet': 'AI reading starts after the next update.',
+  'fin.ai.readWaitingBtn': {
+    one: 'Read the waiting document now',
+    other: 'Read the {count} waiting documents now',
+  },
+  'fin.ai.readWaitingBusy': 'Starting…',
+  'fin.ai.readWaitingExplain':
+    'Reads unreadable documents, documents missing required fields, and documents without a supplier. Nothing is booked until you confirm what AI read.',
+  'fin.ai.wait.unreadable': {
+    one: '1 unreadable',
+    other: '{count} unreadable',
+  },
+  'fin.ai.wait.noSupplier': {
+    one: '1 without a supplier',
+    other: '{count} without a supplier',
+  },
+  'fin.ai.wait.missingFields': {
+    one: '1 missing required fields',
+    other: '{count} missing required fields',
+  },
+  'fin.ai.wait.missingOther': {
+    one: '1 missing other fields',
+    other: '{count} missing other fields',
+  },
+  'fin.ai.readWaitingStarted': {
+    one: 'Started reading 1 waiting document.',
+    other: 'Started reading {count} waiting documents.',
+  },
+  'fin.ai.readWaitingRemaining': {
+    one: 'Started reading {started} documents. 1 more waits.',
+    other: 'Started reading {started} documents. {count} more wait.',
+  },
+  'fin.ai.readWaitingNone': 'Nothing left to read right now.',
+  'fin.ai.sharedOff': {
+    one: '1 waiting document from a shared mail folder stays unread because AI reading is off for {businesses}.',
+    other:
+      '{count} waiting documents from a shared mail folder stay unread because AI reading is off for {businesses}.',
+  },
+  'fin.ai.sharedDiffers': {
+    one: '1 waiting document from a shared mail folder stays unread because {businesses} use different AI models or places.',
+    other:
+      '{count} waiting documents from a shared mail folder stay unread because {businesses} use different AI models or places.',
+  },
+  'fin.ai.docSharedOff': 'AI reading is off for {businesses}, so this document wasn’t read with AI.',
+  'fin.ai.docSharedDiffers':
+    'The businesses this mail folder serves ({businesses}) use different AI models or places, so this document wasn’t read with AI. Choose a business, or set the same model in Settings.',
+  'fin.ai.openSettings': 'Open Settings',
+  'fin.ai.todoHintLead': 'AI reading could read this —',
+  'fin.ai.todoHintLink': 'turn it on in Settings',
+  'fin.ai.todoHintDismiss': 'Dismiss',
 
   // Dossier review screen & receipt form
   'fin.ai.reading': 'Reading this document with {model}…',

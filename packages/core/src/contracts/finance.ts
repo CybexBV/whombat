@@ -43,6 +43,7 @@ import {
   FinanceDocument,
   FinanceDocumentId,
   FinanceDossier,
+  FinanceDossierAiConsent,
   FinanceDossierId,
   FinanceDossierSummary,
   FinanceEcbRate,
@@ -514,6 +515,12 @@ export const FinanceDossierAnswer = z.object({
    * as To do pairs them. Evidence only, never an answer. Absent otherwise and below `FINANCE_BUSINESS_GROUPS_MINOR`.
    */
   paidFrom: FinancePaidFrom.optional(),
+  /**
+   * AI-reading consent state from the document's source businesses while it still waits for a business: consented
+   * across every business the source serves, off for named businesses, or differing in model or place (omitted once
+   * routed, when no source names businesses, and below `FINANCE_AI_SHARED_MAIL_MINOR`).
+   */
+  aiConsent: FinanceDossierAiConsent.optional(),
 });
 export type FinanceDossierAnswer = z.infer<typeof FinanceDossierAnswer>;
 

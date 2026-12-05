@@ -28,6 +28,7 @@ import { isCostAnswer, korReasonBlocksBook, vatFilingFromSchemes } from '@whomba
 import {
   FINANCE_ADDRESS_MATCH_MINOR,
   FINANCE_AI_READING_MINOR,
+  FINANCE_AI_SHARED_MAIL_MINOR,
   FINANCE_ANSWERS_MINOR,
   FINANCE_ARRIVAL_LOOKUP_MINOR,
   FINANCE_COST_ANSWERS_MINOR,
@@ -131,6 +132,9 @@ export const readsFinanceCostAnswers = (minor: number | undefined): boolean =>
 /** Whether a session at `minor` reads opt-in per-business AI reading fields and `'ai'` field evidence. */
 export const readsFinanceAiReading = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_AI_READING_MINOR;
+/** Whether a session at `minor` reads shared-mail AI consent, waiting counts and *Read waiting documents*. */
+export const readsFinanceAiSharedMail = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_AI_SHARED_MAIL_MINOR;
 /** Whether a session at `minor` reads a VAT return marked filed, *Set aside*, a payment reference's reading and the VAT accountant items. */
 export const readsFinanceVatFiled = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_VAT_FILED_MINOR;

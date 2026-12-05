@@ -7,12 +7,7 @@
  */
 import type { FinanceAiReadProblem } from '@whombat/core';
 import { and, eq, sql } from 'drizzle-orm';
-import {
-  financeAdministrations,
-  financeAiReads,
-  financeDossiers,
-  financeModule,
-} from '../../db/schema/index';
+import { financeAiReads, financeDossiers, financeModule } from '../../db/schema/index';
 import { thePerson } from '../../domain/the-person';
 import { loadAgentRow } from '../../read/principals';
 import { providerReadiness } from '../../runtime/readiness';
@@ -27,12 +22,12 @@ import {
   financeStartAiRead,
   financeStopAiRead,
   financeTidyAiReads,
-  governingAdminIdOf,
   readableDocumentOf,
+  resolveDossierAiConsent,
 } from './commands';
 import { resolveAiModelInfo } from './models';
 
-/** Starts a quiet AI reading turn for one dossier if its business opted in and the dossier needs it. */
+/** Starts a quiet AI reading turn for one dossier if its governing business(es) opted in and the dossier needs it. */
 export async function maybeStartAiReadForDossier(
   services: Services,
   burrowId: string,
@@ -45,14 +40,8 @@ export async function maybeStartAiReadForDossier(
     .where(and(eq(financeDossiers.id, dossierId), eq(financeDossiers.burrowId, burrowId)));
   if (!dossier || !dossierNeedsAutoAiRead(dossier)) return { started: false };
 
-  const adminId = await governingAdminIdOf(services.db, dossier);
-  if (!adminId) return { started: false };
-  const [admin] = await services.db
-    .select({ id: financeAdministrations.id, aiReading: financeAdministrations.aiReading })
-    .from(financeAdministrations)
-    .where(and(eq(financeAdministrations.id, adminId), eq(financeAdministrations.burrowId, burrowId)));
-  const setting = admin?.aiReading;
-  if (!setting?.enabled || !setting.provider || !setting.model) return { started: false };
+  const consent = await resolveDossierAiConsent(services.db, burrowId, dossier);
+  if (consent.kind !== 'consented') return { started: false };
 
   const doc = await readableDocumentOf(services.db, dossier.id);
   if (!doc) return { started: false };
@@ -60,12 +49,12 @@ export async function maybeStartAiReadForDossier(
   const [owner, agent, info] = await Promise.all([
     thePerson(services.db, burrowId),
     loadAgentRow(services.db, burrowId),
-    resolveAiModelInfo(services, burrowId, setting.provider, setting.model),
+    resolveAiModelInfo(services, burrowId, consent.provider, consent.model),
   ]);
   // The release the box would go back to must know these reads, or one left waiting could run there as an ordinary turn:
   // until it does, the read waits (`not_yet`) and starts once it does (`resumeWaitingAiReads`).
   const [ready, gateOpen] = await Promise.all([
-    owner && agent ? providerReadiness(services, agent, setting.provider, owner).then((r) => r.ok) : false,
+    owner && agent ? providerReadiness(services, agent, consent.provider, owner).then((r) => r.ok) : false,
     services.newerAutomations.financeAiReadingReady(),
   ]);
 
@@ -74,10 +63,10 @@ export async function maybeStartAiReadForDossier(
     financeStartAiRead,
     {
       dossierId: dossier.id,
-      administrationId: adminId,
+      administrationId: consent.anchorAdminId,
       documentId: doc.id,
-      provider: setting.provider,
-      model: setting.model,
+      provider: consent.provider,
+      model: consent.model,
       modelLabel: info.label,
       route: info.where,
       ready,

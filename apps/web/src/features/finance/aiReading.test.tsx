@@ -13,13 +13,13 @@ import userEvent from '@testing-library/user-event';
 import type { FinanceDossier } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { emptyInvoiceFields } from '@whombat/core/finance';
-import { FINANCE_AI_READING_MINOR } from '@whombat/protocol/session';
+import { FINANCE_AI_READING_MINOR, FINANCE_AI_SHARED_MAIL_MINOR } from '@whombat/protocol/session';
 import { describe, expect, it, vi } from 'vitest';
 import { FIXTURE_AI_MODELS } from '../../app/financeFixtureAiReading';
 import type { AppServices } from '../../app/services';
 import { pinMockDate } from '../../test/clock';
 import { fixtureServices, renderApp } from '../../test/renderApp';
-import { aiModelSourceKey } from './aiReadingModel';
+import { aiModelSourceKey, TODO_AI_HINT_STORAGE_PREFIX } from './aiReadingModel';
 
 const f = api.finance;
 const HOLD = 'fad_fxholding';
@@ -653,5 +653,183 @@ describe('ReceiptModal AI prefill & badges', () => {
     await user.click(document.querySelector('[data-type-receipt]') as HTMLElement);
     await waitFor(() => expect(document.querySelector('[data-receipt-ai-notice]')).not.toBeNull());
     expect(document.querySelector('[data-receipt-ai-coverage="partial"]')?.textContent).toContain('12');
+  });
+});
+
+describe('Finance shared-source AI reading, waiting tap, and To do hint', () => {
+  async function setAi(
+    services: AppServices,
+    adminId: string,
+    version: number,
+    enabled: boolean,
+    provider: 'local' | 'claude' = 'local',
+    model = 'qwen2.5-vl-7b',
+  ) {
+    const res = await services.client.request(f.aiReadingSet, {
+      params: { burrow: 'burrow-hq', administrationId: adminId },
+      body: {
+        expectedVersion: version,
+        enabled,
+        provider,
+        model,
+        ...(enabled
+          ? {
+              where:
+                FIXTURE_AI_MODELS.find((m) => m.provider === provider && m.model === model)?.where ?? null,
+            }
+          : {}),
+      },
+    });
+    if (res.status !== 'ok') throw new Error(`setAi failed for ${adminId}`);
+    return res.data;
+  }
+
+  it('shows shared-source notices, counts waiting documents without starting reads, and reads only on tap', async () => {
+    const user = userEvent.setup();
+    const services = fixtureServices({ finance: 'seeded', financeAiShared: true });
+    let readWaitingCalls = 0;
+    const orig = services.client.session.call.bind(services.client.session);
+    vi.spyOn(services.client.session, 'call').mockImplementation(async (ep, input, options) => {
+      if (ep.id === f.aiReadingReadWaiting.id) readWaitingCalls += 1;
+      return orig(ep, input, options);
+    });
+
+    // Enable Holding on local; Trading stays off.
+    await setAi(services, HOLD, 1, true, 'local', 'qwen2.5-vl-7b');
+    renderApp('/settings?tab=finance', services);
+
+    // Blocked shared source names Example Trading, while Holding's own 1 waiting document is offered.
+    await waitFor(() =>
+      expect(document.querySelector('[data-ai-reading-shared-blocked="off"]')).not.toBeNull(),
+    );
+    expect(document.querySelector('[data-ai-reading-shared-blocked="off"]')?.textContent).toContain(
+      'Example Trading',
+    );
+    expect(document.querySelector('[data-ai-reading-waiting="1"]')).not.toBeNull();
+    expect(readWaitingCalls).toBe(0);
+
+    // Turn Trading ON with a different model (Claude Sonnet default) -> shows `differs` and 2 routed waiting docs.
+    const tradeRow = document.querySelector(`[data-ai-reading-admin="${TRADE}"]`) as HTMLElement;
+    await user.click(within(tradeRow).getByRole('switch'));
+    await waitFor(() =>
+      expect(document.querySelector('[data-ai-reading-shared-blocked="differs"]')).not.toBeNull(),
+    );
+    expect(document.querySelector('[data-ai-reading-shared-blocked="differs"]')?.textContent).toContain(
+      'Voorbeeld Holding',
+    );
+    expect(document.querySelector('[data-ai-reading-shared-blocked="differs"]')?.textContent).toContain(
+      'Example Trading',
+    );
+    expect(document.querySelector('[data-ai-reading-waiting="2"]')).not.toBeNull();
+    expect(readWaitingCalls).toBe(0);
+
+    // Switch Trading to the same model (`local:qwen2.5-vl-7b`) and agree -> shared block clears, 4 documents wait.
+    const tradeSelect = tradeRow.querySelector(`[data-ai-reading-model="${TRADE}"]`) as HTMLSelectElement;
+    await user.selectOptions(tradeSelect, 'local:qwen2.5-vl-7b');
+    await user.click(tradeRow.querySelector(`[data-ai-reading-agree="${TRADE}"]`) as HTMLElement);
+    await waitFor(() => expect(document.querySelector('[data-ai-reading-waiting="4"]')).not.toBeNull());
+    expect(document.querySelector('[data-ai-reading-shared-blocked]')).toBeNull();
+    expect(readWaitingCalls).toBe(0);
+
+    // Tapping the button starts reading the 4 waiting documents and shows confirmation.
+    await user.click(document.querySelector('[data-ai-reading-read-waiting]') as HTMLElement);
+    await waitFor(() => expect(document.querySelector('[data-ai-reading-started="4"]')).not.toBeNull());
+    expect(readWaitingCalls).toBe(1);
+    expect(document.querySelector('[data-ai-reading-waiting]')).toBeNull();
+  });
+
+  it('hides waiting and shared-source UI in Settings below FINANCE_AI_SHARED_MAIL_MINOR', async () => {
+    const services = withProtocolMinor(
+      fixtureServices({ finance: 'seeded', financeAiShared: true }),
+      FINANCE_AI_SHARED_MAIL_MINOR - 1,
+    );
+    await setAi(services, HOLD, 1, true, 'local', 'qwen2.5-vl-7b');
+    renderApp('/settings?tab=finance', services);
+    await waitFor(() => expect(document.querySelector(`[data-ai-reading-admin="${HOLD}"]`)).not.toBeNull());
+    expect(document.querySelector('[data-ai-reading-waiting]')).toBeNull();
+    expect(document.querySelector('[data-ai-reading-shared-blocked]')).toBeNull();
+  });
+
+  it('shows shared-source notice on an unrouted document page until every business matches, gated by minor 93', async () => {
+    // One business on, one off -> names the off business and hides Read with AI.
+    const servicesOff = fixtureServices({ finance: 'seeded', financeAiShared: true });
+    await setAi(servicesOff, HOLD, 1, true, 'local', 'qwen2.5-vl-7b');
+    const v1 = renderApp('/finance/documents/fds_fxscan_shared', servicesOff);
+    await waitFor(() => expect(document.querySelector('[data-ai-shared-notice="off"]')).not.toBeNull());
+    expect(document.querySelector('[data-ai-shared-notice="off"]')?.textContent).toContain('Example Trading');
+    expect(document.querySelector('[data-read-with-ai]')).toBeNull();
+    v1.unmount();
+
+    // Both on with different models -> shows `differs` notice and hides Read with AI.
+    const servicesDiff = fixtureServices({ finance: 'seeded', financeAiShared: true });
+    await setAi(servicesDiff, HOLD, 1, true, 'local', 'qwen2.5-vl-7b');
+    await setAi(servicesDiff, TRADE, 1, true, 'claude', 'sonnet');
+    const v2 = renderApp('/finance/documents/fds_fxscan_shared', servicesDiff);
+    await waitFor(() => expect(document.querySelector('[data-ai-shared-notice="differs"]')).not.toBeNull());
+    expect(document.querySelector('[data-read-with-ai]')).toBeNull();
+    v2.unmount();
+
+    // Both on with the same model -> notice clears and Read with AI is offered.
+    const servicesOn = fixtureServices({ finance: 'seeded', financeAiShared: true });
+    await setAi(servicesOn, HOLD, 1, true, 'local', 'qwen2.5-vl-7b');
+    await setAi(servicesOn, TRADE, 1, true, 'local', 'qwen2.5-vl-7b');
+    const v3 = renderApp('/finance/documents/fds_fxscan_shared', servicesOn);
+    await waitFor(() => expect(document.querySelector('[data-read-with-ai]')).not.toBeNull());
+    expect(document.querySelector('[data-ai-shared-notice]')).toBeNull();
+    v3.unmount();
+
+    // Below minor 93 -> notice stays hidden.
+    const servicesOld = withProtocolMinor(
+      fixtureServices({ finance: 'seeded', financeAiShared: true }),
+      FINANCE_AI_SHARED_MAIL_MINOR - 1,
+    );
+    await setAi(servicesOld, HOLD, 1, true, 'local', 'qwen2.5-vl-7b');
+    const v4 = renderApp('/finance/documents/fds_fxscan_shared', servicesOld);
+    await waitFor(() => expect(document.querySelector('[data-dossier-problem="no_text"]')).not.toBeNull());
+    expect(document.querySelector('[data-ai-shared-notice]')).toBeNull();
+    v4.unmount();
+  });
+
+  it('shows a calm dismissable To do AI hint once per business when off, hides when on, and gates by minor 93', async () => {
+    const user = userEvent.setup();
+    window.localStorage.removeItem(`${TODO_AI_HINT_STORAGE_PREFIX}burrow-hq`);
+    try {
+      const services = fixtureServices({ finance: 'seeded', financeAiShared: true });
+      const v1 = renderApp('/finance/todo', services);
+
+      await waitFor(() => expect(document.querySelector(`[data-todo-ai-hint="${HOLD}"]`)).not.toBeNull());
+      // Once per business + once for staging (never duplicated on the second staging row).
+      expect(document.querySelectorAll(`[data-todo-ai-hint="${HOLD}"]`)).toHaveLength(1);
+      expect(document.querySelectorAll(`[data-todo-ai-hint="${TRADE}"]`)).toHaveLength(1);
+      expect(document.querySelectorAll('[data-todo-ai-hint="staging"]')).toHaveLength(1);
+
+      // Dismiss Holding's hint -> disappears and persists in localStorage.
+      await user.click(document.querySelector(`[data-todo-ai-hint-dismiss="${HOLD}"]`) as HTMLElement);
+      expect(document.querySelector(`[data-todo-ai-hint="${HOLD}"]`)).toBeNull();
+      expect(document.querySelector(`[data-todo-ai-hint="${TRADE}"]`)).not.toBeNull();
+      v1.unmount();
+
+      // Re-rendering keeps Holding dismissed; enabling Trading removes Trading's hint too.
+      await setAi(services, TRADE, 1, true, 'local', 'qwen2.5-vl-7b');
+      await services.queryClient.invalidateQueries();
+      const v2 = renderApp('/finance/todo', services);
+      await waitFor(() => expect(document.querySelector(`[data-todo-ai-hint="${TRADE}"]`)).toBeNull());
+      expect(document.querySelector('[data-todo-ai-hint="staging"]')).not.toBeNull();
+      expect(document.querySelector(`[data-todo-ai-hint="${HOLD}"]`)).toBeNull();
+      v2.unmount();
+
+      // Below minor 93 -> no To do AI hints render.
+      window.localStorage.removeItem(`${TODO_AI_HINT_STORAGE_PREFIX}burrow-hq`);
+      const oldServices = withProtocolMinor(
+        fixtureServices({ finance: 'seeded', financeAiShared: true }),
+        FINANCE_AI_SHARED_MAIL_MINOR - 1,
+      );
+      const v3 = renderApp('/finance/todo', oldServices);
+      await waitFor(() => expect(document.querySelector('[data-todo-row]')).not.toBeNull());
+      expect(document.querySelector('[data-todo-ai-hint]')).toBeNull();
+      v3.unmount();
+    } finally {
+      window.localStorage.removeItem(`${TODO_AI_HINT_STORAGE_PREFIX}burrow-hq`);
+    }
   });
 });
