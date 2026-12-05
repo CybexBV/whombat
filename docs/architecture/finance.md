@@ -1700,13 +1700,14 @@ listeners run as background work, one burrow at a time.
   rate (21%, 9%, 0%) and is `review` against a default of another kind (VAT-free, reverse charge), and so is a default
   that doesn't fit the invoice: a code that charges VAT on an invoice without VAT or at another named rate, or a code
   without VAT on one that names a rate above 0%;
-- where the other party is from is read from a VAT id first (the invoice's, then the counterparty's as saved), then an
-  address's country (the same order; core's `partyCountry`). On a purchase a Dutch code, from the rate or learned,
-  needs a supplier read as Dutch: from elsewhere or from nowhere, the line is `review`. A sale stays Dutch unless its
-  buyer is read as from elsewhere. A reverse-charge code the counterparty taught fits only a party read as from where
-  the code says, on either side: the EU codes another EU country, the codes for outside the EU a country outside it,
-  domestic reverse charge the Netherlands; any other party, or one read as from nowhere, makes the line `review`. The
-  UBL reader places the parties the same way for its tax categories;
+- where the other party is from is read from what the invoice shows first (its VAT id, else its address's country), then
+  from what is saved of the counterparty (its VAT id, else its country; core's `evidencedCountry`), so a new invoice
+  from a Swiss address counts as Swiss also for a supplier saved with a Belgian VAT id. On a purchase a Dutch code, from
+  the rate or learned, needs a supplier read as Dutch: from elsewhere or from nowhere, the line is `review`. A sale
+  stays Dutch unless its buyer is read as from elsewhere. A reverse-charge code the counterparty taught fits only a
+  party read as from where the code says, on either side: the EU codes another EU country, the codes for outside the EU
+  a country outside it, domestic reverse charge the Netherlands; any other party, or one read as from nowhere, makes the
+  line `review`. The UBL reader places the parties the same way for its tax categories;
 - under reverse charge the VAT the buyer charges themselves is at the invoice's rate only when that is a Dutch one (21%,
   9%), else at the rate the counterparty learned with its reverse-charge code (`default_vat_rate`, passed as
   `reverseChargeRate`); a foreign rate or none, with no rate learned, leaves the line `review`;
@@ -1844,7 +1845,9 @@ After a posting:
   a `kor` or `exempt` period draft through a dedicated gross branch (`resolveGrossPurchaseCode` in
   `packages/core/src/finance/vat-scheme.ts`, `buildInvoiceProposal`) folding ordinary supplier VAT into cost with
   `vatCode: 'none'`; a group without VAT drafts `none` only with a Dutch VAT-free code on the document, or a learned
-  `none`, `nl_exempt` or `nl_zero` code on a group naming no rate above 0%, and otherwise goes to `review`. A purchase
+  `none`, `nl_exempt` or `nl_zero` code on a group naming no rate above 0%, and otherwise goes to `review`; a learned
+  reverse-charge code fills it only for a supplier read as from where that code fits, as in a standard period (core's
+  `learnedReverseChargeFits`). A purchase
   credit note drafts gross only when its matched credited invoice was booked gross (`creditedInvoiceBooking`, which
   reads a `none` line before a VAT-free one; an invoice booked with no input VAT is `no_vat`, not split), and posting,
   reversing or setting another VAT code on a purchase invoice (`finance.entriesSetVat`) makes again the unedited drafts

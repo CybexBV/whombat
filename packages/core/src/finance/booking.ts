@@ -47,10 +47,9 @@ import { isInClosedMonths } from './periods.js';
 import {
   dutchRateCode,
   dutchVatMisfits,
-  isEuCountry,
   isReverseCharge,
+  learnedReverseChargeFits,
   partyCountry,
-  vatIdCountry,
   vatLineMisfits,
   vatTreatment,
 } from './vat-nl.js';
@@ -326,18 +325,6 @@ function rateOfTotals(net: number, vat: number): string | null {
 }
 
 /**
- * Whether a reverse-charge code the counterparty taught fits where this invoice's other party is: the EU codes only for
- * a party in another EU country, the codes for outside the EU only for one outside it, domestic reverse charge only for
- * a Dutch one. A supplier with Belgian and Swiss invoices that learned `eu_services` from the Belgian ones would
- * otherwise put the Swiss one in 4b instead of 4a; where nothing places the party, the owner decides.
- */
-function learnedReverseChargeFits(code: VatCode, country: string | null, dutch: boolean): boolean {
-  if (code === 'nl_reverse_charge') return dutch;
-  if (!country || country === 'NL') return false;
-  return code === 'eu_goods' || code === 'eu_services' ? isEuCountry(country) : !isEuCountry(country);
-}
-
-/**
  * The VAT code a group gets: as read, else the Dutch rate the invoice names, else the counterparty's default, else
  * review. The invoice's own rate wins over what the counterparty's last invoices taught: a learned Dutch rate is only
  * the rate those showed, so a 9% invoice from a supplier last booked at 21% keeps its 9%. Where the invoice names a
@@ -393,18 +380,18 @@ function resolveCode(
 }
 
 /**
- * Where the other party is from: a VAT id first (the invoice's, then the one saved), then an address's country (the
- * invoice's, then the one saved); null when nothing says. A typed receipt asks it of its own evidence (`receipts.ts`).
+ * Where the other party is from: what this invoice shows first (its VAT id, then its address's country), then what is
+ * saved of the party (its VAT id, then its country); null when nothing says. The invoice comes first because a saved
+ * party can have invoices from more than one country: a supplier saved with a Belgian VAT id that sends an invoice from
+ * a Swiss address is outside the EU on that invoice. A typed receipt asks it of its own evidence (`receipts.ts`).
  */
 export function evidencedCountry(
   party: InvoiceFields['supplier'],
   saved: Pick<BookingCounterparty, 'vatId' | 'country'> | null,
 ): string | null {
   return (
-    vatIdCountry(party.vatId) ??
-    vatIdCountry(saved?.vatId) ??
-    partyCountry({ country: party.address?.country }) ??
-    partyCountry({ country: saved?.country })
+    partyCountry({ vatId: party.vatId, country: party.address?.country }) ??
+    partyCountry({ vatId: saved?.vatId, country: saved?.country })
   );
 }
 
