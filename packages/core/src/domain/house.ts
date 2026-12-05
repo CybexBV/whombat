@@ -4,7 +4,6 @@
  */
 import { z } from 'zod';
 import {
-  BurrowId,
   ConnectionId,
   HouseActionId,
   HouseCapabilityId,
@@ -14,16 +13,13 @@ import {
   HouseMoveId,
   HousePersonMapId,
   HouseRoomId,
-  HouseRoomScreenId,
   HouseSceneId,
   HouseSourceId,
   PrincipalId,
 } from '../ids.js';
 import { Cursor, Timestamp } from './common.js';
-import { DeskScreenSize } from './desk-screens.js';
-import { displayLine } from './display-text.js';
 import { HouseNameKey } from './house-names.js';
-import { HouseIntegrationId, HouseIntegrationSharing } from './house-native.js';
+import { HouseIntegrationId, HouseIntegrationSharing, HouseMoveIntegrationId } from './house-native.js';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Permissions & Viewer
@@ -156,6 +152,10 @@ export const HouseSourceSummary = z.object({
   /** The rooms its devices are in; an older box leaves it out, and the apps then name only the devices. */
   roomCount: z.number().int().min(0).optional(),
   temperatureUnit: HouseTempUnit.default('C'),
+  /** The owner paused this Home Assistant: House, older automations and screens don't use it until resumed. */
+  paused: z.boolean().optional(),
+  /** Home Assistant was removed: this keeps the devices that never moved, with their history, hidden from rooms. */
+  retired: z.boolean().optional(),
 });
 export type HouseSourceSummary = z.infer<typeof HouseSourceSummary>;
 
@@ -467,6 +467,8 @@ export const HouseCapabilityMeta = z.object({
   supportsArmNight: z.boolean().optional(),
   /** True when this capability is Whombat's own built-in house alarm mode. */
   isWhombatAlarm: z.boolean().optional(),
+  /** Whombat's alarm runs as a trial: its firing never opens the way for a siren. */
+  alarmTrial: z.boolean().optional(),
   doorKind: HouseDoorKind.nullable().optional(),
   pairedContactId: HouseCapabilityId.nullable().optional(),
   haDomain: z.string().max(48).nullable().optional(),
@@ -479,6 +481,8 @@ export const HouseCapabilityMeta = z.object({
   needsClass: z.boolean().optional(),
   /** Options for select-style owner settings. */
   options: z.array(z.string().max(120)).optional(),
+  /** Event kinds a button or event capability can report (e.g. `short_release`, `double_press`, `long_press`). */
+  eventTypes: z.array(z.string().min(1).max(64)).max(32).optional(),
   /**
    * Home Assistant's `unique_id` of a bridged entity: built by its integration from the device's own ids (a Shelly's
    * `…-switch:0`), so it tells two channels of one device apart when the device moves. Never sent to the apps.
@@ -580,6 +584,8 @@ export const HouseCapabilityState = z.object({
   muted: z.boolean().nullable().optional(),
   /** When a button capability was last pressed (structured timestamp, never raw text). */
   lastPressedAt: Timestamp.nullable().optional(),
+  /** The kind of button event last reported on this capability (e.g. `short_release`, `double_press`, `long_press`). */
+  lastEventKind: z.string().min(1).max(64).nullable().optional(),
   cause: HouseCause.nullable().optional(),
 });
 export type HouseCapabilityState = z.infer<typeof HouseCapabilityState>;
@@ -1311,12 +1317,12 @@ export type HouseWatchedRoomUpdate = z.infer<typeof HouseWatchedRoomUpdate>;
 
 /**
  * Shown on a Home Assistant device's detail screen and inventory row only when an unambiguous
- * hardware/protocol identifier match exists against a running native integration.
+ * hardware/protocol identifier match exists against a running native or Protect integration.
  */
 export const HouseDeviceMoveOffer = z.object({
   haSourceId: HouseSourceId,
   nativeSourceId: HouseSourceId,
-  nativeIntegration: HouseIntegrationId,
+  nativeIntegration: HouseMoveIntegrationId,
   nativeDeviceKey: z.string().min(1).max(200),
   nativeDeviceName: z.string().min(1).max(120),
   sharing: HouseIntegrationSharing,
@@ -1384,93 +1390,3 @@ export const HouseSnapshot = z.object({
   sourcesNotAnswering: z.array(HouseSourceNotAnswering),
 });
 export type HouseSnapshot = z.infer<typeof HouseSnapshot>;
-
-// ---------------------------------------------------------------------------------------------------------------
-// Room screens
-// ---------------------------------------------------------------------------------------------------------------
-
-export const HOUSE_ROOM_SCREENS_MAX = 16;
-
-const RoomScreenImageRef = z
-  .string()
-  .min(16)
-  .max(600)
-  .regex(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);
-
-/** Owner-facing summary of an enrolled room screen. */
-export const HouseRoomScreen = z.object({
-  id: HouseRoomScreenId,
-  houseId: HouseId,
-  roomId: HouseRoomId.nullable(),
-  roomName: z.string().max(80).nullable(),
-  name: displayLine(40),
-  device: displayLine(80).nullable(),
-  cameraDeviceId: HouseDeviceId.nullable(),
-  cameraName: z.string().max(120).nullable(),
-  size: DeskScreenSize.nullable(),
-  online: z.boolean(),
-  lastSeenAt: Timestamp.nullable(),
-  createdAt: Timestamp,
-});
-export type HouseRoomScreen = z.infer<typeof HouseRoomScreen>;
-
-/** Camera option the owner may attach as an optional still on a room screen. */
-export const HouseRoomScreenCameraOption = z.object({
-  deviceId: HouseDeviceId,
-  name: z.string().min(1).max(120),
-  roomId: HouseRoomId.nullable(),
-  roomName: z.string().max(80).nullable(),
-});
-export type HouseRoomScreenCameraOption = z.infer<typeof HouseRoomScreenCameraOption>;
-
-/** Optional camera still explicitly assigned to a room screen by the owner. */
-export const HouseRoomScreenCamera = z.object({
-  deviceId: HouseDeviceId,
-  name: z.string().min(1).max(120),
-  imageRef: RoomScreenImageRef.nullable(),
-  available: z.boolean(),
-});
-export type HouseRoomScreenCamera = z.infer<typeof HouseRoomScreenCamera>;
-
-/** A safe scene shown on a room screen: every action in the scene is allowed on that room screen. */
-export const HouseRoomScreenScene = z.object({
-  id: HouseSceneId,
-  name: z.string().min(1).max(120),
-  roomId: HouseRoomId,
-  actionCount: z.number().int().min(1),
-});
-export type HouseRoomScreenScene = z.infer<typeof HouseRoomScreenScene>;
-
-/** Room-scoped read-only state returned to a room screen (`screen.house.state`). */
-export const HouseRoomScreenState = z.object({
-  screen: z.object({
-    id: HouseRoomScreenId,
-    name: displayLine(40),
-    roomId: HouseRoomId.nullable(),
-    roomName: z.string().max(80).nullable(),
-  }),
-  burrowId: BurrowId,
-  houseId: HouseId,
-  houseName: z.string().min(1).max(80),
-  serverStartId: HouseServerStartId,
-  revision: z.number().int().min(1),
-  liveVersion: HouseLiveVersion,
-  now: Timestamp,
-  timeZone: z.string().min(1).max(64),
-  room: HouseRoomSummary.nullable(),
-  devices: z.array(ProjectedHouseDevice),
-  scenes: z.array(HouseRoomScreenScene),
-  weather: HouseSummaryLine.shape.outsideWeather,
-  camera: HouseRoomScreenCamera.nullable(),
-  sourcesNotAnswering: z.array(HouseSourceNotAnswering),
-});
-export type HouseRoomScreenState = z.infer<typeof HouseRoomScreenState>;
-
-/** Outcome of `screen.house.act` for either a single room capability or a safe room scene. */
-export const HouseRoomScreenActResult = z.object({
-  outcome: HouseActionOutcome,
-  actionIds: z.array(HouseActionId).min(1),
-  errorCode: HouseActionErrorCode.nullable().optional(),
-  detail: z.string().max(300).nullable().optional(),
-});
-export type HouseRoomScreenActResult = z.infer<typeof HouseRoomScreenActResult>;

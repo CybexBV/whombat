@@ -36,6 +36,8 @@ import type { ConnectionViewer } from '../connections/store';
 import type { Db, Tx } from '../db/client';
 import { catalogConnections, connectionTools, principals, widgetPoints, widgets } from '../db/schema/index';
 import { turnPerson } from '../domain/turn-person';
+import { haConnectionPaused, haPausedReason } from '../house/ha-paused';
+import { burrowLocale } from '../i18n/locale';
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors';
 import { loadPrincipalRow, type PrincipalRow } from '../read/principals';
 import type { Services } from '../services';
@@ -144,6 +146,9 @@ const readConnectionTool: WidgetReader = async (services, widget, person) => {
   if (!found) throw new WidgetReadError('The connection or its tool is gone.');
   if (found.row.status !== 'active')
     throw new WidgetReadError(`${found.row.label} needs you to sign in again.`);
+  // A Home Assistant paused in House isn't read: the widget says why until it is resumed.
+  if (found.row.catalogId === 'homeassistant' && (await haConnectionPaused(services.db, found.row.id)))
+    throw new WidgetReadError(haPausedReason(await burrowLocale(services, person.burrowId)));
   let out: Awaited<ReturnType<typeof runConnectionRead>>;
   try {
     out = await runConnectionRead(

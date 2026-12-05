@@ -4,12 +4,15 @@ import { NONE } from './types.js';
 
 type HouseSessionOpName =
   | 'house.watch'
+  | 'house.presence.reporter.set'
   | 'house.roomScreens.list'
   | 'house.roomScreens.add'
   | 'house.roomScreens.update'
   | 'house.roomScreens.remove'
+  | 'house.roomScreens.calendars'
   | 'screen.house.state'
   | 'screen.house.act'
+  | 'screen.house.door'
   | 'screen.house.image';
 
 /**
@@ -44,13 +47,17 @@ export const HOUSE_SETTINGS = {
   'house.inventory.related': NONE,
   'house.presence': NONE,
   'house.presence.set': NONE,
+  // A device's own key for its locked phone: the person's phone registers it, never the assistant.
+  'house.presence.reporter.set': NONE,
   'house.image': NONE,
   'house.roomScreens.list': NONE,
   'house.roomScreens.add': NONE,
   'house.roomScreens.update': NONE,
   'house.roomScreens.remove': NONE,
+  'house.roomScreens.calendars': NONE,
   'screen.house.state': NONE,
   'screen.house.act': NONE,
+  'screen.house.door': NONE,
   'screen.house.image': NONE,
   'house.native.found': NONE,
   'house.native.setupBegin': NONE,
@@ -58,6 +65,8 @@ export const HOUSE_SETTINGS = {
   'house.native.setupCancel': NONE,
   'house.native.instances': NONE,
   'house.native.instanceRemove': NONE,
+  'house.native.configure': NONE,
+  'house.native.release': NONE,
   'house.move.matches': NONE,
   'house.move.preview': NONE,
   'house.move.list': NONE,
@@ -84,6 +93,7 @@ export const HOUSE_SETTINGS = {
   'house.haAutomations.setEnabled': NONE,
   'house.haAutomations.switchOffHa': NONE,
   'house.haAutomations.remove': NONE,
+  'house.haAutomations.alarmPanel': NONE,
   'house.appleHome': NONE,
   'house.appleHome.set': NONE,
   'house.appleHome.devices': NONE,
@@ -94,4 +104,10 @@ export const HOUSE_SETTINGS = {
   'house.energy': NONE,
   'house.history.import': NONE,
   'house.history.imports': NONE,
+  'house.ha.needs': NONE,
+  'house.ha.pause': NONE,
+  'house.ha.remove': NONE,
+  'house.energy.picks': NONE,
+  'house.energy.candidates': NONE,
+  'house.energy.picks.set': NONE,
 } as const satisfies Record<HouseApiOpName | HouseSessionOpName, AssistantSetting>;

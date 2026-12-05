@@ -29,7 +29,6 @@ import {
   type HouseAutomationNotice,
   type HouseAutomationRunEvent,
   type HouseAutomationSpot,
-  type HouseCapabilityState,
   type HouseEngineTimers,
   type HouseForeignStepRequest,
   type HouseForeignStepResult,
@@ -70,6 +69,7 @@ import {
   capKey,
   type HouseAutomationCatalog,
   houseSpotOf,
+  houseTimeZoneOf,
   loadHouseAutomationCatalog,
   placeHouseProgram,
   type ResolvedHouseCapability,
@@ -83,6 +83,7 @@ import {
   nextOwnership,
   serverRuns,
 } from './automations-state';
+import type { HouseEngineEvent } from './engine';
 import { houseHaAutomationRuntimeAvailable, setHouseHaAutomationRuntime } from './ha-automations-hook';
 import { registerHouseAutomationsReady } from './move-gates';
 import type { HouseServiceAutomationPush } from './native-engine';
@@ -131,6 +132,8 @@ interface ServerEngine {
   catalog: HouseAutomationCatalog;
   /** What each capability looked like when last fed to the engine. */
   seen: Map<string, string>;
+  /** Latest non-native button press epoch ms already seen or fired per capability; survives unavailable blips. */
+  lastPressFiredAt: Map<string, number>;
   principals: Map<string, string>;
   /** Each automation's name, for the alarm's log when one arms or disarms it. */
   names: Map<string, string>;
@@ -148,11 +151,23 @@ const realTimers: HouseEngineTimers = {
 };
 
 /**
+ * Whether a capability's button presses come from its state's `lastPressedAt`: true for bridge and polling sources.
+ * Native sources and Protect send each event themselves, with its exact kind.
+ */
+const pressFromState = (engine: string): boolean => engine !== 'native' && engine !== 'protect';
+
+/**
  * What the house service's safety rules read of the house, and whether house automations may run at all (the release
  * gate), to tell when either changed since it was sent.
  */
 const factsOf = (catalog: HouseAutomationCatalog, ready: boolean): string =>
-  JSON.stringify([ready, catalog.nativeMappings, catalog.houseClimateLimits, catalog.houseTempUnit]);
+  JSON.stringify([
+    ready,
+    catalog.nativeMappings,
+    catalog.houseClimateLimits,
+    catalog.houseTempUnit,
+    [...catalog.scenes.values()].sort((a, b) => a.id.localeCompare(b.id)),
+  ]);
 
 export class HouseAutomationsService {
   readonly #engines = new Map<string, ServerEngine>();
@@ -193,6 +208,9 @@ export class HouseAutomationsService {
       onConnected: () => this.#background('sync the house service', () => this.syncHouseService()),
       onPush: (push) => this.#background('house service push', () => this.handlePush(push)),
       onStateChanged: (sourceId) => this.#stateChanged(sourceId),
+      onEvent: (sourceId, event) => this.#engineEvent(sourceId, event),
+      onDeviceEvent: (sourceId, externalId, eventKind, atMs) =>
+        this.#deviceEvent(sourceId, externalId, eventKind, atMs),
       onAlarmChanged: (burrowId, change) => this.#alarmChanged(burrowId, change),
     });
     // Brought-over Home Assistant automations run here once turned on: turning one on adopts it into the Automations
@@ -279,15 +297,51 @@ export class HouseAutomationsService {
   }
 
   async #changed(burrowId: string, change: HouseAutomationChange): Promise<void> {
-    if (change.presence) {
-      const { personId, state, version } = change.presence;
-      this.#engines.get(burrowId)?.engine.onPresenceChange(personId, state);
-      await this.#houseRequest('automations.presence', { personId, state, version });
+    const hasPresence = Boolean(
+      change.presence ||
+        (change.presenceUpdates && change.presenceUpdates.length > 0) ||
+        change.presenceRemoved,
+    );
+    if (hasPresence) {
+      void this.#serial(burrowId, async () => {
+        const serverEngine = this.#engines.get(burrowId);
+        if (change.presence) {
+          const { personId, state, version } = change.presence;
+          if (serverEngine) {
+            serverEngine.catalog.presence = { ...serverEngine.catalog.presence, [personId]: state };
+            serverEngine.engine.onPresenceChange(personId, state);
+          }
+          await this.#houseRequest('automations.presence', { personId, state, version });
+        }
+        if (change.presenceUpdates && change.presenceUpdates.length > 0) {
+          const version = change.presenceVersion;
+          for (const { personId, state } of change.presenceUpdates) {
+            if (serverEngine) {
+              serverEngine.catalog.presence = { ...serverEngine.catalog.presence, [personId]: state };
+              serverEngine.engine.onPresenceChange(personId, state);
+            }
+            await this.#houseRequest('automations.presence', {
+              personId,
+              state,
+              ...(version !== undefined ? { version } : {}),
+            });
+          }
+        }
+        if (change.presenceRemoved) {
+          const { personIds, all, version } = change.presenceRemoved;
+          if (serverEngine) {
+            serverEngine.catalog.presence = { ...all };
+            for (const personId of personIds) serverEngine.engine.removePresence(personId);
+          }
+          await this.#houseRequest('automations.presence', { all, version });
+        }
+      });
     }
     if (change.helperId) await this.#helperChanged(burrowId, change.helperId);
     // A helper or sequence made, changed or removed: the house service takes the whole set again.
-    if (change.automationId === null && !change.presence && !change.helperId) void this.syncHouseService();
-    void this.settle(burrowId);
+    if (change.automationId === null && !hasPresence && !change.helperId) void this.syncHouseService();
+    // Presence-only updates are applied in order on the burrow chain without reloading the catalog in between.
+    if (!hasPresence || change.automationId !== null || change.helperId) void this.settle(burrowId);
   }
 
   /* Settling one burrow -------------------------------------------------------------------------------------- */
@@ -460,13 +514,27 @@ export class HouseAutomationsService {
       })),
     );
     for (const c of catalog.capabilities.values())
-      if (fresh(c) && c.liveState)
-        e.seen.set(capKey(c.info.deviceId, c.info.capabilityId), JSON.stringify(c.liveState));
+      if (fresh(c) && c.liveState) {
+        const key = capKey(c.info.deviceId, c.info.capabilityId);
+        e.seen.set(key, JSON.stringify(c.liveState));
+        if (pressFromState(c.info.engine)) {
+          const pressed = c.liveState.lastPressedAt;
+          const pressedMs = pressed ? Date.parse(pressed) : Number.NaN;
+          const prevFired = e.lastPressFiredAt.get(key);
+          if (Number.isFinite(pressedMs)) {
+            if (prevFired === undefined || pressedMs > prevFired) e.lastPressFiredAt.set(key, pressedMs);
+          } else if (prevFired === undefined && c.liveState.available) {
+            e.lastPressFiredAt.set(key, 0);
+          }
+        }
+      }
     e.engine.syncScenes([...catalog.scenes.values()]);
     e.engine.syncSequences([...catalog.sequences.values()]);
     e.engine.syncHelpers([...catalog.helpers.values()].map((h) => h.definition));
     e.engine.syncPresence(catalog.presence);
-    e.engine.setSpot(await this.#spotOf(burrowId));
+    const [spot, timeZone] = await Promise.all([this.#spotOf(burrowId), this.#timeZoneOf(burrowId)]);
+    e.engine.setTimeZone(timeZone);
+    e.engine.setSpot(spot);
     e.engine.setHouseClimateLimits(catalog.houseClimateLimits, catalog.houseTempUnit);
     e.engine.syncAutomations(mine.map((r) => this.#entry(r, true)));
     if (!e.started) {
@@ -496,6 +564,7 @@ export class HouseAutomationsService {
       runs,
       catalog,
       seen: new Map(),
+      lastPressFiredAt: new Map(),
       principals: new Map(),
       names: new Map(),
       deadlines: new Map(),
@@ -550,7 +619,11 @@ export class HouseAutomationsService {
     if (health && !health.answering) return { outcome: 'failed', errorCode: 'not_answering' };
     const action =
       req.command.kind === 'set_temperature' && typeof req.context.resolvedTemperature === 'number'
-        ? { ...req.command, temperature: req.context.resolvedTemperature }
+        ? {
+            ...req.command,
+            temperature: req.context.resolvedTemperature,
+            ...(cap.info.sourceTempUnit ? { unit: cap.info.sourceTempUnit } : {}),
+          }
         : req.command;
     // A valve or siren turned on with a time limit: its switch-off time goes along to the house service.
     const deadline =
@@ -863,6 +936,26 @@ export class HouseAutomationsService {
     return houseSpotOf(this.services.db, burrowId);
   }
 
+  #timeZoneOf(burrowId: string): Promise<string> {
+    return houseTimeZoneOf(this.services.db, burrowId);
+  }
+
+  /** A momentary native device event (button press, dimmer click, doorbell ring) with its exact kind. */
+  #deviceEvent(sourceId: string, externalId: string, eventKind: string, atMs: number): void {
+    for (const e of this.#engines.values()) {
+      if (!e.started) continue;
+      for (const cap of e.catalog.capabilities.values()) {
+        if (cap.sourceId !== sourceId || cap.externalId !== externalId || cap.ownAlarm) continue;
+        e.engine.onEvent({
+          deviceId: cap.info.deviceId,
+          capabilityId: cap.info.capabilityId,
+          eventKind,
+          at: atMs,
+        });
+      }
+    }
+  }
+
   /** A state the server engine should see: a source told us its states changed. */
   #stateChanged(sourceId: string): void {
     for (const e of this.#engines.values()) {
@@ -883,22 +976,53 @@ export class HouseAutomationsService {
         const before = e.seen.get(key);
         if (before === json) continue;
         e.seen.set(key, json);
-        const prev = before ? (JSON.parse(before) as HouseCapabilityState) : null;
-        const pressed = reading.state.lastPressedAt;
-        if (pressed && pressed !== prev?.lastPressedAt) {
-          e.engine.onEvent({
-            deviceId: cap.info.deviceId,
-            capabilityId: cap.info.capabilityId,
-            eventKind: 'press',
-            at: Date.parse(pressed),
-            contextId: reading.contextId,
-          });
+        // Native sources deliver momentary events directly with their exact kind via `#deviceEvent`, and Protect
+        // delivers its own (rings as `'press'` and smart detections by kind) via `#engineEvent`, so only
+        // bridge/polling sources (such as Home Assistant `event.*` / `button.*`) derive events from `lastPressedAt`.
+        if (pressFromState(cap.info.engine)) {
+          const pressed = reading.state.lastPressedAt;
+          const pressedMs = pressed ? Date.parse(pressed) : Number.NaN;
+          const lastFired = e.lastPressFiredAt.get(key);
+          if (lastFired === undefined) {
+            if (Number.isFinite(pressedMs)) {
+              e.lastPressFiredAt.set(key, pressedMs);
+            } else if (reading.state.available) {
+              e.lastPressFiredAt.set(key, 0);
+            }
+          } else if (Number.isFinite(pressedMs) && pressedMs > lastFired) {
+            e.lastPressFiredAt.set(key, pressedMs);
+            e.engine.onEvent({
+              deviceId: cap.info.deviceId,
+              capabilityId: cap.info.capabilityId,
+              eventKind: reading.state.lastEventKind ?? 'press',
+              at: pressedMs,
+              contextId: reading.contextId,
+            });
+          }
         }
         e.engine.onStateChange({
           deviceId: cap.info.deviceId,
           capabilityId: cap.info.capabilityId,
           state: reading.state,
           contextId: reading.contextId,
+        });
+      }
+    }
+  }
+
+  /** A discrete capability event from an engine (e.g. Protect doorbell ring or smart detection). */
+  #engineEvent(sourceId: string, event: HouseEngineEvent): void {
+    for (const e of this.#engines.values()) {
+      if (!e.started) continue;
+      for (const cap of e.catalog.capabilities.values()) {
+        if (cap.sourceId !== sourceId || cap.ownAlarm) continue;
+        if (cap.externalId !== event.externalId) continue;
+        e.engine.onEvent({
+          deviceId: cap.info.deviceId,
+          capabilityId: cap.info.capabilityId,
+          eventKind: event.eventKind,
+          at: event.at,
+          ...(event.contextId !== undefined ? { contextId: event.contextId } : {}),
         });
       }
     }
@@ -980,7 +1104,7 @@ export class HouseAutomationsService {
       const ready = await this.services.newerAutomations.houseAutomationsReady();
       const runs = ready ? rows.filter((r) => houseCopy(r.ownership) === 'run' && r.definition?.house) : [];
       const stops = rows.filter((r) => houseCopy(r.ownership) === 'stop');
-      const spot = await this.#spotOf(burrowId);
+      const [spot, timeZone] = await Promise.all([this.#spotOf(burrowId), this.#timeZoneOf(burrowId)]);
       // The server's switch-off times: those kept in Postgres and those its engine set a moment ago, whose save waits
       // behind this step. The house service drops a time it holds for the server only when neither lists it.
       const serverDeadlines = new Set(
@@ -1000,6 +1124,7 @@ export class HouseAutomationsService {
         capabilities: catalog.nativeMappings,
         helpers: [...catalog.helpers.values()],
         spot,
+        timeZone,
         presence: catalog.presence,
         presenceVersion: catalog.presenceVersion,
         climateLimits: catalog.houseClimateLimits,
@@ -1016,7 +1141,7 @@ export class HouseAutomationsService {
         );
         return;
       }
-      this.#sentSpot = JSON.stringify(spot);
+      this.#sentSpot = JSON.stringify({ spot, timeZone });
       this.#sentFacts = factsOf(catalog, ready);
       // Only what the answer changes is written: a sync that finds everything as it was commits nothing.
       const acked = async (r: AutomationRow, event: OwnershipEvent) => {
@@ -1197,12 +1322,14 @@ export class HouseAutomationsService {
     const houseBurrow = await this.#houseBurrow();
     const connected = houseServiceFor(this.services).native.connected;
     if (houseBurrow) {
-      const spot = await this.#spotOf(houseBurrow);
-      const json = JSON.stringify(spot);
+      const [spot, timeZone] = await Promise.all([this.#spotOf(houseBurrow), this.#timeZoneOf(houseBurrow)]);
+      const json = JSON.stringify({ spot, timeZone });
       if (json !== this.#sentSpot && connected) {
-        if (await this.#houseRequest('automations.spot', { spot })) this.#sentSpot = json;
+        if (await this.#houseRequest('automations.spot', { spot, timeZone })) this.#sentSpot = json;
       }
-      this.#engines.get(houseBurrow)?.engine.setSpot(spot);
+      const houseEngine = this.#engines.get(houseBurrow)?.engine;
+      houseEngine?.setTimeZone(timeZone);
+      houseEngine?.setSpot(spot);
     }
     const now = this.services.clock().getTime();
     let houseCatalog: HouseAutomationCatalog | null | undefined;

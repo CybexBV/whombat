@@ -25,7 +25,7 @@ import type {
   VatSchemePeriod,
 } from '@whombat/core';
 import { FINANCE_VAT_SCHEME_MINOR } from '@whombat/protocol/session';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { AppServices } from '../../app/services';
 import { EN_FINANCE } from '../../i18n/en-finance';
 import { pinMockDate } from '../../test/clock';
@@ -35,12 +35,6 @@ import { lookReasonText, readyNoteText } from './lookWords';
 import { chooseVatLines, draftRows, rowsWithAmount, rowsWithVat } from './model';
 
 pinMockDate();
-
-vi.mock('../messaging/pdf', () => ({
-  openPdf: async () => {
-    throw new Error('No PDF drawing in tests.');
-  },
-}));
 
 const HOLD = 'fad_fxholding';
 

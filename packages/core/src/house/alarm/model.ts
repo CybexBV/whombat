@@ -10,7 +10,14 @@ import {
   type HouseCapabilityKind,
   type HouseCapabilityState,
 } from '../../domain/house.js';
-import { HouseCapabilityId, HouseDeviceId, type HouseId, HouseRoomId, PrincipalId } from '../../ids.js';
+import {
+  HouseCapabilityId,
+  HouseDeviceId,
+  type HouseId,
+  HouseRoomId,
+  HouseSourceId,
+  PrincipalId,
+} from '../../ids.js';
 
 export { HouseAlarmArmedMode, HouseAlarmState };
 
@@ -25,6 +32,28 @@ export const ALARM_MAX_SENSORS = 128;
 export const ALARM_MAX_SIRENS = 32;
 export const ALARM_MAX_NOTIFY_PRINCIPALS = 32;
 export const ALARM_MAX_EXTRA_SAFETY_SENSORS = 32;
+/** Home Assistant alarm panels one Whombat alarm can stand in for (one per bridged source is the usual case). */
+export const ALARM_MAX_HA_PANELS = 8;
+
+/** A Home Assistant alarm panel entity id (`alarm_control_panel.*`), lower case as Home Assistant keeps them. */
+export const HouseAlarmHaPanelEntityId = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .max(255)
+  .regex(/^alarm_control_panel\.[a-z0-9_]+$/, 'expected an alarm_control_panel entity id');
+
+/**
+ * A Home Assistant alarm panel (Alarmo, `manual`, a hardware panel's integration) the owner said is Whombat's alarm
+ * now: automations brought over from that source that use it use Whombat's alarm instead.
+ */
+export const HouseAlarmHaPanel = z
+  .object({
+    sourceId: HouseSourceId,
+    entityId: HouseAlarmHaPanelEntityId,
+  })
+  .strict();
+export type HouseAlarmHaPanel = z.infer<typeof HouseAlarmHaPanel>;
 
 export const HouseAlarmArmCommand = z.enum(['arm_home', 'arm_away', 'arm_night']);
 export type HouseAlarmArmCommand = z.infer<typeof HouseAlarmArmCommand>;
@@ -113,6 +142,17 @@ export const HouseAlarmConfig = z
       extraSensorIds: [],
       excludedSensorIds: [],
     }),
+    /**
+     * A trial run beside the old alarm: it arms, watches and tells as always, but never sounds a siren (its own or an
+     * automation's), so it can run next to Home Assistant's alarm without two sets of sirens. Left out, a save keeps
+     * the stored one (apps from before the trial run send none).
+     */
+    trial: z.boolean().optional(),
+    /**
+     * Home Assistant alarm panels this alarm stands in for in brought-over automations. Set only on that list
+     * (`house.haAutomations.alarmPanel`); a save of the alarm's settings keeps the stored ones.
+     */
+    haPanels: z.array(HouseAlarmHaPanel).max(ALARM_MAX_HA_PANELS).optional(),
   })
   .strict();
 export type HouseAlarmConfig = z.infer<typeof HouseAlarmConfig>;
@@ -204,6 +244,8 @@ export interface HouseAlarmFiredAlert {
   firedAt: number;
   /** Optional recipient filter from config; caller always intersects with current `alerts` permission. */
   notifyPrincipalIds: readonly string[] | null;
+  /** The alarm runs as a trial: no sirens sounded, and the alert says so. */
+  trial?: boolean;
 }
 
 export function defaultHouseAlarmConfig(): HouseAlarmConfig {

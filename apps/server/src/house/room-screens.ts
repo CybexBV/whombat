@@ -1,18 +1,22 @@
 /**
  * Whombat House room screens:
- * - Owner management (`house.roomScreens.list`, `.add`, `.update`, `.remove`): enrolls a tablet showing the
- *   six-letter display code as a `display` endpoint with a dedicated `system: 'room_screen'` signing
- *   principal bound to one room, allows renaming, moving rooms, picking/clearing an optional camera still,
- *   and revokes both endpoint key and principal immediately on removal.
- * - Room-screen operations (`screen.house.state`, `screen.house.act`, `screen.house.image`): always showing
- *   (ignores the box screen's locked view and cannot unlock it), strictly limited to its own room's lights,
- *   everyday non-door blinds, safe inspectable scenes, outside weather, and optional owner-picked camera.
+ * - Owner management (`house.roomScreens.list`, `.add`, `.update`, `.remove`, `.calendars`): enrolls a tablet showing
+ *   the six-letter display code as a `display` endpoint with a dedicated `system: 'room_screen'` signing principal
+ *   bound to one room, allows renaming, moving rooms, picking/clearing an optional camera still from any House
+ *   engine, putting doors, whole-house scenes and one of the owner's calendars on it, and revokes both endpoint key
+ *   and principal immediately on removal.
+ * - Room-screen operations (`screen.house.state`, `screen.house.act`, `screen.house.door`, `screen.house.image`):
+ *   always showing (ignores the box screen's locked view and cannot unlock it), limited to its own room's lights,
+ *   everyday non-door blinds and safe inspectable scenes, outside weather, and what the owner put on it by hand: a
+ *   camera still, doors, gates and locks (opened without a PIN, through `house.door`'s checks), whole-house scenes of
+ *   lights and blinds, and the next events of one calendar.
  */
 import {
   classifyCapability,
   DESK_WORDS,
   type DeskScreenSize,
   fillDeskWords,
+  HOUSE_ROOM_SCREEN_NO_PICKS,
   HOUSE_ROOM_SCREENS_MAX,
   type HouseActionErrorCode,
   type HouseActionOutcome,
@@ -21,18 +25,19 @@ import {
   type HouseRoomScreen,
   HouseRoomScreenAction,
   type HouseRoomScreenActResult,
-  type HouseRoomScreenCamera,
-  type HouseRoomScreenCameraOption,
+  type HouseRoomScreenPicks,
   type HouseRoomScreenState,
-  type HouseScene,
-  type HouseSnapshot,
   isRoomScreenActableCapability,
   isRoomScreenActionAllowed,
+  isRoomScreenDoorDevice,
   isSafeRoomScreenScene,
+  isSafeWholeHouseScene,
   newId,
+  projectRoomScreenDoors,
   projectRoomScreenState,
 } from '@whombat/core';
 import {
+  ConnectionId,
   HouseCapabilityId,
   HouseDeviceId,
   HouseRoomId,
@@ -42,10 +47,12 @@ import {
 import {
   HOUSE_ROOM_SCREENS_MINOR,
   type HouseRoomScreensAddInput,
+  type HouseRoomScreensCalendarsOutput,
   type HouseRoomScreensListOutput,
   type HouseRoomScreensRemoveInput,
   type HouseRoomScreensUpdateInput,
   type ScreenHouseActInput,
+  type ScreenHouseDoorInput,
   type ScreenHouseImageInput,
   type ScreenHouseImageOutput,
   type ScreenHouseStateInput,
@@ -60,12 +67,12 @@ import type { Db, Tx } from '../db/client';
 import {
   applianceEndpoints,
   catalogConnections,
+  connections,
   houseActions,
   houseCapabilities,
   houseDevices,
   houseRoomScreens,
   houseRooms,
-  houseScenes,
   houseSources,
   houses,
   principals,
@@ -90,9 +97,25 @@ import {
 } from '../managed/trust';
 import { loadPrincipalRow } from '../read/principals';
 import type { Services } from '../services';
-import { imageRef, pictureFor, readImageRef } from '../things/images';
 import { assertHaWritable, houseActionErrorCodeOf, planHouseHaCall } from '../things/kinds/home/ha-plan';
+import { protocolKnowsWallScreens, snapshotForProtocol } from './access';
 import { houseSettleAction } from './commands-actions';
+import { parseRoomScreenPicks, taggedHouseError } from './room-screen-access';
+import { ownerCalendarList, readScreenCalendar, resolveCalendarPick } from './room-screen-calendar';
+import {
+  buildCameraForState,
+  loadCameraOptions,
+  resolveValidCamera,
+  roomScreenStill,
+} from './room-screen-camera';
+import { houseRoomScreenDoor } from './room-screen-door';
+import {
+  doorOptions,
+  loadPickWorld,
+  loadRoomDevicesSnapshotForSceneCheck,
+  loadStoredSceneForRoomScreen,
+  sceneOptions,
+} from './room-screen-world';
 import { houseServiceFor } from './service';
 import { loadHouseSnapshot } from './snapshot';
 
@@ -100,23 +123,12 @@ import { loadHouseSnapshot } from './snapshot';
 const ONLINE_MS = 2 * 60_000;
 /** Throttle `lastSeenAt` / `size` bookkeeping writes on `screen.house.state`. */
 const SEEN_THROTTLE_MS = 30_000;
-const PICTURE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
-const PICTURE_BASE64_MAX = 4_500_000;
-
 const lastSeenWrites = new Map<string, { at: number; sizeKey: string }>();
 let makeRoomScreenId: () => string = () => newId('houseRoomScreen');
 
 /** Test hook to supply deterministic room-screen ids (for example ids containing `_` and `-`). */
 export function setRoomScreenIdGeneratorForTest(fn: (() => string) | null): void {
   makeRoomScreenId = fn ?? (() => newId('houseRoomScreen'));
-}
-
-function taggedHouseError(
-  httpCode: 'bad_request' | 'conflict' | 'forbidden',
-  code: string,
-  message: string,
-): ApiError {
-  return new ApiError(httpCode, message, { details: { code } });
 }
 
 export interface RoomScreenSubscriptionInfo {
@@ -127,6 +139,8 @@ export interface RoomScreenSubscriptionInfo {
   endpointId: string;
   principalId: string;
   cameraSourceId: string | null;
+  /** The doors, gates and locks the owner put on the screen: its live frames carry them. */
+  doorDeviceIds: string[];
 }
 
 /** Loads active room-screen binding for `endpointId` (null if missing or principal/endpoint revoked). */
@@ -143,6 +157,7 @@ export async function loadRoomScreenByEndpoint(
       endpointId: houseRoomScreens.endpointId,
       principalId: houseRoomScreens.principalId,
       cameraDeviceId: houseRoomScreens.cameraDeviceId,
+      picks: houseRoomScreens.picks,
       principalRevokedAt: principals.revokedAt,
       endpointRevokedAt: applianceEndpoints.revokedAt,
     })
@@ -170,6 +185,7 @@ export async function loadRoomScreenByEndpoint(
     endpointId: row.endpointId,
     principalId: row.principalId,
     cameraSourceId,
+    doorDeviceIds: [...parseRoomScreenPicks(row.picks).doors],
   };
 }
 
@@ -191,69 +207,6 @@ async function resolveOwnerHouse(db: Db | Tx, accountId: string) {
   throw ownerOnlyError('House is for the owner of this Whombat only.');
 }
 
-async function resolveValidCamera(db: Db | Tx, houseId: string, deviceId: string) {
-  const [dev] = await db
-    .select()
-    .from(houseDevices)
-    .where(and(eq(houseDevices.id, deviceId), eq(houseDevices.houseId, houseId)));
-  if (!dev || dev.hidden || dev.goneAt !== null) {
-    throw taggedHouseError('bad_request', 'camera_invalid', 'That camera is not available in this house.');
-  }
-  const caps = await db
-    .select()
-    .from(houseCapabilities)
-    .where(and(eq(houseCapabilities.deviceId, dev.id), eq(houseCapabilities.kind, 'camera')));
-  const cap = caps.find((c) => Boolean(c.entityId));
-  if (!cap?.entityId) {
-    throw taggedHouseError('bad_request', 'camera_invalid', 'That device does not provide a camera still.');
-  }
-  const [src] = await db
-    .select()
-    .from(houseSources)
-    .where(and(eq(houseSources.id, dev.sourceId), eq(houseSources.enabled, true)));
-  if (src?.engine !== 'homeassistant' || !src.connectionId) {
-    throw taggedHouseError('bad_request', 'camera_invalid', 'That camera’s source is not enabled.');
-  }
-  return {
-    device: dev,
-    capability: cap,
-    source: src,
-    connectionId: src.connectionId,
-    path: `/api/camera_proxy/${cap.entityId}`,
-  };
-}
-
-async function loadCameraOptions(db: Db | Tx, houseId: string): Promise<HouseRoomScreenCameraOption[]> {
-  const [devs, caps, srcs, rooms] = await Promise.all([
-    db.select().from(houseDevices).where(eq(houseDevices.houseId, houseId)),
-    db
-      .select()
-      .from(houseCapabilities)
-      .where(and(eq(houseCapabilities.houseId, houseId), eq(houseCapabilities.kind, 'camera'))),
-    db
-      .select()
-      .from(houseSources)
-      .where(and(eq(houseSources.houseId, houseId), eq(houseSources.enabled, true))),
-    db.select().from(houseRooms).where(eq(houseRooms.houseId, houseId)),
-  ]);
-
-  const enabledHaSources = new Set(
-    srcs.filter((s) => s.engine === 'homeassistant' && Boolean(s.connectionId)).map((s) => s.id),
-  );
-  const camDeviceIds = new Set(caps.filter((c) => Boolean(c.entityId)).map((c) => c.deviceId));
-  const roomNames = new Map(rooms.map((r) => [r.id, r.name]));
-
-  return devs
-    .filter((d) => !d.hidden && !d.goneAt && camDeviceIds.has(d.id) && enabledHaSources.has(d.sourceId))
-    .sort((a, b) => a.name.localeCompare(b.name))
-    .map((d) => ({
-      deviceId: d.id,
-      name: d.name,
-      roomId: d.roomId,
-      roomName: d.roomId ? (roomNames.get(d.roomId) ?? null) : null,
-    }));
-}
-
 async function toRoomScreenSummary(
   db: Db | Tx,
   row: typeof houseRoomScreens.$inferSelect,
@@ -269,6 +222,7 @@ async function toRoomScreenSummary(
         .where(eq(houseDevices.id, row.cameraDeviceId))
     : [undefined];
   const activeCam = cam && !cam.hidden && !cam.goneAt;
+  const picks = parseRoomScreenPicks(row.picks);
   return {
     id: row.id,
     houseId: row.houseId,
@@ -278,6 +232,9 @@ async function toRoomScreenSummary(
     device: row.device,
     cameraDeviceId: activeCam ? row.cameraDeviceId : null,
     cameraName: activeCam ? cam.name : null,
+    doorDeviceIds: [...picks.doors],
+    sceneIds: [...picks.scenes],
+    calendar: picks.calendar,
     size: row.size,
     online: Boolean(row.lastSeenAt && now.getTime() - row.lastSeenAt.getTime() < ONLINE_MS),
     lastSeenAt: row.lastSeenAt?.toISOString() ?? null,
@@ -382,6 +339,17 @@ export const houseRoomScreenUpdate = defineCommand({
     name: z.string().trim().min(1).max(40).optional(),
     roomId: HouseRoomId.optional(),
     cameraDeviceId: HouseDeviceId.nullable().optional(),
+    doorDeviceIds: z.array(HouseDeviceId).max(12).optional(),
+    sceneIds: z.array(HouseSceneId).max(8).optional(),
+    /** The calendar with its name as the owner's account gave it (read before this commit). */
+    calendar: z
+      .object({
+        connectionId: ConnectionId,
+        calendarId: z.string().min(1).max(1024),
+        name: z.string().max(200),
+      })
+      .nullable()
+      .optional(),
   }),
   async apply(tx, ctx, input): Promise<HouseRoomScreen> {
     const owner = await thePerson(tx, ctx.burrow.id);
@@ -417,6 +385,59 @@ export const houseRoomScreenUpdate = defineCommand({
       }
     }
 
+    const picks = parseRoomScreenPicks(existing.picks);
+    const nextPicks: HouseRoomScreenPicks = { ...picks };
+    if (input.doorDeviceIds !== undefined || input.sceneIds !== undefined) {
+      const world = await loadPickWorld(tx, house);
+      if (input.doorDeviceIds !== undefined) {
+        const doors = [...new Set(input.doorDeviceIds)];
+        // Only a door, gate or lock someone allowed doors could see: never Technical, unplaced, hidden or the owner's.
+        for (const id of doors) {
+          if (!isRoomScreenDoorDevice(world, id)) {
+            throw taggedHouseError('bad_request', 'door_invalid', 'That door can’t be put on a room screen.');
+          }
+        }
+        nextPicks.doors = doors;
+      }
+      if (input.sceneIds !== undefined) {
+        const sceneIds = [...new Set(input.sceneIds)];
+        const byId = new Map((world.scenes ?? []).map((sc) => [sc.id, sc]));
+        for (const id of sceneIds) {
+          const scene = byId.get(id);
+          if (!scene || !isSafeWholeHouseScene(scene, world)) {
+            throw taggedHouseError(
+              'bad_request',
+              'scene_invalid',
+              'Only scenes of lights and blinds can go on a room screen.',
+            );
+          }
+        }
+        nextPicks.scenes = sceneIds;
+      }
+    }
+    if (input.calendar !== undefined) {
+      if (input.calendar === null) {
+        nextPicks.calendar = null;
+      } else {
+        // One of the owner's own accounts with its calendar connected; nothing of anyone else's.
+        const [conn] = owner.accountId
+          ? await tx
+              .select({ id: connections.id, services: connections.services, provider: connections.provider })
+              .from(connections)
+              .where(
+                and(
+                  eq(connections.id, input.calendar.connectionId),
+                  eq(connections.accountId, owner.accountId),
+                ),
+              )
+          : [];
+        if (!conn?.services.includes('calendar') || conn.provider === 'imap') {
+          throw taggedHouseError('bad_request', 'calendar_invalid', 'That calendar isn’t one of yours.');
+        }
+        nextPicks.calendar = { ...input.calendar };
+      }
+    }
+
     const nextName = input.name ?? existing.name;
     const [updated] = await tx
       .update(houseRoomScreens)
@@ -424,6 +445,7 @@ export const houseRoomScreenUpdate = defineCommand({
         name: nextName,
         roomId: nextRoomId,
         cameraDeviceId: nextCameraId,
+        picks: nextPicks,
         updatedAt: ctx.now,
       })
       .where(eq(houseRoomScreens.id, existing.id))
@@ -451,6 +473,9 @@ export const houseRoomScreenUpdate = defineCommand({
         screenId: existing.id,
         roomId: nextRoomId,
         cameraDeviceId: nextCameraId,
+        doorCount: nextPicks.doors.length,
+        sceneCount: nextPicks.scenes.length,
+        calendar: nextPicks.calendar !== null,
       },
     });
 
@@ -549,7 +574,8 @@ async function validateRoomScreenStep(
   services: Services,
   params: {
     house: typeof houses.$inferSelect;
-    roomId: string;
+    /** The screen's room; null for a whole-house scene the owner put on the screen, whose steps may be in any room. */
+    roomId: string | null;
     roomName: string | null;
     deviceId: string;
     capabilityId: string;
@@ -564,9 +590,14 @@ async function validateRoomScreenStep(
   if (!dev || dev.hidden || dev.goneAt !== null) {
     throw taggedHouseError('forbidden', 'not_allowed', 'This room screen may not act on that device.');
   }
-  if (dev.placement !== 'room' || dev.roomId !== params.roomId) {
+  if (dev.placement !== 'room' || !dev.roomId || (params.roomId !== null && dev.roomId !== params.roomId)) {
     throw taggedHouseError('forbidden', 'not_allowed', 'This room screen may only act in its own room.');
   }
+  const roomName =
+    params.roomId !== null
+      ? params.roomName
+      : ((await db.select({ name: houseRooms.name }).from(houseRooms).where(eq(houseRooms.id, dev.roomId)))[0]
+          ?.name ?? null);
   if (dev.ambiguous || dev.missingSince !== null) {
     throw taggedHouseError('conflict', 'unavailable', `${dev.name} is currently unavailable.`);
   }
@@ -599,7 +630,7 @@ async function validateRoomScreenStep(
     haDomain: cap.meta.haDomain,
     name: cap.name,
     entityId: cap.entityId,
-    roomName: params.roomName,
+    roomName,
     readOnly: cap.readOnly || src.readOnly,
     needsCode: cap.meta.needsCode,
     entityCategory: cap.meta.entityCategory,
@@ -681,123 +712,6 @@ async function validateRoomScreenStep(
   };
 }
 
-/** Builds a lightweight device-only HouseSnapshot view from `db` for checking scene safety inside a transaction. */
-async function loadRoomDevicesSnapshotForSceneCheck(
-  db: Db | Tx,
-  houseId: string,
-): Promise<Pick<HouseSnapshot, 'devices'>> {
-  const [devRows, capRows, srcRows, roomRows] = await Promise.all([
-    db.select().from(houseDevices).where(eq(houseDevices.houseId, houseId)),
-    db.select().from(houseCapabilities).where(eq(houseCapabilities.houseId, houseId)),
-    db.select().from(houseSources).where(eq(houseSources.houseId, houseId)),
-    db.select().from(houseRooms).where(eq(houseRooms.houseId, houseId)),
-  ]);
-  const srcById = new Map(srcRows.map((s) => [s.id, s]));
-  const roomById = new Map(roomRows.map((r) => [r.id, r]));
-  const capsByDevice = new Map<string, (typeof capRows)[number][]>();
-  for (const c of capRows) {
-    const list = capsByDevice.get(c.deviceId) ?? [];
-    list.push(c);
-    capsByDevice.set(c.deviceId, list);
-  }
-  const devices: HouseDevice[] = [];
-  for (const dev of devRows) {
-    const src = srcById.get(dev.sourceId);
-    if (!src?.enabled) continue;
-    const roomName = dev.roomId ? (roomById.get(dev.roomId)?.name ?? null) : null;
-    const caps: HouseCapability[] = (capsByDevice.get(dev.id) ?? []).map((cap) => {
-      const cls = classifyCapability({
-        kind: cap.kind,
-        engine: dev.engine,
-        placement: dev.placement,
-        deviceClass: dev.deviceClass,
-        ownerSetClass: dev.ownerSetClass,
-        entityDeviceClass: cap.meta.deviceClass,
-        doorKind: cap.meta.doorKind,
-        haDomain: cap.meta.haDomain,
-        name: cap.name,
-        entityId: cap.entityId,
-        roomName,
-        readOnly: cap.readOnly || src.readOnly,
-        needsCode: cap.meta.needsCode,
-        entityCategory: cap.meta.entityCategory,
-      });
-      return {
-        id: cap.id,
-        deviceId: dev.id,
-        kind: cap.kind,
-        name: cap.name,
-        available: !dev.ambiguous && !dev.missingSince && !dev.goneAt && !cap.ambiguous && !cap.missingSince,
-        readOnly: cls.readOnly,
-        seenWith: cls.seenWith,
-        actedWith: cls.actedWith,
-        meta: { ...cap.meta, doorKind: cls.doorKind },
-        source: {
-          engine: dev.engine,
-          sourceId: dev.sourceId,
-          externalId: cap.externalId,
-          deviceExternalId: cap.deviceExternalId,
-          entityId: cap.entityId,
-          unregistered: cap.unregistered,
-          ambiguous: cap.ambiguous,
-          temperatureUnit: src.temperatureUnit,
-        },
-        state: { available: true, stale: false, lastChanged: null },
-      };
-    });
-    devices.push({
-      id: dev.id,
-      placement: dev.placement,
-      roomId: dev.roomId,
-      position: dev.position,
-      name: dev.name,
-      deviceClass: dev.deviceClass,
-      ownerSetClass: dev.ownerSetClass,
-      hidden: dev.hidden,
-      available: !dev.ambiguous && !dev.missingSince && !dev.goneAt,
-      stale: false,
-      ambiguous: dev.ambiguous,
-      missingSince: dev.missingSince?.toISOString() ?? null,
-      gone: dev.goneAt !== null,
-      climateLimits: dev.climateLimits,
-      source: {
-        engine: dev.engine,
-        sourceId: dev.sourceId,
-        externalId: dev.externalId,
-        deviceExternalId: dev.deviceExternalId,
-        entityId: dev.entityId,
-        unregistered: dev.unregistered,
-        ambiguous: dev.ambiguous,
-        temperatureUnit: src.temperatureUnit,
-      },
-      capabilities: caps,
-    });
-  }
-  return { devices };
-}
-
-async function loadStoredSceneForRoomScreen(
-  db: Db | Tx,
-  houseId: string,
-  sceneId: string,
-): Promise<HouseScene | null> {
-  const [row] = await db
-    .select()
-    .from(houseScenes)
-    .where(and(eq(houseScenes.id, sceneId), eq(houseScenes.houseId, houseId)));
-  if (!row) return null;
-  return {
-    id: row.id,
-    name: row.name,
-    roomId: row.roomId,
-    icon: row.icon,
-    position: row.position,
-    actions: row.actions,
-    seenWith: 'use',
-    actedWith: 'use',
-  };
-}
-
 const ScreenHouseActCommandSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('capability'),
@@ -808,6 +722,8 @@ const ScreenHouseActCommandSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('scene'),
     sceneId: HouseSceneId,
+    /** Set for a screen whose app is from before whole-house scenes: only its room's own scenes run. */
+    ownRoomOnly: z.boolean().optional(),
   }),
 ]);
 
@@ -835,19 +751,27 @@ export const houseRoomScreenAct = defineCommand({
         and(eq(houseRoomScreens.principalId, ctx.actor.id), eq(houseRoomScreens.burrowId, ctx.burrow.id)),
       );
     if (!screenRow) throw forbidden('This room screen is not active.');
-    if (!screenRow.roomId) {
-      throw taggedHouseError('conflict', 'room_not_assigned', 'This room screen is not assigned to a room.');
-    }
 
     const [house] = await tx.select().from(houses).where(eq(houses.id, screenRow.houseId));
     if (!house) throw notFound('House');
-    const [room] = await tx
-      .select({ id: houseRooms.id, name: houseRooms.name })
-      .from(houseRooms)
-      .where(and(eq(houseRooms.id, screenRow.roomId), eq(houseRooms.houseId, house.id)));
-    if (!room) {
+    // A whole-house scene the owner put on the screen runs in any room, even while the screen has none.
+    const wholeHouse =
+      input.kind === 'scene' &&
+      !input.ownRoomOnly &&
+      parseRoomScreenPicks(screenRow.picks).scenes.includes(input.sceneId);
+    const [roomRow] = screenRow.roomId
+      ? await tx
+          .select({ id: houseRooms.id, name: houseRooms.name })
+          .from(houseRooms)
+          .where(and(eq(houseRooms.id, screenRow.roomId), eq(houseRooms.houseId, house.id)))
+      : [];
+    if (!wholeHouse && !screenRow.roomId) {
+      throw taggedHouseError('conflict', 'room_not_assigned', 'This room screen is not assigned to a room.');
+    }
+    if (!wholeHouse && !roomRow) {
       throw taggedHouseError('conflict', 'room_not_assigned', 'This room screen’s room no longer exists.');
     }
+    const room = roomRow ?? null;
 
     const rawSteps: Array<{
       deviceId: string;
@@ -864,7 +788,12 @@ export const houseRoomScreenAct = defineCommand({
     } else {
       const scene = await loadStoredSceneForRoomScreen(tx, house.id, input.sceneId);
       const snap = await loadRoomDevicesSnapshotForSceneCheck(tx, house.id);
-      if (!scene || !isSafeRoomScreenScene(scene, snap, room.id) || !scene.actions?.length) {
+      const safe =
+        scene &&
+        (wholeHouse
+          ? isSafeWholeHouseScene(scene, snap)
+          : isSafeRoomScreenScene(scene, snap, room?.id ?? null));
+      if (!scene || !safe || !scene.actions?.length) {
         throw taggedHouseError('forbidden', 'not_allowed', 'This scene cannot be run from a room screen.');
       }
       for (const step of scene.actions) {
@@ -885,8 +814,8 @@ export const houseRoomScreenAct = defineCommand({
       validatedSteps.push(
         await validateRoomScreenStep(tx, ctx.services, {
           house,
-          roomId: room.id,
-          roomName: room.name,
+          roomId: wholeHouse ? null : (room?.id ?? null),
+          roomName: wholeHouse ? null : (room?.name ?? null),
           deviceId: step.deviceId,
           capabilityId: step.capabilityId,
           action: step.action,
@@ -938,7 +867,7 @@ export const houseRoomScreenAct = defineCommand({
       where: 'House',
       payload: {
         screenId: screenRow.id,
-        roomId: room.id,
+        roomId: room?.id ?? null,
         kind: input.kind,
         ...(input.kind === 'scene' ? { sceneId: input.sceneId } : {}),
         actionIds,
@@ -957,7 +886,7 @@ export const houseRoomScreenAct = defineCommand({
     const services = ctx.services;
     const burrowId = ctx.burrow.id;
     const screenId = screenRow.id;
-    const committedRoomId = room.id;
+    const committedRoomId = room?.id ?? null;
     const houseId = house.id;
 
     ctx.complete(async () => {
@@ -970,10 +899,12 @@ export const houseRoomScreenAct = defineCommand({
       let firstErrorCode: HouseActionErrorCode | null = null;
       let firstDetail: string | null = null;
 
-      // Re-verify the room screen is still active, unrevoked, and assigned to the same room before acting.
+      // Re-verify the room screen is still active, unrevoked, and assigned to the same room before acting; a
+      // whole-house scene, that the owner still has it on the screen.
       const [freshScreen] = await services.db
         .select({
           roomId: houseRoomScreens.roomId,
+          picks: houseRoomScreens.picks,
           principalRevokedAt: principals.revokedAt,
           endpointRevokedAt: applianceEndpoints.revokedAt,
         })
@@ -986,25 +917,33 @@ export const houseRoomScreenAct = defineCommand({
         freshScreen &&
           !freshScreen.principalRevokedAt &&
           !freshScreen.endpointRevokedAt &&
-          freshScreen.roomId === committedRoomId,
+          (wholeHouse
+            ? input.kind === 'scene' && parseRoomScreenPicks(freshScreen.picks).scenes.includes(input.sceneId)
+            : freshScreen.roomId === committedRoomId),
       );
 
       let sceneStillSafe = true;
       if (screenStillValid && input.kind === 'scene') {
         const scene = await loadStoredSceneForRoomScreen(services.db, houseId, input.sceneId);
         const snap = await loadRoomDevicesSnapshotForSceneCheck(services.db, houseId);
-        sceneStillSafe = Boolean(scene && isSafeRoomScreenScene(scene, snap, committedRoomId));
+        sceneStillSafe = Boolean(
+          scene &&
+            (wholeHouse
+              ? isSafeWholeHouseScene(scene, snap)
+              : isSafeRoomScreenScene(scene, snap, committedRoomId)),
+        );
       }
 
       const [freshHouse] = screenStillValid
         ? await services.db.select().from(houses).where(eq(houses.id, houseId))
         : [undefined];
-      const [freshRoom] = freshHouse
-        ? await services.db
-            .select({ id: houseRooms.id, name: houseRooms.name })
-            .from(houseRooms)
-            .where(and(eq(houseRooms.id, committedRoomId), eq(houseRooms.houseId, freshHouse.id)))
-        : [undefined];
+      const [freshRoom] =
+        freshHouse && committedRoomId
+          ? await services.db
+              .select({ id: houseRooms.id, name: houseRooms.name })
+              .from(houseRooms)
+              .where(and(eq(houseRooms.id, committedRoomId), eq(houseRooms.houseId, freshHouse.id)))
+          : [undefined];
 
       for (const plan of actionPlans) {
         let outcome: HouseActionOutcome = 'not_confirmed';
@@ -1013,14 +952,14 @@ export const houseRoomScreenAct = defineCommand({
         let detail: string | null = null;
 
         try {
-          if (!screenStillValid || !sceneStillSafe || !freshHouse || !freshRoom) {
+          if (!screenStillValid || !sceneStillSafe || !freshHouse || (!wholeHouse && !freshRoom)) {
             outcome = 'failed';
             errorCode = 'not_allowed';
           } else {
             const rechecked = await validateRoomScreenStep(services.db, services, {
               house: freshHouse,
-              roomId: freshRoom.id,
-              roomName: freshRoom.name,
+              roomId: wholeHouse ? null : (freshRoom?.id ?? null),
+              roomName: wholeHouse ? null : (freshRoom?.name ?? null),
               deviceId: plan.step.dev.id,
               capabilityId: plan.step.cap.id,
               action: plan.step.action,
@@ -1106,28 +1045,56 @@ export const houseRoomScreenAct = defineCommand({
   },
 });
 
-export const HOUSE_ROOM_SCREEN_COMMANDS = [houseRoomScreenUpdate, houseRoomScreenRemove, houseRoomScreenAct];
+export const HOUSE_ROOM_SCREEN_COMMANDS = [
+  houseRoomScreenUpdate,
+  houseRoomScreenRemove,
+  houseRoomScreenAct,
+  houseRoomScreenDoor,
+];
 
 /* Session handlers ----------------------------------------------------------------------------------------------- */
+
+/**
+ * Whether the asking app (the owner's, or the screen's own) knows what the owner puts on a screen: doors, whole-house
+ * scenes and a calendar. An older one gets none of them and can neither set nor work them.
+ */
+const knowsPicks = (c: SessionOpContext) => protocolKnowsWallScreens(c.principal.protocolMinor);
+
+function requirePicks(c: SessionOpContext): void {
+  if (!knowsPicks(c)) {
+    throw taggedHouseError('conflict', 'screen_update_required', 'Update the Whombat app to use this.');
+  }
+}
 
 async function listRoomScreens(c: SessionOpContext): Promise<HouseRoomScreensListOutput> {
   const { account } = requireEnrolled(c.principal);
   const { house } = await resolveOwnerHouse(c.services.db, account.id);
   const now = c.services.clock();
-  const [rows, cameras] = await Promise.all([
+  const [rows, cameras, world] = await Promise.all([
     c.services.db
       .select()
       .from(houseRoomScreens)
       .where(eq(houseRoomScreens.houseId, house.id))
       .orderBy(asc(houseRoomScreens.createdAt)),
     loadCameraOptions(c.services.db, house.id),
+    loadPickWorld(c.services.db, house),
   ]);
   const screens = await Promise.all(rows.map((r) => toRoomScreenSummary(c.services.db, r, now)));
   return {
     screens,
     canAdd: screens.length < HOUSE_ROOM_SCREENS_MAX,
     cameras,
+    doors: doorOptions(world),
+    scenes: sceneOptions(world),
   };
+}
+
+/** The owner's calendars to pick one for a screen; an account that can't be read now says so. */
+async function listCalendars(c: SessionOpContext): Promise<HouseRoomScreensCalendarsOutput> {
+  const { account } = requireEnrolled(c.principal);
+  requirePicks(c);
+  await resolveOwnerHouse(c.services.db, account.id);
+  return { accounts: await ownerCalendarList(c.services, account.id) };
 }
 
 async function addRoomScreen(c: SessionOpContext, input: HouseRoomScreensAddInput): Promise<HouseRoomScreen> {
@@ -1297,11 +1264,20 @@ async function updateRoomScreen(
   input: HouseRoomScreensUpdateInput,
 ): Promise<HouseRoomScreen> {
   const { account } = requireEnrolled(c.principal);
+  if (input.doorDeviceIds !== undefined || input.sceneIds !== undefined || input.calendar !== undefined) {
+    requirePicks(c);
+  }
   const { house, owner } = await resolveOwnerHouse(c.services.db, account.id);
-  const out = await c.services.pipeline.commit(houseRoomScreenUpdate, input, {
-    burrowId: house.burrowId,
-    actorId: owner.id,
-  });
+  // The calendar's name comes from the owner's account, read before the commit (never inside it).
+  const calendar =
+    input.calendar === undefined || input.calendar === null
+      ? input.calendar
+      : await resolveCalendarPick(c.services, account.id, input.calendar);
+  const out = await c.services.pipeline.commit(
+    houseRoomScreenUpdate,
+    { ...input, ...(calendar !== undefined ? { calendar } : {}) },
+    { burrowId: house.burrowId, actorId: owner.id },
+  );
   if (out.status !== 'ok') throw forbidden('Could not update room screen.');
   return out.result;
 }
@@ -1321,60 +1297,33 @@ async function removeRoomScreen(
   return out.result;
 }
 
-async function buildCameraForState(
-  services: Services,
-  snapshot: HouseSnapshot,
-  cameraDeviceId: string | null,
-  now: Date,
-): Promise<{ camera: HouseRoomScreenCamera | null; cameraSourceId: string | null }> {
-  if (!cameraDeviceId) return { camera: null, cameraSourceId: null };
-  const dev = snapshot.devices.find((d) => d.id === cameraDeviceId && !d.hidden && !d.gone);
-  if (!dev) return { camera: null, cameraSourceId: null };
-  const camCap = dev.capabilities.find((cap) => cap.kind === 'camera' && Boolean(cap.source.entityId));
-  if (!camCap?.source.entityId) return { camera: null, cameraSourceId: null };
-
-  const [src] = await services.db
-    .select({
-      connectionId: houseSources.connectionId,
-      engine: houseSources.engine,
-      enabled: houseSources.enabled,
-    })
-    .from(houseSources)
-    .where(eq(houseSources.id, dev.source.sourceId));
-  if (!src?.enabled || src.engine !== 'homeassistant' || !src.connectionId) {
-    return { camera: null, cameraSourceId: null };
-  }
-
-  const ref = imageRef(
-    { services, row: { id: src.connectionId }, now },
-    { path: `/api/camera_proxy/${camCap.source.entityId}`, snapshot: true },
-  );
-  return {
-    camera: {
-      deviceId: dev.id,
-      name: dev.name,
-      imageRef: ref || null,
-      available: dev.available && camCap.available,
-    },
-    cameraSourceId: dev.source.sourceId,
-  };
-}
+/** A room screen's state as an app from before the owner's picks knows it. */
+type OlderRoomScreenState = Omit<HouseRoomScreenState, 'doors' | 'pickedScenes' | 'calendar'>;
 
 async function roomScreenState(
   c: SessionOpContext,
   input: ScreenHouseStateInput,
-): Promise<HouseRoomScreenState> {
+): Promise<HouseRoomScreenState | OlderRoomScreenState> {
   const row = await ownRoomScreen(c);
   const now = c.services.clock();
   recordRoomScreenSeen(c.services, row.id, input.size, now);
 
   // Room screens are always showing: they never consult `desk_screens.locked_view` or PIN lock state,
   // and they never resolve "Why it's on" causes.
-  const snapshot = await loadHouseSnapshot(c.services, row.burrowId);
-  if (!snapshot) throw notFound('House');
+  const rawSnapshot = await loadHouseSnapshot(c.services, row.burrowId);
+  if (!rawSnapshot) throw notFound('House');
+  const snapshot = snapshotForProtocol(rawSnapshot, c.principal.protocolMinor);
 
-  const { camera, cameraSourceId } = await buildCameraForState(c.services, snapshot, row.cameraDeviceId, now);
-  return projectRoomScreenState(snapshot, {
+  // An older screen shows its room only: no picked doors or scenes, and its calendar is never read.
+  const picks = knowsPicks(c) ? parseRoomScreenPicks(row.picks) : HOUSE_ROOM_SCREEN_NO_PICKS;
+  const timeZone = snapshot.timeZone ?? 'UTC';
+  const [{ camera, cameraSourceId }, calendar] = await Promise.all([
+    buildCameraForState(c.services, snapshot, row.cameraDeviceId, now),
+    picks.calendar
+      ? readScreenCalendar(c.services, row.burrowId, picks.calendar, now, timeZone)
+      : Promise.resolve(null),
+  ]);
+  const state = projectRoomScreenState(snapshot, {
     screenId: row.id,
     screenName: row.name,
     burrowId: row.burrowId,
@@ -1382,7 +1331,13 @@ async function roomScreenState(
     now: now.toISOString(),
     camera,
     cameraSourceId,
+    doorDeviceIds: picks.doors,
+    sceneIds: picks.scenes,
+    calendar,
   });
+  if (knowsPicks(c)) return state;
+  const { doors: _doors, pickedScenes: _scenes, calendar: _calendar, ...older } = state;
+  return older;
 }
 
 async function roomScreenAct(
@@ -1390,7 +1345,9 @@ async function roomScreenAct(
   input: ScreenHouseActInput,
 ): Promise<HouseRoomScreenActResult> {
   const row = await ownRoomScreen(c);
-  const out = await c.services.pipeline.commit(houseRoomScreenAct, input, {
+  // An older screen runs only its room's own scenes, as it did before whole-house scenes.
+  const command = input.kind === 'scene' && !knowsPicks(c) ? { ...input, ownRoomOnly: true } : input;
+  const out = await c.services.pipeline.commit(houseRoomScreenAct, command, {
     burrowId: row.burrowId,
     actorId: row.principalId,
   });
@@ -1398,33 +1355,40 @@ async function roomScreenAct(
   return out.result;
 }
 
+async function roomScreenDoor(
+  c: SessionOpContext,
+  input: ScreenHouseDoorInput,
+): Promise<HouseRoomScreenActResult> {
+  const row = await ownRoomScreen(c);
+  requirePicks(c);
+  // Before anything is committed: only a control of a door the owner put on this screen, with that command.
+  const snapshot = await loadHouseSnapshot(c.services, row.burrowId);
+  const door = snapshot
+    ? projectRoomScreenDoors(snapshot, parseRoomScreenPicks(row.picks).doors).find(
+        (d) => d.deviceId === input.deviceId && d.capabilityId === input.capabilityId,
+      )
+    : undefined;
+  if (!door?.actions.some((a) => a.kind === input.command)) {
+    throw taggedHouseError('forbidden', 'not_allowed', 'This screen may not do that.');
+  }
+  const out = await c.services.pipeline.commit(houseRoomScreenDoor, input, {
+    burrowId: row.burrowId,
+    actorId: row.principalId,
+  });
+  if (out.status !== 'ok') throw forbidden('This room screen cannot run that action.');
+  return {
+    outcome: out.result.outcome,
+    actionIds: [out.result.actionId],
+    errorCode: out.result.errorCode ?? null,
+    detail: out.result.detail ?? null,
+  };
+}
+
 async function roomScreenImage(
   c: SessionOpContext,
   input: ScreenHouseImageInput,
 ): Promise<ScreenHouseImageOutput> {
-  const row = await ownRoomScreen(c);
-  if (!row.cameraDeviceId || row.cameraDeviceId !== input.deviceId) {
-    throw notFound('Picture');
-  }
-  const camera = await resolveValidCamera(c.services.db, row.houseId, row.cameraDeviceId).catch(() => null);
-  if (!camera) throw notFound('Picture');
-
-  const payload = readImageRef(c.services.custody, input.ref, c.services.clock());
-  if (payload?.s !== 'c' || payload.c !== camera.connectionId || payload.p !== camera.path) {
-    throw notFound('Picture');
-  }
-
-  const [conn] = await c.services.db
-    .select()
-    .from(catalogConnections)
-    .where(eq(catalogConnections.id, camera.connectionId));
-  if (conn?.status !== 'active') throw notFound('Picture');
-
-  const picture = await pictureFor(c.services, conn, payload).catch(() => null);
-  if (!picture || !PICTURE_TYPES.has(picture.contentType)) throw notFound('Picture');
-  const data = Buffer.from(picture.bytes).toString('base64');
-  if (data.length > PICTURE_BASE64_MAX) throw notFound('Picture');
-  return { type: picture.contentType as ScreenHouseImageOutput['type'], data };
+  return roomScreenStill(c.services, await ownRoomScreen(c), input);
 }
 
 // biome-ignore lint/suspicious/noExplicitAny: each handler receives its op's parsed input.
@@ -1436,6 +1400,8 @@ export const HOUSE_ROOM_SCREEN_SESSION_HANDLERS: Readonly<Record<string, RoomScr
   'house.roomScreens.update': (c, i) => updateRoomScreen(c, i),
   'house.roomScreens.remove': (c, i) => removeRoomScreen(c, i),
   'screen.house.state': (c, i) => roomScreenState(c, i),
+  'house.roomScreens.calendars': (c) => listCalendars(c),
   'screen.house.act': (c, i) => roomScreenAct(c, i),
+  'screen.house.door': (c, i) => roomScreenDoor(c, i),
   'screen.house.image': (c, i) => roomScreenImage(c, i),
 };

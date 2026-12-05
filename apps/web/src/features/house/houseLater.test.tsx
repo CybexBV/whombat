@@ -187,6 +187,27 @@ describe('Whombat House: alarm, scenes, people and alerts on the web', () => {
     expect(saved.config.sensors.length).toBeGreaterThan(0);
   });
 
+  it('runs the alarm as a trial without sirens, and saves it', async () => {
+    const user = userEvent.setup();
+    const house = laterHouse();
+    renderApp('/house', mockedServices(house.fetch));
+    await screen.findByRole('heading', { name: 'House', level: 1 });
+    await user.click(screen.getByRole('button', { name: 'House settings' }));
+    const settings = await screen.findByRole('dialog', { name: 'House settings' });
+    const alarmRow = within(settings).getByText('Alarm', { selector: 'b' }).closest('div')?.parentElement;
+    await user.click(within(alarmRow as HTMLElement).getByRole('button'));
+    const trial = await within(settings).findByRole('switch', { name: 'Trial run, no sirens' });
+    expect(trial.getAttribute('aria-checked')).toBe('false');
+    await user.click(trial);
+    expect(trial.getAttribute('aria-checked')).toBe('true');
+    await user.click(within(settings).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(house.sent.some((s) => s.path.endsWith('/house/alarm'))).toBe(true));
+    const saved = house.sent.find((s) => s.path.endsWith('/house/alarm'))?.body as {
+      config: { trial?: boolean };
+    };
+    expect(saved.config.trial).toBe(true);
+  });
+
   it('asks before Back drops alarm changes that aren’t saved', async () => {
     const user = userEvent.setup();
     const house = laterHouse();

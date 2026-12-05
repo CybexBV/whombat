@@ -340,7 +340,12 @@ export class HouseAlarmMachine {
 
   updateConfig(nextConfig: HouseAlarmConfig): void {
     const now = this.clock.now();
+    const becameTrial = nextConfig.trial && !this.config.trial;
     this.config = nextConfig;
+    // Switched to a trial while it sounds: the sirens go quiet now, the alarm itself keeps firing.
+    if (becameTrial && nextConfig.enabled && this.runtime.state === 'triggered' && this.started) {
+      this.track(Promise.resolve(this.host.onSilenceSirens('expired')));
+    }
     if (!nextConfig.enabled) {
       if (this.runtime.state !== 'disarmed') {
         this.disableNow(now);
@@ -712,7 +717,8 @@ export class HouseAlarmMachine {
     if (this.started) this.scheduleTimer(deadlineMs);
     this.emitTransition({ from, to: 'triggered', reason, actor: null, at: now });
 
-    if (this.config.sirens.length > 0) {
+    // A trial run tells but never sounds: the old alarm beside it has the sirens.
+    if (this.config.sirens.length > 0 && !this.config.trial) {
       const cappedSirens = this.config.sirens.map((s) => ({
         ...s,
         durationSeconds: Math.min(ALARM_SIREN_MAX_SECONDS, Math.max(1, s.durationSeconds)),
@@ -737,6 +743,7 @@ export class HouseAlarmMachine {
           trigger,
           firedAt: now,
           notifyPrincipalIds: this.config.notifyPrincipalIds,
+          ...(this.config.trial ? { trial: true } : {}),
         }),
       ),
     );

@@ -89,7 +89,6 @@ let
         useEFIBoot = true;
         # OVMF with Secure Boot support and no keys (Proxmox VE: "Pre-Enroll keys" off; Incus: security.secureboot=false): setup mode, and it stays
         # there because the appliance doesn't enrol its keys on this platform.
-        useSecureBoot = true;
         tpm.enable = false;
         memorySize = 3072;
         # The disk on virtio-scsi as hypervisors attach it (not the test driver's virtio-blk), plus the i6300esb

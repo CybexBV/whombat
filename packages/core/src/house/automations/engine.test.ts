@@ -1431,4 +1431,98 @@ describe('house automation engine: modes, limits, revisions, foreign steps, and 
     expect(h.calls).toHaveLength(0);
     expect(h.notices.map((n) => n.message)).toEqual(['Went on.']);
   });
+
+  it('still runs split-out lock steps when a scene light fails or the scene was deleted', async () => {
+    const h = createHarness('2026-06-21T22:00:00Z');
+    h.setExecuteHandler(async (req) => {
+      if (req.deviceId === 'hdv_bad_lamp') return { outcome: 'failed', errorCode: 'not_answering' };
+      return { outcome: 'done' };
+    });
+    h.engine.syncCapabilities([
+      { info: cap({ deviceId: 'hdv_btn', capabilityId: 'hcp_btn', kind: 'button' }), state: stateOf() },
+      {
+        info: cap({ deviceId: 'hdv_bad_lamp', capabilityId: 'hcp_bad_lamp', kind: 'light' }),
+        state: stateOf({ on: true }),
+      },
+      {
+        info: cap({ deviceId: 'hdv_good_lamp', capabilityId: 'hcp_good_lamp', kind: 'light' }),
+        state: stateOf({ on: true }),
+      },
+      {
+        info: cap({
+          deviceId: 'hdv_front_door',
+          capabilityId: 'hcp_front_door',
+          kind: 'lock',
+          seenWith: 'doors',
+          actedWith: 'doors',
+          meta: { deviceClass: 'lock', doorKind: 'lock', unit: null, min: null, max: null, step: null },
+        }),
+        state: stateOf({ lockState: 'unlocked' }),
+      },
+    ]);
+    h.engine.syncScenes([
+      {
+        id: 'hsc_goodnight' as never,
+        name: 'Goodnight',
+        actions: [
+          { deviceId: 'hdv_bad_lamp', capabilityId: 'hcp_bad_lamp', command: { kind: 'turn_off' } },
+          { deviceId: 'hdv_good_lamp', capabilityId: 'hcp_good_lamp', command: { kind: 'turn_off' } },
+        ],
+      },
+    ]);
+    h.engine.syncAutomations([
+      makeEntry('aut_bedtime', {
+        triggers: [{ kind: 'event', deviceId: 'hdv_btn', capabilityId: 'hcp_btn' }],
+        steps: [
+          { kind: 'scene', sceneId: 'hsc_goodnight' as never, onError: 'continue', skipUnavailable: true },
+          {
+            kind: 'capability',
+            deviceId: 'hdv_front_door',
+            capabilityId: 'hcp_front_door',
+            command: { kind: 'door', command: 'lock' },
+            onError: 'stop',
+            skipUnavailable: true,
+          },
+        ],
+      }),
+    ]);
+    await h.engine.start();
+
+    // 1. First light in the scene fails -> second light and the following door lock still run.
+    h.engine.onEvent({ deviceId: 'hdv_btn', capabilityId: 'hcp_btn', eventKind: 'press', at: h.clock.now() });
+    await h.engine.flush();
+    expect(h.calls.map((c) => `${c.deviceId}:${c.command.kind}`)).toEqual([
+      'hdv_bad_lamp:turn_off',
+      'hdv_good_lamp:turn_off',
+      'hdv_front_door:door',
+    ]);
+    expect(h.events).toContainEqual(
+      expect.objectContaining({
+        kind: 'step_executed',
+        actionKind: 'scene',
+        outcome: 'failed',
+        sceneId: 'hsc_goodnight',
+        targets: [{ deviceId: 'hdv_good_lamp', capabilityId: 'hcp_good_lamp', commandKind: 'turn_off' }],
+      }),
+    );
+    expect(h.events).toContainEqual(
+      expect.objectContaining({
+        kind: 'step_executed',
+        actionKind: 'capability',
+        outcome: 'done',
+        deviceId: 'hdv_front_door',
+        capabilityId: 'hcp_front_door',
+        commandKind: 'door',
+      }),
+    );
+
+    // 2. Scene was deleted -> step_refused(scene_not_found) is recorded and the following door lock still runs.
+    h.calls.length = 0;
+    h.events.length = 0;
+    h.engine.syncScenes([]);
+    h.engine.onEvent({ deviceId: 'hdv_btn', capabilityId: 'hcp_btn', eventKind: 'press', at: h.clock.now() });
+    await h.engine.flush();
+    expect(h.events.some((e) => e.kind === 'step_refused' && e.code === 'scene_not_found')).toBe(true);
+    expect(h.calls.map((c) => `${c.deviceId}:${c.command.kind}`)).toEqual(['hdv_front_door:door']);
+  });
 });

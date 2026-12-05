@@ -15,10 +15,10 @@
  * config's SVG helper), so the key below adds those, with the TypeScript settings the transform reads.
  */
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, globSync, readdirSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Plugin } from 'vitest/config';
+import { configDefaults, type Plugin } from 'vitest/config';
 import { RetriedTests } from './vitest-retried/retried.js';
 
 /** A developer's machine: CI's machines set `CI=true`. */
@@ -107,6 +107,14 @@ export function withModuleCache<T extends { plugins?: unknown[]; test?: object }
   const retry = UNDER_FAST_TEST ? { retry: 1 } : {};
   const plugins = [...(config.plugins ?? []), retriedTests];
   if (!LOCAL_RUN && !KEPT_CACHE) return { ...config, plugins, test: { ...config.test, ...retry } };
+  // Give parallel Vitest suites in one build container separate cache dirs so a cache-key reset never races on rmdir.
+  const projectName = (config.test as { name?: unknown } | undefined)?.name;
+  const cacheSubdir =
+    typeof projectName === 'string' && projectName.startsWith('@whombat/server:int')
+      ? 'vitest-int'
+      : 'vitest';
+  const fsModuleCachePath =
+    process.env.FAST_TEST_VITEST_CACHE || (KEPT_CACHE ? join(KEPT_CACHE, cacheSubdir) : undefined);
   return {
     ...config,
     plugins: [...plugins, moduleCacheKey],
@@ -114,7 +122,101 @@ export function withModuleCache<T extends { plugins?: unknown[]; test?: object }
       ...config.test,
       ...retry,
       fsModuleCache: true,
-      ...(KEPT_CACHE ? { fsModuleCachePath: join(KEPT_CACHE, 'vitest') } : {}),
+      ...(fsModuleCachePath ? { fsModuleCachePath } : {}),
+    },
+  };
+}
+
+const MODULE_MOCK_RE = /\bvi\.(?:mock|doMock|unmock|resetModules)\s*\(/;
+const SHARED_CLEANUP = fileURLToPath(new URL('./vitest-shared-cleanup.ts', import.meta.url));
+
+interface SharedWorkersTestConfig {
+  include?: string[];
+  exclude?: string[];
+  setupFiles?: string | string[];
+  [key: string]: unknown;
+}
+
+/**
+ * Runs a project's tests with `isolate: false` (sharing each worker's module graph across files) while automatically
+ * placing any test file that calls `vi.mock`, `vi.doMock`, `vi.unmock` or `vi.resetModules` in a sibling `isolated`
+ * project (`isolate: true`). Both siblings inherit the parent config, share one Vite server, and match
+ * `--project <parent name>`.
+ */
+export function withSharedWorkers<T extends { test?: object }>(
+  configUrl: string,
+  config: T,
+  options?: { extraIsolated?: readonly string[] },
+): T {
+  const test = (config.test ?? {}) as SharedWorkersTestConfig;
+  const include = test.include ?? [];
+  const exclude = test.exclude ?? [];
+  const dir = dirname(fileURLToPath(configUrl));
+  const extra = new Set(options?.extraIsolated ?? []);
+  const found =
+    include.length > 0
+      ? globSync(include, {
+          cwd: dir,
+          exclude: ['**/node_modules/**', '**/.git/**', ...exclude],
+        })
+      : [];
+  const isolatedFiles = found
+    .filter((file) => {
+      if (extra.has(file)) return true;
+      try {
+        return MODULE_MOCK_RE.test(readFileSync(join(dir, file), 'utf8'));
+      } catch {
+        return false;
+      }
+    })
+    .sort();
+  const baseSetup = test.setupFiles
+    ? Array.isArray(test.setupFiles)
+      ? test.setupFiles
+      : [test.setupFiles]
+    : [];
+  const sharedSetup = [...baseSetup, SHARED_CLEANUP];
+
+  if (isolatedFiles.length === 0) {
+    return {
+      ...config,
+      test: {
+        ...test,
+        isolate: false,
+        setupFiles: sharedSetup,
+      },
+    };
+  }
+
+  const { include: _include, exclude: _exclude, setupFiles: _setup, sequence, ...parentTest } = test;
+  const baseSequence = (sequence ?? {}) as Record<string, unknown>;
+  return {
+    ...config,
+    test: {
+      ...parentTest,
+      projects: [
+        {
+          extends: true,
+          test: {
+            name: 'shared',
+            isolate: false,
+            sequence: { ...baseSequence, groupOrder: 0 },
+            include,
+            exclude: [...configDefaults.exclude, ...exclude, ...isolatedFiles],
+            setupFiles: sharedSetup,
+          },
+        },
+        {
+          extends: true,
+          test: {
+            name: 'isolated',
+            isolate: true,
+            sequence: { ...baseSequence, groupOrder: 1 },
+            include: isolatedFiles,
+            ...(baseSetup.length > 0 ? { setupFiles: baseSetup } : {}),
+          },
+        },
+      ],
     },
   };
 }

@@ -314,6 +314,12 @@ export const removeConnection = defineCommand({
   async apply(tx, ctx, input) {
     requirePerson(ctx);
     const row = await lockedRow(tx, ctx.burrow.id, input.connectionId);
+    // A Home Assistant that House still uses goes only through House's own check: removing the connection would
+    // otherwise leave a source that can't answer. Loaded on demand so connections don't pull in all of House.
+    if (row.catalogId === 'homeassistant') {
+      const { removeHouseHaSourcesOfConnection } = await import('../house/switch-off');
+      await removeHouseHaSourcesOfConnection(ctx, row.id);
+    }
     await withdrawConnectionApprovals(ctx, row.id, `${row.label} was removed`);
     // “Remove them too”: the entries kept in step with it go, through the Vault's own removal; 1Password stays as it is.
     if (isVaultSyncConnection(row.catalogId) && input.vaultEntries === 'remove')

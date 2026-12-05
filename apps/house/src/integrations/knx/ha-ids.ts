@@ -32,18 +32,29 @@ export function knxHaUniqueIds(cap: Pick<KnxCapabilityConfig, 'kind' | 'addresse
     case 'cover':
       return a.moveGa || a.positionGa ? [join(a.moveGa?.ga, a.positionGa?.ga)] : [];
     // `climate`: `temperature_address`, `target_temperature_state_address`, `target_temperature_address` and
-    // `setpoint_shift_address`; Home Assistant needs the state address, and with one setpoint address it reads there.
-    // Only ids without a shift: with one, Home Assistant sets the temperature through the shift once it knows the shift's
-    // value (xknx's `Climate.set_target_temperature`), while Whombat writes the absolute setpoint, so the room would end
-    // up off by the shift. Such a thermostat stays in Home Assistant, named. A setpoint Home Assistant only reads pairs
-    // only with one Whombat only reads too.
+    // `setpoint_shift_address`. Home Assistant needs the state address; with one setpoint address it reads there.
+    // Both direct-setpoint and setpoint-shift thermostats are supported natively so their exact YAML unique ids pair.
     case 'climate': {
       const temp = a.temperatureGa?.ga;
       if (!temp) return [];
       const write = a.setpointGa?.ga;
       const state = a.setpointStatusGa?.ga ?? write;
+      const shift = a.setpointShiftGa?.ga;
       if (!state) return [];
-      return [join(temp, state, write, undefined)];
+      const ids: string[] = [];
+      const push = (id: string) => {
+        if (!ids.includes(id)) ids.push(id);
+      };
+      if (shift) {
+        push(join(temp, state, undefined, shift));
+        if (write) {
+          push(join(temp, state, write, shift));
+          push(join(temp, state, write, undefined));
+        }
+      } else {
+        push(join(temp, state, write, undefined));
+      }
+      return ids;
     }
     // `binary_sensor` and `sensor`: their `state_address`.
     case 'binary':

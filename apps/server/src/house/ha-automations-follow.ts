@@ -110,7 +110,15 @@ export async function forgetBroughtOverItem(ctx: ApplyContext, whombatId: string
       .select()
       .from(houseHaAutomationImports)
       .where(eq(houseHaAutomationImports.houseId, row.houseId));
-    if (others.some((o) => o.id !== row.id && usesBroughtOverId(o, row.id))) return;
+    if (others.some((o) => o.id !== row.id && usesBroughtOverId(o, row.id))) {
+      if (row.enabled) {
+        await ctx.tx
+          .update(houseHaAutomationImports)
+          .set({ enabled: false, revision: row.revision + 1, updatedAt: ctx.now })
+          .where(eq(houseHaAutomationImports.id, row.id));
+      }
+      return;
+    }
   }
   await ctx.tx.delete(houseHaAutomationImports).where(eq(houseHaAutomationImports.id, row.id));
   await ctx.emit({

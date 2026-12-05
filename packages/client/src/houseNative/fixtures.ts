@@ -3,23 +3,33 @@
  * It wraps the House fixture world (`../house/fixtures`): native sources join its settings and device lists. Example
  * addresses only (`192.0.2.0/24`), made-up names, nothing real.
  */
-import type {
-  HouseIntegrationId,
-  HouseNativeFound,
-  HouseNativeInstanceSummary,
-  HouseNativeIntegrationSummary,
-  HouseSettingsDeviceItem,
-  HouseSettingsResponse,
-  HouseSetupAnswer,
-  HouseSetupStep,
-  HouseSetupTurn,
-  HouseSourceSummary,
+import {
+  type HouseIntegrationId,
+  type HouseNativeFound,
+  type HouseNativeInstancePatch,
+  type HouseNativeInstanceSummary,
+  type HouseNativeIntegrationSummary,
+  type HousePreviewNativeSource,
+  type HousePreviewResponse,
+  type HousePreviewRoom,
+  type HouseRoomsSetResponse,
+  type HouseSettingsDeviceItem,
+  type HouseSettingsResponse,
+  type HouseSetupAnswer,
+  type HouseSetupResponse,
+  type HouseSetupStep,
+  type HouseSetupTurn,
+  type HouseSourceSummary,
+  isStrictIpv4,
 } from '@whombat/core';
 import { api, matchPath } from '@whombat/core/contracts';
 import { removeAsksDevice } from './index';
 
-/** `seeded`: integrations set up and found; `starting`: the house service answers “starting” a few times first. */
-export type HouseNativeFixtureKind = 'off' | 'seeded' | 'starting';
+/**
+ * `seeded`: integrations set up and found; `starting`: the house service answers “starting” a few times first;
+ * `restored`: the seeded house as it came back from a backup file, held until the owner starts it.
+ */
+export type HouseNativeFixtureKind = 'off' | 'seeded' | 'starting' | 'restored';
 export const HOUSE_NATIVE_FIXTURE_KEY = 'whombat:fixture-house-native';
 
 const SINGLE: ReadonlySet<HouseIntegrationId> = new Set(['matter', 'zigbee', 'zwave']);
@@ -206,6 +216,30 @@ function seededInstances(): FixtureInstance[] {
           name: 'Front door',
           roomId: 'hrm_entree',
           primary: ['button'],
+          remove: FORGOTTEN,
+        },
+      ],
+    },
+    {
+      ...base,
+      id: 'hin_fx_nibe',
+      integration: 'nibe',
+      title: 'Nibe F1145',
+      uniqueKey: 'nibe:nibegw:192.0.2.50',
+      answering: true,
+      deviceCount: 1,
+      sourceId: 'hsr_fx_nibe',
+      host: '192.0.2.50',
+      protocol: 'nibegw',
+      gatewayHost: '192.0.2.50',
+      relay: null,
+      relayStatus: null,
+      devices: [
+        {
+          id: 'hdv_fx_nibe_pump',
+          name: 'Nibe F1145',
+          roomId: 'hrm_garage',
+          primary: ['sensor', 'button'],
           remove: FORGOTTEN,
         },
       ],
@@ -609,12 +643,22 @@ function errJson(status: number, code: string, message: string, details?: Record
   return json({ error: { code, message, ...(details ? { details } : {}) } }, status);
 }
 
+const ROOM_NAMES: Record<string, string> = {
+  hrm_woonkamer: 'Woonkamer',
+  hrm_keuken: 'Keuken',
+  hrm_entree: 'Entree',
+  hrm_garage: 'Garage',
+  hrm_tuinhuis: 'Tuinhuis',
+};
+
 export interface HouseNativeFixtureOptions {
   kind?: HouseNativeFixtureKind;
   /** How many times the house service answers “starting” before it answers (kind `starting`). */
   startingAnswers?: number;
   /** How long a pairing window or a button wait takes before it answers (ms); the visual check uses 0. */
   waitMs?: number;
+  /** Whether `seeded` starts with pre-existing native instances (`seeded`, default) or none (`none`). */
+  initialInstances?: 'seeded' | 'none';
 }
 
 /** Creates the made-up native world; `base` answers everything else (the House fixture world). */
@@ -626,7 +670,11 @@ export function createHouseNativeFixtureWorld(
   const waitMs = options.waitMs ?? 1500;
   let starting = kind === 'starting' ? (options.startingAnswers ?? 3) : 0;
   // `starting` is a fresh box: nothing set up yet.
-  let instances = kind === 'seeded' ? seededInstances() : [];
+  let instances =
+    kind === 'restored' || (kind === 'seeded' && options.initialInstances !== 'none')
+      ? seededInstances()
+      : [];
+  let heldSince: string | null = kind === 'restored' ? '2026-06-12T08:30:00.000Z' : null;
   const found = kind === 'off' ? [] : seededFound();
   const setups = new Map<string, FixtureSetup>();
   let seq = 0;
@@ -710,6 +758,25 @@ export function createHouseNativeFixtureWorld(
       }
     }
     const instanceId = `hin_fx_new_${++seq}`;
+    const initialDevices: FixtureDevice[] =
+      s.integration === 'hue'
+        ? [
+            {
+              id: `hdv_fx_hue_${seq}_1`,
+              name: 'Reading lamp',
+              roomId: 'hrm_woonkamer',
+              primary: ['light'],
+              remove: FORGOTTEN,
+            },
+            {
+              id: `hdv_fx_hue_${seq}_2`,
+              name: 'Kitchen pendant',
+              roomId: 'hrm_keuken',
+              primary: ['light'],
+              remove: FORGOTTEN,
+            },
+          ]
+        : [];
     instances = [
       ...instances,
       {
@@ -721,10 +788,10 @@ export function createHouseNativeFixtureWorld(
         answering: true,
         downSince: null,
         reason: null,
-        deviceCount: 0,
+        deviceCount: initialDevices.length,
         sourceId: null,
         host: s.found?.host ?? null,
-        devices: [],
+        devices: initialDevices,
       },
     ];
     const f = found.find((x) => x.key === s.found?.key);
@@ -801,12 +868,19 @@ export function createHouseNativeFixtureWorld(
       // Like the box: the list doesn't start the house service, it says it isn't running yet.
       return json({
         ready: starting === 0,
-        paused: false,
+        paused: heldSince !== null,
         storeVersion: 1,
         storeFloor: 1,
+        localAddress: '192.0.2.5',
         integrations: integrations(),
         instances: instances.map(summary),
+        heldSince,
       });
+    }
+    if (method === 'POST' && matchPath(h['native.release'].path, path)) {
+      const released = heldSince !== null;
+      heldSince = null;
+      return json({ released });
     }
     if (method === 'POST' && matchPath(h['native.setupBegin'].path, path)) {
       const b = await body();
@@ -847,6 +921,28 @@ export function createHouseNativeFixtureWorld(
       }
       return json({ removed: true });
     }
+    if (method === 'POST' && matchPath(h['native.configure'].path, path)) {
+      const b = await body();
+      const inst = instances.find((i) => i.id === b.instanceId);
+      if (!inst) {
+        return errJson(404, 'not_found', 'Not found', { code: 'native_instance_not_found' });
+      }
+      const patch = b.patch as HouseNativeInstancePatch | undefined;
+      if (patch?.kind === 'nibe_relay') {
+        if (patch.relay) {
+          const host = patch.relay.targetHost.trim();
+          if (!isStrictIpv4(host) || host === inst.gatewayHost) {
+            return errJson(400, 'bad_request', 'Invalid relay target.', { code: 'invalid_relay_target' });
+          }
+          inst.relay = { targetHost: host, targetPort: patch.relay.targetPort, readOnly: true };
+          inst.relayStatus = { state: 'active' };
+        } else {
+          inst.relay = null;
+          inst.relayStatus = null;
+        }
+      }
+      return json({ instance: summary(inst) });
+    }
     if (method === 'POST' && matchPath(h['native.deviceRemove'].path, path)) {
       const b = await body();
       for (const inst of instances) {
@@ -868,6 +964,55 @@ export function createHouseNativeFixtureWorld(
         return json({ devices, nextCursor: null, total: devices.length });
       }
     }
+    if (method === 'GET' && matchPath(h.preview.path, path)) {
+      const res = await base(req);
+      if (!res?.ok) return res;
+      const preview = (await res.json()) as HousePreviewResponse;
+      const previewNativeSources: HousePreviewNativeSource[] = [];
+      const nativeRooms: HousePreviewRoom[] = [];
+      for (const inst of instances) {
+        if (!inst.enabled) continue;
+        const roomIds = [
+          ...new Set(inst.devices.map((d) => d.roomId).filter((r): r is string => Boolean(r))),
+        ];
+        previewNativeSources.push({
+          instanceId: inst.id,
+          integration: inst.integration,
+          title: inst.title,
+          selected: true,
+          answering: inst.answering,
+          roomCount: roomIds.length,
+          deviceCount: inst.devices.length,
+        });
+        for (const roomId of roomIds) {
+          nativeRooms.push({
+            nativeInstanceId: inst.id,
+            externalAreaId: `native:${roomId}`,
+            externalFloorId: null,
+            name: ROOM_NAMES[roomId] ?? roomId,
+          });
+        }
+      }
+      return json({
+        ...preview,
+        nativeSources: previewNativeSources,
+        sources: preview.sources.map((s) => ({ ...s, selected: false })),
+        rooms: [...nativeRooms, ...preview.rooms],
+      } satisfies HousePreviewResponse);
+    }
+    if (method === 'POST' && matchPath(h.setup.path, path)) {
+      const b = await body();
+      const add = Array.isArray(b.nativeInstanceIds) ? (b.nativeInstanceIds as string[]) : [];
+      for (const id of add) {
+        const inst = instances.find((i) => i.id === id);
+        if (inst && !inst.sourceId) inst.sourceId = `hsr_fx_${id.slice(4)}`;
+      }
+      const res = await base(req);
+      if (!res?.ok) return res;
+      const setup = (await res.json()) as HouseSetupResponse;
+      const attached = nativeSources().filter((s) => add.includes(s.nativeInstanceId ?? ''));
+      return json({ ...setup, sources: [...setup.sources, ...attached] });
+    }
     if (method === 'GET' && matchPath(h.settings.path, path)) {
       const res = await base(req);
       if (!res?.ok) return res;
@@ -881,6 +1026,12 @@ export function createHouseNativeFixtureWorld(
         const inst = instances.find((i) => i.id === id);
         if (inst && !inst.sourceId) inst.sourceId = `hsr_fx_${id.slice(4)}`;
       }
+      const res = await base(req);
+      if (!res?.ok) return res;
+      const saved = (await res.json()) as HouseRoomsSetResponse;
+      const seen = new Set(saved.sources.map((s) => s.id));
+      const extras = nativeSources().filter((s) => !seen.has(s.id));
+      return json({ ...saved, sources: [...saved.sources, ...extras] });
     }
     return base(req);
   }

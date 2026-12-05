@@ -4,12 +4,13 @@
  * area and floor ids, the owner-confirmed people mapping, the climate limits and the box's time zone.
  *
  * A device moved off Home Assistant keeps its Home Assistant entity id on its Whombat row, so an automation naming
- * that entity translates the same before and after the move.
+ * that entity translates the same before and after the move. Whombat's alarm is in it while switched on, under the
+ * Home Assistant alarm panel the owner said it stands in for (`ha-alarm-panels.ts`).
  */
 import {
   classifyCapability,
-  type HouseAutomationCapabilityInfo,
   type HouseClimateLimits,
+  type HouseHaCapabilityInfo,
   type HouseHaDeviceMapping,
   type HouseHaImportRecord,
   type HouseHaTranslationContext,
@@ -24,13 +25,17 @@ import {
   houseDevices,
   houseGroups,
   houseHaAutomationImports,
+  houseHelpers,
   housePeopleMap,
   houseRooms,
+  houseScenes,
+  houseSequences,
   houseSources,
   houses,
   principals,
 } from '../db/schema/index';
 import { notFound } from '../lib/errors';
+import { addWhombatAlarmForTranslation } from './ha-alarm-panels';
 
 function withUnit(
   limits: HouseClimateLimits | null | undefined,
@@ -74,7 +79,7 @@ export async function loadHaTranslationContext(
   const roomById = new Map(rooms.map((r) => [r.id, r]));
   const liveDevices = new Map(devices.filter((d) => d.goneAt === null).map((d) => [d.id, d]));
 
-  const capabilities: HouseAutomationCapabilityInfo[] = [];
+  const capabilities: HouseHaCapabilityInfo[] = [];
   for (const cap of caps) {
     const dev = liveDevices.get(cap.deviceId);
     if (!dev) continue;
@@ -104,7 +109,8 @@ export async function loadHaTranslationContext(
       deviceName: dev.name.slice(0, 120),
       capabilityName: cap.name.slice(0, 120),
       roomName: roomName?.slice(0, 80) ?? null,
-      entityId: cap.entityId,
+      entityId: cap.entityId ?? cap.originHaEntityId,
+      originHaEntityId: cap.originHaEntityId,
       engine: dev.engine,
       placement: dev.placement,
       deviceClass: dev.deviceClass,
@@ -129,7 +135,11 @@ export async function loadHaTranslationContext(
     roomId: d.roomId,
     deviceExternalId: d.deviceExternalId,
     entityId: d.entityId,
+    originHaDeviceId: d.originHaDeviceId,
+    originHaExternalId: d.originHaExternalId,
+    originHaEntityIds: d.originHaEntityIds,
   }));
+  await addWhombatAlarmForTranslation(db, house.id, capabilities, deviceMappings);
 
   return {
     houseId: house.id,
@@ -155,7 +165,7 @@ export async function loadHaTranslationContext(
       houseTempUnit: house.temperatureUnit,
       timeZone: burrowRow[0]?.timeZone ?? 'UTC',
       nowMs,
-      runtimeSupportsScenes: false,
+      runtimeSupportsScenes: true,
     },
   };
 }
@@ -190,6 +200,41 @@ export async function loadImportRows(db: Db | Tx, houseId: string, sourceId?: st
     .from(houseHaAutomationImports)
     .where(eq(houseHaAutomationImports.houseId, houseId));
   return sourceId ? rows.filter((r) => r.sourceId === sourceId) : rows;
+}
+
+/**
+ * Import records as the apps see them: for helpers, scripts and scenes, `enabled` reflects whether the row
+ * currently exists in Whombat's own tables (`house_helpers`, `house_sequences`, `house_scenes`) in either
+ * direction (promoted pre-existing rows read `true`; rows whose Whombat copy was deleted while another
+ * brought-over item still references them read `false`).
+ */
+export async function loadImportRecords(
+  db: Db | Tx,
+  houseId: string,
+  sourceId?: string,
+): Promise<HouseHaImportRecord[]> {
+  const rows = await loadImportRows(db, houseId, sourceId);
+  const nonAuto = rows.filter((r) => r.itemKind !== 'automation');
+  if (nonAuto.length === 0) return rows.map(importRecordOf);
+  const [helperIds, seqIds, sceneIds] = await Promise.all([
+    nonAuto.some((r) => r.itemKind === 'helper')
+      ? db.select({ id: houseHelpers.id }).from(houseHelpers).where(eq(houseHelpers.houseId, houseId))
+      : Promise.resolve([]),
+    nonAuto.some((r) => r.itemKind === 'script')
+      ? db.select({ id: houseSequences.id }).from(houseSequences).where(eq(houseSequences.houseId, houseId))
+      : Promise.resolve([]),
+    nonAuto.some((r) => r.itemKind === 'scene')
+      ? db.select({ id: houseScenes.id }).from(houseScenes).where(eq(houseScenes.houseId, houseId))
+      : Promise.resolve([]),
+  ]);
+  const adopted = new Set([...helperIds, ...seqIds, ...sceneIds].map((r) => r.id));
+  return rows.map((row) => {
+    if (row.itemKind === 'automation') return importRecordOf(row);
+    const liveAdopted = adopted.has(row.id);
+    return row.enabled === liveAdopted
+      ? importRecordOf(row)
+      : importRecordOf({ ...row, enabled: liveAdopted });
+  });
 }
 
 /** The entity ids of Home Assistant's own copies of the automations brought over from one source: followed live. */

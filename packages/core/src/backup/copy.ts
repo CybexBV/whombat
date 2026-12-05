@@ -139,6 +139,9 @@ export function backupFileNoticeText(
 }
 
 /** The signed event of making a file (BF-08), for the log: “Made a backup file” (“… with sign-ins in it”). */
-export function backupFileMadeText(categories: readonly BackupCategoryId[]): string {
-  return backupIncludesSecrets(categories) ? 'Made a backup file with sign-ins in it' : 'Made a backup file';
+export function backupFileMadeText(
+  categories: readonly BackupCategoryId[],
+  includesSecrets = backupIncludesSecrets(categories),
+): string {
+  return includesSecrets ? 'Made a backup file with sign-ins in it' : 'Made a backup file';
 }

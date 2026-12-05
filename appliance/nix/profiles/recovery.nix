@@ -432,7 +432,6 @@ in
   };
   users.groups.whombat-export = { };
 
-  boot.initrd.systemd.enable = true;
   boot.initrd.availableKernelModules = [
     "nvme"
     "ahci"
@@ -507,7 +506,7 @@ in
       }
       ''
         ukify build \
-          --linux=${config.boot.kernelPackages.kernel}/${pkgs.stdenv.hostPlatform.linux-kernel.target} \
+          --linux=${config.boot.kernelPackages.kernel}/${config.boot.kernelPackages.kernel.target} \
           --initrd=${config.system.build.netbootRamdisk}/initrd \
           --cmdline="init=${config.system.build.toplevel}/init ${toString config.boot.kernelParams}" \
           --os-release=@${osRelease} \

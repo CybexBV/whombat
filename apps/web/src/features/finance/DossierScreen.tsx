@@ -46,6 +46,7 @@ import {
   receiptAiWaits,
   withAiShown,
 } from './aiReadingModel';
+import { copyFactsOf, copyQuestion, offersKeepBoth } from './copyModel';
 import { DossierArrival } from './DossierArrival';
 import { DossierCrumb, useEnterApproves, useOpenFromTodo, useTodoSteps } from './DossierSteps';
 import { EndKorDialog } from './EndKor';
@@ -67,6 +68,7 @@ import { Original, shownDocument } from './Original';
 import {
   ChoiceList,
   ChoiceOption,
+  DossierLink,
   EmptyCard,
   FinanceModal,
   fin,
@@ -77,6 +79,12 @@ import {
   today,
 } from './parts';
 import { ReceiptModal } from './ReceiptModal';
+import {
+  type SameSupplierAsk,
+  SameSupplierOffer,
+  sameSupplierAsk,
+  useSameSupplierOn,
+} from './SameSupplierOffer';
 import type { FinanceSearch } from './search';
 import { useSettled } from './settled';
 import { WhatGetsBooked } from './WhatGetsBooked';
@@ -105,6 +113,11 @@ export function DossierScreen({
     dossier?.proposalId ? { params: { burrow, proposalId: dossier.proposalId } } : null,
   );
   const proposal = proposalQuery.data?.proposal ?? null;
+  // The document it may be a copy of: what the copy question says, and whether *Not a duplicate* is taken.
+  const originalQuery = useFinanceDossier(
+    dossier?.duplicateOf ? { params: { burrow, dossierId: dossier.duplicateOf } } : null,
+  );
+  const original = originalQuery.data?.dossier ?? null;
   const [field, setField] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [sameAs, setSameAs] = useState(false);
@@ -122,6 +135,9 @@ export function DossierScreen({
   const receiptsOn = protocolAtLeast(protocol, FINANCE_RECEIPTS_MINOR);
   const aiReadingMinor = protocolAtLeast(protocol, FINANCE_AI_READING_MINOR);
   const [typing, setTyping] = useState(false);
+  // After the owner answered “Which business?” here: the offer to do the same for the supplier's other invoices.
+  const sameOn = useSameSupplierOn();
+  const [same, setSame] = useState<SameSupplierAsk | null>(null);
   // The day a purchase invoice arrived decides its VAT return: a newer box's (`finance.dossierArrival`).
   const arrivalOn = protocolAtLeast(protocol, FINANCE_VAT_FILED_MINOR);
   const error = act.error ?? route.error ?? readAi.error ?? approve.error ?? keepVat.error;
@@ -182,6 +198,15 @@ export function DossierScreen({
 
   const reason = dossier.questions.find((q) => q.status === 'open')?.reason ?? null;
   const chip = dossierChip(dossier, reason);
+  const copy =
+    original && original.id === dossier.duplicateOf
+      ? copyQuestion(copyFactsOf(dossier), copyFactsOf(original), fmt)
+      : null;
+  // The other document couldn't be loaded, or the copy points to none: *Not a duplicate* and *Reopen* show, and the box
+  // decides.
+  const otherMissing = !dossier.duplicateOf || originalQuery.isError;
+  const keepBoth = offersKeepBoth(copy, otherMissing);
+  const asksCopy = dossier.questions.some((q) => q.status === 'open' && q.reason === 'possible_duplicate');
   const doc = shownDocument(dossier.documents);
   // What AI read shows in the fields that are still empty, marked AI's: Confirm fields confirms exactly these.
   const shown = withAiShown(dossier, doc?.id ?? null);
@@ -194,8 +219,10 @@ export function DossierScreen({
   const aiModelLabel = aiRead?.modelLabel ?? aiRead?.model ?? 'AI';
   const tr = (key: string, values?: Record<string, string>) => t(key as never, values);
   // Which business is the first thing to settle when the box asks: its card leads the column then. What is put aside
-  // (private, or by Whombat) asks nothing until it is brought back.
-  const asking = !dossier.setAside && (!admin || dossier.routing?.decision === 'ask');
+  // (private, or by Whombat) asks nothing until it is brought back, and a copy is in its invoice's business: it is
+  // placed only after *Reopen*.
+  const isCopy = dossier.status === 'duplicate';
+  const asking = !dossier.setAside && !isCopy && (!admin || dossier.routing?.decision === 'ask');
   const title = [shown.fields.supplier.name ?? t('fin.docs.unnamed'), shown.fields.invoiceNumber]
     .filter(Boolean)
     .join(' · ');
@@ -214,14 +241,22 @@ export function DossierScreen({
       fmt={fmt}
       pending={route.isPending || act.isPending}
       onChoose={(administrationId) =>
-        route.mutate({
-          params: { dossierId },
-          body: { expectedVersion: dossier.version, administrationId },
-        })
+        route.mutate(
+          { params: { dossierId }, body: { expectedVersion: dossier.version, administrationId } },
+          {
+            onSuccess: (reply) => setSame(sameSupplierAsk(reply, dossierId, sameOn)),
+          },
+        )
       }
       onPrivate={
         privateOn && dossier.status !== 'booked' && dossier.status !== 'proposed'
-          ? () => doAct({ action: 'private', expectedVersion: dossier.version })
+          ? () =>
+              act.mutate(
+                { params: { dossierId }, body: { action: 'private', expectedVersion: dossier.version } },
+                {
+                  onSuccess: (reply) => setSame(sameSupplierAsk(reply, dossierId, sameOn)),
+                },
+              )
           : null
       }
     />
@@ -273,6 +308,7 @@ export function DossierScreen({
                 open={more}
                 onOpenChange={setMore}
                 dossier={dossier}
+                keepBoth={keepBoth}
                 proposal={proposal}
                 onAct={doAct}
                 onReject={() => setRejecting(true)}
@@ -313,6 +349,24 @@ export function DossierScreen({
             <span data-set-aside={dossier.private ? 'private' : ''}>
               {t(dossier.private ? 'fin.dos.privateNotice' : 'fin.dos.asideNotice')}
             </span>
+          </Notice>
+        ) : null}
+        {/* A copy says so also when its other document can't be loaded; the link shows once it is. */}
+        {isCopy && (original || otherMissing) ? (
+          <Notice>
+            {asksCopy && copy ? (
+              <span data-copy-line="">{t(copy.key, copy.values)}</span>
+            ) : (
+              <span data-copy-kept="">{t('fin.dos.copyKept')}</span>
+            )}
+            {original ? (
+              <>
+                {' '}
+                <DossierLink id={original.id} search={search} className={fin.linkish}>
+                  {t('fin.dos.openOther')}
+                </DossierLink>
+              </>
+            ) : null}
           </Notice>
         ) : null}
         {dossier.problem ? (
@@ -433,7 +487,17 @@ export function DossierScreen({
           </div>
         )}
         <div className={fin.stack}>
-          {asking ? business : null}
+          {asking ? (
+            business
+          ) : same?.dossierId === dossier.id ? (
+            <SameSupplierOffer
+              burrow={burrow}
+              ask={same}
+              look="card"
+              fmt={fmt}
+              onClose={() => setSame(null)}
+            />
+          ) : null}
           {/* What is put aside gets no booking; the notice above says why. */}
           {dossier.setAside ? null : (
             <WhatGetsBooked
@@ -525,7 +589,7 @@ export function DossierScreen({
               </tbody>
             </table>
           </section>
-          {asking || dossier.setAside ? null : business}
+          {asking || dossier.setAside || isCopy ? null : business}
         </div>
       </div>
       {editing ? (
@@ -597,6 +661,7 @@ function MoreChoices({
   open,
   onOpenChange,
   dossier,
+  keepBoth,
   proposal,
   onAct,
   onReject,
@@ -605,6 +670,8 @@ function MoreChoices({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   dossier: FinanceDossier;
+  /** Whether the box takes *Not a duplicate* and *Reopen* of a copy: never for one supplier, kind and number. */
+  keepBoth: boolean;
   proposal: FinanceProposal | null;
   onAct: (body: {
     action: 'ready' | 'not_duplicate' | 'reopen' | 'not_invoice';
@@ -634,16 +701,19 @@ function MoreChoices({
       label: t('fin.dos.ready'),
       run: () => onAct({ action: 'ready', expectedVersion: v }),
     });
-  if (dossier.status === 'duplicate' || dossier.duplicateOf)
+  if ((dossier.status === 'duplicate' || dossier.duplicateOf) && keepBoth)
     choices.push({
       key: 'not_duplicate',
       label: t('fin.dos.notDuplicate'),
       run: () => onAct({ action: 'not_duplicate', expectedVersion: v }),
     });
-  // What Whombat put aside is kept with “It’s an invoice” beside the title, not reopened from here.
+  // What Whombat put aside is kept with “It’s an invoice” beside the title, not reopened from here; a copy only where
+  // the box takes it.
   if (
     !dossier.setAside &&
-    (dossier.status === 'not_invoice' || dossier.status === 'duplicate' || dossier.status === 'error')
+    (dossier.status === 'not_invoice' ||
+      (dossier.status === 'duplicate' && keepBoth) ||
+      dossier.status === 'error')
   )
     choices.push({
       key: 'reopen',

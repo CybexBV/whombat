@@ -14,6 +14,8 @@
   <string name="whombat_channel_needs_you_description">Verzoeken die op je wachten, zoals een uitrol om goed te keuren.</string>
   <string name="whombat_channel_updates">Vermeldingen en updates</string>
   <string name="whombat_channel_updates_description">Vermeldingen en berichten van je assistent.</string>
+  <string name="whombat_channel_alarm">Alarm</string>
+  <string name="whombat_channel_alarm_description">Als je huisalarm afgaat, of er rook of water wordt gevonden.</string>
   <string name="whombat_notification_title">Whombat</string>
   <string name="whombat_action_open_run">Open uitvoering</string>
   <string name="whombat_action_details">Details</string>

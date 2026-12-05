@@ -199,6 +199,42 @@
   margin: 10px 0;
 }
 
+.helperControls {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 6px;
+}
+
+.helperFormRow {
+  display: flex;
+  flex: 1 1 100%;
+  align-items: center;
+  gap: 8px;
+  padding-top: 6px;
+}
+
+.helperFormRow input {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.helperBlocks {
+  display: flex;
+  flex: 1 1 100%;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
+}
+
+.helperScheduleNote {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--mut);
+}
+
 @media (max-width: 560px) {
   .coordRow {
     grid-template-columns: 1fr;

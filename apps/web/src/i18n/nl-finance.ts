@@ -9,6 +9,7 @@ import { NL_FINANCE_LINK } from './nl-finance-link';
 import { NL_FINANCE_PACKAGE } from './nl-finance-package';
 import { NL_FINANCE_PAIRS } from './nl-finance-pairs';
 import { NL_FINANCE_RECEIPTS } from './nl-finance-receipts';
+import { NL_FINANCE_SAME_SUPPLIER } from './nl-finance-same-supplier';
 import { NL_FINANCE_VAT_FILING } from './nl-finance-vat-filing';
 import { NL_FINANCE_VAT_SCHEME } from './nl-finance-vat-scheme';
 import { NL_FINANCE_YEAR_END } from './nl-finance-year-end';
@@ -226,6 +227,8 @@ export const NL_FINANCE = {
   'fin.dos.notInvoice': 'Geen factuur',
   'fin.dos.sameAs': 'Zelfde als een andere…',
   'fin.dos.notDuplicate': 'Niet dubbel',
+  'fin.dos.openOther': 'Open de andere',
+  'fin.dos.copyKept': 'Bewaard als kopie van een ander document, zodat het niet twee keer wordt geboekt.',
   'fin.dos.ready': 'De velden kloppen',
   'fin.dos.reopen': 'Heropenen',
   'fin.dos.isInvoice': 'Het is een factuur',
@@ -401,7 +404,7 @@ export const NL_FINANCE = {
   'fin.q.amounts_mismatch.line':
     'De regels en het totaal op de factuur verschillen. Controleer de bedragen en verbeter ze.',
   'fin.q.possible_duplicate': 'Is dit dubbel?',
-  'fin.q.possible_duplicate.line': 'Zelfde leverancier, nummer en bedrag als een factuur die er al is.',
+  'fin.q.possible_duplicate.line': 'Misschien een kopie van een factuur die er al is.',
   'fin.q.possible_duplicate.lineNoNumber':
     'Zelfde leverancier, bedrag en datum als een document dat er al is.',
   'fin.q.unreadable': 'Dit document is niet te lezen',
@@ -1076,7 +1079,13 @@ export const NL_FINANCE = {
   'fin.todo.chooseMenu': 'Kiezen…',
   'fin.todo.private': 'Privé',
   'fin.todo.dupLine': 'Zelfde leverancier, nummer en bedrag als die van {day}. Een kopie?',
+  'fin.todo.dupLineMaybe': 'Misschien een kopie van die van {day}. Klopt dat?',
   'fin.todo.dupLineNoNumber': 'Zelfde leverancier, bedrag en datum als die van {day}. Een kopie?',
+  'fin.todo.dupLineNumber': 'Zelfde leverancier en nummer als die van {day}. Een kopie?',
+  'fin.todo.dupLineOtherAmount':
+    'Zelfde leverancier en nummer als die van {day}, maar {amount} in plaats van {other}. Een kopie?',
+  'fin.todo.dupLineOtherDay':
+    'Zelfde leverancier, nummer en bedrag als die van {day}, maar met datum {date}. Een kopie?',
   'fin.look.pending_twin':
     'Er staat nog een document voor deze aankoop klaar om te boeken. Controleer of er één dubbel is.',
   'fin.todo.dupYes': 'Ja, een kopie',
@@ -1090,6 +1099,25 @@ export const NL_FINANCE = {
   'fin.todo.paymentWaits': 'de betaling van {day} wacht hierop',
   'fin.todo.cantBook': 'Kan nog niet worden geboekt: {problem}',
   'fin.todo.checkFails': 'Een controle klopt niet. Open het om te zien welke.',
+  'fin.todo.noDraft.fxEcb':
+    'Wacht op de wisselkoers van {currency} naar {base}, of open het om er een in te vullen.',
+  'fin.todo.noDraft.fxRate':
+    'Heeft een wisselkoers van {currency} naar {base} nodig. Open het om er een in te vullen.',
+  'fin.todo.noDraft.fxTooSmall':
+    'Te klein om te boeken tegen de wisselkoers. Open het om een koers in te vullen.',
+  'fin.todo.noDraft.fxTooLarge':
+    'Te groot om te boeken tegen de wisselkoers. Open het om een koers in te vullen.',
+  'fin.todo.noDraft.missingRole': 'Er is nog geen rekening voor “{role}” ingesteld voor dit bedrijf.',
+  'fin.todo.noDraft.goSettings': 'Instellen bij Instellingen',
+  'fin.todo.noDraft.rejected': 'Je hebt het vorige concept afgewezen.',
+  'fin.todo.noDraft.reversed': 'De boeking is teruggedraaid.',
+  'fin.todo.noDraft.creditLink':
+    'De koppeling van deze creditnota klopt niet meer. Open het om de factuur te kiezen.',
+  'fin.todo.noDraft.kind': 'Whombat weet nog niet wat voor document dit is. Open het om te kiezen.',
+  'fin.todo.noDraft.amounts': 'De bedragen kunnen zo niet worden geboekt. Open het om ze na te kijken.',
+  'fin.todo.noDraft.issueDate': 'Factuurdatum ontbreekt. Open het om die in te vullen.',
+  'fin.todo.noDraft.aiUnconfirmed': 'Controleer en bevestig wat AI heeft gelezen voordat je boekt.',
+  'fin.todo.noDraft.drafting': 'Wacht op het boekingsconcept.',
   'fin.todo.arrival': 'Zeg wanneer hij binnenkwam: de btw hoort in de aangifte van die dag.',
   'fin.todo.unread': 'Whombat kon het niet lezen. Open het om het in te vullen.',
   'fin.todo.differs': '{period} wijkt af van die van je accountant',
@@ -1332,4 +1360,5 @@ export const NL_FINANCE = {
   ...NL_FINANCE_PAIRS,
   ...NL_FINANCE_AI_READING,
   ...NL_FINANCE_VAT_FILING,
+  ...NL_FINANCE_SAME_SUPPLIER,
 } as const satisfies Record<keyof typeof EN_FINANCE, MessageEntry>;

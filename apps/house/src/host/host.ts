@@ -1,5 +1,6 @@
 // HouseHost: owns integration definitions, runs enabled instances, tracks cached/live devices, state,
-// health, discovery, setup sessions, actions, stills, restore/quarantine pausing, and backup export.
+// health, discovery, setup sessions, actions, stills, restore/quarantine pausing, the hold after a backup file's
+// copy came back, and backup export.
 import { performance } from 'node:perf_hooks';
 import {
   HOUSE_SERVICE_ACT_MS,
@@ -9,7 +10,14 @@ import {
   type HouseEngineTimers,
   type HouseIntegrationId,
   type HouseNativeFound,
+  type HouseNativeInstancePatch,
+  type HouseNibeRelaySetting,
   HouseServiceActResult,
+  type HouseServiceCopy,
+  type HouseServiceCopyData,
+  type HouseServiceCopyExportResult,
+  type HouseServiceCopyImportResult,
+  type HouseServiceCopyReadResult,
   type HouseServiceDeviceRemoveResult,
   type HouseServiceDevicesResult,
   type HouseServiceExportResult,
@@ -51,6 +59,7 @@ import {
   stopInstanceWithTimeout,
   TIMED_OUT,
 } from './context.js';
+import { HouseHostCopies } from './copies.js';
 import {
   buildInstanceDevicesEntry,
   defaultLogger,
@@ -64,6 +73,7 @@ import {
   sanitizeState,
 } from './helpers.js';
 import { HouseSetups } from './setups.js';
+import { readInstanceStill } from './still.js';
 
 export { HouseHostError, type HouseLogger };
 
@@ -94,8 +104,6 @@ const CONFIG_COALESCE_MS = 60_000;
 const ACT_LATE_MS = 1_000;
 /** The server waits 15 s for a still picture. */
 const STILL_TIMEOUT_MS = 10_000;
-/** A still picture larger than this (well under the socket's line cap once in base64) is left out. */
-const STILL_MAX_BYTES = 8 * 1024 * 1024;
 const NOT_CONFIRMED: HouseServiceActResult = {
   outcome: 'not_confirmed',
   errorCode: 'not_confirmed',
@@ -165,6 +173,11 @@ interface InstanceRuntime {
   pendingConfigTimer: NodeJS.Timeout | null;
   lastFaultAt: number | null;
   faultBackoffMs: number | null;
+  meta: {
+    protocol?: string | null;
+    gatewayHost?: string | null;
+    relay?: HouseNibeRelaySetting | null;
+  };
 }
 
 type DistributeOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
@@ -200,7 +213,13 @@ export class HouseHost {
   readonly #automations: HouseServiceAutomations;
 
   #localAddress: string | null;
+  /** Paused: the server's quarantine or a restore, or held after a backup file's copy came back. */
   #paused: boolean;
+  /** What the server last asked for (quarantine or restore); a hold outlasts its `false`. */
+  #quarantined: boolean;
+  /** Since when a copy taken back from a backup file waits for its owner to start it; only the owner ends it. */
+  #heldSince: number | null;
+  readonly #copies: HouseHostCopies;
   #ready = false;
   #started = false;
   #closed = false;
@@ -232,7 +251,10 @@ export class HouseHost {
     this.#actLateMs = options.actLateMs ?? ACT_LATE_MS;
     this.#stillTimeoutMs = options.stillTimeoutMs ?? STILL_TIMEOUT_MS;
     this.#serialOptions = options.serial;
-    this.#paused = Boolean(options.initialPaused) || this.store.isPaused();
+    this.#quarantined = Boolean(options.initialPaused) || this.store.isPaused();
+    this.#heldSince = this.store.heldSince();
+    this.#paused = this.#quarantined || this.#heldSince !== null;
+    this.#copies = new HouseHostCopies(this.store);
 
     for (const def of options.integrations) {
       this.#integrations.set(def.id, def);
@@ -309,6 +331,10 @@ export class HouseHost {
 
   get paused(): boolean {
     return this.#paused;
+  }
+
+  get heldSince(): number | null {
+    return this.#heldSince;
   }
 
   get ready(): boolean {
@@ -392,9 +418,30 @@ export class HouseHost {
       pendingConfigTimer: null,
       lastFaultAt: null,
       faultBackoffMs: null,
+      meta: this.#extractInstanceMeta(stored.id, stored.integration),
     };
     this.#runtimes.set(stored.id, rt);
     return rt;
+  }
+
+  #extractInstanceMeta(
+    instanceId: string,
+    integrationId: HouseIntegrationId,
+    knownConfig?: unknown,
+  ): InstanceRuntime['meta'] {
+    const def = this.#integrations.get(integrationId);
+    if (!def?.instanceMeta) return {};
+    try {
+      let config = knownConfig;
+      if (config === undefined) {
+        const unsealed = this.store.unsealInstanceConfig(instanceId);
+        if (!unsealed) return {};
+        config = parseStoredInstanceConfig(def, unsealed.instance.configVersion, unsealed.config).config;
+      }
+      return def.instanceMeta(config);
+    } catch {
+      return {};
+    }
   }
 
   #buildContext(signal: AbortSignal, scope: string, opts: BuildContextOptions = {}): IntegrationContext {
@@ -469,13 +516,22 @@ export class HouseHost {
 
   /**
    * Updates the quarantine/restore pause flag. The flag changes at once (actions are refused from this moment); the
-   * returned promise settles when the instances have stopped or started, which the socket never waits for.
+   * returned promise settles when the instances have stopped or started, which the socket never waits for. A hold
+   * after a backup file's copy came back keeps the service paused whatever the server asks.
    */
   async setPaused(paused: boolean): Promise<boolean> {
     if (this.#closed) return this.#paused;
+    this.#quarantined = paused;
+    this.store.setPaused(paused, 'quarantine');
+    return this.#applyPaused();
+  }
+
+  /** Brings the instances, automations and the bridge in line with quarantine-or-hold. */
+  async #applyPaused(): Promise<boolean> {
+    if (this.#closed) return this.#paused;
+    const paused = this.#quarantined || this.#heldSince !== null;
     const prev = this.#paused;
     this.#paused = paused;
-    this.store.setPaused(paused, 'quarantine');
     await this.appleHome.setPaused(paused);
 
     if (paused && !prev) {
@@ -872,6 +928,7 @@ export class HouseHost {
       if (!updated) return false;
       rt.stored = { ...rt.stored, configVersion: def.configVersion, updatedAt: now };
       rt.lastConfigSavedAt = now;
+      rt.meta = this.#extractInstanceMeta(rt.stored.id, rt.stored.integration, config);
       this.#log.info('integration config updated and re-sealed', {
         instanceId: rt.stored.id,
         integration: rt.stored.integration,
@@ -934,6 +991,7 @@ export class HouseHost {
   #instanceInfo(rt: InstanceRuntime): HouseServiceInstanceInfo {
     const answering = rt.stored.enabled && !this.#paused && rt.answering;
     const reason = answering || !rt.stored.enabled || this.#paused ? null : rt.downReason;
+    const liveMeta = rt.instance?.statusMeta?.();
     return {
       id: rt.stored.id,
       integration: rt.stored.integration,
@@ -944,6 +1002,10 @@ export class HouseHost {
       downSince: answering ? null : rt.downSince !== null ? new Date(rt.downSince).toISOString() : null,
       ...(reason ? { reason } : {}),
       deviceCount: rt.devices.length,
+      ...(rt.meta.protocol !== undefined ? { protocol: rt.meta.protocol } : {}),
+      ...(rt.meta.gatewayHost !== undefined ? { gatewayHost: rt.meta.gatewayHost } : {}),
+      ...(rt.meta.relay !== undefined ? { relay: rt.meta.relay } : {}),
+      ...(liveMeta?.relayStatus !== undefined ? { relayStatus: liveMeta.relayStatus } : {}),
     };
   }
 
@@ -951,6 +1013,7 @@ export class HouseHost {
     return {
       ready: this.#ready,
       paused: this.#paused,
+      heldSince: this.#heldSince,
       storeVersion: this.store.storeVersion,
       storeFloor: this.store.storeFloor,
       integrations: this.integrationsInfo(),
@@ -1159,6 +1222,51 @@ export class HouseHost {
     return { instance: this.#instanceInfo(rt) };
   }
 
+  async configureInstance(
+    instanceId: string,
+    patch: HouseNativeInstancePatch,
+  ): Promise<{ instance: HouseServiceInstanceInfo }> {
+    if (this.#paused) {
+      throw new HouseHostError('paused', 'House service is paused.');
+    }
+    const rt = this.#runtimes.get(instanceId);
+    if (!rt) {
+      throw new HouseHostError('instance_not_found', `Unknown instance: ${instanceId}`);
+    }
+    const def = this.#integrations.get(rt.stored.integration);
+    if (!def?.configureConfig) {
+      throw new HouseHostError(
+        'not_supported',
+        `Integration ${rt.stored.integration} does not support live settings.`,
+      );
+    }
+    this.#flushPendingConfig(rt);
+    const unsealed = this.store.unsealInstanceConfig(instanceId);
+    if (!unsealed) {
+      throw new HouseHostError('instance_not_found', `Unknown instance: ${instanceId}`);
+    }
+    const { config: currentConfig } = parseStoredInstanceConfig(
+      def,
+      unsealed.instance.configVersion,
+      unsealed.config,
+    );
+    let nextConfig: unknown;
+    try {
+      nextConfig = def.configureConfig(currentConfig, patch);
+    } catch (err) {
+      if (err instanceof HouseHostError) throw err;
+      throw new HouseHostError('bad_request', err instanceof Error ? err.message : 'Invalid configuration.');
+    }
+    const saved = this.#saveWholeConfig(instanceId, def, nextConfig);
+    if (!saved) {
+      throw new HouseHostError('bad_request', 'Updated configuration did not validate.');
+    }
+    if (this.#started && !this.#paused && !this.#closed && rt.stored.enabled) {
+      await this.#restart(rt);
+    }
+    return { instance: this.#instanceInfo(rt) };
+  }
+
   devices(instanceId?: string): HouseServiceDevicesResult {
     const runtimes = instanceId
       ? (() => {
@@ -1278,42 +1386,8 @@ export class HouseHost {
     capabilityKey: string;
   }): Promise<{ still: { contentType: string; bytesBase64: string } | null }> {
     const rt = this.#runtimes.get(params.instanceId);
-    const instance = rt?.instance;
-    const stillFn = instance?.still;
-    if (!rt?.stored.enabled || !instance || !stillFn || this.#paused) {
-      return { still: null };
-    }
-    try {
-      const got = await settleWithin(
-        Promise.resolve().then(() => stillFn.call(instance, params.deviceKey, params.capabilityKey)),
-        this.#stillTimeoutMs,
-      );
-      if (got === TIMED_OUT || !got) return { still: null };
-      if (
-        typeof got.contentType !== 'string' ||
-        got.contentType.length === 0 ||
-        got.contentType.length > 80 ||
-        !(got.bytes instanceof Uint8Array) ||
-        got.bytes.byteLength > STILL_MAX_BYTES
-      ) {
-        this.#log.warn('integration still picture left out', { instanceId: params.instanceId });
-        return { still: null };
-      }
-      return {
-        still: {
-          contentType: got.contentType,
-          bytesBase64: Buffer.from(got.bytes.buffer, got.bytes.byteOffset, got.bytes.byteLength).toString(
-            'base64',
-          ),
-        },
-      };
-    } catch (err) {
-      this.#log.warn('integration still picture failed', {
-        instanceId: params.instanceId,
-        err: errorText(err),
-      });
-      return { still: null };
-    }
+    if (!rt?.stored.enabled || !rt.instance || this.#paused) return { still: null };
+    return { still: await readInstanceStill(rt.instance, params, this.#stillTimeoutMs, this.#log) };
   }
 
   exportBackup(checkpointId: string | null = null): HouseServiceExportResult {
@@ -1331,6 +1405,79 @@ export class HouseHost {
         err instanceof Error ? err.message.slice(0, 300) : 'Backup export failed.',
       );
     }
+  }
+
+  // -------------------------------------------------------------------------------------------------------------
+  // The copy for a backup file, and taking one back on another box
+  // -------------------------------------------------------------------------------------------------------------
+
+  /** Makes the copy for a backup file; its data folders are read out with `readCopy` (`./copies.ts`). */
+  exportCopy(): HouseServiceCopyExportResult {
+    for (const rt of this.#runtimes.values()) this.#flushPendingConfig(rt);
+    return this.#copies.export(this.#now());
+  }
+
+  readCopy(params: { copyId: string; offset: number }): HouseServiceCopyReadResult {
+    return this.#copies.read(params);
+  }
+
+  writeCopy(params: { copyId: string; offset: number; data: string }): { received: number } {
+    return this.#copies.write(params);
+  }
+
+  /**
+   * Takes back a backup file's copy. Before anything is added the service is held (paused, and it stays paused after
+   * a restart and whatever the server asks), so a restored house never acts on devices its old box may still run;
+   * the owner ends the hold with `releaseHold`.
+   */
+  async importCopy(params: {
+    copyId: string;
+    copy: HouseServiceCopy;
+    data: HouseServiceCopyData;
+  }): Promise<HouseServiceCopyImportResult> {
+    if (this.#closed) throw new HouseHostError('busy', 'The house service is stopping.');
+    const taken = await this.#copies.take(params, {
+      integration: (id) => {
+        const def = this.#integrations.get(id as HouseIntegrationId);
+        return def
+          ? { known: true, single: this.#isSingleIntegration(def), configVersion: def.configVersion }
+          : { known: false, single: false, configVersion: 0 };
+      },
+      hold: () => {
+        const wasHeld = this.#heldSince !== null;
+        if (!wasHeld) {
+          const at = this.#now();
+          this.store.setHeldSince(at);
+          this.#heldSince = at;
+        }
+        return { wasHeld, settled: this.#applyPaused() };
+      },
+      unhold: () => {
+        this.store.setHeldSince(null);
+        this.#heldSince = null;
+        return this.#applyPaused();
+      },
+      added: (stored) => this.#hydrateRuntime(stored),
+    });
+    if (taken.serviceScopes.length > 0 || taken.instances.some((i) => i.outcome === 'added')) {
+      this.#log.info('house service took back a copy and waits for its owner', {
+        scopes: taken.serviceScopes,
+      });
+    }
+    return { ...taken, heldSince: this.#heldSince };
+  }
+
+  /** Ends the hold after a copy came back: the instances start unless the server holds the service in quarantine. */
+  releaseHold(): { paused: boolean } {
+    if (this.#heldSince !== null) {
+      this.store.setHeldSince(null);
+      this.#heldSince = null;
+      this.#log.info('house service hold released by its owner');
+      void this.#applyPaused().catch((err) =>
+        this.#log.warn('resuming after the hold failed', { err: String(err) }),
+      );
+    }
+    return { paused: this.#quarantined };
   }
 
   async stop(): Promise<void> {

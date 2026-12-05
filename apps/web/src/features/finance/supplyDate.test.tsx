@@ -6,7 +6,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { FinanceDossier, FinanceProposal } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { AppServices } from '../../app/services';
 import { EN_FINANCE_ICP_KOR } from '../../i18n/en-finance-icp-kor';
 import { pinMockDate } from '../../test/clock';
@@ -17,13 +17,6 @@ const BURROW = 'burrow-hq';
 const HOLD = 'fad_fxholding';
 
 pinMockDate();
-
-// A document's page draws its PDF with pdf.js, which jsdom can't run; these tests read the forms beside it.
-vi.mock('../messaging/pdf', () => ({
-  openPdf: async () => {
-    throw new Error('No PDF drawing in tests.');
-  },
-}));
 
 async function call<E extends Parameters<AppServices['client']['request']>[0]>(
   services: AppServices,

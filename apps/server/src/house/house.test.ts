@@ -32,6 +32,8 @@ import { HaLivePool, haLivePoolFor, setHaLivePoolForTest } from '../things/kinds
 import { bufferMessages, haSession, type OpenHomeAssistantOptions } from '../things/kinds/ha-socket';
 import type { VictronRead } from '../things/kinds/home/victron';
 import { KIND_MAX_BYTES } from '../things/kinds/read';
+import { isBaseHouseCapability } from './base-capabilities';
+import { plainHouseErrorLine } from './commands-assistant';
 import { applyHaEntityEvent, HA_SUBSCRIBE_BATCH_SIZE, HomeAssistantBridgeEngine } from './ha-bridge';
 import {
   diffSourceDiscovery,
@@ -51,7 +53,17 @@ import {
 } from './ha-mapper';
 import { HouseService } from './service';
 import { mapVictronOverview, VictronHouseEngine } from './victron-engine';
-import { LogbookCauseCache, RECORDER_WINDOW_MS, resolveLightCause, withinRecorderWindow } from './why-on';
+import {
+  actionTurnsLightOn,
+  houseProgramLightOnKinds,
+  houseProgramTopLevelLightOnKinds,
+  LogbookCauseCache,
+  RECORDER_WINDOW_MS,
+  resolveLightCause,
+  resolveNativeLightCause,
+  stepOutputLightOnMatch,
+  withinRecorderWindow,
+} from './why-on';
 
 /* Recorded Home Assistant 2026.11 fixtures (made-up names and example addresses only) --------------------------- */
 
@@ -477,6 +489,97 @@ describe('Home Assistant registry mapping (real 2026.11 payload shapes)', () => 
       { name: 'Noor', id: 'ha_u_noor' },
       { name: 'Sam', id: 'ha_u_sam' },
     ]);
+  });
+
+  it('maps Home Assistant event.* Hue dimmer entities to read-only button capabilities with event types and live kind', () => {
+    const dimDev: RawHaDevice = {
+      id: 'ha_dev_dimmer_1',
+      name: 'Hue Dimmer Switch',
+      name_by_user: 'Keuken dimmer',
+      area_id: 'keuken',
+    };
+    const dimEnt: RawHaEntity = {
+      id: 'reg_keuken_dimmer_on',
+      entity_id: 'event.keuken_dimmer_button_1',
+      device_id: 'ha_dev_dimmer_1',
+      area_id: null,
+      name: 'Button 1',
+      platform: 'hue',
+      unique_id: 'hue_dimmer_btn_1',
+    };
+    const dimStates = haFullStatesToRawStates([
+      {
+        entity_id: 'event.keuken_dimmer_button_1',
+        state: '2026-12-03T18:15:00.000+00:00',
+        attributes: {
+          device_class: 'button',
+          event_types: ['initial_press', 'short_release', 'double_short_release', 'long_press'],
+          event_type: 'double_short_release',
+          friendly_name: 'Keuken dimmer Button 1',
+        },
+        last_changed: '2026-12-03T18:15:00.000Z',
+        last_updated: '2026-12-03T18:15:00.000Z',
+      },
+    ]);
+
+    const discovery = mapHaRegistries({
+      floors: FLOORS,
+      areas: AREAS,
+      devices: [dimDev],
+      entities: [dimEnt],
+      states: dimStates,
+    });
+
+    const dimmer = discovery.devices.find((d) => d.deviceExternalId === 'ha_dev_dimmer_1');
+    expect(dimmer?.name).toBe('Keuken dimmer');
+    const cap = dimmer?.capabilities[0];
+    expect(cap).toMatchObject({
+      kind: 'button',
+      readOnly: true,
+      entityId: 'event.keuken_dimmer_button_1',
+      meta: expect.objectContaining({
+        haDomain: 'event',
+        eventTypes: ['initial_press', 'short_release', 'double_short_release', 'long_press'],
+      }),
+    });
+    if (!cap) throw new Error('expected mapped event.* capability');
+
+    const live = haStateToCapabilityState(
+      'button',
+      cap.meta,
+      dimStates['event.keuken_dimmer_button_1'] ?? null,
+      false,
+    );
+    expect(live.state).toMatchObject({
+      available: true,
+      lastPressedAt: '2026-12-03T18:15:00.000Z',
+      lastEventKind: 'double_short_release',
+    });
+
+    expect(
+      isBaseHouseCapability({
+        cap: {
+          id: 'hcp_dim',
+          kind: 'button',
+          name: 'Button 1',
+          entityId: 'event.keuken_dimmer_button_1',
+          readOnly: true,
+          meta: cap.meta,
+        },
+        dev: {
+          id: 'hdv_dim',
+          engine: 'homeassistant',
+          placement: 'room',
+          deviceClass: 'everyday',
+          ownerSetClass: false,
+        },
+        sourceReadOnly: false,
+        roomName: 'Keuken',
+        insideSensorSet: new Set(),
+        forYouDeviceIds: new Set(),
+        sceneCapIds: new Set(),
+      }),
+    ).toBe(true);
   });
 
   it('preserves last_changed context across attribute-only updates (lu) and drops mismatched initial context', () => {
@@ -1013,6 +1116,317 @@ describe("Why it's on resolution (evidence only)", () => {
     cache.set('k1', [{ entity_id: 'light.keuken_eiland' }], 1000);
     expect(cache.get('k1', 2000)).toHaveLength(1);
     expect(cache.get('k1', 1000 + 6 * 60_000)).toBeNull();
+  });
+
+  it('resolves native light causes from Whombat actions and house automation runs, without guessing', () => {
+    const tMs = Date.parse(recent);
+    expect(actionTurnsLightOn({ kind: 'turn_on' })).toBe(true);
+    expect(actionTurnsLightOn({ kind: 'toggle' })).toBe(true);
+    expect(actionTurnsLightOn({ kind: 'set_brightness', brightness: 40 })).toBe(true);
+    expect(actionTurnsLightOn({ kind: 'set_brightness', brightness: 0 })).toBe(false);
+    expect(actionTurnsLightOn({ kind: 'turn_off' })).toBe(false);
+
+    // Matching Whombat action credits the actor and action id.
+    const byPerson = resolveNativeLightCause({
+      lastChanged: recent,
+      now,
+      actions: [
+        {
+          actionId: 'hac_native_1',
+          actorName: 'Mara',
+          action: { kind: 'turn_on', brightness: 80 },
+          state: 'done',
+          createdAtMs: tMs - 1_500,
+          settledAtMs: tMs - 500,
+        },
+      ],
+      automationRuns: [],
+    });
+    expect(byPerson).toEqual({
+      kind: 'whombat',
+      since: recent,
+      olderThanDay: false,
+      byName: 'Mara',
+      automationName: null,
+      actionId: 'hac_native_1',
+    });
+
+    // Failed actions, turn_off actions, and actions outside the window are ignored.
+    const ignored = resolveNativeLightCause({
+      lastChanged: recent,
+      now,
+      actions: [
+        {
+          actionId: 'hac_fail',
+          actorName: 'Mara',
+          action: { kind: 'turn_on' },
+          state: 'failed',
+          createdAtMs: tMs - 500,
+          settledAtMs: tMs - 100,
+        },
+        {
+          actionId: 'hac_off',
+          actorName: 'Mara',
+          action: { kind: 'turn_off' },
+          state: 'done',
+          createdAtMs: tMs - 500,
+          settledAtMs: tMs - 100,
+        },
+        {
+          actionId: 'hac_old',
+          actorName: 'Mara',
+          action: { kind: 'turn_on' },
+          state: 'done',
+          createdAtMs: tMs - 60_000,
+          settledAtMs: tMs - 59_000,
+        },
+      ],
+      automationRuns: [],
+    });
+    expect(ignored.kind).toBe('unknown');
+
+    // House automation step inside the window credits the automation; runs whose matching step did not run do not.
+    const byAuto = resolveNativeLightCause({
+      lastChanged: recent,
+      now,
+      actions: [],
+      automationRuns: [
+        {
+          automationName: 'Notify only branch',
+          status: 'succeeded',
+          startedAtMs: tMs - 2_000,
+          finishedAtMs: tMs - 1_000,
+          stepTimestampsMs: [],
+          hasRecordedSteps: true,
+        },
+        {
+          automationName: 'Hall at sunset',
+          status: 'succeeded',
+          startedAtMs: tMs - 2_000,
+          finishedAtMs: tMs - 500,
+          stepTimestampsMs: [tMs - 800],
+          hasRecordedSteps: true,
+        },
+      ],
+    });
+    expect(byAuto).toEqual({
+      kind: 'automation',
+      since: recent,
+      olderThanDay: false,
+      byName: null,
+      automationName: 'Hall at sunset',
+      actionId: null,
+    });
+
+    // Program inspection finds both direct capability steps and Whombat scene / sequence steps.
+    const directKinds = houseProgramLightOnKinds(
+      {
+        steps: [
+          {
+            kind: 'if',
+            conditions: [],
+            // biome-ignore lint/suspicious/noThenProperty: HouseAutomationIfStep schema property
+            then: [
+              {
+                kind: 'sequence',
+                sequenceId: 'hsq_evening' as never,
+                onError: 'stop',
+              },
+            ],
+          },
+        ],
+      },
+      { deviceId: 'hdv_1', capabilityId: 'hcp_1' },
+      {
+        scenes: new Map([
+          [
+            'hsc_warm',
+            [{ deviceId: 'hdv_1', capabilityId: 'hcp_1', action: { kind: 'turn_on', brightness: 50 } }],
+          ],
+        ]),
+        sequences: new Map([
+          [
+            'hsq_evening',
+            {
+              steps: [
+                { kind: 'scene', sceneId: 'hsc_warm' as never, onError: 'stop', skipUnavailable: false },
+              ],
+            },
+          ],
+        ]),
+      },
+    );
+    expect([...directKinds]).toEqual(['scene']);
+
+    // Step output attribution matches the exact device/capability that ran, and never credits another light.
+    expect(
+      stepOutputLightOnMatch(
+        {
+          name: 'capability',
+          state: 'succeeded',
+          output: {
+            outcome: 'succeeded',
+            deviceId: 'hdv_hall',
+            capabilityId: 'hcp_hall',
+            commandKind: 'turn_on',
+          },
+        },
+        { deviceId: 'hdv_hall', capabilityId: 'hcp_hall' },
+      ),
+    ).toBe('matched');
+    expect(
+      stepOutputLightOnMatch(
+        {
+          name: 'capability',
+          state: 'succeeded',
+          output: {
+            outcome: 'succeeded',
+            deviceId: 'hdv_hall',
+            capabilityId: 'hcp_hall',
+            commandKind: 'turn_on',
+          },
+        },
+        { deviceId: 'hdv_kitchen', capabilityId: 'hcp_kitchen' },
+      ),
+    ).toBe('unmatched');
+    expect(
+      stepOutputLightOnMatch(
+        {
+          name: 'capability',
+          state: 'succeeded',
+          output: {
+            outcome: 'succeeded',
+            deviceId: 'hdv_hall',
+            capabilityId: 'hcp_hall',
+            commandKind: 'turn_off',
+          },
+        },
+        { deviceId: 'hdv_hall', capabilityId: 'hcp_hall' },
+      ),
+    ).toBe('unmatched');
+    expect(
+      stepOutputLightOnMatch(
+        {
+          name: 'scene',
+          state: 'failed',
+          output: {
+            outcome: 'failed',
+            sceneId: 'hsc_evening',
+            targets: [{ deviceId: 'hdv_hall', capabilityId: 'hcp_hall', commandKind: 'turn_on' }],
+          },
+        },
+        { deviceId: 'hdv_hall', capabilityId: 'hcp_hall' },
+      ),
+    ).toBe('matched');
+    expect(
+      stepOutputLightOnMatch(
+        {
+          name: 'scene',
+          state: 'failed',
+          output: {
+            outcome: 'failed',
+            sceneId: 'hsc_evening',
+            targets: [{ deviceId: 'hdv_hall', capabilityId: 'hcp_hall', commandKind: 'turn_on' }],
+          },
+        },
+        { deviceId: 'hdv_kitchen', capabilityId: 'hcp_kitchen' },
+      ),
+    ).toBe('unmatched');
+    expect(
+      stepOutputLightOnMatch(
+        { name: 'capability', state: 'succeeded', output: { outcome: 'succeeded' } },
+        { deviceId: 'hdv_hall', capabilityId: 'hcp_hall' },
+      ),
+    ).toBe('legacy');
+
+    // Legacy runs only get credit for top-level light-on steps (never inside if / choose / repeat).
+    const emptyLookup = { scenes: new Map(), sequences: new Map() };
+    const branchedProgram = {
+      steps: [
+        {
+          kind: 'if' as const,
+          conditions: [],
+          // biome-ignore lint/suspicious/noThenProperty: HouseAutomationIfStep schema property
+          then: [
+            {
+              kind: 'capability' as const,
+              deviceId: 'hdv_hall' as never,
+              capabilityId: 'hcp_hall' as never,
+              command: { kind: 'turn_on' as const },
+              onError: 'stop' as const,
+              skipUnavailable: false,
+            },
+          ],
+          else: [
+            {
+              kind: 'capability' as const,
+              deviceId: 'hdv_kitchen' as never,
+              capabilityId: 'hcp_kitchen' as never,
+              command: { kind: 'turn_on' as const },
+              onError: 'stop' as const,
+              skipUnavailable: false,
+            },
+          ],
+        },
+      ],
+    };
+    expect([
+      ...houseProgramTopLevelLightOnKinds(
+        branchedProgram,
+        { deviceId: 'hdv_hall', capabilityId: 'hcp_hall' },
+        emptyLookup,
+      ),
+    ]).toEqual([]);
+    expect([
+      ...houseProgramTopLevelLightOnKinds(
+        branchedProgram,
+        { deviceId: 'hdv_kitchen', capabilityId: 'hcp_kitchen' },
+        emptyLookup,
+      ),
+    ]).toEqual([]);
+    expect([
+      ...houseProgramTopLevelLightOnKinds(
+        {
+          steps: [
+            {
+              kind: 'capability',
+              deviceId: 'hdv_hall' as never,
+              capabilityId: 'hcp_hall' as never,
+              command: { kind: 'turn_on' },
+              onError: 'stop',
+              skipUnavailable: false,
+            },
+          ],
+        },
+        { deviceId: 'hdv_hall', capabilityId: 'hcp_hall' },
+        emptyLookup,
+      ),
+    ]).toEqual(['capability']);
+  });
+});
+
+describe('Assistant house approval error wording', () => {
+  it('names the real source instead of always Home Assistant', () => {
+    expect(plainHouseErrorLine('failed', 'not_answering', 'control', 'Hue Bridge')).toBe(
+      'Hue Bridge didn’t answer just now.',
+    );
+    expect(plainHouseErrorLine('failed', 'read_only', 'control', 'Shelly')).toBe(
+      'Shelly is set to Look only, so nothing was sent.',
+    );
+    expect(plainHouseErrorLine('failed', 'target_changed', 'door', 'Home Assistant')).toBe(
+      'Home Assistant changed since you approved this, so nothing was sent.',
+    );
+    expect(plainHouseErrorLine('failed', 'needs_code', 'door', 'Whombat')).toBe(
+      'This control needs a code in Whombat.',
+    );
+    expect(plainHouseErrorLine('not_confirmed', null, 'control', 'Hue Bridge')).toBe(
+      'Hue Bridge didn’t confirm whether this happened. Check the device.',
+    );
+    expect(plainHouseErrorLine('failed', null, 'scene', 'Hue Bridge')).toBe(
+      'Hue Bridge couldn’t run this scene.',
+    );
+    expect(plainHouseErrorLine('failed', 'not_answering', 'scene', null)).not.toContain('Home Assistant');
+    expect(plainHouseErrorLine('not_confirmed', null, 'scene', null)).not.toContain('Home Assistant');
   });
 });
 

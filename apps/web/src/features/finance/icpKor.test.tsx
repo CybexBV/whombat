@@ -12,7 +12,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { FinanceAdministration, VatThresholdsReport } from '@whombat/core';
 import { FINANCE_ICP_MINOR } from '@whombat/protocol/session';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { AppServices } from '../../app/services';
 import { EN_FINANCE } from '../../i18n/en-finance';
 import { pinMockDate } from '../../test/clock';
@@ -22,12 +22,6 @@ import { lookReasonText } from './lookWords';
 import { euKorFirstQuarter } from './VatThresholds';
 
 pinMockDate();
-
-vi.mock('../messaging/pdf', () => ({
-  openPdf: async () => {
-    throw new Error('No PDF drawing in tests.');
-  },
-}));
 
 const HOLD = 'fad_fxholding';
 const TRADE = 'fad_fxtrading';

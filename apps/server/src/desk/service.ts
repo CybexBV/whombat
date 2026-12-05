@@ -2486,7 +2486,7 @@ export class DeskService {
    */
   async #catalogOf(ctx: WidgetCtx, widgets: readonly AskedWidget[]): Promise<DeskCatalogGroup[]> {
     const refs = [...new Set(widgets.flatMap((w) => (w.ref ? [w.ref] : [])))].slice(0, 24);
-    const things = refs.filter((r) => /^(connection|device|account):/.test(r));
+    const things = refs.filter((r) => /^(connection|device|account|house):/.test(r));
     const warn = (what: string) => (err: unknown) => {
       this.services.log.warn({ err: String(err) }, `desk: ${what} weren’t listed for a new page`);
       return [] as DeskCatalogGroup[];

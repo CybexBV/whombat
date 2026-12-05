@@ -8,10 +8,10 @@ describe('vitest-dependents project scoping', () => {
   it('scopes packages/screen to its real dependents and non-workspace script projects, skipping runner/digger/house', () => {
     const projects = selectProjects(ROOT, ['packages/screen/src/FlowsView.tsx']);
     expect(projects).not.toBeNull();
-    // Workspace dependents, including apps/mobile's Vitest project name (`whombat-pictures`).
+    // Workspace dependents, including apps/mobile's Vitest project name (`@whombat/mobile`).
     expect(projects).toContain('@whombat/screen');
     expect(projects).toContain('@whombat/web');
-    expect(projects).toContain('whombat-pictures');
+    expect(projects).toContain('@whombat/mobile');
     expect(projects).toContain('@whombat/server');
     expect(projects).toContain('@whombat/client');
     // Non-workspace projects (relative-path importers and CSS checks) stay included.
@@ -31,7 +31,7 @@ describe('vitest-dependents project scoping', () => {
     expect(projects).not.toBeNull();
     expect(projects).toContain('@whombat/avatars');
     expect(projects).toContain('@whombat/web');
-    expect(projects).toContain('whombat-pictures');
+    expect(projects).toContain('@whombat/mobile');
     expect(projects).not.toContain('@whombat/server');
     expect(projects).not.toContain('@whombat/runner');
   });

@@ -153,11 +153,26 @@ describe('house moving helpers', () => {
     });
   });
 
-  it('says a checked device answers, and how much only when part of it does', () => {
+  it('says a checked device answers, splits readings and settings when both are present, and notes partial answers', () => {
     const w = houseMovingWords('en').move;
     const line = (available: boolean, live: number, total: number) =>
       houseMoveAnswersLine({ available, liveCapabilities: live, totalCapabilities: total }, 'en');
     expect(line(true, 1, 1)).toEqual({ text: w.answers, answers: true });
+    const split = houseMoveAnswersLine(
+      {
+        available: true,
+        liveCapabilities: 5,
+        totalCapabilities: 5,
+        liveReadings: 3,
+        totalReadings: 3,
+        liveSettings: 2,
+        totalSettings: 2,
+      },
+      'en',
+    );
+    expect(split.answers).toBe(true);
+    expect(split.text).toContain('3/3');
+    expect(split.text).toContain('2/2');
     const partly = line(true, 1, 2);
     expect(partly.answers).toBe(true);
     expect(partly.text).toContain('1');
@@ -335,6 +350,28 @@ describe('house moving words', () => {
     expect(
       houseMoveRefusalText(conflict('automation_cannot_rewrite', { refusalCode: 'names_native_copy' })),
     ).toContain(houseMoveRewriteText('names_native_copy', 'en'));
+    // NibeGW rollback refusal reuses the existing “point NibeGW back to {target}” words.
+    expect(
+      houseMoveRefusalText(
+        conflict('ha_not_answering_for_device', {
+          nibeGatewayStillOnWhombat: true,
+          previousTarget: '10.100.0.10',
+        }),
+        'en',
+      ),
+    ).toContain('10.100.0.10');
+    expect(
+      houseMoveRefusalText(
+        conflict('ha_not_answering_for_device', {
+          nibeGatewayStillOnWhombat: true,
+          previousTarget: null,
+        }),
+        'nl',
+      ),
+    ).toBe(houseMovingWords('nl').move.moveBackGatewayUnknown);
+    for (const locale of ['en', 'nl']) {
+      expect(houseMovingWords(locale).preview.stayingDeviceReason.needs_attention).toBeTruthy();
+    }
     expect(houseMoveOutcomeUnknown(new OutcomeUnknownError('house.move.switch', 'req_1'))).toBe(true);
     expect(houseMoveOutcomeUnknown(conflict('move_invalid_state'))).toBe(false);
     expect(houseMoveOutcomeUnknown(conflict('a_code_this_build_does_not_know'))).toBe(false);
@@ -410,16 +447,27 @@ describe('what a Home Assistant source can move', () => {
         sharing: 'takeover',
         scope: 'integration',
       }),
+      match({
+        deviceId: 'hdv_p',
+        deviceName: 'Front Doorbell',
+        nativeSourceId: 'hsr_protect',
+        nativeIntegration: 'unifi_protect',
+        sharing: 'shared',
+        scope: 'device',
+      }),
       match({ deviceId: 'hdv_e', status: 'ambiguous', nativeSourceId: null, nativeIntegration: null }),
       match({ deviceId: 'hdv_f', status: 'unmatched', nativeSourceId: null, nativeIntegration: null }),
     ]);
-    expect(view.groups.map((g) => [g.integration, g.scope, g.devices.map((d) => d.deviceName)])).toEqual([
-      ['hue', 'device', ['Bank', 'Eettafel']],
-      ['zwave', 'integration', ['Klep tuin']],
+    expect(
+      view.groups.map((g) => [g.integration, g.name, g.scope, g.devices.map((d) => d.deviceName)]),
+    ).toEqual([
+      ['hue', 'Philips Hue', 'device', ['Bank', 'Eettafel']],
+      ['unifi_protect', 'UniFi Protect', 'device', ['Front Doorbell']],
+      ['zwave', 'Z-Wave', 'integration', ['Klep tuin']],
     ]);
     expect(view.ambiguous.map((m) => m.deviceId)).toEqual(['hdv_e']);
     expect(view.unmatchedCount).toBe(1);
-    expect(view.movableCount).toBe(3);
+    expect(view.movableCount).toBe(4);
   });
 
   it('asks the owner for the next step of a move and for Home Assistant’s automations to go off', () => {

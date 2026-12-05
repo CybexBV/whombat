@@ -297,10 +297,10 @@ func Verify(b, sig []byte, trusted ed25519.PublicKey) (*Manifest, error) {
 	return &m, nil
 }
 
-// SourceNames are the only snapshot sources a checkpoint can contain (coverage.Layout.Sources); `hosts` only
-// on a box with the hosts service (BK-31). `hermes` is in every checkpoint since BK-36, `agent` (the agent's home,
-// OP-16) since NX-466: tools from before refuse them.
-var SourceNames = []string{"home", "workspaces", "credentials", "hermes", "agent", "secrets", "hosts"}
+// SourceNames are the only snapshot sources a checkpoint can contain (coverage.Layout.Sources): `hosts` only on a box
+// with the hosts service, `house` only on one with the house service. A tool from before a name was added refuses
+// the checkpoints that have it, so every source a box takes must be here.
+var SourceNames = []string{"home", "workspaces", "credentials", "hermes", "agent", "secrets", "hosts", "house"}
 
 // HermesStorePath reports whether p is where a Hermes store may be: a file directly in the home (HermesDir) or directly
 // in one of its named profiles (HermesDir/profiles/<name>), never deeper or elsewhere.
@@ -341,6 +341,9 @@ func (m *Manifest) ValidatePaths() error {
 	}
 	if m.Hosts != nil && ((m.Hosts.Backup.Path != HostsBackupTarPath && m.Hosts.Backup.Path != HostsBackupPath) || !seen["hosts"]) {
 		return fmt.Errorf("%w: the hosts service's backup at %q", ErrBadPath, m.Hosts.Backup.Path)
+	}
+	if m.House != nil && !seen["house"] {
+		return fmt.Errorf("%w: the house's export without the house source", ErrBadPath)
 	}
 	if m.Hermes != nil {
 		if !seen["hermes"] {

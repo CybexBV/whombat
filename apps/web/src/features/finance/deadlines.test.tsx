@@ -25,12 +25,6 @@ import { todoRow } from './todoModel';
 
 pinMockDate();
 
-vi.mock('../messaging/pdf', () => ({
-  openPdf: async () => {
-    throw new Error('No PDF drawing in tests.');
-  },
-}));
-
 const HOLD = 'fad_fxholding';
 
 function withProtocolMinor(services: AppServices, minor: number): AppServices {

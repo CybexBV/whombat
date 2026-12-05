@@ -198,6 +198,7 @@ export const SECRET_OPS = [
   'finance.dossiersAct',
   'finance.dossiersReadWithAi',
   'finance.dossiersRoute',
+  'finance.dossiersSameSupplier',
   'finance.dossiersUpdateFields',
   'finance.entriesReverse',
   'finance.entriesSetVat',

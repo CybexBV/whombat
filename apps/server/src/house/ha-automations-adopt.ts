@@ -12,9 +12,19 @@
 import {
   type AutomationDefinition,
   checkHouseAutomationAllowed,
+  checkHouseSequenceAllowed,
+  checkSceneAllowed,
+  HOUSE_SCENES_MAX,
   type HouseAutomationProgram,
   type HouseAutomationStep,
+  type HouseSceneAction,
+  type HouseSceneTargetAction,
+  haImportInventoryKey,
+  hasDuplicateSceneActions,
+  houseSceneDefinitionToActions,
+  isCapabilityAllowedInScene,
   nestedStepLists,
+  sceneActionFitsCapability,
   validateDefinition,
 } from '@whombat/core';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
@@ -27,15 +37,20 @@ import {
   houseDevices,
   houseHaAutomationImports,
   houseHelpers,
+  houseInventories,
+  houseInventoryDecisions,
+  houseScenes,
   houseSequences,
   houseSources,
+  houses,
 } from '../db/schema/index';
 import { ensurePersonalDm } from '../domain/personal-dm';
 import { ApiError } from '../lib/errors';
 import { loadPrincipalRow } from '../read/principals';
 import { capKey, type HouseAutomationCatalog, loadHouseAutomationCatalog } from './automations-lookup';
 import { houseAutomationsAfterCommit } from './automations-notify';
-import { followAdoptedAutomation } from './ha-automations-follow';
+import { followAdoptedAutomation, usesBroughtOverId } from './ha-automations-follow';
+import { houseServiceFor } from './service';
 
 type ImportRow = typeof houseHaAutomationImports.$inferSelect;
 
@@ -48,10 +63,10 @@ function conflict(code: string, message: string, extra?: Record<string, unknown>
   return new ApiError('conflict', message, { details: { code, ...extra } });
 }
 
-/** The helpers, scripts and scenes a program uses, followed through the scripts it runs. */
-function neededItems(program: HouseAutomationProgram, imports: ReadonlyMap<string, ImportRow>) {
+/** The helpers, scripts and scenes a program or script uses, followed through the scripts it runs. */
+function neededItems(root: unknown, imports: ReadonlyMap<string, ImportRow>, excludeId?: string) {
   const out = { helpers: [] as ImportRow[], sequences: [] as ImportRow[], scenes: [] as ImportRow[] };
-  const seen = new Set<string>();
+  const seen = new Set<string>(excludeId ? [excludeId] : []);
   const visit = (value: unknown) => {
     for (const match of JSON.stringify(value).matchAll(ITEM_ID)) {
       const id = match[1] as string;
@@ -67,7 +82,7 @@ function neededItems(program: HouseAutomationProgram, imports: ReadonlyMap<strin
       }
     }
   };
-  visit(program);
+  visit(root);
   return out;
 }
 
@@ -84,40 +99,54 @@ function namedDeviceIds(value: unknown, into: Set<string>): void {
   }
 }
 
-function* capabilitySteps(
-  steps: readonly HouseAutomationStep[],
-): Generator<HouseAutomationStep & { kind: 'capability' }> {
-  for (const step of steps) {
-    if (step.kind === 'capability') yield step;
-    for (const nested of nestedStepLists(step)) yield* capabilitySteps(nested.steps);
-  }
-}
-
 /**
- * The first device a brought-over automation (or a script it runs) acts on that Whombat can't change now: one still
+ * The first device a brought-over automation, script or scene acts on that Whombat can't change now: one still
  * in Home Assistant whose connection is Look only, one only read, or one no longer in the house.
  */
+async function firstUnwritableTarget(
+  tx: Tx,
+  catalog: HouseAutomationCatalog,
+  targets: readonly Pick<HouseSceneTargetAction, 'deviceId' | 'capabilityId'>[],
+): Promise<{ deviceId: string; deviceName: string | null; why: UnwritableWhy } | null> {
+  for (const target of targets) {
+    const cap = catalog.capabilities.get(capKey(target.deviceId, target.capabilityId));
+    if (cap && !cap.info.readOnly) continue;
+    if (cap) {
+      const why = cap.lookOnly ? 'look_only' : 'read_only';
+      return { deviceId: target.deviceId, deviceName: cap.info.deviceName, why };
+    }
+    const [dev] = await tx
+      .select({ name: houseDevices.name })
+      .from(houseDevices)
+      .where(eq(houseDevices.id, target.deviceId));
+    return { deviceId: target.deviceId, deviceName: dev?.name ?? null, why: 'gone' };
+  }
+  return null;
+}
+
 async function firstUnwritableDevice(
   tx: Tx,
   catalog: HouseAutomationCatalog,
   stepLists: readonly (readonly HouseAutomationStep[])[],
 ): Promise<{ deviceId: string; deviceName: string | null; why: UnwritableWhy } | null> {
-  for (const steps of stepLists) {
-    for (const step of capabilitySteps(steps)) {
-      const cap = catalog.capabilities.get(capKey(step.deviceId, step.capabilityId));
-      if (cap && !cap.info.readOnly) continue;
-      if (cap) {
-        const why = cap.lookOnly ? 'look_only' : 'read_only';
-        return { deviceId: step.deviceId, deviceName: cap.info.deviceName, why };
+  const targets: Pick<HouseSceneTargetAction, 'deviceId' | 'capabilityId'>[] = [];
+  const seenScenes = new Set<string>();
+  const walkSteps = (steps: readonly HouseAutomationStep[]) => {
+    for (const step of steps) {
+      if (step.kind === 'capability') {
+        targets.push({ deviceId: step.deviceId, capabilityId: step.capabilityId });
+      } else if (step.kind === 'scene' && !seenScenes.has(step.sceneId)) {
+        seenScenes.add(step.sceneId);
+        const scene = catalog.scenes.get(step.sceneId);
+        if (scene) {
+          for (const a of scene.actions) targets.push({ deviceId: a.deviceId, capabilityId: a.capabilityId });
+        }
       }
-      const [dev] = await tx
-        .select({ name: houseDevices.name })
-        .from(houseDevices)
-        .where(eq(houseDevices.id, step.deviceId));
-      return { deviceId: step.deviceId, deviceName: dev?.name ?? null, why: 'gone' };
+      for (const nested of nestedStepLists(step)) walkSteps(nested.steps);
     }
-  }
-  return null;
+  };
+  for (const steps of stepLists) walkSteps(steps);
+  return firstUnwritableTarget(tx, catalog, targets);
 }
 
 /** Where an adopted automation posts what it says: the owner's Chat, as for any automation they make. */
@@ -132,10 +161,268 @@ async function ownersChat(ctx: ApplyContext): Promise<string> {
   return ensurePersonalDm(ctx, agent, owner);
 }
 
+/** Adopts one brought-over Home Assistant helper into `house_helpers` under its `hhp_` id. */
+export async function adoptBroughtOverHelper(
+  ctx: ApplyContext,
+  houseId: string,
+  row: ImportRow,
+): Promise<boolean> {
+  if (!row.helperDefinition || !row.helperState) {
+    throw conflict('not_movable', 'That helper can’t be added to Whombat.');
+  }
+  const inserted = await ctx.tx
+    .insert(houseHelpers)
+    .values({
+      id: row.id,
+      burrowId: ctx.burrow.id,
+      houseId,
+      definition: row.helperDefinition,
+      state: row.helperState,
+      changedAtMs: row.helperState.changedAt,
+      updatedAt: ctx.now,
+    })
+    .onConflictDoNothing()
+    .returning({ id: houseHelpers.id });
+  if (!row.enabled) {
+    await ctx.tx
+      .update(houseHaAutomationImports)
+      .set({ enabled: true, revision: row.revision + 1, updatedAt: ctx.now })
+      .where(eq(houseHaAutomationImports.id, row.id));
+  }
+  if (inserted.length > 0) {
+    await ctx.emit({
+      type: 'house.helper.saved',
+      kind: 'System',
+      text: `Brought over the house helper “${row.name}”`,
+      where: 'House',
+      payload: { helperId: row.id, kind: row.helperDefinition.kind, source: 'home_assistant' },
+    });
+    houseAutomationsAfterCommit(ctx, null);
+  }
+  return inserted.length > 0 || !row.enabled;
+}
+
+/** Adopts one brought-over Home Assistant scene into `house_scenes` under its `hsc_` id. */
+export async function adoptBroughtOverScene(
+  ctx: ApplyContext,
+  houseId: string,
+  row: ImportRow,
+): Promise<boolean> {
+  const tx = ctx.tx;
+  const [existingScene] = await tx
+    .select({ id: houseScenes.id })
+    .from(houseScenes)
+    .where(and(eq(houseScenes.id, row.id), eq(houseScenes.houseId, houseId)));
+  if (!existingScene) {
+    if (!row.scene) {
+      throw conflict(
+        'uses_scene',
+        'It uses a scene brought over from Home Assistant, and that scene can’t run here.',
+        { sceneName: row.name },
+      );
+    }
+    const rawActions = houseSceneDefinitionToActions(row.scene);
+    if (!rawActions || rawActions.length === 0 || hasDuplicateSceneActions(rawActions)) {
+      throw conflict('not_movable', 'That scene can’t run in Whombat.');
+    }
+    const [house] = await tx.select().from(houses).where(eq(houses.id, houseId));
+    if (!house) throw new ApiError('not_found', 'House is gone.', { details: { code: 'not_found' } });
+    const existingScenes = await tx
+      .select({ id: houseScenes.id, position: houseScenes.position })
+      .from(houseScenes)
+      .where(eq(houseScenes.houseId, houseId));
+    if (existingScenes.length >= HOUSE_SCENES_MAX) {
+      throw conflict('scene_limit', 'This house already has the maximum number of scenes.');
+    }
+
+    const catalog = await loadHouseAutomationCatalog(tx, ctx.services, ctx.burrow.id);
+    if (!catalog) throw new ApiError('not_found', 'House is gone.', { details: { code: 'not_found' } });
+    const unwritable = await firstUnwritableTarget(tx, catalog, row.scene.actions);
+    if (unwritable) {
+      throw conflict('device_not_writable', 'It needs a device Whombat can’t change.', { ...unwritable });
+    }
+    const allow = checkSceneAllowed(row.scene, {
+      ...catalog.lookup,
+      phase: 'save',
+      triggeredByAlarm: false,
+    });
+    if (!allow.allowed) {
+      throw conflict('not_movable', 'That scene can’t run in Whombat any more.', {
+        allowlistCode: allow.nestedCode ?? allow.code,
+      });
+    }
+
+    const deviceIds = [...new Set(rawActions.map((a) => a.deviceId))];
+    const devRows = await tx
+      .select({
+        id: houseDevices.id,
+        roomId: houseDevices.roomId,
+        hidden: houseDevices.hidden,
+        goneAt: houseDevices.goneAt,
+        deviceClass: houseDevices.deviceClass,
+        ownerSetClass: houseDevices.ownerSetClass,
+      })
+      .from(houseDevices)
+      .where(and(eq(houseDevices.houseId, houseId), inArray(houseDevices.id, deviceIds)));
+    const devById = new Map(devRows.map((d) => [d.id, d]));
+
+    const normalizedActions: HouseSceneAction[] = [];
+    const roomIds = new Set<string | null>();
+    for (const item of rawActions) {
+      const dev = devById.get(item.deviceId);
+      const resolved = catalog.capabilities.get(capKey(item.deviceId, item.capabilityId));
+      if (
+        !dev ||
+        dev.hidden ||
+        dev.goneAt !== null ||
+        !resolved ||
+        (dev.ownerSetClass && dev.deviceClass === 'door') ||
+        !isCapabilityAllowedInScene(resolved.info) ||
+        !sceneActionFitsCapability(resolved.info.kind, item.action)
+      ) {
+        throw conflict('not_movable', 'That scene can’t run in Whombat any more.');
+      }
+      roomIds.add(dev.roomId);
+      const normalizedAction =
+        item.action.kind === 'set_temperature'
+          ? { ...item.action, unit: item.action.unit ?? house.temperatureUnit }
+          : item.action;
+      normalizedActions.push({
+        deviceId: item.deviceId,
+        capabilityId: item.capabilityId,
+        action: normalizedAction,
+      });
+    }
+
+    const commonRoomId = roomIds.size === 1 ? ([...roomIds][0] ?? null) : null;
+    const maxPos = existingScenes.reduce((m, s) => Math.max(m, s.position), -1);
+    const nextRevision = house.revision + 1;
+    await tx
+      .insert(houseScenes)
+      .values({
+        id: row.id,
+        houseId,
+        roomId: commonRoomId,
+        name: row.name.trim().slice(0, 80) || row.id,
+        icon: null,
+        position: maxPos + 1,
+        actions: normalizedActions,
+        createdAt: ctx.now,
+        updatedAt: ctx.now,
+      })
+      .onConflictDoNothing();
+    await tx.update(houses).set({ revision: nextRevision, updatedAt: ctx.now }).where(eq(houses.id, houseId));
+    await ctx.emit({
+      type: 'house.scene_saved',
+      kind: 'System',
+      text: null,
+      where: null,
+      payload: {
+        houseId,
+        sceneId: row.id,
+        roomId: commonRoomId,
+        actionCount: normalizedActions.length,
+        created: true,
+        source: 'home_assistant',
+      },
+    });
+    const services = ctx.services;
+    const burrowId = ctx.burrow.id;
+    ctx.after(async () => {
+      const svc = houseServiceFor(services);
+      await svc.refreshBurrow(burrowId);
+      svc.emitReset(burrowId, nextRevision, houseId);
+    });
+    houseAutomationsAfterCommit(ctx, null);
+  }
+  if (!row.enabled) {
+    await tx
+      .update(houseHaAutomationImports)
+      .set({ enabled: true, revision: row.revision + 1, updatedAt: ctx.now })
+      .where(eq(houseHaAutomationImports.id, row.id));
+  }
+  return !existingScene || !row.enabled;
+}
+
+/** Adopts one brought-over Home Assistant script (and what it needs) into `house_sequences` under its `hsq_` id. */
+export async function adoptBroughtOverScript(
+  ctx: ApplyContext,
+  houseId: string,
+  row: ImportRow,
+): Promise<boolean> {
+  const tx = ctx.tx;
+  if (!row.sequence) {
+    throw conflict('not_movable', 'That script can’t be added to Whombat.');
+  }
+  const imports = new Map(
+    (
+      await tx.select().from(houseHaAutomationImports).where(eq(houseHaAutomationImports.houseId, houseId))
+    ).map((r) => [r.id, r]),
+  );
+  const needs = neededItems(row.sequence, imports, row.id);
+  for (const helper of needs.helpers) await adoptBroughtOverHelper(ctx, houseId, helper);
+  for (const scene of needs.scenes) await adoptBroughtOverScene(ctx, houseId, scene);
+
+  const scriptsToInsert = [...needs.sequences, row];
+  let insertedAny = false;
+  for (const script of scriptsToInsert) {
+    if (!script.sequence) continue;
+    const ins = await tx
+      .insert(houseSequences)
+      .values({
+        id: script.id,
+        burrowId: ctx.burrow.id,
+        houseId,
+        definition: script.sequence,
+        updatedAt: ctx.now,
+      })
+      .onConflictDoNothing()
+      .returning({ id: houseSequences.id });
+    if (ins.length > 0) insertedAny = true;
+  }
+
+  const catalog = await loadHouseAutomationCatalog(tx, ctx.services, ctx.burrow.id);
+  if (!catalog) throw new ApiError('not_found', 'House is gone.', { details: { code: 'not_found' } });
+  const stepLists = scriptsToInsert.flatMap((s) => {
+    const seq = catalog.sequences.get(s.id) ?? s.sequence;
+    return seq ? [seq.steps] : [];
+  });
+  const unwritable = await firstUnwritableDevice(tx, catalog, stepLists);
+  if (unwritable) {
+    throw conflict('device_not_writable', 'It needs a device Whombat can’t change.', { ...unwritable });
+  }
+  const allow = checkHouseSequenceAllowed(row.sequence, catalog.lookup);
+  if (!allow.allowed) {
+    throw conflict('not_movable', 'That script can’t run in Whombat any more.', {
+      allowlistCode: allow.nestedCode ?? allow.code,
+    });
+  }
+
+  for (const script of scriptsToInsert) {
+    if (!script.enabled) {
+      await tx
+        .update(houseHaAutomationImports)
+        .set({ enabled: true, revision: script.revision + 1, updatedAt: ctx.now })
+        .where(eq(houseHaAutomationImports.id, script.id));
+    }
+  }
+  if (insertedAny) {
+    await ctx.emit({
+      type: 'house.sequence.saved',
+      kind: 'System',
+      text: `Brought over the house sequence “${row.name}”`,
+      where: 'House',
+      payload: { sequenceId: row.id, revision: row.sequence.revision, source: 'home_assistant' },
+    });
+    houseAutomationsAfterCommit(ctx, null);
+  }
+  return insertedAny || !row.enabled;
+}
+
 /**
- * Turns a brought-over automation on: refused when it uses a scene, needs a device Whombat can't change or no longer
- * passes the safety rules; otherwise adopted (the first time) or switched on in the Automations list. The record
- * follows inside the same commit.
+ * Turns a brought-over automation on: adopts any helpers, scenes and scripts it needs, refuses when a scene can't be
+ * adopted, a device can't be changed or the safety rules refuse; otherwise adopts or switches it on in the Automations
+ * list. The record follows inside the same commit.
  */
 export async function turnOnBroughtOver(ctx: ApplyContext, houseId: string, row: ImportRow): Promise<void> {
   const tx = ctx.tx;
@@ -147,43 +434,25 @@ export async function turnOnBroughtOver(ctx: ApplyContext, houseId: string, row:
   if (existing?.deletedAt) throw conflict('import_not_found', 'Its Whombat automation was deleted.');
   // Adopted before, it is checked as it is now: its owner may have changed it in the Automations list since.
   const program = (existing ? await currentProgram(tx, existing) : null) ?? row.program;
-  if (!program) throw new Error('a brought-over automation without a program');
+  if (!program) throw conflict('not_movable', 'That one has to stay in Home Assistant.');
   const imports = new Map(
     (
       await tx.select().from(houseHaAutomationImports).where(eq(houseHaAutomationImports.houseId, houseId))
     ).map((r) => [r.id, r]),
   );
   const needs = neededItems(program, imports);
-  const scene = needs.scenes[0];
-  if (scene) {
-    throw conflict(
-      'uses_scene',
-      'It uses a scene brought over from Home Assistant, and those can’t run here yet.',
-      {
-        sceneName: scene.name,
-      },
-    );
-  }
 
   // What it needs comes first, under the ids the automation names. One adopted before stays as its owner left it.
   for (const helper of needs.helpers) {
-    if (!helper.helperDefinition || !helper.helperState) continue;
-    await tx
-      .insert(houseHelpers)
-      .values({
-        id: helper.id,
-        burrowId: ctx.burrow.id,
-        houseId,
-        definition: helper.helperDefinition,
-        state: helper.helperState,
-        changedAtMs: helper.helperState.changedAt,
-        updatedAt: ctx.now,
-      })
-      .onConflictDoNothing();
+    await adoptBroughtOverHelper(ctx, houseId, helper);
   }
+  for (const scene of needs.scenes) {
+    await adoptBroughtOverScene(ctx, houseId, scene);
+  }
+  let insertedSequence = false;
   for (const script of needs.sequences) {
     if (!script.sequence) continue;
-    await tx
+    const ins = await tx
       .insert(houseSequences)
       .values({
         id: script.id,
@@ -192,9 +461,17 @@ export async function turnOnBroughtOver(ctx: ApplyContext, houseId: string, row:
         definition: script.sequence,
         updatedAt: ctx.now,
       })
-      .onConflictDoNothing();
+      .onConflictDoNothing()
+      .returning({ id: houseSequences.id });
+    if (ins.length > 0) insertedSequence = true;
+    if (!script.enabled) {
+      await tx
+        .update(houseHaAutomationImports)
+        .set({ enabled: true, revision: script.revision + 1, updatedAt: ctx.now })
+        .where(eq(houseHaAutomationImports.id, script.id));
+    }
   }
-  if (needs.helpers.length > 0 || needs.sequences.length > 0) houseAutomationsAfterCommit(ctx, null);
+  if (insertedSequence) houseAutomationsAfterCommit(ctx, null);
 
   const catalog = await loadHouseAutomationCatalog(tx, ctx.services, ctx.burrow.id);
   if (!catalog) throw new ApiError('not_found', 'House is gone.', { details: { code: 'not_found' } });
@@ -312,8 +589,28 @@ export async function adoptedAutomation(tx: Db | Tx, burrowId: string, id: strin
 }
 
 /**
- * Brought-over items of these sources that still depend on them: an automation, helper or script not yet adopted, or
- * any scene. Adopted ones stay when their Home Assistant source goes.
+ * Which brought-over items became Whombat's own: an automation not deleted, a house helper, sequence or scene under the
+ * same id.
+ */
+export async function adoptedImportIds(db: Db | Tx, ids: readonly string[]): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const list = [...ids];
+  const [autos, helpers, sequences, scenes] = await Promise.all([
+    db
+      .select({ id: automations.id })
+      .from(automations)
+      .where(and(inArray(automations.id, list), isNull(automations.deletedAt))),
+    db.select({ id: houseHelpers.id }).from(houseHelpers).where(inArray(houseHelpers.id, list)),
+    db.select({ id: houseSequences.id }).from(houseSequences).where(inArray(houseSequences.id, list)),
+    db.select({ id: houseScenes.id }).from(houseScenes).where(inArray(houseScenes.id, list)),
+  ]);
+  return new Set([...autos, ...helpers, ...sequences, ...scenes].map((r) => r.id));
+}
+
+/**
+ * Brought-over items of these sources that still depend on them: an automation, helper, script or scene not yet
+ * adopted, unless the owner dropped it in the Home Assistant inventory. Adopted ones stay when their Home Assistant
+ * source goes.
  */
 export async function broughtOverStillDependingOn(
   tx: Tx,
@@ -325,17 +622,38 @@ export async function broughtOverStillDependingOn(
     .from(houseHaAutomationImports)
     .where(inArray(houseHaAutomationImports.sourceId, [...sourceIds]));
   if (rows.length === 0) return null;
-  const ids = rows.map((r) => r.id);
-  const [autos, helpers, sequences] = await Promise.all([
+  const adopted = await adoptedImportIds(
+    tx,
+    rows.map((r) => r.id),
+  );
+  const waiting = rows.filter((r) => !adopted.has(r.id));
+  if (waiting.length === 0) return null;
+  const [drops, reads] = await Promise.all([
     tx
-      .select({ id: automations.id })
-      .from(automations)
-      .where(and(inArray(automations.id, ids), isNull(automations.deletedAt))),
-    tx.select({ id: houseHelpers.id }).from(houseHelpers).where(inArray(houseHelpers.id, ids)),
-    tx.select({ id: houseSequences.id }).from(houseSequences).where(inArray(houseSequences.id, ids)),
+      .select({
+        sourceId: houseInventoryDecisions.sourceId,
+        itemKind: houseInventoryDecisions.itemKind,
+        itemKey: houseInventoryDecisions.itemKey,
+      })
+      .from(houseInventoryDecisions)
+      .where(
+        and(
+          inArray(houseInventoryDecisions.sourceId, [...sourceIds]),
+          eq(houseInventoryDecisions.decision, 'drop'),
+        ),
+      ),
+    tx
+      .select({ sourceId: houseInventories.sourceId, snapshot: houseInventories.snapshot })
+      .from(houseInventories)
+      .where(inArray(houseInventories.sourceId, [...sourceIds])),
   ]);
-  const adopted = new Set([...autos, ...helpers, ...sequences].map((r) => r.id));
-  return rows.find((r) => !adopted.has(r.id))?.id ?? null;
+  const dropped = new Set(drops.map((d) => `${d.sourceId}\u0000${d.itemKind}:${d.itemKey}`));
+  const snapshotOf = new Map(reads.map((r) => [r.sourceId, r.snapshot]));
+  const held = waiting.find((r) => {
+    const key = haImportInventoryKey(snapshotOf.get(r.sourceId) ?? null, r.itemKind, r.haEntityId);
+    return !dropped.has(`${r.sourceId}\u0000${r.itemKind}:${key}`);
+  });
+  return held?.id ?? null;
 }
 
 /**
@@ -378,14 +696,18 @@ export async function adoptedActingOnSources(
         eq(automations.status, 'published'),
       ),
     );
-  const sequences = new Map(
-    (
-      await tx
-        .select({ id: houseSequences.id, definition: houseSequences.definition })
-        .from(houseSequences)
-        .where(inArray(houseSequences.houseId, houseIds))
-    ).map((r) => [r.id, r.definition]),
-  );
+  const [seqRows, sceneRows] = await Promise.all([
+    tx
+      .select({ id: houseSequences.id, definition: houseSequences.definition })
+      .from(houseSequences)
+      .where(inArray(houseSequences.houseId, houseIds)),
+    tx
+      .select({ id: houseScenes.id, actions: houseScenes.actions })
+      .from(houseScenes)
+      .where(inArray(houseScenes.houseId, houseIds)),
+  ]);
+  const sequences = new Map(seqRows.map((r) => [r.id, r.definition]));
+  const scenes = new Map(sceneRows.map((r) => [r.id, r.actions]));
   for (const auto of autos) {
     const program = await currentProgram(tx, auto);
     if (!program) continue;
@@ -393,12 +715,17 @@ export async function adoptedActingOnSources(
     const seen = new Set<string>();
     const visit = (part: unknown) => {
       namedDeviceIds(part, deviceIds);
-      for (const match of JSON.stringify(part).matchAll(/"(hsq_[A-Za-z0-9_-]{1,64})"/g)) {
+      for (const match of JSON.stringify(part).matchAll(/"((?:hsq|hsc)_[A-Za-z0-9_-]{1,64})"/g)) {
         const id = match[1] as string;
-        const sequence = sequences.get(id);
-        if (seen.has(id) || !sequence) continue;
+        if (seen.has(id)) continue;
         seen.add(id);
-        visit(sequence.steps);
+        const sequence = sequences.get(id);
+        if (sequence) {
+          visit(sequence.steps);
+          continue;
+        }
+        const sceneActions = scenes.get(id);
+        if (sceneActions) visit(sceneActions);
       }
     };
     visit({ triggers: program.triggers, conditions: program.conditions, steps: program.steps });
@@ -414,7 +741,57 @@ export async function adoptedActingOnSources(
 }
 
 /**
- * What still uses an adopted helper or script outside what was brought over: another house sequence, or a house
+ * Every live automation, house sequence, or brought-over item in this house that references `id`
+ * (a scene, helper, or script). Used to refuse deletion while something still depends on it.
+ */
+export async function itemUsersInHouse(
+  tx: Tx,
+  houseId: string,
+  id: string,
+): Promise<{ id: string; name: string }[]> {
+  const named = (value: unknown) => JSON.stringify(value).includes(`"${id}"`);
+  const seen = new Set<string>();
+  const users: { id: string; name: string }[] = [];
+  const add = (itemId: string, name: string) => {
+    if (itemId === id || seen.has(itemId)) return;
+    seen.add(itemId);
+    users.push({ id: itemId, name });
+  };
+
+  const [sequences, definitions, imports] = await Promise.all([
+    tx
+      .select({ id: houseSequences.id, definition: houseSequences.definition })
+      .from(houseSequences)
+      .where(eq(houseSequences.houseId, houseId)),
+    tx
+      .select({ id: automations.id, name: automations.name, definition: automationVersions.definition })
+      .from(houseAutomations)
+      .innerJoin(automations, eq(automations.id, houseAutomations.automationId))
+      .innerJoin(
+        automationVersions,
+        and(
+          eq(automationVersions.automationId, automations.id),
+          eq(automationVersions.n, automations.currentVersion),
+        ),
+      )
+      .where(and(eq(houseAutomations.houseId, houseId), isNull(automations.deletedAt))),
+    tx.select().from(houseHaAutomationImports).where(eq(houseHaAutomationImports.houseId, houseId)),
+  ]);
+
+  for (const s of sequences) {
+    if (s.id !== id && named(s.definition)) add(s.id, s.definition.name);
+  }
+  for (const d of definitions) {
+    if (named(d.definition.house)) add(d.id, d.name);
+  }
+  for (const o of imports) {
+    if (o.id !== id && usesBroughtOverId(o, id)) add(o.id, o.name);
+  }
+  return users;
+}
+
+/**
+ * What still uses an adopted helper, script or scene outside what was brought over: another house sequence, or a house
  * automation's current version (deleted ones aside). Null when nothing does.
  */
 export async function adoptedItemUsedBy(tx: Tx, houseId: string, id: string): Promise<string | null> {

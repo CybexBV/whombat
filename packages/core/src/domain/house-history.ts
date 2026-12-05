@@ -12,7 +12,7 @@ import {
   HouseSourceId,
 } from '../ids.js';
 import { Count, Cursor, Timestamp } from './common.js';
-import { HouseNameNumber } from './house.js';
+import { HouseEngineKind, HouseNameNumber, HousePhase } from './house.js';
 import { HouseNameKey } from './house-names.js';
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -125,6 +125,55 @@ export const HouseHaEnergyPrefs = z.object({
   devices: z.array(HaStatisticId).max(300),
 });
 export type HouseHaEnergyPrefs = z.infer<typeof HouseHaEnergyPrefs>;
+
+/**
+ * The house's energy meter picks keyed by Whombat capability id so roles survive device moves off Home Assistant and
+ * stay active while Home Assistant is paused or gone.
+ */
+export const HouseEnergyPicks = z.object({
+  gridIn: z.array(HouseCapabilityId).max(50),
+  gridOut: z.array(HouseCapabilityId).max(50),
+  solar: z.array(HouseCapabilityId).max(50),
+  batteryIn: z.array(HouseCapabilityId).max(50),
+  batteryOut: z.array(HouseCapabilityId).max(50),
+  devices: z.array(HouseCapabilityId).max(300),
+});
+export type HouseEnergyPicks = z.infer<typeof HouseEnergyPicks>;
+
+export const HOUSE_ENERGY_PICKS_ORIGINS = ['owner', 'ha_seed'] as const;
+export const HouseEnergyPicksOrigin = z.enum(HOUSE_ENERGY_PICKS_ORIGINS);
+export type HouseEnergyPicksOrigin = z.infer<typeof HouseEnergyPicksOrigin>;
+
+/** Persisted in `houses.energy_picks`: the capability picks and whether the owner saved them or Whombat seeded them. */
+export const HouseEnergyPicksSetting = z.object({
+  picks: HouseEnergyPicks,
+  origin: HouseEnergyPicksOrigin,
+});
+export type HouseEnergyPicksSetting = z.infer<typeof HouseEnergyPicksSetting>;
+
+export const HOUSE_ENERGY_PICKS_SOURCES = ['owner', 'ha_seed', 'suggested'] as const;
+export const HouseEnergyPicksSource = z.enum(HOUSE_ENERGY_PICKS_SOURCES);
+export type HouseEnergyPicksSource = z.infer<typeof HouseEnergyPicksSource>;
+
+/** One `kWh` total meter the owner may assign to an energy role in House settings. */
+export const HouseEnergyCandidate = z.object({
+  capabilityId: HouseCapabilityId,
+  deviceId: HouseDeviceId,
+  deviceName: z.string().min(1).max(120),
+  deviceNameKey: HouseNameKey.nullable().optional(),
+  deviceNameNumber: HouseNameNumber.nullable().optional(),
+  capName: z.string().min(1).max(120),
+  capNameKey: HouseNameKey.nullable().optional(),
+  capPhase: HousePhase.nullable().optional(),
+  roomId: HouseRoomId.nullable(),
+  roomName: z.string().max(80).nullable(),
+  sourceId: HouseSourceId,
+  sourceName: z.string().min(1).max(120),
+  engine: HouseEngineKind,
+  sourceEnabled: z.boolean(),
+  suggestedRole: HouseEnergyRole.nullable(),
+});
+export type HouseEnergyCandidate = z.infer<typeof HouseEnergyCandidate>;
 
 export const HouseEnergyTotals = z.object({
   gridInKwh: z.number().min(0).nullable(),

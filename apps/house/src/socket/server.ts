@@ -293,6 +293,7 @@ export class HouseSocketServer {
       v: version,
       ready: this.#host.ready,
       paused: this.#host.paused,
+      heldSince: this.#host.heldSince,
       storeVersion: this.#host.store.storeVersion,
       storeFloor: this.#host.store.storeFloor,
       integrations: this.#host.integrationsInfo(),
@@ -334,6 +335,8 @@ export class HouseSocketServer {
         return this.#host.enableInstance(req.params.instanceId);
       case 'instance.disable':
         return this.#host.disableInstance(req.params.instanceId);
+      case 'instance.configure':
+        return this.#host.configureInstance(req.params.instanceId, req.params.patch);
       case 'devices':
         return this.#host.devices(req.params.instanceId);
       case 'act': {
@@ -397,6 +400,16 @@ export class HouseSocketServer {
         return this.#host.automations.dropDeadline(req.params);
       case 'automations.ackDeadlines':
         return this.#host.automations.ackDeadlines(req.params);
+      case 'copy.export':
+        return this.#host.exportCopy();
+      case 'copy.read':
+        return this.#host.readCopy(req.params);
+      case 'copy.write':
+        return this.#host.writeCopy(req.params);
+      case 'copy.import':
+        return this.#host.importCopy(req.params);
+      case 'copy.release':
+        return this.#host.releaseHold();
     }
   }
 

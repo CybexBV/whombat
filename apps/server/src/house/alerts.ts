@@ -693,10 +693,12 @@ async function deliverHouseAlertPush(
     body,
     path,
     ...(previewsOff ? { preview: false } : {}),
+    ...(event.alert.urgent ? { urgent: true } : {}),
   };
   const options = {
     group: event.pushGroup,
     ...(previewsOff ? {} : { preview: { title, body } }),
+    ...(event.alert.urgent ? { urgent: true } : {}),
   };
 
   let sent = false;

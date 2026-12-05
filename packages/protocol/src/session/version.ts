@@ -19,6 +19,35 @@ export const ProtocolVersion = z.object({
 export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
 
 /**
+ * Session protocol minor (major 5) for moving Home Assistant's alarm panel onto Whombat's alarm: the alarm settings'
+ * `trial` (arms, watches and tells, never sounds a siren) and `haPanels`, `alarmPanels` on `house.haAutomations.read`,
+ * and `house.haAutomations.alarmPanel` (owner only). Below it the settings leave both out and a save keeps them.
+ */
+export const HOUSE_ALARM_MOVE_MINOR = 82;
+
+/**
+ * Session protocol minor (major 5) for Home or Away from a phone that may be locked: `house.presence.reporter.set`
+ * registers a presence-only key for this device and house, and a session opened with that key (welcome channel
+ * `presence`) may only send `house.presence.set`, which then answers with the house's circle too. Older boxes have
+ * no such op: the phone reports with its own key while it is unlocked.
+ */
+export const HOUSE_PHONE_PRESENCE_MINOR = 83;
+
+/**
+ * Session protocol minor (major 5) of room screens that show the owner's doors, whole-house scenes and calendar and open
+ * a picked door without a PIN, camera stills from any House engine, and House's own desk widgets (`house:` refs, which
+ * a box leaves out of an older app's screens). Whombat house-wall-screens.md.
+ */
+export const HOUSE_WALL_SCREENS_MINOR = 78;
+
+/**
+ * Session protocol minor (major 5) with Whombat House without Home Assistant: `house.ha.needs`, `house.ha.pause` and
+ * `house.ha.remove` (owner only), a House source's `paused` and `retired`, and a removed Home Assistant's kept source in
+ * the settings' sources. Apps below it get `not_found` from these ops and never see a kept source.
+ */
+export const HOUSE_SWITCH_OFF_MINOR = 76;
+
+/**
  * This package's session protocol version: major 5 since contracts 4.0 (Whombat report-trackers.md): one tracker's
  * operations, kinds and tools became every report tracker's (`tracker.item`, `tracker.update`, `tracker.decide`, the
  * `tracker` trigger and steps, `tracker_item` and `tracker_read`), and the feedback's connected-system source went
@@ -183,9 +212,69 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * `finance.vatFilingUndo`, `finance.taxAssessments`, `finance.taxAssessmentSet`, `finance.dossierArrival`,
  * `finance.dossierArrivalSet`); minor 73 is the Dutch ICP listing (`finance.reportsIcp`), VAT threshold counters
  * (`finance.reportsThresholds`, KOR €20,000, EU-KOR €100,000 + quarterly turnover report, €10,000 distance sales,
- * €50,000 ICP goods), crossing-sale `look` reason, Overview threshold notes, and the `icp` period-package section.
+ * €50,000 ICP goods), crossing-sale `look` reason, Overview threshold notes, and the `icp` period-package section;
+ * minor 74 is the same answer for a supplier's other invoices that wait for “Which business?”
+ * (`FINANCE_SAME_SUPPLIER_MINOR`: `finance.dossiersSameSupplier` and `sameSupplier` on a dossier's answer); minor
+ * 75 adds optional `noDraftReason` on Finance's To do items for a `ready` dossier without a draft
+ * (`FINANCE_NO_DRAFT_REASON_MINOR`), omitted below it;
+ * minor 76 (`HOUSE_SWITCH_OFF_MINOR`) is House without Home Assistant: what still needs it (`house.ha.needs`), pausing
+ * it (`house.ha.pause`), removing it safely (`house.ha.remove`), a source's `paused` and `retired`, and the inventory's
+ * device left partly in Home Assistant by a move;
+ * minor 77 is Whombat House wiring (`HOUSE_WIRING_MINOR`: lock actions moved out of imported Home Assistant scenes into
+ * automation steps, `scene_locks_to_steps` and `scene_locks_not_allowed`);
+ * minor 78 (`HOUSE_WALL_SCREENS_MINOR`) is room screens with the owner's doors, whole-house scenes and calendar, a
+ * door opened from the screen without a PIN (`screen.house.door`), camera stills from any House engine, and House's
+ * own desk widgets (`house:` refs);
+ * minor 79 (`HOUSE_ENERGY_PICKS_MINOR`) adds Whombat-owned energy meter picks (`house.energy.picks`,
+ * `house.energy.candidates`, `house.energy.picks.set`; owner only);
+ * minor 80 (`HOUSE_HEATING_MOVES_MINOR`) adds Move all matched (`scope: 'matched'`, `stayingDevices`), Nibe coil
+ * matching with owner confirmation (`coil_address`, `owner_confirm`, `owner_confirmation_required`, `ownerConfirm`),
+ * NibeGW guided gateway handover (`handover`, `gatewayPreviousTarget`), and `house.native.configure` (Nibe read-only
+ * side-by-side relay and KNX setpoint-shift step calibration);
+ * minor 81 is UniFi Protect inside House (`HOUSE_PROTECT_MINOR`: live Protect state and events, `smart_detection`
+ * capability name key, and moving Home Assistant's `unifiprotect` devices onto the Protect engine with
+ * `nativeIntegration: 'unifi_protect'`);
+ * minor 82 moves Home Assistant's alarm panel onto Whombat's alarm (`HOUSE_ALARM_MOVE_MINOR`: the alarm's `trial` and
+ * `haPanels`, `alarmPanels` on `house.haAutomations.read`, and `house.haAutomations.alarmPanel`);
+ * minor 83 is Home or Away from a locked phone: `house.presence.reporter.set` registers a presence-only key, whose
+ * sessions (the welcome's `presence` channel) may only report Home or Away (`HOUSE_PHONE_PRESENCE_MINOR`);
+ * minor 84 (`HOUSE_IMPORT_LEFTOVERS_MINOR`) adds trigger-device alert parts (`trigger_device`), button event kinds
+ * (`lastEventKind`, `eventTypes`), additional helper kinds (`select`, `text`, `datetime`, `schedule`, `number_reset`,
+ * dynamic `input_datetime` time bounds), sequence plain-words `summaries` on `house.automations.sequences`, and `or`
+ * group `checks` in `HouseHaSummaryCondition`;
+ * minor 85 (`HOUSE_SETUP_FIRST_MINOR`) makes House setup native-first: `house.preview` lists running native
+ * integrations (`nativeSources`) and their rooms first and marks catalog connections (Home Assistant, Victron,
+ * Protect) as optional imports (`selected: false`), while older sessions keep the previous catalog-only preview.
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 73 };
+export const HOUSE_WIRING_MINOR = 77;
+
+export const HOUSE_ENERGY_PICKS_MINOR = 79;
+
+/**
+ * Session protocol minor (major 5) for heating and moving tools: Move all matched (`scope: 'matched'`,
+ * `stayingDevices`), Nibe coil-address matching with owner confirmation (`ownerConfirm`, `coil_address`,
+ * `owner_confirm`, `owner_confirmation_required`), NibeGW guided handover (`handover`, `gatewayPreviousTarget`), and
+ * live native instance settings (`house.native.configure`, plus `protocol`, `gatewayHost` and `relay` on
+ * `HouseNativeInstanceSummary`). Older sessions omit these fields and do not offer `scope: 'matched'` or Nibe relay.
+ */
+export const HOUSE_HEATING_MOVES_MINOR = 80;
+
+/**
+ * Session protocol minor (major 5) extending house automations and Home Assistant migration with trigger-device alert
+ * parts, button event kinds, additional helper kinds (`select`, `text`, `datetime`, `schedule`, `number_reset`,
+ * dynamic time-window helper bounds), plain-words sequence `summaries`, and expanded `or` group summary `checks`.
+ */
+export const HOUSE_IMPORT_LEFTOVERS_MINOR = 84;
+
+/**
+ * Session protocol minor (major 5) for native-first House setup: `house.preview` includes `nativeSources` and tags
+ * native rooms and groups with `nativeInstanceId`, and marks catalog connections (Home Assistant, Victron, Protect) as
+ * optional imports (`selected: false`). Older sessions omit `nativeSources` and keep catalog sources selected.
+ */
+export const HOUSE_SETUP_FIRST_MINOR = 85;
+
+// Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 85 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -509,6 +598,30 @@ export const FINANCE_VAT_FILED_MINOR = 72;
  * optional fields are left out and `kor_threshold_crossed` downgrades cleanly.
  */
 export const FINANCE_ICP_MINOR = 73;
+
+/**
+ * Session protocol minor (major 5) for UniFi Protect inside House: live Protect state and event capabilities
+ * (including `smart_detection` `nameKey`) and moving Home Assistant's `unifiprotect` devices onto the server's
+ * Protect engine (`nativeIntegration: 'unifi_protect'`). Older sessions below this minor omit Protect move offers,
+ * matches, and records, and strip `smart_detection` `nameKey`.
+ */
+export const HOUSE_PROTECT_MINOR = 81;
+
+/**
+ * Session protocol minor (major 5) for the same answer for a supplier's other invoices: after the owner's answer to
+ * “Which business?” for something bought, a dossier's answer carries the box's offer for the other invoices from that
+ * supplier that still wait for it (`sameSupplier`: supplier, answer, the invoices counted), and
+ * `finance.dossiersSameSupplier`, sent that offer back, answers those alike. Below it the field is left out and the web
+ * offers nothing.
+ */
+export const FINANCE_SAME_SUPPLIER_MINOR = 74;
+
+/**
+ * Session protocol minor (major 5) for Finance To do's `noDraftReason` on a `ready` dossier without a draft: explains
+ * why booking drafted nothing (exchange rate, missing account role, rejected draft, reversed booking, …) instead of
+ * saying a check failed. Omitted below this minor so older apps keep their existing line.
+ */
+export const FINANCE_NO_DRAFT_REASON_MINOR = 75;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

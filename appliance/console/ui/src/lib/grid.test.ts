@@ -182,6 +182,34 @@ describe('the screen of widgets as the page reads it', () => {
     expect(page?.layouts['4x3']?.[1]?.opts).toEqual({ panel: 'now' });
   });
 
+  it('keeps the house’s own widgets, which name the house', () => {
+    const g = parseGrid(
+      grid({
+        layout: {
+          pages: [
+            {
+              id: 'p_house',
+              name: 'House',
+              last: '4x3',
+              layouts: {
+                '4x3': [
+                  widget('w_now', 'figures', 0, 0, 2, 1, { ref: 'house:home' }),
+                  widget('w_rooms', 'panel', 2, 0, 2, 2, { ref: 'house:home', opts: { panel: 'rooms' } }),
+                ],
+              },
+            },
+          ],
+          turn: 'touch',
+          size: 'normal',
+        },
+      }),
+    );
+    expect(g?.layout.pages[0]?.layouts['4x3']?.map((w) => [w.id, w.ref])).toEqual([
+      ['w_now', 'house:home'],
+      ['w_rooms', 'house:home'],
+    ]);
+  });
+
   it('is none without a page it can draw, or a screen it knows', () => {
     expect(parseGrid(grid({ layout: { pages: [] } }))).toBeNull();
     expect(

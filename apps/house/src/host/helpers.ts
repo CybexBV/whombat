@@ -120,6 +120,7 @@ export function sanitizeDevices(raw: unknown): { devices: HouseServiceNativeDevi
               meta: { ...meta.data, matter: meta.data.matter ?? true },
               ...(cap.haUniqueIds !== undefined ? { haUniqueIds: cap.haUniqueIds } : {}),
               ...(cap.channel !== undefined ? { channel: cap.channel } : {}),
+              ...(cap.registerAddress !== undefined ? { registerAddress: cap.registerAddress } : {}),
             })
           : null;
       if (!parsed?.success || capabilityKeys.has(parsed.data.key)) {

@@ -67,6 +67,7 @@ object WhombatPush {
       path = payload.optString("path"),
       burrow = burrow,
       notificationId = if (payload.isNull("notificationId")) null else payload.optString("notificationId"),
+      urgent = payload.optBoolean("urgent", false),
     )
     WhombatLiveModule.emitPush(payload.toString())
   }
@@ -95,7 +96,8 @@ private fun hidesPreview(value: Any?): Boolean = value == false || value == "fal
  * ≤ 80 / ≤ 160 code points), the `tag` (notifications with the same tag replace each other; absent = the ref) and
  * `clear` ("1": remove the notification with that tag, show nothing), and `sentBy`: which Whombat sent it, as this
  * phone's code for it (control's `pushFrom`; absent from an older control). Not `from`, as on iOS: Firebase reserves that
- * key and refuses a message carrying it.
+ * key and refuses a message carrying it. `urgent` ("1"): a fired house alarm, shown on the alarm channel (absent from
+ * an older control, which shows it as before).
  */
 data class ManagedPush(
   val kind: String,
@@ -105,6 +107,7 @@ data class ManagedPush(
   val tag: String,
   val clear: Boolean,
   val from: String? = null,
+  val urgent: Boolean = false,
 ) {
   companion object {
     /** Null when the data is not a managed push (no `kind` or `ref`). */
@@ -120,6 +123,7 @@ data class ManagedPush(
         tag = data["tag"]?.ifEmpty { null } ?: ref,
         clear = data["clear"] == "1" || data["clear"] == "true",
         from = data["sentBy"]?.ifBlank { null },
+        urgent = data["urgent"] == "1" || data["urgent"] == "true",
       )
     }
   }

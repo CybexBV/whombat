@@ -10,9 +10,19 @@
  * `house.inventory.*`, apps below `HOUSE_NATIVE_MINOR` from `house.native.*`, and apps below each later part's minor
  * from its ops.
  */
-import { api, projectSceneById } from '@whombat/core';
+import {
+  api,
+  buildHouseHaLookupIndex,
+  evaluateScheduleHelper,
+  type HouseHaPlainSummary,
+  isImportLeftoversHelperKind,
+  projectSceneById,
+  summarizeHouseSequence,
+  usesImportLeftoversHouseAutomationModel,
+} from '@whombat/core';
+import { HOUSE_IMPORT_LEFTOVERS_MINOR } from '@whombat/protocol/session';
 import { asc, eq } from 'drizzle-orm';
-import { houseHelpers, houseSequences } from '../db/schema/index';
+import { burrows, houseHelpers, houseScenes, houseSequences } from '../db/schema/index';
 import { burrowLocale } from '../i18n/locale';
 import { notFound } from '../lib/errors';
 import { ok, type RouteDef, route } from '../routes/define';
@@ -63,12 +73,15 @@ import {
   houseSceneSet,
   houseSetup,
 } from './commands';
+import { readHouseEnergyCandidates, readHouseEnergyPicks, setHouseEnergyPicks } from './energy-picks';
+import { loadHaTranslationContext } from './ha-automations-context';
 import {
   importHouseHaAutomations,
   readHouseHaAutomationDetail,
   readHouseHaAutomations,
   refreshHouseHaAutomations,
   removeHouseHaAutomation,
+  setHouseHaAlarmPanel,
   setHouseHaAutomationEnabled,
   switchOffHouseHaAutomationInHa,
 } from './ha-automations-reads';
@@ -92,9 +105,11 @@ import {
   rollbackHouseMove,
   switchHouseMove,
 } from './moving';
+import { releaseHouseNative } from './native-release';
 import {
   beginHouseNativeSetup,
   cancelHouseNativeSetup,
+  configureHouseNativeInstance,
   continueHouseNativeSetup,
   readHouseNativeFound,
   readHouseNativeInstances,
@@ -116,6 +131,7 @@ import {
 import { houseServiceFor } from './service';
 import { loadHouseSnapshot } from './snapshot';
 import { readHouseCameraImage } from './stills';
+import { readHouseHaNeeds, removeHouseHa, setHouseHaPaused } from './switch-off';
 
 function detachPreDiscovered(
   services: import('../services').Services,
@@ -431,6 +447,18 @@ export const houseRoutes: RouteDef[] = [
     return readHouseInventoryRelated(services, access, query, protocolMinor);
   }),
 
+  route(api.house['ha.needs'], async ({ services, access, query, protocolMinor }) => {
+    return readHouseHaNeeds(services, access, query, protocolMinor);
+  }),
+
+  route(api.house['ha.pause'], async ({ services, access, body, protocolMinor }) => {
+    return setHouseHaPaused(services, access, body, protocolMinor);
+  }),
+
+  route(api.house['ha.remove'], async ({ services, access, body, protocolMinor }) => {
+    return removeHouseHa(services, access, body, protocolMinor);
+  }),
+
   route(api.house.image, async ({ services, access, params, query, protocolMinor }) => {
     return readHouseCameraImage(services, access, params.capabilityId, {
       size: query.size,
@@ -462,15 +490,43 @@ export const houseRoutes: RouteDef[] = [
     return removeHouseNativeInstance(services, access, body.instanceId, protocolMinor);
   }),
 
+  route(api.house['native.configure'], async ({ services, access, body, protocolMinor }) => {
+    return configureHouseNativeInstance(services, access, body, protocolMinor);
+  }),
+
+  route(api.house['native.release'], async ({ services, access, protocolMinor }) => {
+    return releaseHouseNative(services, access, protocolMinor);
+  }),
+
   route(api.house['automations.helpers'], async ({ services, access, protocolMinor }) => {
     if (!protocolKnowsHouseAutomations(protocolMinor)) throw notFound('House');
     await requireHouseOwner(services.db, access);
-    const rows = await services.db
-      .select({ definition: houseHelpers.definition, state: houseHelpers.state })
-      .from(houseHelpers)
-      .where(eq(houseHelpers.burrowId, access.burrow.id))
-      .orderBy(asc(houseHelpers.id));
-    return { helpers: rows };
+    const [rows, [burrowRow]] = await Promise.all([
+      services.db
+        .select({ definition: houseHelpers.definition, state: houseHelpers.state })
+        .from(houseHelpers)
+        .where(eq(houseHelpers.burrowId, access.burrow.id))
+        .orderBy(asc(houseHelpers.id)),
+      services.db
+        .select({ timeZone: burrows.timeZone })
+        .from(burrows)
+        .where(eq(burrows.id, access.burrow.id)),
+    ]);
+    const knowsNew = protocolMinor === undefined || protocolMinor >= HOUSE_IMPORT_LEFTOVERS_MINOR;
+    const timeZone = burrowRow?.timeZone ?? 'UTC';
+    const nowMs = services.clock().getTime();
+    const helpers = rows
+      .filter((r) => knowsNew || !isImportLeftoversHelperKind(r.definition.kind))
+      .map((r) => {
+        if (r.definition.kind === 'schedule' && r.state.kind === 'schedule') {
+          const liveOn = evaluateScheduleHelper(r.definition, nowMs, timeZone);
+          if (liveOn !== r.state.on) {
+            return { definition: r.definition, state: { ...r.state, on: liveOn } };
+          }
+        }
+        return r;
+      });
+    return { helpers };
   }),
 
   route(api.house['automations.helperSet'], async ({ services, access, body, protocolMinor }) => {
@@ -487,12 +543,99 @@ export const houseRoutes: RouteDef[] = [
   route(api.house['automations.sequences'], async ({ services, access, protocolMinor }) => {
     if (!protocolKnowsHouseAutomations(protocolMinor)) throw notFound('House');
     await requireHouseOwner(services.db, access);
+    const knowsNew = protocolMinor === undefined || protocolMinor >= HOUSE_IMPORT_LEFTOVERS_MINOR;
     const rows = await services.db
       .select({ definition: houseSequences.definition })
       .from(houseSequences)
       .where(eq(houseSequences.burrowId, access.burrow.id))
       .orderBy(asc(houseSequences.id));
-    return { sequences: rows.map((r) => r.definition) };
+    const sequences = rows
+      .map((r) => r.definition)
+      .filter(
+        (seq) =>
+          knowsNew ||
+          !usesImportLeftoversHouseAutomationModel({
+            revision: 1,
+            triggers: [],
+            conditions: [],
+            steps: seq.steps,
+            mode: 'ignore',
+            maxRunsPerHour: 1,
+          }),
+      );
+    if (!knowsNew) return { sequences };
+    const summaries: Record<string, HouseHaPlainSummary> = {};
+    if (sequences.length > 0) {
+      try {
+        const { houseId, ctx } = await loadHaTranslationContext(
+          services.db,
+          access.burrow.id,
+          services.clock().getTime(),
+        );
+        const [helperRows, sceneRows] = await Promise.all([
+          services.db
+            .select({ definition: houseHelpers.definition })
+            .from(houseHelpers)
+            .where(eq(houseHelpers.burrowId, access.burrow.id)),
+          services.db
+            .select({ id: houseScenes.id, name: houseScenes.name })
+            .from(houseScenes)
+            .where(eq(houseScenes.houseId, houseId)),
+        ]);
+        const index = buildHouseHaLookupIndex(ctx);
+        for (const h of helperRows) {
+          index.helperById.set(h.definition.id, {
+            kind: 'helper',
+            haEntityId: h.definition.id,
+            haSourceId: null,
+            name: h.definition.name,
+            status: 'can_move',
+            changes: [],
+            reasons: [],
+            definition: h.definition,
+            initialState: null,
+            selectOptionMap: null,
+            summary: { triggers: [], conditions: [], steps: [] },
+          });
+        }
+        for (const sc of sceneRows) {
+          index.sceneById.set(sc.id, {
+            kind: 'scene',
+            haEntityId: sc.id,
+            haSourceId: null,
+            name: sc.name,
+            configReadable: true,
+            status: 'can_move',
+            changes: [],
+            reasons: [],
+            scene: null,
+            summary: { triggers: [], conditions: [], steps: [] },
+          });
+        }
+        for (const seq of sequences) {
+          index.scriptById.set(seq.id, {
+            kind: 'script',
+            haEntityId: seq.id,
+            haSourceId: null,
+            name: seq.name,
+            configReadable: true,
+            sourceMode: null,
+            status: 'can_move',
+            changes: [],
+            reasons: [],
+            sequence: seq,
+            dependencies: [],
+            summary: { triggers: [], conditions: [], steps: [] },
+          });
+        }
+        for (const seq of sequences) {
+          summaries[seq.id] = summarizeHouseSequence(seq, index);
+        }
+      } catch {
+        // Without a house yet, return sequences without summaries.
+      }
+    }
+    return { sequences, summaries };
   }),
 
   route(api.house['automations.sequenceSet'], async ({ services, access, body, protocolMinor }) => {
@@ -583,6 +726,10 @@ export const houseRoutes: RouteDef[] = [
     return removeHouseHaAutomation(services, access, body, protocolMinor);
   }),
 
+  route(api.house['haAutomations.alarmPanel'], async ({ services, access, body, protocolMinor }) => {
+    return setHouseHaAlarmPanel(services, access, body, protocolMinor);
+  }),
+
   route(api.house['move.matches'], async ({ services, access, query, protocolMinor }) => {
     return readHouseMoveMatches(services, access, query, protocolMinor);
   }),
@@ -657,5 +804,17 @@ export const houseRoutes: RouteDef[] = [
 
   route(api.house['history.imports'], async ({ services, access, query, protocolMinor }) => {
     return readHouseHistoryImports(services, access, query, protocolMinor);
+  }),
+
+  route(api.house['energy.picks'], async ({ services, access, protocolMinor }) => {
+    return readHouseEnergyPicks(services, access, protocolMinor);
+  }),
+
+  route(api.house['energy.candidates'], async ({ services, access, query, protocolMinor }) => {
+    return readHouseEnergyCandidates(services, access, query, protocolMinor);
+  }),
+
+  route(api.house['energy.picks.set'], async ({ services, access, body, protocolMinor }) => {
+    return setHouseEnergyPicks(services, access, body, protocolMinor);
   }),
 ];

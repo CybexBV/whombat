@@ -20,6 +20,7 @@ import {
   type HouseOverview,
   type HousePersonMapping,
   type HousePreviewGroup,
+  type HousePreviewNativeSource,
   type HousePreviewResponse,
   type HousePreviewRoom,
   type HousePreviewSource,
@@ -32,6 +33,7 @@ import {
   type HouseStatusResponse,
   type HouseTemperatureCapabilityOption,
   type HouseTileRef,
+  type HouseViewer,
   houseThingId,
   isColdWatchCapableSensor,
   newId,
@@ -44,6 +46,7 @@ import {
 } from '@whombat/core';
 import { and, asc, eq, isNotNull, isNull } from 'drizzle-orm';
 import type { BurrowAccess } from '../auth/request';
+import type { Db, Tx } from '../db/client';
 import {
   catalogConnections,
   houseAlarms,
@@ -68,9 +71,13 @@ import {
   protocolKnowsHousePresenceAlerts,
   protocolKnowsHousePreview,
   protocolKnowsHouseScenesFor,
+  protocolKnowsHouseSetupFirst,
+  protocolKnowsHouseSwitchOff,
   requireHouseOwner,
+  snapshotForProtocol,
 } from './access';
 import { computeMoveOffersForHouse } from './moving';
+import { HouseServiceRpcError } from './native-engine';
 import { houseServiceFor } from './service';
 import {
   alarmDoorItem,
@@ -116,6 +123,27 @@ export async function readHouseStatus(
   };
 }
 
+/** A person's For you tiles: their own, else a member's the owner chose for them, else none. */
+export async function forYouRefsOf(
+  db: Db | Tx,
+  houseId: string,
+  principalId: string,
+  viewer: HouseViewer,
+): Promise<HouseTileRef[]> {
+  const [forYouRow] = await db
+    .select({ tiles: houseForYou.tiles })
+    .from(houseForYou)
+    .where(and(eq(houseForYou.houseId, houseId), eq(houseForYou.principalId, principalId)));
+  if (forYouRow) return forYouRow.tiles as HouseTileRef[];
+  if (viewer.role !== 'member') return [];
+  // Members start with the owner's chosen tiles until they save their own For you row.
+  const [permRow] = await db
+    .select({ defaultForYou: housePermissions.defaultForYou })
+    .from(housePermissions)
+    .where(and(eq(housePermissions.houseId, houseId), eq(housePermissions.principalId, principalId)));
+  return (permRow?.defaultForYou ?? []) as HouseTileRef[];
+}
+
 export async function readHouseOverview(
   services: Services,
   access: BurrowAccess,
@@ -125,33 +153,11 @@ export async function readHouseOverview(
   const viewer = await houseViewerFor(services.db, access, protocolMinor, opts);
   if (!viewer) throw notFound('House');
 
-  const snapshot = await loadHouseSnapshot(services, access.burrow.id);
-  if (!snapshot) throw notFound('House');
+  const rawSnapshot = await loadHouseSnapshot(services, access.burrow.id);
+  if (!rawSnapshot) throw notFound('House');
+  const snapshot = snapshotForProtocol(rawSnapshot, protocolMinor);
 
-  const [forYouRow] = await services.db
-    .select({ tiles: houseForYou.tiles })
-    .from(houseForYou)
-    .where(and(eq(houseForYou.houseId, snapshot.houseId), eq(houseForYou.principalId, access.principal.id)));
-
-  let forYouRefs: HouseTileRef[];
-  if (forYouRow) {
-    forYouRefs = forYouRow.tiles as HouseTileRef[];
-  } else if (viewer.role === 'member') {
-    // Members start with the owner's chosen tiles until they save their own For you row.
-    const [permRow] = await services.db
-      .select({ defaultForYou: housePermissions.defaultForYou })
-      .from(housePermissions)
-      .where(
-        and(
-          eq(housePermissions.houseId, snapshot.houseId),
-          eq(housePermissions.principalId, access.principal.id),
-        ),
-      );
-    forYouRefs = (permRow?.defaultForYou ?? []) as HouseTileRef[];
-  } else {
-    forYouRefs = [];
-  }
-
+  const forYouRefs = await forYouRefsOf(services.db, snapshot.houseId, access.principal.id, viewer);
   const overview = projectOverview(snapshot, viewer, forYouRefs, opts);
   if (!overview) throw notFound('House');
   let shaped: HouseOverview = overview;
@@ -200,10 +206,11 @@ export async function readHouseRoom(
     });
   }
 
-  const snapshot = await loadHouseSnapshot(services, access.burrow.id, {
+  const rawSnapshot = await loadHouseSnapshot(services, access.burrow.id, {
     resolveCausesForRoomId: roomId,
   });
-  if (!snapshot) throw notFound('Room');
+  if (!rawSnapshot) throw notFound('Room');
+  const snapshot = snapshotForProtocol(rawSnapshot, protocolMinor);
 
   const detail = projectRoom(snapshot, roomId, viewer, {
     cursor: page.cursor,
@@ -241,8 +248,9 @@ export async function readHouseScenes(
     });
   }
 
-  const snapshot = await loadHouseSnapshot(services, access.burrow.id);
-  if (!snapshot) throw notFound('House');
+  const rawSnapshot = await loadHouseSnapshot(services, access.burrow.id);
+  if (!rawSnapshot) throw notFound('House');
+  const snapshot = snapshotForProtocol(rawSnapshot, protocolMinor);
 
   const page = projectScenes(snapshot, viewer, {
     roomId: query.roomId,
@@ -284,8 +292,9 @@ export async function readHouseDevice(
     });
   }
 
-  const snapshot = await loadHouseSnapshot(services, access.burrow.id);
-  if (!snapshot) throw notFound('Device');
+  const rawSnapshot = await loadHouseSnapshot(services, access.burrow.id);
+  if (!rawSnapshot) throw notFound('Device');
+  const snapshot = snapshotForProtocol(rawSnapshot, protocolMinor);
 
   const detail = projectDeviceDetail(snapshot, deviceId, viewer, {
     offset,
@@ -298,7 +307,7 @@ export async function readHouseDevice(
     shown = rest;
   }
   if (viewer.role === 'owner' && protocolKnowsHouseMoving(protocolMinor)) {
-    const offers = await computeMoveOffersForHouse(services, snapshot.houseId);
+    const offers = await computeMoveOffersForHouse(services, snapshot.houseId, protocolMinor);
     const moveOffer = offers.byDeviceId.get(deviceId) ?? null;
     if (moveOffer) return { ...shown, moveOffer };
   }
@@ -419,8 +428,10 @@ export async function readHouseSettings(
   const deviceCountsBySource = new Map<string, number>();
   // Each source's own rooms, not the whole house's: “4 devices in 2 rooms”.
   const roomsBySource = new Map<string, Set<string>>();
+  // The source keeping a removed Home Assistant's devices counts them all: every one of them is gone on purpose.
+  const keptSourceIds = new Set(sourceRows.filter((s) => s.retiredAt !== null).map((s) => s.id));
   for (const d of deviceRows) {
-    if (d.goneAt) continue;
+    if (d.goneAt && !keptSourceIds.has(d.sourceId)) continue;
     deviceCountsBySource.set(d.sourceId, (deviceCountsBySource.get(d.sourceId) ?? 0) + 1);
     if (d.roomId) {
       const rooms = roomsBySource.get(d.sourceId) ?? new Set<string>();
@@ -430,11 +441,16 @@ export async function readHouseSettings(
   }
 
   const activeConnIds = new Set(connRows.map((c) => c.id));
-  const sources: HouseSourceSummary[] = sourceRows.map((s) => {
+  const knowsSwitchOff = protocolKnowsHouseSwitchOff(protocolMinor);
+  // The source that keeps a removed Home Assistant's devices means nothing to an app that can't say what it is.
+  const listedSources = knowsSwitchOff ? sourceRows : sourceRows.filter((s) => s.retiredAt === null);
+  const sources: HouseSourceSummary[] = listedSources.map((s) => {
     const h = svc.sourceHealthFor(s.id, s.engine);
     const needsConn = s.engine === 'homeassistant' || s.engine === 'victron' || s.engine === 'protect';
-    const connInactive = needsConn && (!s.connectionId || !activeConnIds.has(s.connectionId));
-    const answering = connInactive ? false : h ? h.answering : true;
+    // Paused or kept on purpose, it isn't “not answering”: nothing asks it.
+    const quiet = s.pausedAt !== null || s.retiredAt !== null;
+    const connInactive = !quiet && needsConn && (!s.connectionId || !activeConnIds.has(s.connectionId));
+    const answering = quiet ? true : connInactive ? false : h ? h.answering : true;
     const downSince = answering
       ? null
       : h?.downSince
@@ -455,6 +471,8 @@ export async function readHouseSettings(
       downSince,
       deviceCount: deviceCountsBySource.get(s.id) ?? 0,
       roomCount: roomsBySource.get(s.id)?.size ?? 0,
+      ...(knowsSwitchOff && s.pausedAt !== null ? { paused: true } : {}),
+      ...(knowsSwitchOff && s.retiredAt !== null ? { retired: true } : {}),
     };
   });
 
@@ -743,9 +761,9 @@ export async function previewHouseSetup(
     })
     .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
 
-  const selectedIds = new Set(eligible.map((entry) => entry.row.id));
-
+  const nativeFirst = protocolKnowsHouseSetupFirst(protocolMinor);
   const svc = houseServiceFor(services);
+  const nativeSources: HousePreviewNativeSource[] = [];
   const sources: HousePreviewSource[] = [];
   const groups: HousePreviewGroup[] = [];
   const rooms: HousePreviewRoom[] = [];
@@ -754,22 +772,62 @@ export async function previewHouseSetup(
   const tempSources: { sourceId: string; engine: HouseEngineKind }[] = [];
 
   try {
-    for (const { row, mapped } of eligible) {
-      const selected = selectedIds.has(row.id);
-      const readOnly = mapped.readOnly || row.access !== 'manage';
-      if (!selected) {
-        sources.push({
-          connectionId: row.id,
-          engine: mapped.engine,
-          name: row.label,
-          readOnly,
-          selected: false,
-          answering: true,
-          roomCount: 0,
-          deviceCount: 0,
-        });
-        continue;
+    if (nativeFirst && svc.native.isConfigured && (await services.newerAutomations.houseServiceReady())) {
+      try {
+        const status = await svc.native.status();
+        for (const inst of status.instances) {
+          if (!inst.enabled) continue;
+          const discovery = status.paused
+            ? {
+                complete: false,
+                groups: [],
+                rooms: [],
+                devices: [],
+                people: [],
+                temperatureUnit: 'C' as const,
+              }
+            : await svc.native.discoverInstance(inst.id);
+          nativeSources.push({
+            instanceId: inst.id,
+            integration: inst.integration,
+            title: inst.title,
+            selected: true,
+            answering: !status.paused && inst.answering && discovery.complete,
+            roomCount: discovery.rooms.length,
+            deviceCount: discovery.complete ? discovery.devices.length : inst.deviceCount,
+          });
+          for (const floor of discovery.groups) {
+            if (groups.length >= PREVIEW_GROUPS_MAX) break;
+            const floorKey = `native:${inst.id}:${floor.externalFloorId}`;
+            if (seenFloors.has(floorKey)) continue;
+            seenFloors.add(floorKey);
+            groups.push({
+              nativeInstanceId: inst.id,
+              externalFloorId: floor.externalFloorId,
+              name: floor.name,
+            });
+          }
+          for (const room of discovery.rooms) {
+            if (rooms.length >= PREVIEW_ROOMS_MAX) break;
+            const areaKey = `native:${inst.id}:${room.externalAreaId}`;
+            if (seenAreas.has(areaKey)) continue;
+            seenAreas.add(areaKey);
+            rooms.push({
+              nativeInstanceId: inst.id,
+              externalAreaId: room.externalAreaId,
+              externalFloorId: room.externalFloorId,
+              name: room.name,
+            });
+          }
+        }
+      } catch (err) {
+        // The house service is optional before anything native is set up; skip it when not running.
+        if (!(err instanceof HouseServiceRpcError)) throw err;
       }
+    }
+
+    for (const { row, mapped } of eligible) {
+      const readOnly = mapped.readOnly || row.access !== 'manage';
 
       const tempSourceId = newId('houseSource');
       tempSources.push({ sourceId: tempSourceId, engine: mapped.engine });
@@ -783,7 +841,7 @@ export async function previewHouseSetup(
         engine: mapped.engine,
         name: row.label,
         readOnly,
-        selected: true,
+        selected: !nativeFirst,
         answering: discovery.complete,
         roomCount: discovery.rooms.length,
         deviceCount: discovery.devices.length,
@@ -813,8 +871,9 @@ export async function previewHouseSetup(
     for (const s of tempSources) {
       if (s.engine === 'homeassistant') svc.ha.detachSource(s.sourceId);
       else if (s.engine === 'victron') svc.victron.detachSource(s.sourceId);
+      else if (s.engine === 'protect') svc.protect.detachSource(s.sourceId);
     }
   }
 
-  return { sources, groups, rooms, needsWord: [] };
+  return { ...(nativeFirst ? { nativeSources } : {}), sources, groups, rooms, needsWord: [] };
 }

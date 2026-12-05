@@ -281,6 +281,10 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   (`desk/widgets/accounts.ts`, views in `account-views.ts`; [desk-display-server.md](../decisions/desk-display-server.md)): *Today* and *Next
   meeting* from today's calendar, *Unread mail* from the inbox's own unread count (`inboxUnread`), read with the screen's
   person's own token, and *Pull requests* and *Waiting for review* from the GitHub mirror's tables.
+  The house (`house:home`) has widgets of its own too (`desk/widgets/house.ts`): *Home now*, *Favourites*, *Rooms* and
+  *Cameras* from House over every engine, read-only, with the person's House rights; an app below
+  `HOUSE_WALL_SCREENS_MINOR` doesn't see them and keeps them when it saves (`desk/widgets/older-apps.ts`;
+  [house-wall-screens.md](../decisions/house-wall-screens.md)).
   The *Software* widget (`desk/widgets/software.ts`, [software-page.md](../decisions/software-page.md)) draws software
   being made as live flows, one page on its own: the makers' output from Fusebox's request log and from its usage
   ledger's collected records (Antigravity, Claude Code and Codex transcripts, read a few pages at a time and said a

@@ -155,7 +155,8 @@ export async function makeBackupFile(services: Services, job: MakeJob): Promise<
         const out = outs.get(id) as CategoryOut;
         return { id, count: out.count, bytes: out.bytes };
       }),
-      includesSecrets: backupIncludesSecrets(categories),
+      // The house service's copy holds its integrations' keys: a file with it holds sign-ins like a connection's.
+      includesSecrets: backupIncludesSecrets(categories) || all.houseService !== null,
       // What couldn't go in, said in the restore preview (BF-19, BF-S12).
       notes: [...all.notes.values()].slice(0, 20),
     };
@@ -164,6 +165,7 @@ export async function makeBackupFile(services: Services, job: MakeJob): Promise<
       done +
       categories.length +
       (all.hostsBackup ? 1 : 0) +
+      (all.houseService ? 1 : 0) +
       all.blobs.size +
       all.canvases.size +
       all.bundles.size +
@@ -201,6 +203,15 @@ export async function makeBackupFile(services: Services, job: MakeJob): Promise<
         step = 'servers';
         await writer.stream(backupEntryName.hostsBackup, hostsBackup.size, hostsBackup.spool.read());
         await hostsBackup.spool.remove();
+        tick();
+        guard();
+      }
+      // The house service's copy, once, after it.
+      const houseService = all.houseService;
+      if (houseService) {
+        step = 'house';
+        await writer.stream(backupEntryName.houseService, houseService.size, houseService.spool.read());
+        await houseService.spool.remove();
         tick();
         guard();
       }
@@ -246,6 +257,7 @@ export async function makeBackupFile(services: Services, job: MakeJob): Promise<
     for (const out of outs.values()) await out.spool.remove().catch(() => {});
     for (const spool of all.canvases.values()) await spool.remove().catch(() => {});
     await all.hostsBackup?.spool.remove().catch(() => {});
+    await all.houseService?.spool.remove().catch(() => {});
     await rm(scratch, { recursive: true, force: true }).catch(() => {});
   }
 }

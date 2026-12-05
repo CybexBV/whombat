@@ -15,6 +15,7 @@ export {
   type AppliedTelegram,
   applyTelegramToCapability,
   type KnxActionPlan,
+  type KnxClimateShiftState,
   type KnxPlannedWrite,
   planKnxAction,
   statusAddressForWrite,
@@ -51,6 +52,8 @@ export const KnxCapabilityAddressesSchema = z.object({
   temperatureGa: KnxAddressRefSchema.optional(),
   setpointGa: KnxAddressRefSchema.optional(),
   setpointStatusGa: KnxAddressRefSchema.optional(),
+  setpointShiftGa: KnxAddressRefSchema.optional(),
+  setpointShiftStatusGa: KnxAddressRefSchema.optional(),
   modeGa: KnxAddressRefSchema.optional(),
   modeStatusGa: KnxAddressRefSchema.optional(),
   valueGa: KnxAddressRefSchema.optional(),
@@ -88,6 +91,14 @@ export const KnxCapabilityConfigSchema = z.object({
   min: z.number().nullable().optional(),
   max: z.number().nullable().optional(),
   step: z.number().positive().nullable().optional(),
+  /** Explicit write mode when both setpoint and shift GAs exist (carried over from Home Assistant on move). */
+  setpointWriteMode: z.enum(['setpoint', 'shift']).optional(),
+  /** Step in Kelvin per DPT 6.010 count (default 0.1K, matching Home Assistant / xknx). */
+  setpointShiftStep: z.number().positive().max(5).optional(),
+  /** Lower bound for setpoint shift in Kelvin (default -6K). */
+  setpointShiftMin: z.number().min(-30).max(0).optional(),
+  /** Upper bound for setpoint shift in Kelvin (default +6K). */
+  setpointShiftMax: z.number().min(0).max(30).optional(),
   hvacModes: z.array(z.string().max(40)).optional(),
   addresses: KnxCapabilityAddressesSchema,
 });
@@ -117,7 +128,7 @@ const STATUS_WORD_RE =
   /(?:^|[\s\-_:/])(status|state|feedback|fb|rückmeldung|rueckmeldung|rm|terugmelding|ist|actual|actueel|info)(?:$|[\s\-_:/])/i;
 
 const ROLE_GROUP_RE =
-  /^(?:switch|switching|schakelen|schalten|status|feedback|terugmelding|rückmeldung|rueckmeldung|dim|dimming|dimmen|brightness|helligkeit|position|positie|up[\s/_-]?down|move|stop|stop[\s/_-]?step|temperature|temperatuur|temperatur|setpoint|soll|doel|mode|modus|hvac|climate|klimaat|energy|energie|power|vermogen|sensors?|sensoren|contacts?|contacten|kontakte|tilt|slat|lamellen|rgbw?|color|colour|kleur|scenes?|scènes?)$/i;
+  /^(?:switch|switching|schakelen|schalten|status|feedback|terugmelding|rückmeldung|rueckmeldung|dim|dimming|dimmen|brightness|helligkeit|position|positie|up[\s/_-]?down|move|stop|stop[\s/_-]?step|temperature|temperatuur|temperatur|setpoint|setpoint[\s/_-]?shift|shift|verschiebung|verschuiving|soll|doel|mode|modus|hvac|climate|klimaat|energy|energie|power|vermogen|sensors?|sensoren|contacts?|contacten|kontakte|tilt|slat|lamellen|rgbw?|color|colour|kleur|scenes?|scènes?)$/i;
 
 const LIGHT_WORD_RE =
   /(?<![\p{L}])(light|lights|lamp|lamps|spot|spots|ceiling|pendant|chandelier|sconce|strip|led|verlichting|licht|plafondlamp|wandlamp|staanlamp|beleuchtung|leuchte|lichtband|dimmer|dimmable|lumi[èe]res?|[ée]clairage)(?![\p{L}])/iu;
@@ -149,6 +160,9 @@ const GATE_WORD_RE = new RegExp(
 const WINDOW_WORD_RE = /(?<![\p{L}])(window|raam|venster|fenster|fen[êe]tre)(?![\p{L}])/iu;
 
 const SETPOINT_WORD_RE = /\b(setpoint|target|soll|sollwert|doel|doeltemperatuur|gewenst|streef)\b/i;
+const SETPOINT_SHIFT_WORD_RE =
+  /(?:setpoint[\s_-]*shift|sollwert[\s_-]*verschiebung|basis[\s_-]*sollwert[\s_-]*verschiebung|verschiebung|verschuiving|d[ée]calage|\bshift\b)/i;
+const SETPOINT_SHIFT_STEP_RE = /(\d+(?:[.,]\d+)?)\s*(?:k|°c|c)\b/i;
 const STOP_WORD_RE = /\b(stop|stopp|step|halt|step\/stop|stop\/step)\b/i;
 const TILT_WORD_RE = /\b(tilt|slat|slats|lamel|lamellen|lamelle|kantel|kantelen|angle|hoek)\b/i;
 const MOTION_WORD_RE = /\b(motion|movement|beweging|bewegung|pir|presence|aanwezig|aanwezigheid|präsenz)\b/i;
@@ -160,7 +174,17 @@ const TRAILING_ROLE_RE = new RegExp(
     [
       'brightness\\s+status',
       'position\\s+status',
+      'setpoint\\s+shift\\s+status',
+      'setpoint\\s+shift',
       'setpoint\\s+status',
+      'sollwertverschiebung',
+      'sollwert\\s+verschiebung',
+      'verschiebung\\s+status',
+      'verschiebung',
+      'verschuiving\\s+status',
+      'verschuiving',
+      'shift\\s+status',
+      'shift',
       'switch\\s+status',
       'mode\\s+status',
       'color\\s+temp(?:erature)?\\s+status',
@@ -492,7 +516,9 @@ function buildCapabilitiesForGroup(
     if (cap) caps.push(cap);
   }
 
-  // 2. Climate: DPTs decide — HVAC mode (20.102/20.105) or a 9.001 setpoint.
+  // 2. Climate: DPTs decide — HVAC mode (20.102/20.105) or a 9.001 setpoint. Shift only attaches alongside a 9.001
+  //    setpoint (never building a climate on its own): DPT 6.010 is allowed in setpoint context, whereas DPT 9.002
+  //    and bare DPT 6 require explicit shift naming so an unnamed temperature-difference 9.002 stays a sensor.
   const tempMembers = members.filter((m) => !used.has(m.ga.address) && m.dpt === '9.001');
   const hvacModeMembers = members.filter(
     (m) => !used.has(m.ga.address) && (m.dpt === '20.102' || m.dpt === '20.105'),
@@ -500,8 +526,17 @@ function buildCapabilitiesForGroup(
   const hasSetpoint = tempMembers.some(
     (m) => SETPOINT_WORD_RE.test(m.ga.name) || (m.role && /setpoint/i.test(m.role)),
   );
+  const isShiftNamed = (m: GaWithRole) =>
+    SETPOINT_SHIFT_WORD_RE.test(m.ga.name) ||
+    m.ga.groupPath.some((seg) => SETPOINT_SHIFT_WORD_RE.test(seg)) ||
+    (m.role !== null && /shift|verschieb|verschuiv/i.test(m.role));
+  const isShiftCandidate = (m: GaWithRole) =>
+    m.dpt === '6.010' ? true : (m.dpt === '9.002' || m.dpt === '6') && isShiftNamed(m);
+  const shiftMembers = hasSetpoint
+    ? members.filter((m) => !used.has(m.ga.address) && isShiftCandidate(m))
+    : [];
   if (hvacModeMembers.length > 0 || hasSetpoint) {
-    const cap = buildClimateCapability(deviceName, tempMembers, hvacModeMembers, used);
+    const cap = buildClimateCapability(deviceName, tempMembers, hvacModeMembers, shiftMembers, used);
     if (cap) caps.push(cap);
   }
 
@@ -622,17 +657,68 @@ function buildCoverCapability(
   };
 }
 
+function parseShiftStep(members: readonly GaWithRole[]): number | undefined {
+  for (const m of members) {
+    for (const text of [m.ga.name, m.ga.description]) {
+      if (!text) continue;
+      const match = SETPOINT_SHIFT_STEP_RE.exec(text);
+      if (!match?.[1]) continue;
+      const parsed = Number.parseFloat(match[1].replace(',', '.'));
+      if (Number.isFinite(parsed) && parsed > 0 && parsed <= 5) return parsed;
+    }
+  }
+  return undefined;
+}
+
 function buildClimateCapability(
   deviceName: string,
   tempMembers: readonly GaWithRole[],
   modeMembers: readonly GaWithRole[],
+  shiftMembers: readonly GaWithRole[],
   used: Set<string>,
 ): KnxCapabilityConfig | null {
   const addresses: KnxCapabilityAddresses = {};
 
+  const setpointMembers: GaWithRole[] = [];
   for (const m of tempMembers) {
     const isSp = SETPOINT_WORD_RE.test(m.ga.name) || (m.role !== null && /setpoint/i.test(m.role));
     if (isSp) {
+      setpointMembers.push(m);
+    } else if (!addresses.temperatureGa) {
+      addresses.temperatureGa = { ga: m.ga.address, dpt: m.dpt };
+      used.add(m.ga.address);
+    }
+  }
+
+  // Prefer DPT 6.010 (1-byte signed counter) or DPT 9.002 (2-byte temperature delta) setpoint shifts.
+  const orderedShifts = [...shiftMembers].sort((x, y) =>
+    x.dpt === '6.010' ? -1 : y.dpt === '6.010' ? 1 : x.dpt === '9.002' ? -1 : y.dpt === '9.002' ? 1 : 0,
+  );
+  let shiftDpt: string | null = null;
+  for (const m of orderedShifts) {
+    if (shiftDpt && dptMainType(m.dpt) !== dptMainType(shiftDpt)) {
+      used.add(m.ga.address);
+      continue;
+    }
+    shiftDpt ??= m.dpt;
+    if (m.isStatus && !addresses.setpointShiftStatusGa) {
+      addresses.setpointShiftStatusGa = { ga: m.ga.address, dpt: m.dpt };
+    } else if (!addresses.setpointShiftGa) {
+      addresses.setpointShiftGa = { ga: m.ga.address, dpt: m.dpt };
+    } else if (!addresses.setpointShiftStatusGa) {
+      addresses.setpointShiftStatusGa = { ga: m.ga.address, dpt: m.dpt };
+    }
+    used.add(m.ga.address);
+  }
+
+  // When a thermostat is driven by setpoint shift and has only one 9.001 setpoint address, that address reports the
+  // current effective target temperature (base + shift), so treat it as `setpointStatusGa` rather than a direct write.
+  if (addresses.setpointShiftGa && setpointMembers.length === 1) {
+    const only = setpointMembers[0] as GaWithRole;
+    addresses.setpointStatusGa = { ga: only.ga.address, dpt: only.dpt };
+    used.add(only.ga.address);
+  } else {
+    for (const m of setpointMembers) {
       if (m.isStatus && !addresses.setpointStatusGa) {
         addresses.setpointStatusGa = { ga: m.ga.address, dpt: m.dpt };
       } else if (!addresses.setpointGa) {
@@ -640,9 +726,6 @@ function buildClimateCapability(
       } else if (!addresses.setpointStatusGa) {
         addresses.setpointStatusGa = { ga: m.ga.address, dpt: m.dpt };
       }
-      used.add(m.ga.address);
-    } else if (!addresses.temperatureGa) {
-      addresses.temperatureGa = { ga: m.ga.address, dpt: m.dpt };
       used.add(m.ga.address);
     }
   }
@@ -670,9 +753,11 @@ function buildClimateCapability(
 
   const primaryGa =
     addresses.setpointGa?.ga ??
+    addresses.setpointShiftGa?.ga ??
     addresses.modeGa?.ga ??
     addresses.temperatureGa?.ga ??
-    addresses.setpointStatusGa?.ga;
+    addresses.setpointStatusGa?.ga ??
+    addresses.setpointShiftStatusGa?.ga;
   if (!primaryGa) return null;
 
   // Match the Home Assistant bridge (`ha-mapper.ts`): Whombat's house model carries `hvacModes` without
@@ -684,17 +769,28 @@ function buildClimateCapability(
         ? ['heat', 'off']
         : undefined;
 
+  const hasShift = Boolean(addresses.setpointShiftGa || addresses.setpointShiftStatusGa);
+  const parsedStep =
+    hasShift && shiftDpt && dptMainType(shiftDpt) === 6 ? parseShiftStep(orderedShifts) : undefined;
+
   return {
     key: `climate:${primaryGa}`,
     kind: 'climate',
     name: deviceName.slice(0, 120),
-    readOnly: !addresses.setpointGa && !addresses.modeGa,
+    readOnly: !addresses.setpointGa && !addresses.setpointShiftGa && !addresses.modeGa,
     deviceClass: null,
     unit: '°C',
     matter: true,
     min: 5,
     max: 35,
-    step: 0.5,
+    step: parsedStep ?? 0.5,
+    ...(hasShift
+      ? {
+          setpointShiftStep: parsedStep ?? 0.1,
+          setpointShiftMin: -6,
+          setpointShiftMax: 6,
+        }
+      : {}),
     ...(hvacModes ? { hvacModes } : {}),
     addresses,
   };
@@ -1070,9 +1166,9 @@ function buildStandaloneCapability(m: GaWithRole, deviceName: string): KnxCapabi
     };
   }
 
-  // Generic numeric sensor for any other supported numeric DPT (5.004, 5.010, 7.xxx, 12.xxx, 13.xxx, 14.xxx).
+  // Generic numeric sensor for any other supported numeric DPT (5.004, 5.010, 6.xxx, 7.xxx, 12.xxx, 13.xxx, 14.xxx).
   const main = dptMainType(dpt);
-  if (main === 5 || main === 7 || main === 9 || main === 12 || main === 13 || main === 14) {
+  if (main === 5 || main === 6 || main === 7 || main === 9 || main === 12 || main === 13 || main === 14) {
     const named = readingNameAndKey(ga, deviceName, 'sensor', 'Sensor');
     return {
       key: `sensor:${ga.address}`,
@@ -1179,6 +1275,7 @@ export function readableAddressesOf(devices: readonly KnxDeviceConfig[]): string
       } else if (cap.kind === 'climate') {
         add(a.temperatureGa);
         add(a.setpointStatusGa ?? a.setpointGa);
+        add(a.setpointShiftStatusGa ?? a.setpointShiftGa);
         add(a.modeStatusGa ?? a.modeGa);
       } else if (cap.kind === 'sensor' || cap.kind === 'binary' || cap.kind === 'energy') {
         add(a.valueGa);

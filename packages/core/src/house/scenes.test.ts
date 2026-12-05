@@ -15,7 +15,10 @@ import {
   evaluateSceneActionForViewer,
   HOUSE_ALL_OFF_MAX_ACTIONS,
   HOUSE_ROOM_MAX_BYTES,
+  HouseSceneDefinition,
   hasDuplicateSceneActions,
+  houseSceneDefinitionToActions,
+  houseSceneToDefinition,
   isBuiltInAllOffSceneId,
   isCapabilityAllowedInScene,
   projectOverview,
@@ -669,5 +672,31 @@ describe('Whombat House scenes (pure core)', () => {
     expect(api.house.scenes.query.parse({ includeBuiltIn: 'true' }).includeBuiltIn).toBe(true);
     expect(api.house.scenes.query.parse({ includeBuiltIn: false }).includeBuiltIn).toBe(false);
     expect(api.house.scenes.query.parse({}).includeBuiltIn).toBeUndefined();
+  });
+
+  it('converts stored Whombat scenes to and from automation scene definitions, up to 60 actions', () => {
+    const actions = Array.from({ length: 60 }, (_, i) => ({
+      deviceId: `hdv_l${i}`,
+      capabilityId: `hcp_l${i}`,
+      action: { kind: 'turn_on' as const, brightness: 50 },
+    }));
+    const def = houseSceneToDefinition({ id: 'hsc_evening', name: 'Evening', actions });
+    const parsed = HouseSceneDefinition.parse(def);
+    expect(parsed.actions).toHaveLength(60);
+    expect(parsed.actions[0]).toEqual({
+      deviceId: 'hdv_l0',
+      capabilityId: 'hcp_l0',
+      command: { kind: 'turn_on', brightness: 50 },
+    });
+    const roundTripped = houseSceneDefinitionToActions(parsed);
+    expect(roundTripped).toEqual(actions);
+    // Non-scene commands (such as locks) cannot be converted into stored Whombat scene actions.
+    expect(
+      houseSceneDefinitionToActions({
+        id: 'hsc_bad',
+        name: 'Bad',
+        actions: [{ deviceId: 'hdv_d1', capabilityId: 'hcp_d1', command: { kind: 'door', command: 'lock' } }],
+      }),
+    ).toBeNull();
   });
 });

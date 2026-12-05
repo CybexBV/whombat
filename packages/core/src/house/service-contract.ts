@@ -8,6 +8,7 @@
  * token on its first `hello` and verifies subsequent connections against that hash.
  */
 import { z } from 'zod';
+import { isTimeZone } from '../automations/schedule.js';
 import { AutomationId } from '../domain/automation-common.js';
 import { Timestamp } from '../domain/common.js';
 import {
@@ -28,6 +29,9 @@ import {
   HouseIntegrationSharing,
   HouseNativeDeviceIdentifiers,
   HouseNativeFound,
+  HouseNativeInstancePatch,
+  HouseNibeRelaySetting,
+  HouseNibeRelayStatus,
   HouseSetupAnswer,
   HouseSetupTurn,
   HouseTextKey,
@@ -211,6 +215,11 @@ export const HouseServiceNativeCapability = z.object({
    * for the entity. Never the number in an entity id or a name: Home Assistant counts those from 1.
    */
   channel: z.number().int().min(0).max(4096).optional(),
+  /**
+   * Numeric register/coil address in the device's own protocol table (such as a Nibe heat pump coil address `40004` or
+   * `47370`), used to pair readings and settings against Home Assistant entities by exact address.
+   */
+  registerAddress: z.number().int().min(0).max(65535).optional(),
 });
 export type HouseServiceNativeCapability = z.infer<typeof HouseServiceNativeCapability>;
 
@@ -246,6 +255,14 @@ export const HouseServiceInstanceInfo = z.object({
   downSince: Timestamp.nullable(),
   reason: HouseSourceDownReason.nullable().optional(),
   deviceCount: z.number().int().min(0),
+  /** Optional protocol variant (`nibegw` vs `modbus` for Nibe). */
+  protocol: z.string().min(1).max(40).nullable().optional(),
+  /** Gateway IP/host for a single-target gateway instance (e.g. NibeGW). */
+  gatewayHost: z.string().min(1).max(255).nullable().optional(),
+  /** Read-only side-by-side relay target when active on a NibeGW instance. */
+  relay: HouseNibeRelaySetting.nullable().optional(),
+  /** Live runtime status of the NibeGW read-only relay (active, fault, or external controller detected). */
+  relayStatus: HouseNibeRelayStatus.nullable().optional(),
 });
 export type HouseServiceInstanceInfo = z.infer<typeof HouseServiceInstanceInfo>;
 
@@ -282,6 +299,8 @@ export const HouseServiceHelloResult = z.object({
   v: z.number().int().min(1),
   ready: z.boolean(),
   paused: z.boolean(),
+  /** Since when a copy taken back from a backup file waits for its owner (ms); absent or null: not held. */
+  heldSince: z.number().int().nonnegative().nullable().optional(),
   storeVersion: z.number().int().min(1),
   storeFloor: z.number().int().min(1),
   integrations: z.array(HouseServiceIntegrationInfo),
@@ -292,6 +311,7 @@ export const HouseServiceStatusParams = z.object({});
 export const HouseServiceStatusResult = z.object({
   ready: z.boolean(),
   paused: z.boolean(),
+  heldSince: z.number().int().nonnegative().nullable().optional(),
   storeVersion: z.number().int().min(1),
   storeFloor: z.number().int().min(1),
   integrations: z.array(HouseServiceIntegrationInfo),
@@ -365,6 +385,15 @@ export type HouseServiceDeviceRemoveResult = z.infer<typeof HouseServiceDeviceRe
 export const HouseServiceInstanceToggleResult = z.object({
   instance: HouseServiceInstanceInfo,
 });
+export const HouseServiceInstanceConfigureParams = z.object({
+  instanceId: HouseServiceId,
+  patch: HouseNativeInstancePatch,
+});
+export type HouseServiceInstanceConfigureParams = z.infer<typeof HouseServiceInstanceConfigureParams>;
+export const HouseServiceInstanceConfigureResult = z.object({
+  instance: HouseServiceInstanceInfo,
+});
+export type HouseServiceInstanceConfigureResult = z.infer<typeof HouseServiceInstanceConfigureResult>;
 
 export const HouseServiceDevicesParams = z.object({
   instanceId: HouseServiceId.optional(),
@@ -456,6 +485,122 @@ export const HouseServiceQuarantineResult = z.object({
 });
 export type HouseServiceQuarantineResult = z.infer<typeof HouseServiceQuarantineResult>;
 
+// ---------------------------------------------------------------------------------------------------------------
+// The house service's copy for a backup file: its instances with their config and keys opened (the file is
+// encrypted; the house service that takes it back seals them again under its own key), the service's own sealed
+// parts (the Apple Home bridge's pairing) and the instances' data folders as a ustar of regular files, read and
+// written in pieces.
+// ---------------------------------------------------------------------------------------------------------------
+
+/** The copy's format id. */
+export const HOUSE_SERVICE_COPY_FORMAT = 'whombat.house-service-copy/1';
+/** Largest data folders a copy carries (bytes of their ustar). */
+export const HOUSE_SERVICE_COPY_DATA_MAX_BYTES = 1024 * 1024 * 1024;
+/** Most raw bytes in one `copy.read` or `copy.write` piece. */
+export const HOUSE_SERVICE_COPY_PIECE_BYTES = 1024 * 1024;
+
+export const HouseServiceCopyKey = z.object({
+  key: z.string().min(1).max(512),
+  value: z.string().max(8 * 1024 * 1024),
+});
+export type HouseServiceCopyKey = z.infer<typeof HouseServiceCopyKey>;
+
+export const HouseServiceCopyInstance = z.object({
+  id: HouseServiceId,
+  integration: HouseIntegrationId,
+  configVersion: z.number().int().min(0),
+  title: z.string().min(1).max(200),
+  uniqueKey: z.string().min(1).max(200),
+  enabled: z.boolean(),
+  createdAt: z.number().int().nonnegative(),
+  config: z.unknown(),
+  keys: z.array(HouseServiceCopyKey).max(100_000).default([]),
+  /** The devices it last reported, so the house keeps them while the restored service waits to start. */
+  devices: z.array(HouseServiceNativeDevice).max(5_000).default([]),
+});
+export type HouseServiceCopyInstance = z.infer<typeof HouseServiceCopyInstance>;
+
+export const HouseServiceCopyServiceKey = HouseServiceCopyKey.extend({
+  scope: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/),
+});
+export type HouseServiceCopyServiceKey = z.infer<typeof HouseServiceCopyServiceKey>;
+
+export const HouseServiceCopy = z.object({
+  format: z.literal(HOUSE_SERVICE_COPY_FORMAT),
+  storeVersion: z.number().int().min(1),
+  madeAt: Timestamp,
+  instances: z.array(HouseServiceCopyInstance).max(500),
+  service: z.array(HouseServiceCopyServiceKey).max(10_000).default([]),
+});
+export type HouseServiceCopy = z.infer<typeof HouseServiceCopy>;
+
+/** The data folders' ustar: its size and sha256 (null: no instance keeps files). */
+export const HouseServiceCopyData = z
+  .object({
+    size: z.number().int().min(1).max(HOUSE_SERVICE_COPY_DATA_MAX_BYTES),
+    sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  })
+  .nullable();
+export type HouseServiceCopyData = z.infer<typeof HouseServiceCopyData>;
+
+export const HouseServiceCopyExportParams = z.object({});
+export const HouseServiceCopyExportResult = z.object({
+  copyId: HouseServiceId,
+  copy: HouseServiceCopy,
+  data: HouseServiceCopyData,
+});
+export type HouseServiceCopyExportResult = z.infer<typeof HouseServiceCopyExportResult>;
+
+export const HouseServiceCopyReadParams = z.object({
+  copyId: HouseServiceId,
+  offset: z.number().int().min(0),
+});
+export const HouseServiceCopyReadResult = z.object({
+  /** Base64 of at most `HOUSE_SERVICE_COPY_PIECE_BYTES` raw bytes. */
+  data: z.string().max(((HOUSE_SERVICE_COPY_PIECE_BYTES + 2) / 3) * 4 + 4),
+  /** The last piece: the house service has removed its copy. */
+  end: z.boolean(),
+});
+export type HouseServiceCopyReadResult = z.infer<typeof HouseServiceCopyReadResult>;
+
+export const HouseServiceCopyWriteParams = z.object({
+  copyId: HouseServiceId,
+  offset: z.number().int().min(0),
+  data: z
+    .string()
+    .min(1)
+    .max(((HOUSE_SERVICE_COPY_PIECE_BYTES + 2) / 3) * 4 + 4),
+});
+export const HouseServiceCopyWriteResult = z.object({ received: z.number().int().min(0) });
+export type HouseServiceCopyWriteResult = z.infer<typeof HouseServiceCopyWriteResult>;
+
+export const HouseServiceCopyImportParams = z.object({
+  /** The id the data folders were written under (`copy.write`); unused when `data` is null. */
+  copyId: HouseServiceId,
+  copy: HouseServiceCopy,
+  data: HouseServiceCopyData,
+});
+
+/**
+ * What became of each instance of a copy: `added` (sealed under this service's key, waiting with the service held),
+ * `here` (this service has it already and keeps its own), `taken` (another instance here has the same device) or
+ * `unknown` (this service has no such integration).
+ */
+export const HouseServiceCopyOutcome = z.enum(['added', 'here', 'taken', 'unknown']);
+export type HouseServiceCopyOutcome = z.infer<typeof HouseServiceCopyOutcome>;
+
+export const HouseServiceCopyImportResult = z.object({
+  instances: z.array(z.object({ id: HouseServiceId, outcome: HouseServiceCopyOutcome })),
+  /** The service's own parts taken back (scopes this service didn't have yet). */
+  serviceScopes: z.array(z.string()),
+  heldSince: z.number().int().nonnegative().nullable(),
+});
+export type HouseServiceCopyImportResult = z.infer<typeof HouseServiceCopyImportResult>;
+
+export const HouseServiceCopyReleaseParams = z.object({});
+export const HouseServiceCopyReleaseResult = z.object({ paused: z.boolean() });
+export type HouseServiceCopyReleaseResult = z.infer<typeof HouseServiceCopyReleaseResult>;
+
 export const HouseServiceNetworkParams = z.object({
   localAddress: z.string().trim().max(255).nullable(),
 });
@@ -533,6 +678,14 @@ export const HouseServiceHelperEntry = z.object({
 });
 export type HouseServiceHelperEntry = z.infer<typeof HouseServiceHelperEntry>;
 
+export const HouseServiceAutomationRunStepTarget = z.object({
+  deviceId: z.string().min(1).max(120),
+  capabilityId: z.string().min(1).max(120),
+  commandKind: z.string().min(1).max(40).optional(),
+  brightness: z.number().min(0).max(100).optional(),
+});
+export type HouseServiceAutomationRunStepTarget = z.infer<typeof HouseServiceAutomationRunStepTarget>;
+
 export const HouseServiceAutomationRunStepRecord = z.object({
   stepIndex: z.number().int().nonnegative(),
   actionKind: z.string().min(1).max(40),
@@ -540,6 +693,14 @@ export const HouseServiceAutomationRunStepRecord = z.object({
   refusalCode: z.string().max(64).nullable().optional(),
   /** Why a step that was sent didn't work, as the device (or Whombat's own alarm) said. */
   errorCode: z.string().max(64).nullable().optional(),
+  /** Device and control a capability step acted on. */
+  deviceId: z.string().min(1).max(120).optional(),
+  capabilityId: z.string().min(1).max(120).optional(),
+  commandKind: z.string().min(1).max(40).optional(),
+  brightness: z.number().min(0).max(100).optional(),
+  /** Scene a scene step ran, and the device controls it actually executed. */
+  sceneId: z.string().min(1).max(120).optional(),
+  targets: z.array(HouseServiceAutomationRunStepTarget).max(200).optional(),
   at: z.number().int().nonnegative(),
 });
 export type HouseServiceAutomationRunStepRecord = z.infer<typeof HouseServiceAutomationRunStepRecord>;
@@ -581,6 +742,12 @@ export const HouseServiceAutomationsSyncParams = z.object({
   capabilities: z.array(HouseServiceCapabilityMapping).default([]),
   helpers: z.array(HouseServiceHelperEntry).default([]),
   spot: HouseAutomationSpot.nullable().optional(),
+  timeZone: z
+    .string()
+    .min(1)
+    .max(64)
+    .refine((tz) => isTimeZone(tz), { message: 'Unknown IANA time zone' })
+    .optional(),
   presence: z.record(z.string().min(1).max(80), HousePresenceState).optional(),
   /** When the server last changed `presence`: an older one never replaces a newer `automations.presence`. */
   presenceVersion: z.number().int().nonnegative().optional(),
@@ -644,6 +811,12 @@ export type HouseServiceAutomationsPresenceResult = z.infer<typeof HouseServiceA
 
 export const HouseServiceAutomationsSpotParams = z.object({
   spot: HouseAutomationSpot.nullable(),
+  timeZone: z
+    .string()
+    .min(1)
+    .max(64)
+    .refine((tz) => isTimeZone(tz), { message: 'Unknown IANA time zone' })
+    .optional(),
 });
 export type HouseServiceAutomationsSpotParams = z.infer<typeof HouseServiceAutomationsSpotParams>;
 
@@ -743,12 +916,22 @@ export const HouseServiceRequest = z.discriminatedUnion('method', [
   z.object({ ...reqBase, method: z.literal('device.remove'), params: HouseServiceDeviceRemoveParams }),
   z.object({ ...reqBase, method: z.literal('instance.enable'), params: HouseServiceInstanceIdParams }),
   z.object({ ...reqBase, method: z.literal('instance.disable'), params: HouseServiceInstanceIdParams }),
+  z.object({
+    ...reqBase,
+    method: z.literal('instance.configure'),
+    params: HouseServiceInstanceConfigureParams,
+  }),
   z.object({ ...reqBase, method: z.literal('devices'), params: HouseServiceDevicesParams }),
   z.object({ ...reqBase, method: z.literal('act'), params: HouseServiceActParams }),
   z.object({ ...reqBase, method: z.literal('still'), params: HouseServiceStillParams }),
   z.object({ ...reqBase, method: z.literal('export'), params: HouseServiceExportParams }),
   z.object({ ...reqBase, method: z.literal('quarantine'), params: HouseServiceQuarantineParams }),
   z.object({ ...reqBase, method: z.literal('network'), params: HouseServiceNetworkParams }),
+  z.object({ ...reqBase, method: z.literal('copy.export'), params: HouseServiceCopyExportParams }),
+  z.object({ ...reqBase, method: z.literal('copy.read'), params: HouseServiceCopyReadParams }),
+  z.object({ ...reqBase, method: z.literal('copy.write'), params: HouseServiceCopyWriteParams }),
+  z.object({ ...reqBase, method: z.literal('copy.import'), params: HouseServiceCopyImportParams }),
+  z.object({ ...reqBase, method: z.literal('copy.release'), params: HouseServiceCopyReleaseParams }),
   z.object({
     ...reqBase,
     method: z.literal('homekit.configure'),
@@ -932,12 +1115,18 @@ export const HOUSE_SERVICE_RESULT_SCHEMAS = {
   'device.remove': HouseServiceDeviceRemoveResult,
   'instance.enable': HouseServiceInstanceToggleResult,
   'instance.disable': HouseServiceInstanceToggleResult,
+  'instance.configure': HouseServiceInstanceConfigureResult,
   devices: HouseServiceDevicesResult,
   act: HouseServiceActResult,
   still: HouseServiceStillResult,
   export: HouseServiceExportResult,
   quarantine: HouseServiceQuarantineResult,
   network: HouseServiceNetworkResult,
+  'copy.export': HouseServiceCopyExportResult,
+  'copy.read': HouseServiceCopyReadResult,
+  'copy.write': HouseServiceCopyWriteResult,
+  'copy.import': HouseServiceCopyImportResult,
+  'copy.release': HouseServiceCopyReleaseResult,
   'homekit.configure': HouseServiceHomeKitStatusResult,
   'homekit.update': HouseServiceHomeKitUpdateResult,
   'homekit.status': HouseServiceHomeKitStatusResult,

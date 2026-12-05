@@ -187,6 +187,7 @@ export function translateHaScript(script: RawHaStoredScript, index: HouseHaLooku
     reasons: [],
     dependencies: new Map(),
     startedScripts: new Set(),
+    allowTriggerDevice: false,
   };
 
   const { mode, sourceMode } = translateMode(cfg.mode, collector.changes);
@@ -379,10 +380,15 @@ export function translateHaAutomation(
     reasons: [],
     dependencies: new Map(),
     startedScripts: new Set(),
+    allowTriggerDevice: false,
   };
 
   const { mode, sourceMode } = translateMode(cfg.mode, collector.changes);
   const rawTranslatedTriggers = translateHaTriggers(rawTriggers, collector, { includeDefaultIds: true });
+  collector.allowTriggerDevice =
+    collector.reasons.length === 0 &&
+    rawTranslatedTriggers.length > 0 &&
+    rawTranslatedTriggers.every((t) => t.kind === 'state' || t.kind === 'numeric' || t.kind === 'event');
   const conditions: HouseAutomationCondition[] = translateHaConditions(rawConditions, collector);
   const steps = translateHaActions(rawActions, collector, {
     allowConditionLift: true,

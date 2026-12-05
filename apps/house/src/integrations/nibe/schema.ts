@@ -1,4 +1,5 @@
 // Zod configuration schema, register definitions and protocol defaults for the native Nibe heat pump integration.
+import { HouseNibeRelaySetting } from '@whombat/core';
 import { z } from 'zod';
 
 export const NIBE_TRANSPORTS = ['nibegw', 'modbus_tcp'] as const;
@@ -84,6 +85,8 @@ export const NibeGwConfig = z.object({
   readWordOrder: NibeWordOrder.default('low_first'),
   pollIntervalMs: z.number().int().min(5_000).max(300_000).default(NIBEGW_DEFAULT_POLL_INTERVAL_MS),
   staleAfterMs: z.number().int().min(10_000).max(600_000).default(NIBEGW_DEFAULT_STALE_AFTER_MS),
+  /** Optional read-only side-by-side relay target (e.g. Home Assistant); Whombat alone writes to the pump. */
+  relay: HouseNibeRelaySetting.nullable().optional(),
 });
 export type NibeGwConfig = z.infer<typeof NibeGwConfig>;
 

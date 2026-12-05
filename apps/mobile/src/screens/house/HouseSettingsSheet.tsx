@@ -17,18 +17,27 @@ import {
 } from '@whombat/client/house/react';
 import { houseHaAutomationsText } from '@whombat/client/house-ha-automations';
 import type { HouseHaAutomationTarget } from '@whombat/client/house-ha-automations/react';
-import { houseHistoryAvailable } from '@whombat/client/house-history';
+import {
+  houseEnergyPicksAvailable,
+  houseEnergyPicksWords,
+  houseHistoryAvailable,
+} from '@whombat/client/house-history';
 import { useHouseHistoryImports } from '@whombat/client/house-history/react';
 import { houseInventoryAvailable, houseInventoryWords } from '@whombat/client/house-inventory';
-import { houseMovingWords } from '@whombat/client/house-moving';
+import { type HouseTakeoverOffer, houseMovingWords } from '@whombat/client/house-moving';
 import {
   type HouseMovePreviewQuery,
   useHouseMoveMatches,
   useHouseMovingSupported,
 } from '@whombat/client/house-moving/react';
 import { houseNativeWords } from '@whombat/client/house-native';
-import { type BeginHouseSetup, useHouseNativeInstances } from '@whombat/client/house-native/react';
+import {
+  type BeginHouseSetup,
+  useHouseNativeInstances,
+  useHouseNativeRelease,
+} from '@whombat/client/house-native/react';
 import { houseRoomScreensWords } from '@whombat/client/house-room-screens';
+import { houseSwitchOffAvailable, houseSwitchOffWords } from '@whombat/client/house-switch-off';
 import { useBootstrap, useSessionProtocol } from '@whombat/client/react';
 import type { HouseSettingsResponse } from '@whombat/core/contracts';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -43,6 +52,17 @@ import { Button } from '../../ui/primitives';
 import { Sheet, SheetScrollView } from '../../ui/sheet';
 import { Touchable } from '../../ui/Touchable';
 import { type AppleHomeBack, AppleHomeSettingsRow, HouseAppleHomePage } from './HouseAppleHomeScreens';
+import {
+  HouseAutomationsSettingsRows,
+  type HouseAutomationsSub,
+  HouseHelpersPage,
+  HouseSequenceDetailPage,
+  HouseSequencesPage,
+  houseAutomationsParent,
+  houseAutomationsTitle,
+  isHouseAutomationsSub,
+} from './HouseAutomationsScreens';
+import { EnergyPicksSettingsRow, HouseEnergyPicksPage } from './HouseEnergyPicksScreens';
 import { HouseHaAutomationPage, HouseHaAutomationsPage } from './HouseHaAutomationsScreens';
 import { HouseSectionLabel } from './HouseIcons';
 import { HouseInventoryPage, type InventoryBack, InventorySourceRow } from './HouseInventoryScreens';
@@ -80,6 +100,8 @@ import {
   MobileTempLimitsEditor,
 } from './HouseSettingsPages';
 import { HouseSourceHistoryRow } from './HouseSourceHistory';
+import { HaNeedsSourceRow, HouseHaNeedsPage, KeptHaSourceRow } from './HouseSwitchOffScreens';
+import { HouseTakeoverFlow } from './HouseTakeoverScreens';
 import { type HeaderSave, SettingsPageContext, type SettingsPageFrame } from './settingsGuard';
 
 /** A page on top of the sub-view it was opened from: the house's own integrations, and moving from Home Assistant. */
@@ -89,13 +111,14 @@ type NativeView =
   | { kind: 'moveSource'; haSourceId: string }
   | { kind: 'movePreview'; query: HouseMovePreviewQuery }
   | { kind: 'move'; moveId: string }
+  | { kind: 'takeover'; offer: HouseTakeoverOffer }
   | { kind: 'haAutomations'; sourceId: string | null }
   | { kind: 'haAutomation'; target: HouseHaAutomationTarget };
 
 /** A page House settings can open on, such as a move the House screen asks about. */
 export type HouseSettingsPage = Extract<
   NativeView,
-  { kind: 'move' | 'moveSource' | 'haAutomations' | 'haAutomation' }
+  { kind: 'move' | 'moveSource' | 'takeover' | 'haAutomations' | 'haAutomation' }
 >;
 
 type SettingsSubView =
@@ -112,9 +135,12 @@ type SettingsSubView =
   | 'people'
   | 'member'
   | 'inventory'
+  | 'haNeeds'
+  | 'energyPicks'
   | 'appleHome'
   | 'roomScreen'
   | 'remove'
+  | HouseAutomationsSub
   | HouseLaterSub;
 
 export interface HouseSettingsSheetProps {
@@ -154,12 +180,15 @@ export function HouseSettingsSheet({
   const [sub, setSub] = useState<SettingsSubView>('main');
   const [memberId, setMemberId] = useState<string | null>(null);
   const [inventorySource, setInventorySource] = useState<string | null>(null);
+  const [sequenceId, setSequenceId] = useState<string | null>(null);
   const inventoryBack: InventoryBack = useRef(null);
   // The page Back goes to inside the inventory or Apple Home, when it doesn't leave them.
   const [innerBackTo, setInnerBackTo] = useState<string | null>(null);
   const protocol = useSessionProtocol();
   const inventory = houseInventoryAvailable({ protocol, owner: true });
+  const switchOff = houseSwitchOffAvailable({ protocol, owner: true });
   const appleHome = houseAppleHomeAvailable({ protocol, owner: true });
+  const energyPicks = houseEnergyPicksAvailable({ protocol, owner: true });
   const appleHomeBack: AppleHomeBack = useRef(null);
   const assistantName = useTheAgentHere()?.name ?? '';
   const [roomScreenPage, setRoomScreenPage] = useState<RoomScreenPage>({ kind: 'add' });
@@ -181,11 +210,13 @@ export function HouseSettingsSheet({
   const nativeInstances = useHouseNativeInstances(burrow, { enabled: visible });
   const nw = houseNativeWords(locale);
   const movingWords = houseMovingWords(locale);
-  // A move's preview gives way to the move once it is ready, so Back doesn't offer getting it ready twice.
+  const switchOffWords = houseSwitchOffWords(locale);
+  // A move's preview or take-over gives way to the move once it is ready, so Back doesn't offer getting it ready twice.
   const openMove = useCallback(
     (moveId: string) =>
       setNative((stack) => {
-        const rest = stack[stack.length - 1]?.kind === 'movePreview' ? stack.slice(0, -1) : stack;
+        const lastKind = stack[stack.length - 1]?.kind;
+        const rest = lastKind === 'movePreview' || lastKind === 'takeover' ? stack.slice(0, -1) : stack;
         return [...rest, { kind: 'move', moveId }];
       }),
     [],
@@ -198,7 +229,13 @@ export function HouseSettingsSheet({
   const toTop = useCallback(() => scrollRef.current?.scrollTo({ y: 0, animated: false }), []);
   // A page opened from far down the list starts at its top; Back, Save and Add come back to where the person was on
   // the page they came from.
-  const pageKey = nativeTop ? `native:${native.length}` : sub === 'member' ? `member:${memberId}` : sub;
+  const pageKey = nativeTop
+    ? `native:${native.length}`
+    : sub === 'member'
+      ? `member:${memberId}`
+      : sub === 'sequenceDetail'
+        ? `sequenceDetail:${sequenceId}`
+        : sub;
   const offsets = useRef(new Map<string, number>());
   const shownKey = useRef(pageKey);
   // At the commit, before the scroll view says where a shorter page left it.
@@ -245,6 +282,7 @@ export function HouseSettingsSheet({
       setSub('main');
       setMemberId(null);
       setInventorySource(null);
+      setSequenceId(null);
       setRemoveTyped('');
       setErrorMsg(null);
     } else {
@@ -388,6 +426,10 @@ export function HouseSettingsSheet({
         return t('house.settings.people');
       case 'inventory':
         return houseInventoryWords(locale).title;
+      case 'haNeeds':
+        return houseSwitchOffWords(locale).title;
+      case 'energyPicks':
+        return houseEnergyPicksWords(locale).title;
       case 'appleHome':
         return houseAppleHomeWords(locale).title;
       case 'roomScreen':
@@ -395,7 +437,9 @@ export function HouseSettingsSheet({
       case 'remove':
         return t('house.settings.removeHouse');
       default:
-        return houseLaterTitle(page, locale);
+        return isHouseAutomationsSub(page)
+          ? houseAutomationsTitle(page, locale)
+          : houseLaterTitle(page, locale);
     }
   };
   const nativeTitle = (view: NativeView): string => {
@@ -411,6 +455,8 @@ export function HouseSettingsSheet({
       case 'movePreview':
       case 'move':
         return movingWords.section.title;
+      case 'takeover':
+        return movingWords.takeover.title;
       case 'haAutomations':
       case 'haAutomation':
         return houseHaAutomationsText(locale).title;
@@ -425,7 +471,7 @@ export function HouseSettingsSheet({
         ? nativeTitle(native[native.length - 2] as NativeView)
         : nativeTop
           ? subTitle(sub)
-          : subTitle(houseLaterParent(sub));
+          : subTitle(isHouseAutomationsSub(sub) ? houseAutomationsParent(sub) : houseLaterParent(sub));
 
   const goBack = () => {
     setErrorMsg(null);
@@ -434,7 +480,7 @@ export function HouseSettingsSheet({
     if (!nativeTop && sub === 'appleHome' && appleHomeBack.current?.()) return;
     leave(() => {
       if (nativeTop) popNative();
-      else setSub(houseLaterParent(sub));
+      else setSub(isHouseAutomationsSub(sub) ? houseAutomationsParent(sub) : houseLaterParent(sub));
     });
   };
 
@@ -578,6 +624,16 @@ export function HouseSettingsSheet({
               onOpenHaAutomation={(target) => pushNative({ kind: 'haAutomation', target })}
             />
           ) : null}
+          {settings && nativeTop?.kind === 'takeover' ? (
+            <HouseTakeoverFlow
+              key={nativeTop.offer.key}
+              burrow={burrow}
+              offer={nativeTop.offer}
+              onPrepared={openMove}
+              onOpenMove={openMove}
+              onClose={popNative}
+            />
+          ) : null}
           {settings && nativeTop?.kind === 'haAutomations' ? (
             <HouseHaAutomationsPage
               burrow={burrow}
@@ -598,10 +654,30 @@ export function HouseSettingsSheet({
             <>
               <View style={{ gap: 6 }}>
                 <HouseSectionLabel>{t('house.settings.sources')}</HouseSectionLabel>
+                {nativeInstances.data?.heldSince ? (
+                  <HouseRestoredRow
+                    burrow={burrow}
+                    words={nw.restored}
+                    onStarted={onToast}
+                    onFailed={setErrorMsg}
+                  />
+                ) : null}
                 <View>
                   {settings.sources.map((src, idx) => {
-                    const line =
-                      !src.answering && src.downSince
+                    if (src.retired) {
+                      return switchOff ? (
+                        <KeptHaSourceRow
+                          key={src.id}
+                          burrow={burrow}
+                          source={src}
+                          onToast={onToast}
+                          onError={setErrorMsg}
+                        />
+                      ) : null;
+                    }
+                    const line = src.paused
+                      ? switchOffWords.pausedLine
+                      : !src.answering && src.downSince
                         ? t('house.settings.sourceNotAnswering', {
                             when: formatHouseTime(src.downSince, { locale }),
                           })
@@ -652,7 +728,7 @@ export function HouseSettingsSheet({
                           ) : null}
                           {src.connectionId || (src.engine === 'homeassistant' && moveMatches.isSuccess) ? (
                             <View style={{ flexDirection: 'row', gap: 8, marginLeft: 'auto' }}>
-                              {src.engine === 'homeassistant' && moveMatches.isSuccess ? (
+                              {src.engine === 'homeassistant' && moveMatches.isSuccess && !src.paused ? (
                                 <Button
                                   label={movingWords.source.title}
                                   accessibilityLabel={`${movingWords.source.title}: ${src.name}`}
@@ -681,7 +757,18 @@ export function HouseSettingsSheet({
                             </View>
                           ) : null}
                         </View>
-                        {inventory && src.engine === 'homeassistant' ? (
+                        {switchOff && src.engine === 'homeassistant' ? (
+                          <HaNeedsSourceRow
+                            burrow={burrow}
+                            sourceId={src.id}
+                            onOpen={() => {
+                              setErrorMsg(null);
+                              setInventorySource(src.id);
+                              setSub('haNeeds');
+                            }}
+                          />
+                        ) : null}
+                        {inventory && src.engine === 'homeassistant' && !src.paused ? (
                           <InventorySourceRow
                             burrow={burrow}
                             sourceId={src.id}
@@ -838,6 +925,24 @@ export function HouseSettingsSheet({
               </View>
 
               <HouseLaterSettingsRows burrow={burrow} settings={settings} onOpen={setSub} />
+
+              {energyPicks ? (
+                <EnergyPicksSettingsRow
+                  burrow={burrow}
+                  onOpen={() => {
+                    setErrorMsg(null);
+                    setSub('energyPicks');
+                  }}
+                />
+              ) : null}
+
+              <HouseAutomationsSettingsRows
+                burrow={burrow}
+                onOpen={(next) => {
+                  setErrorMsg(null);
+                  setSub(next);
+                }}
+              />
 
               {appleHome ? (
                 <AppleHomeSettingsRow
@@ -1072,6 +1177,10 @@ export function HouseSettingsSheet({
               })()
             : null}
 
+          {settings && !nativeTop && sub === 'energyPicks' ? (
+            <HouseEnergyPicksPage burrow={burrow} onToast={onToast} />
+          ) : null}
+
           {settings && !nativeTop && sub === 'appleHome' ? (
             <HouseAppleHomePage
               burrow={burrow}
@@ -1090,6 +1199,19 @@ export function HouseSettingsSheet({
               rooms={settings.rooms}
               onDone={() => setSub('main')}
               onToast={onToast}
+            />
+          ) : null}
+
+          {settings && !nativeTop && sub === 'haNeeds' && inventorySource ? (
+            <HouseHaNeedsPage
+              key={inventorySource}
+              burrow={burrow}
+              sourceId={inventorySource}
+              onToast={onToast}
+              onRemoved={() => {
+                setInventorySource(null);
+                setSub('main');
+              }}
             />
           ) : null}
 
@@ -1119,6 +1241,25 @@ export function HouseSettingsSheet({
               onToast={onToast}
               onError={setErrorMsg}
             />
+          ) : null}
+
+          {settings && !nativeTop && sub === 'helpers' ? (
+            <HouseHelpersPage burrow={burrow} onToast={onToast} />
+          ) : null}
+
+          {settings && !nativeTop && sub === 'sequences' ? (
+            <HouseSequencesPage
+              burrow={burrow}
+              onSelect={(id) => {
+                setErrorMsg(null);
+                setSequenceId(id);
+                setSub('sequenceDetail');
+              }}
+            />
+          ) : null}
+
+          {settings && !nativeTop && sub === 'sequenceDetail' && sequenceId ? (
+            <HouseSequenceDetailPage burrow={burrow} sequenceId={sequenceId} />
           ) : null}
 
           {settings && !nativeTop && sub === 'remove' ? (
@@ -1179,6 +1320,7 @@ function isBackTo(from: string, to: string): boolean {
   if (to === 'main') return true;
   const depth = (key: string) => (key.startsWith('native:') ? Number(key.slice(7)) : 0);
   if (depth(from) > depth(to)) return true;
+  if (from.startsWith('sequenceDetail:') && to === 'sequences') return true;
   return depth(from) === 0 && houseLaterParent(from) === to;
 }
 
@@ -1224,6 +1366,59 @@ function SettingsActionRow({
         accessibilityLabel={actionLabel ?? `${action}: ${title}`}
         variant="secondary"
         onPress={onPress}
+      />
+    </View>
+  );
+}
+
+/**
+ * A house taken back from a backup file waits for its owner: the old Whombat may still run the same devices, so nothing
+ * here controls them until this is pressed.
+ */
+function HouseRestoredRow({
+  burrow,
+  words,
+  onStarted,
+  onFailed,
+}: {
+  burrow: string;
+  words: ReturnType<typeof houseNativeWords>['restored'];
+  onStarted: (message: string) => void;
+  onFailed: (message: string) => void;
+}) {
+  const theme = useTheme();
+  const release = useHouseNativeRelease(burrow);
+  return (
+    <View
+      style={{
+        gap: 10,
+        padding: 14,
+        borderRadius: 14,
+        borderWidth: 1,
+        borderColor: theme.colors.line2,
+        backgroundColor: theme.colors.sf,
+      }}
+    >
+      <View style={{ gap: 2 }}>
+        <Text size={15} weight={600}>
+          {words.title}
+        </Text>
+        <Text size={12.5} color={theme.colors.mut}>
+          {words.line}
+        </Text>
+      </View>
+      <Button
+        label={words.start}
+        busy={release.isPending}
+        onPress={() =>
+          release.mutate(undefined, {
+            // “Started” only when the hold really ended; nothing waiting any more just removes the row.
+            onSuccess: (res) => {
+              if (res.released) onStarted(words.started);
+            },
+            onError: () => onFailed(words.failed),
+          })
+        }
       />
     </View>
   );

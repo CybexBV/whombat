@@ -72,14 +72,15 @@ import {
   HouseAlarmCard,
   HouseAlarmTile,
   HouseAlertList,
-  HouseMySharingSheet,
   HousePeopleSection,
   HouseSceneTile,
 } from './HouseLater';
 import { HouseMovingNeedsWord } from './HouseMovingScreens';
+import { HouseMySharingSheet } from './HouseMySharing';
 import { HousePickSheet } from './HousePickSheet';
 import { HouseRoomSheet } from './HouseRoomSheet';
 import { type HouseSettingsPage, HouseSettingsSheet } from './HouseSettingsSheet';
+import { HouseTakeoverCard } from './HouseTakeoverScreens';
 import { HouseTechnicalSheet } from './HouseTechnicalSheet';
 import { HOUSE_PAGE_GUTTER, HOUSE_TILE_GAP, houseTileWidth } from './tileLayout';
 
@@ -994,6 +995,11 @@ export function HouseScreen() {
           }}
         />
 
+        <HouseTakeoverCard
+          burrow={owner ? slug : null}
+          onTakeOver={(offer) => setSheet({ kind: 'settings', page: { kind: 'takeover', offer } })}
+        />
+
         <HousePeopleSection
           people={overview.people}
           meId={bootstrap?.me.id}
@@ -1260,6 +1266,7 @@ export function HouseScreen() {
         burrow={slug}
         visible={sheet?.kind === 'mine'}
         locale={locale}
+        owner={!isMember}
         onClose={() => setSheet(null)}
       />
 

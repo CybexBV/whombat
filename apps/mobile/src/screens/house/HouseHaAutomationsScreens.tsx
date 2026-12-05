@@ -14,12 +14,14 @@ import {
 } from '@whombat/client/house-ha-automations';
 import {
   type HouseHaAutomationTarget,
+  useHouseHaAlarmPanelSupported,
   useHouseHaAutomationDetail,
   useHouseHaAutomations,
   useHouseHaAutomationsInfinite,
   useImportHouseHaAutomations,
   useRefreshHouseHaAutomations,
   useRemoveHouseHaAutomation,
+  useSetHouseHaAlarmPanel,
   useSetHouseHaAutomationEnabled,
   useSwitchOffHaAutomation,
 } from '@whombat/client/house-ha-automations/react';
@@ -28,6 +30,7 @@ import { useSetHouseInventoryToken } from '@whombat/client/house-inventory/react
 import { houseMovingWords, invalidateHouseMoves } from '@whombat/client/house-moving';
 import { houseNativeWords } from '@whombat/client/house-native';
 import type {
+  HouseHaAlarmPanel,
   HouseHaKindFilter,
   HouseHaProposalItemSummary,
   HouseHaProposalStatus,
@@ -108,21 +111,35 @@ function useInputStyle() {
   } as const;
 }
 
-/** The page's header line: once it is brought over, whether Whombat's copy is on, not whether it can move. */
+/** The page's header line: once it is brought over, whether Whombat's copy is on or added, not whether it can move. */
 function headLine(w: Words, item: HouseHaProposalItemSummary): string {
   const rec = item.imported;
-  return `${w.kind[item.kind]} · ${rec ? (rec.enabled ? w.broughtOverOn : w.broughtOverOff) : w.status[item.status]}`;
+  if (!rec) return `${w.kind[item.kind]} · ${w.status[item.status]}`;
+  const state =
+    item.kind === 'automation'
+      ? rec.enabled
+        ? w.broughtOverOn
+        : w.broughtOverOff
+      : rec.enabled
+        ? w.inWhombat
+        : w.broughtOverNotAdded;
+  return `${w.kind[item.kind]} · ${state}`;
 }
 
 /** One row's second line: its kind, then what the owner most wants to know about it. */
 function itemLine(w: Words, item: HouseHaProposalItemSummary): string {
   const parts: string[] = [w.kind[item.kind]];
   const rec = item.imported;
-  // For one brought over, what runs it now comes from its record: Home Assistant's still on, or nothing at all.
+  // For one brought over, what runs it now comes from its record: Home Assistant's still on, nothing at all, or
+  // whether a scene, script or helper has been added to Whombat.
   if (rec) {
-    parts.push(rec.enabled ? w.broughtOverOn : w.broughtOverOff);
-    if (rec.itemKind === 'automation' && rec.haStillEnabled) parts.push(w.haStillOn);
-    else if (rec.itemKind === 'automation' && !rec.enabled) parts.push(w.nothingRunsItShort);
+    if (rec.itemKind === 'automation') {
+      parts.push(rec.enabled ? w.broughtOverOn : w.broughtOverOff);
+      if (rec.haStillEnabled) parts.push(w.haStillOn);
+      else if (!rec.enabled) parts.push(w.nothingRunsItShort);
+    } else {
+      parts.push(rec.enabled ? w.inWhombat : w.broughtOverNotAdded);
+    }
   } else if (item.status === 'stays_in_ha' && item.topReasonCode) {
     parts.push(w.reasonText({ code: item.topReasonCode, allowlistCode: item.topAllowlistCode ?? undefined }));
   } else if (item.status === 'can_move_with_changes') parts.push(w.changeCount(item.changeCount));
@@ -147,7 +164,11 @@ function HaGroup({
 }) {
   const locale = useLocale();
   const w = houseHaAutomationsText(locale);
+  const qc = useQueryClient();
   const open = houseMovingWords(locale).section.open;
+  const setEnabled = useSetHouseHaAutomationEnabled(burrow);
+  const [adoptingId, setAdoptingId] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ text: string; unsure: boolean } | null>(null);
   const list = useHouseHaAutomationsInfinite(burrow, {
     ...(sourceId ? { sourceId } : {}),
     status,
@@ -158,27 +179,79 @@ function HaGroup({
   const items = (list.data?.pages ?? []).flatMap((p) => p.items);
   const total = list.data?.pages[0]?.total ?? 0;
   if (!list.isSuccess || items.length === 0) return null;
+
+  const adopt = async (whombatId: string) => {
+    if (adoptingId !== null) return;
+    setAdoptingId(whombatId);
+    setFailure(null);
+    try {
+      await setEnabled.mutateAsync({ whombatId, enabled: true });
+    } catch (err) {
+      if (houseOutcomeUnknown(err)) {
+        setFailure({ text: w.notSure, unsure: true });
+        invalidateHouseHaAutomations(qc);
+      } else setFailure({ text: w.refusalText(err), unsure: false });
+    } finally {
+      setAdoptingId(null);
+    }
+  };
+
   return (
     <Section label={`${w.groups[status]} · ${total}`}>
+      {failure ? (
+        <Failure failure={failure} lookAgain={w.lookAgain} onLookAgain={() => void list.refetch()} />
+      ) : null}
       <View>
-        {items.map((item, idx) => (
-          <Row
-            key={`${item.kind}:${item.haEntityId}`}
-            first={idx === 0}
-            title={item.name}
-            line={itemLine(w, item)}
-            end={
-              <Button
-                label={open}
-                variant="secondary"
-                accessibilityLabel={`${open}: ${item.name}`}
-                onPress={() =>
-                  onOpen({ kind: item.kind, haEntityId: item.haEntityId, ...(sourceId ? { sourceId } : {}) })
-                }
-              />
-            }
-          />
-        ))}
+        {items.map((item, idx) => {
+          const rec = item.imported;
+          const canAdopt = Boolean(rec && item.kind !== 'automation' && !rec.enabled);
+          return (
+            <Row
+              key={`${item.kind}:${item.haEntityId}`}
+              first={idx === 0}
+              title={item.name}
+              line={itemLine(w, item)}
+              end={
+                canAdopt && rec ? (
+                  <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+                    <Button
+                      label={adoptingId === rec.whombatId ? w.adopting : w.adopt}
+                      busy={adoptingId === rec.whombatId}
+                      disabled={adoptingId !== null}
+                      accessibilityLabel={`${w.adopt}: ${item.name}`}
+                      onPress={() => void adopt(rec.whombatId)}
+                    />
+                    <Button
+                      label={open}
+                      variant="secondary"
+                      accessibilityLabel={`${open}: ${item.name}`}
+                      onPress={() =>
+                        onOpen({
+                          kind: item.kind,
+                          haEntityId: item.haEntityId,
+                          ...(sourceId ? { sourceId } : {}),
+                        })
+                      }
+                    />
+                  </View>
+                ) : (
+                  <Button
+                    label={open}
+                    variant="secondary"
+                    accessibilityLabel={`${open}: ${item.name}`}
+                    onPress={() =>
+                      onOpen({
+                        kind: item.kind,
+                        haEntityId: item.haEntityId,
+                        ...(sourceId ? { sourceId } : {}),
+                      })
+                    }
+                  />
+                )
+              }
+            />
+          );
+        })}
       </View>
       {list.hasNextPage ? (
         <Button
@@ -193,6 +266,76 @@ function HaGroup({
 }
 
 /** House settings → Moving from Home Assistant → Automations: what can come over, in three groups. */
+/**
+ * Home Assistant's alarm panels on this source, each with a switch that makes Whombat's alarm stand in for it in what
+ * is brought over. Off while Whombat's alarm is off: there is nothing to stand in yet.
+ */
+function AlarmPanels({
+  burrow,
+  sourceId,
+  panels,
+  alarmOn,
+  w,
+  onFailure,
+}: {
+  burrow: string;
+  sourceId: string | null;
+  panels: readonly HouseHaAlarmPanel[];
+  alarmOn: boolean;
+  w: ReturnType<typeof houseHaAutomationsText>;
+  onFailure: (err: unknown) => void;
+}) {
+  const theme = useTheme();
+  const setPanel = useSetHouseHaAlarmPanel(burrow);
+  if (panels.length === 0) return null;
+  return (
+    <View>
+      {panels.map((panel) => {
+        const blocked = !alarmOn && !panel.usesWhombatAlarm;
+        return (
+          <View
+            key={panel.entityId}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44, paddingVertical: 6 }}
+          >
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text size={15} weight={600}>
+                {panel.name}
+              </Text>
+              <Text size={12.5} color={theme.colors.mut}>
+                {blocked
+                  ? w.alarmPanel.alarmOff
+                  : panel.usesWhombatAlarm
+                    ? w.alarmPanel.on
+                    : w.alarmPanel.off}
+              </Text>
+            </View>
+            <View style={{ minHeight: 44, justifyContent: 'center' }}>
+              <Switch
+                value={panel.usesWhombatAlarm}
+                disabled={setPanel.isPending || blocked}
+                accessibilityLabel={w.alarmPanelLabel(panel.name)}
+                accessibilityRole="switch"
+                onValueChange={(usesWhombatAlarm) =>
+                  void setPanel
+                    .mutateAsync({
+                      ...(sourceId ? { sourceId } : {}),
+                      entityId: panel.entityId,
+                      usesWhombatAlarm,
+                    })
+                    .catch(onFailure)
+                }
+                {...switchColors(theme, panel.usesWhombatAlarm)}
+                // iOS draws its switch at the top of a taller frame: the 44dp box around it centres it there.
+                style={Platform.OS === 'android' ? { minHeight: 44 } : undefined}
+              />
+            </View>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
 export function HouseHaAutomationsPage({
   burrow,
   sourceId,
@@ -216,6 +359,7 @@ export function HouseHaAutomationsPage({
   const info = head.data;
   const source = info?.sources.find((s) => s.sourceId === (sourceId ?? info.sourceId)) ?? null;
   const needsToken = Boolean(info && !info.readWithAdminToken && !info.hasAdminToken);
+  const panelsSupported = useHouseHaAlarmPanelSupported();
 
   // A lost answer may have gone through: say so and read the list again, never claim it failed.
   const failed = (err: unknown) => {
@@ -272,6 +416,20 @@ export function HouseHaAutomationsPage({
           }
         />
       )}
+
+      {info?.alarmPanels && panelsSupported ? (
+        <AlarmPanels
+          burrow={burrow}
+          sourceId={sourceId}
+          panels={info.alarmPanels}
+          alarmOn={info.whombatAlarmOn === true}
+          w={w}
+          onFailure={(err) => {
+            setFailure(null);
+            failed(err);
+          }}
+        />
+      ) : null}
 
       {needsToken ? (
         <View style={{ gap: 8 }}>
@@ -508,39 +666,62 @@ export function HouseHaAutomationPage({
 
       {rec ? (
         <Section label={w.broughtOver}>
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 12,
-              minHeight: 44,
-            }}
-          >
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text size={15} weight={600}>
-                {w.whombatCopy}
-              </Text>
-              <Text size={12.5} color={theme.colors.mut}>
-                {rec.enabled ? w.onInWhombat : w.startsOff}
-              </Text>
+          {item.kind === 'automation' ? (
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 12,
+                minHeight: 44,
+              }}
+            >
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text size={15} weight={600}>
+                  {w.whombatCopy}
+                </Text>
+                <Text size={12.5} color={theme.colors.mut}>
+                  {rec.enabled ? w.onInWhombat : w.startsOff}
+                </Text>
+              </View>
+              <View style={{ minHeight: 44, justifyContent: 'center' }}>
+                <Switch
+                  value={rec.enabled}
+                  disabled={busy}
+                  accessibilityLabel={w.whombatCopy}
+                  onValueChange={(enabled) =>
+                    void act(async () => {
+                      await setEnabled.mutateAsync({ whombatId: rec.whombatId, enabled });
+                    })
+                  }
+                  accessibilityRole="switch"
+                  {...switchColors(theme, rec.enabled)}
+                  // iOS draws its switch at the top of a taller frame: the 44dp box around it centres it there.
+                  style={Platform.OS === 'android' ? { minHeight: 44 } : undefined}
+                />
+              </View>
             </View>
-            <View style={{ minHeight: 44, justifyContent: 'center' }}>
-              <Switch
-                value={rec.enabled}
-                disabled={busy}
-                accessibilityLabel={w.whombatCopy}
-                onValueChange={(enabled) =>
-                  void act(async () => {
-                    await setEnabled.mutateAsync({ whombatId: rec.whombatId, enabled });
-                  })
-                }
-                accessibilityRole="switch"
-                {...switchColors(theme, rec.enabled)}
-                // iOS draws its switch at the top of a taller frame: the 44dp box around it centres it there.
-                style={Platform.OS === 'android' ? { minHeight: 44 } : undefined}
-              />
-            </View>
-          </View>
+          ) : (
+            <Row
+              first
+              title={w.whombatCopy}
+              line={rec.enabled ? w.adoptedLine[item.kind] : w.adoptLine[item.kind]}
+              end={
+                !rec.enabled ? (
+                  <Button
+                    label={setEnabled.isPending ? w.adopting : w.adopt}
+                    busy={setEnabled.isPending}
+                    disabled={busy}
+                    onPress={() =>
+                      void act(async () => {
+                        await setEnabled.mutateAsync({ whombatId: rec.whombatId, enabled: true });
+                        await detail.refetch();
+                      })
+                    }
+                  />
+                ) : undefined
+              }
+            />
+          )}
           {item.kind === 'automation' ? (
             <Row
               title={w.haName(item.name)}
@@ -601,7 +782,7 @@ export function HouseHaAutomationPage({
         </Section>
       ) : item.status !== 'stays_in_ha' ? (
         <View style={{ gap: 8 }}>
-          <Text size={14.5}>{w.startsOff}</Text>
+          <Text size={14.5}>{item.kind === 'automation' ? w.startsOff : w.bringOverNote}</Text>
           {neededNow.length > 0 ? <Note>{w.alsoNeeds(neededNow.map((d) => d.name))}</Note> : null}
           <Button
             label={bring.isPending ? w.bringingOver : w.bringOver}
@@ -684,7 +865,7 @@ export function HouseHaAutomationPage({
         </Section>
       ) : null}
 
-      {rec && !rec.enabled ? (
+      {rec && (item.kind !== 'automation' || !rec.enabled) ? (
         askRemove ? (
           <AskBox
             title={w.remove}

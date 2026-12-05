@@ -28,6 +28,7 @@ import type {
   HouseTileRef,
 } from '@whombat/core';
 import { api, matchPath } from '@whombat/core/contracts';
+import { createHouseEnergyPicksFixtureWorld } from '../house-history/fixturesEnergyPicks';
 import { createHouseAppleHomeFixtureWorld } from './fixturesAppleHome';
 
 const HOUSE_ID = 'hse_fixture_thuis';
@@ -349,8 +350,11 @@ export function createHouseHouseholdFixtureWorld(
   inner: (req: Request) => Promise<Response | null> = async () => null,
 ) {
   const on = (options.kind ?? 'seeded') === 'seeded';
-  // Sam's Apple Home bridge sits under the household (`fixturesAppleHome.ts`).
-  const appleHome = createHouseAppleHomeFixtureWorld({ viewer: options.viewer }, inner);
+  // Sam's Apple Home bridge and energy meter picks sit under the household (`fixturesAppleHome.ts`, `fixturesEnergyPicks.ts`).
+  const energyPicks = createHouseEnergyPicksFixtureWorld({ viewer: options.viewer }, inner);
+  const appleHome = createHouseAppleHomeFixtureWorld({ viewer: options.viewer }, (req) =>
+    energyPicks.handle(req),
+  );
   const base = on ? (req: Request) => appleHome.handle(req) : inner;
   const asMember = options.viewer === 'member';
   const members = seedMembers();

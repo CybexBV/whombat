@@ -73,6 +73,7 @@ paths = [
   '''^packages/client/src/connections/setup\.test\.ts$''',
   '''^packages/client/src/host/tailscale-fake\.ts$''',
   '''^packages/client/src/houseNative/fixtures\.ts$''',
+  '''^packages/client/src/house-moving/takeover\.test\.ts$''',
   '''^packages/client/src/managed/claim\-ceremony\.test\.ts$''',
   '''^packages/client/src/managed/community\.test\.ts$''',
   '''^packages/client/src/managed/kit-backup\.test\.ts$''',

@@ -8,13 +8,19 @@
  * definition (its summary and glance still say what it does) — and a newer app gets everything.
  */
 import type { Automation, AutomationExport, AutomationRun, Message, RealtimeEvent } from '@whombat/core';
-import { hasDirectParts, hasExtendedHouseAutomationParts, hasHouseAutomationParts } from '@whombat/core';
+import {
+  hasDirectParts,
+  hasExtendedHouseAutomationParts,
+  hasHouseAutomationParts,
+  hasImportLeftoversHouseAutomationParts,
+} from '@whombat/core';
 import {
   AUTOMATIONS_WITHOUT_AI_MINOR,
   FIND_MY_MINOR,
   HELPDESK_MINOR,
   HOUSE_AUTOMATIONS_EXTENDED_MINOR,
   HOUSE_AUTOMATIONS_MINOR,
+  HOUSE_IMPORT_LEFTOVERS_MINOR,
   HOUSE_MOVING_MINOR,
   T3_REVIEW_MORE_ROUNDS_MINOR,
   T3_REVIEW_ROUNDS_MINOR,
@@ -79,6 +85,10 @@ export const readsHouseAutomations = (minor: number | undefined) =>
 export const readsExtendedHouseAutomations = (minor: number | undefined) =>
   minor === undefined || minor >= HOUSE_AUTOMATIONS_EXTENDED_MINOR;
 
+/** Whether a session at `minor` reads house automations with trigger-device alert parts and expanded helper kinds. */
+export const readsImportLeftoversHouseAutomations = (minor: number | undefined) =>
+  minor === undefined || minor >= HOUSE_IMPORT_LEFTOVERS_MINOR;
+
 /** Whether a definition (or draft) has a help desk trigger. */
 function hasHelpdeskTrigger(definition: unknown): boolean {
   const triggers = (definition as { triggers?: { kind?: string }[] } | null)?.triggers;
@@ -95,6 +105,8 @@ function unreadableRounds(definition: unknown, minor: number | undefined): boole
 
 /** Whether an app at `minor` can't read this definition (or draft). */
 function unreadable(definition: unknown, minor: number | undefined): boolean {
+  if (!readsImportLeftoversHouseAutomations(minor) && hasImportLeftoversHouseAutomationParts(definition))
+    return true;
   if (!readsExtendedHouseAutomations(minor) && hasExtendedHouseAutomationParts(definition)) return true;
   if (!readsHouseAutomations(minor) && carriesHouseProgram(definition)) return true;
   if (!readsHouseParts(minor) && hasHouseAutomationParts(definition)) return true;
@@ -112,7 +124,7 @@ function unreadable(definition: unknown, minor: number | undefined): boolean {
 
 /** An automation as an app at `minor` reads it. */
 export function automationFor(automation: Automation, minor: number | undefined): Automation {
-  if (readsExtendedHouseAutomations(minor)) return automation;
+  if (readsImportLeftoversHouseAutomations(minor)) return automation;
   if (readsHouseAutomations(minor)) {
     return {
       ...automation,
@@ -269,7 +281,7 @@ for (const op of [
 
 /** An op's answer as an app at `minor` reads it (every other op's as it is). */
 export function answerFor(op: string, body: unknown, minor: number | undefined): unknown {
-  if (readsExtendedHouseAutomations(minor) || !body || typeof body !== 'object') return body;
+  if (readsImportLeftoversHouseAutomations(minor) || !body || typeof body !== 'object') return body;
   if (readsHouseAutomations(minor)) {
     const to = ANSWERS[op];
     return to ? to(body as Answer, minor) : body;
@@ -296,7 +308,7 @@ export function answerFor(op: string, body: unknown, minor: number | undefined):
 
 /** A live update as an app at `minor` reads it. */
 export function eventFor(event: RealtimeEvent, minor: number | undefined): RealtimeEvent {
-  if (readsExtendedHouseAutomations(minor)) return event;
+  if (readsImportLeftoversHouseAutomations(minor)) return event;
   if (readsHouseAutomations(minor)) {
     if (event.type === 'automation.updated')
       return { ...event, automation: automationFor(event.automation, minor) };

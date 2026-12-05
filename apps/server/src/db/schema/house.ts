@@ -25,6 +25,7 @@ import type {
   HouseDeviceClass,
   HouseDevicePlacement,
   HouseDiscoveredArea,
+  HouseEnergyPicksSetting,
   HouseEngineKind,
   HouseGroupKind,
   HouseHaAutomationHandoffStatus,
@@ -38,10 +39,12 @@ import type {
   HouseMoveCheckResult,
   HouseMoveDependants,
   HouseMoveDevicePlan,
+  HouseMoveIntegrationId,
   HouseMoveScope,
   HouseMoveState,
   HouseNameKey,
   HousePresenceReportState,
+  HouseRoomScreenPicks,
   HouseSceneAction,
   HouseSpot,
   HouseTempUnit,
@@ -71,6 +74,8 @@ export const houses = pgTable('houses', {
   spot: jsonb('spot').$type<HouseSpot | null>(),
   /** Whether the owner turned Whombat's Apple Home bridge on, and what it shows; null: never set (off). */
   appleHome: jsonb('apple_home').$type<HouseAppleHomeSettings | null>(),
+  /** The house's energy meter picks keyed by capability id (seeded once from Home Assistant or saved by the owner). */
+  energyPicks: jsonb('energy_picks').$type<HouseEnergyPicksSetting | null>(),
   createdAt: ts('created_at').notNull(),
   updatedAt: ts('updated_at').notNull(),
 });
@@ -101,6 +106,16 @@ export const houseSources = pgTable(
       .default([]),
     /** A Home Assistant source's own energy setup (`energy/get_prefs`), read with each sync; null when it has none. */
     energyPrefs: jsonb('energy_prefs').$type<HouseHaEnergyPrefs | null>(),
+    /**
+     * When the owner paused this Home Assistant (with `enabled` false): House, older automations and screens leave it
+     * alone until resumed. Null: not paused.
+     */
+    pausedAt: ts('paused_at'),
+    /**
+     * When Home Assistant was removed and this row took over its devices that never moved, with their history: no
+     * connection, never enabled, hidden from rooms, removed later on the owner's word. Null: a working source.
+     */
+    retiredAt: ts('retired_at'),
     createdAt: ts('created_at').notNull(),
     updatedAt: ts('updated_at').notNull(),
   },
@@ -423,6 +438,37 @@ export const housePresence = pgTable(
 );
 
 /**
+ * A phone's presence-only keys: one per device and house, with which a locked phone reports Home or Away and nothing
+ * else. Never a device: a table of its own (not `appliance_endpoints`), so an older release after a rollback can't take
+ * one for a full device, and never in a backup (a restored box has the phone register its key again). Deleted with
+ * the device that registered it, when the person stops sharing or loses House, and with the house.
+ */
+export const housePresenceKeys = pgTable(
+  'house_presence_keys',
+  {
+    /** The key's libp2p peer id, which a session presents. */
+    peerId: text('peer_id').primaryKey(),
+    /** Its raw Ed25519 public key, hex: the session must have proved this exact key. */
+    publicKey: text('public_key').notNull(),
+    houseId: text('house_id')
+      .notNull()
+      .references(() => houses.id, { onDelete: 'cascade' }),
+    principalId: text('principal_id')
+      .notNull()
+      .references(() => principals.id, { onDelete: 'cascade' }),
+    /** The person's own device that registered it while unlocked. */
+    parentEndpointId: text('parent_endpoint_id')
+      .notNull()
+      .references(() => applianceEndpoints.id, { onDelete: 'cascade' }),
+    createdAt: ts('created_at').notNull(),
+  },
+  (t) => [
+    uniqueIndex('house_presence_keys_endpoint_house_uidx').on(t.parentEndpointId, t.houseId),
+    index('house_presence_keys_house_principal_idx').on(t.houseId, t.principalId),
+  ],
+);
+
+/**
  * Active and recently resolved house alert episodes, used to deduplicate pushes, withdraw cleared
  * notifications, and verify current permission when a push is tapped (`push.resolve`).
  */
@@ -481,6 +527,11 @@ export const houseRoomScreens = pgTable(
     name: text('name').notNull(),
     device: text('device'),
     cameraDeviceId: text('camera_device_id').references(() => houseDevices.id, { onDelete: 'set null' }),
+    /** The doors, whole-house scenes and calendar the owner put on the screen; ids that went are skipped on read. */
+    picks: jsonb('picks')
+      .$type<HouseRoomScreenPicks>()
+      .notNull()
+      .default({ doors: [], scenes: [], calendar: null }),
     size: jsonb('size').$type<DeskScreenSize | null>(),
     lastSeenAt: ts('last_seen_at'),
     createdAt: ts('created_at').notNull(),
@@ -616,7 +667,7 @@ export const houseMoves = pgTable(
     nativeSourceId: text('native_source_id')
       .notNull()
       .references(() => houseSources.id, { onDelete: 'cascade' }),
-    nativeIntegration: text('native_integration').$type<HouseIntegrationId>().notNull(),
+    nativeIntegration: text('native_integration').$type<HouseMoveIntegrationId>().notNull(),
     sharing: text('sharing').$type<HouseIntegrationSharing>().notNull(),
     deviceIds: jsonb('device_ids').$type<string[]>().notNull().default([]),
     plan: jsonb('plan').$type<HouseMoveDevicePlan[]>().notNull().default([]),

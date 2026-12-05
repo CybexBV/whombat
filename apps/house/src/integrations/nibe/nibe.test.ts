@@ -322,7 +322,7 @@ describe('Nibe integration metadata, firewall ports and discovery', () => {
   it('declares exact firewall ports, rejects undeclared ports in config schema, and matches TEXT.md keys', () => {
     expect(nibe.id).toBe('nibe');
     expect(nibe.sharing).toBe('takeover');
-    expect(nibe.network.udpListen).toEqual([{ port: 9999 }]);
+    expect(nibe.network.udpListen).toEqual([{ port: 9999 }, { port: 10000 }]);
     expect(nibe.network.homePorts).toEqual([502, 9999, 10000]);
     expect(INTEGRATIONS.some((i) => i.id === 'nibe')).toBe(true);
 
@@ -896,11 +896,15 @@ describe('NibeGW live instance (push, active poll, word order, keepalive, owner 
     if (!dev) throw new Error('expected device');
     expect(dev.manufacturer).toBe('NIBE');
     expect(dev.model).toBe('F1255-12');
+    expect(dev.identifiers).toMatchObject({ protocol: 'nibegw', gatewayHost: '192.0.2.20' });
 
-    // Every capability uses Nibe's own register title as `name` and never sets `meta.nameKey`.
+    // Every capability uses Nibe's own register title as `name`, carries its coil `registerAddress`, and never sets `meta.nameKey`.
     for (const cap of dev.capabilities) {
       expect(cap.meta.nameKey).toBeUndefined();
+      expect(typeof cap.registerAddress).toBe('number');
     }
+    expect(dev.capabilities.find((c) => c.key === 'reg:40004')?.registerAddress).toBe(40004);
+    expect(dev.capabilities.find((c) => c.key === 'reg:47011')?.registerAddress).toBe(47011);
 
     const matterCaps = dev.capabilities.filter((c) => c.meta.matter === true);
     expect(matterCaps).toHaveLength(4);
@@ -1589,5 +1593,137 @@ describe('Modbus TCP live instance (S-series word order, pacing, timeout toleran
     expect(await actP).toEqual({ outcome: 'done', errorCode: null, detail: null });
 
     await instance.stop();
+  });
+
+  it('rejects non-IPv4 relay targets in configureConfig and surfaces external_controller + not_confirmed on live NibeGW', async () => {
+    const ctx = fakeContext();
+    const udp = createFakeUdpHarness({ wordSwapReply: 1 });
+    const integration = createNibeIntegration({
+      udpSocketFactory: udp.factory,
+      requestTimeoutMs: 1_000,
+      requestGapMs: 50,
+    });
+    const baseConfig: NibeConfig = {
+      transport: 'nibegw',
+      deviceKey: 'nibegw:192.0.2.20',
+      name: 'Nibe F1145',
+      model: 'F1145',
+      host: '192.0.2.20',
+      listenPort: 9999,
+      readPort: 9999,
+      writePort: 10000,
+      readWordOrder: 'low_first',
+      pollIntervalMs: 30_000,
+      staleAfterMs: 90_000,
+      relay: { targetHost: '10.100.0.10', targetPort: 9999, readOnly: true },
+      registers: [
+        {
+          id: 40004,
+          title: 'BT1 Outdoor Temperature',
+          info: '',
+          unit: '°C',
+          size: 's16',
+          factor: 10,
+          rawMin: null,
+          rawMax: null,
+          rawDefault: null,
+          writable: false,
+          registerType: 'input',
+        },
+        {
+          id: 47011,
+          title: 'Heat Offset S1',
+          info: '',
+          unit: null,
+          size: 's8',
+          factor: 1,
+          rawMin: -10,
+          rawMax: 10,
+          rawDefault: 0,
+          writable: true,
+          registerType: 'holding',
+        },
+      ],
+    };
+
+    // Hostname rejected by configureConfig; valid IPv4 accepted.
+    expect(() =>
+      integration.configureConfig?.(baseConfig, {
+        kind: 'nibe_relay',
+        relay: { targetHost: 'homeassistant.local', targetPort: 9999, readOnly: true },
+      }),
+    ).toThrow(/IPv4/);
+    expect(
+      integration.configureConfig?.(baseConfig, {
+        kind: 'nibe_relay',
+        relay: { targetHost: '10.100.0.15', targetPort: 9999, readOnly: true },
+      }),
+    ).toMatchObject({ relay: { targetHost: '10.100.0.15', targetPort: 9999, readOnly: true } });
+
+    // Start live NibeGW instance with relay on: unsolicited 0x6A sets external_controller and prevents false write confirm.
+    const inst = await integration.start(ctx, baseConfig, recordEvents());
+    expect(inst.statusMeta?.()).toEqual({ relayStatus: { state: 'active' } });
+    // Bring health up with a normal data push.
+    const listenSock = udp.sockets[0];
+    if (!listenSock) throw new Error('expected listen socket');
+    listenSock.emit(
+      buildIncomingNibeGwFrame(NIBE_MODBUS40_ADDR, NIBE_CMD_DATA, Uint8Array.from([0x44, 0x9c, 0x20, 0x00])),
+      '192.0.2.20',
+    );
+    // Before any unsolicited alert, a foreign 0x6C whose read-back still shows the old value returns not_confirmed.
+    const foreignAct = inst.act(
+      actionRequest({
+        deviceKey: baseConfig.deviceKey,
+        capabilityKey: 'reg:47011',
+        kind: 'button',
+        action: { kind: 'set_value', value: 2 },
+      }),
+    );
+    await flushMicrotasks();
+    listenSock.emit(
+      buildIncomingNibeGwFrame(NIBE_MODBUS40_ADDR, NIBE_CMD_WRITE_RESP, Uint8Array.from([0x01])),
+      '192.0.2.20',
+    );
+    await flushMicrotasks();
+    // Read-back returns old value 0 instead of 2 -> not_confirmed.
+    listenSock.emit(
+      buildIncomingNibeGwFrame(
+        NIBE_MODBUS40_ADDR,
+        NIBE_CMD_READ_RESP,
+        Uint8Array.from([0xa3, 0xb7, 0x00, 0x00, 0x00, 0x00]),
+      ),
+      '192.0.2.20',
+    );
+    expect(await foreignAct).toEqual({ outcome: 'not_confirmed', errorCode: 'not_confirmed', detail: null });
+
+    // Advance past write cooldown, then unsolicited 0x6A from gateway -> external_controller status on instance.
+    ctx.advance(2_000);
+    listenSock.emit(
+      buildIncomingNibeGwFrame(
+        NIBE_MODBUS40_ADDR,
+        NIBE_CMD_READ_RESP,
+        Uint8Array.from([0x44, 0x9c, 0x20, 0x00, 0x00, 0x00]),
+      ),
+      '192.0.2.20',
+    );
+    expect(inst.statusMeta?.()).toEqual({ relayStatus: { state: 'external_controller' } });
+
+    // Act returns not_confirmed (never done) if a bare 0x6C arrives while another controller is active.
+    const actP = inst.act(
+      actionRequest({
+        deviceKey: baseConfig.deviceKey,
+        capabilityKey: 'reg:47011',
+        kind: 'button',
+        action: { kind: 'set_value', value: 2 },
+      }),
+    );
+    await flushMicrotasks();
+    listenSock.emit(
+      buildIncomingNibeGwFrame(NIBE_MODBUS40_ADDR, NIBE_CMD_WRITE_RESP, Uint8Array.from([0x01])),
+      '192.0.2.20',
+    );
+    expect(await actP).toEqual({ outcome: 'not_confirmed', errorCode: 'not_confirmed', detail: null });
+
+    await inst.stop();
   });
 });

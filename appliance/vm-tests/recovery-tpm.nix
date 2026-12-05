@@ -71,7 +71,6 @@ let
         useDefaultFilesystems = false;
         fileSystems = lib.mkForce { };
         useEFIBoot = true;
-        useSecureBoot = true;
         efi.OVMF = pkgs.OVMFFull.fd;
         tpm.enable = true;
         qemu.options = [ "-smbios type=1,serial=SN-RTPM-0001" ];
@@ -325,7 +324,7 @@ in
           assert "export finished" in console_log, console_log[-4000:]
           menu(target, "\n")
           drain(target)
-          menu(target, "8\n", 1)
+          menu(target, "9\n", 1)  # Restart
           console(target, "PERSIST-PROBE: opened")
           target.connect()
           target.succeed("mkdir -p /mnt/export && mount -o ro /dev/disk/by-id/virtio-export /mnt/export")
@@ -341,7 +340,7 @@ in
           boot_recovery(target)
           console(target, "TPM-PROBE persist: UNSEALED", 300)
           drain(target)
-          menu(target, "8\n", 1)
+          menu(target, "9\n", 1)  # Restart
           console(target, "PERSIST-PROBE: opened")
           target.connect()
           legacy = [t for t in tpm_tokens(target, "whombat-persist") if not t.get("tpm2_pubkey")]

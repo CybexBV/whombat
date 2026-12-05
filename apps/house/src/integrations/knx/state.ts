@@ -7,7 +7,7 @@ import {
   type HouseRgb,
   mixRgbWhite,
 } from '@whombat/core';
-import { decodeDpt, encodeDpt, type KnxRgbwValue } from './dpt.js';
+import { decodeDpt, dptMainType, encodeDpt, type KnxRgbwValue } from './dpt.js';
 import type { KnxAddressRef, KnxCapabilityConfig } from './mapping.js';
 import { ApciType, type KnxCemiTelegram } from './protocol.js';
 
@@ -15,10 +15,24 @@ import { ApciType, type KnxCemiTelegram } from './protocol.js';
 // Incoming telegram -> HouseCapabilityState
 // ---------------------------------------------------------------------------------------------------------------
 
+/** Runtime tracking for a setpoint-shift KNX thermostat: base = last target heard − last shift heard, computed only on write. */
+export interface KnxClimateShiftState {
+  /** Most recently heard setpoint shift in Kelvin (after applying DPT 6.010 step or DPT 9.002 value). */
+  shiftK: number | null;
+}
+
 export interface AppliedTelegram {
   state: HouseCapabilityState;
   pressed?: boolean;
+  /** Updated shift runtime state when a climate target or setpoint shift telegram was applied. */
+  climateShift?: KnxClimateShiftState;
 }
+
+const DEFAULT_SETPOINT_SHIFT_STEP = 0.1;
+const DEFAULT_SETPOINT_SHIFT_MIN = -6;
+const DEFAULT_SETPOINT_SHIFT_MAX = 6;
+
+const round2 = (n: number): number => Math.round(n * 100) / 100;
 
 /**
  * Applies an incoming KNX group telegram (GroupValue_Write or GroupValue_Response) to one capability's
@@ -158,6 +172,21 @@ export function applyTelegramToCapability(
       if (typeof val !== 'number') return null;
       return { state: { ...base, targetTemp: val, unit: '°C' } };
     }
+    const shiftRef = a.setpointShiftStatusGa ?? a.setpointShiftGa;
+    if (shiftRef && shiftRef.ga === ga) {
+      const raw = decodeDpt(shiftRef.dpt, telegram.shortData, telegram.payload);
+      if (typeof raw !== 'number') return null;
+      const shiftK =
+        dptMainType(shiftRef.dpt) === 6
+          ? round2(raw * (cap.setpointShiftStep ?? DEFAULT_SETPOINT_SHIFT_STEP))
+          : round2(raw);
+      // Never fabricate targetTemp from a shift telegram when a target address exists: base = target − shift is
+      // computed only when writing so telegram arrival order cannot cause base-temperature drift.
+      return {
+        state: { ...base },
+        climateShift: { shiftK },
+      };
+    }
     const modeRef = a.modeStatusGa ?? a.modeGa;
     if (modeRef && modeRef.ga === ga) {
       const val = decodeDpt(modeRef.dpt, telegram.shortData, telegram.payload);
@@ -271,6 +300,10 @@ export function statusAddressForWrite(cap: KnxCapabilityConfig, writeGa: string)
   if (a.setpointGa?.ga === writeGa && a.setpointStatusGa && a.setpointStatusGa.ga !== writeGa) {
     return a.setpointStatusGa.ga;
   }
+  if (a.setpointShiftGa?.ga === writeGa) {
+    if (a.setpointShiftStatusGa && a.setpointShiftStatusGa.ga !== writeGa) return a.setpointShiftStatusGa.ga;
+    if (a.setpointStatusGa && a.setpointStatusGa.ga !== writeGa) return a.setpointStatusGa.ga;
+  }
   if (a.modeGa?.ga === writeGa && a.modeStatusGa && a.modeStatusGa.ga !== writeGa) {
     return a.modeStatusGa.ga;
   }
@@ -298,6 +331,7 @@ export function planKnxAction(
   cap: KnxCapabilityConfig,
   currentState: HouseCapabilityState | null,
   action: HouseActionCommand,
+  climateShift?: KnxClimateShiftState | null,
 ): KnxActionPlan {
   if (cap.readOnly) return { ok: false, errorCode: 'read_only' };
   const a = cap.addresses;
@@ -471,13 +505,38 @@ export function planKnxAction(
 
   if (cap.kind === 'climate') {
     if (action.kind === 'set_temperature') {
-      if (!a.setpointGa) return { ok: false, errorCode: 'unsupported' };
+      if (!a.setpointGa && !a.setpointShiftGa) return { ok: false, errorCode: 'unsupported' };
       if (
         (typeof cap.min === 'number' && action.temperature < cap.min) ||
         (typeof cap.max === 'number' && action.temperature > cap.max)
       ) {
         return { ok: false, errorCode: 'out_of_range' };
       }
+      const writeByShift =
+        cap.setpointWriteMode === 'shift' ||
+        (cap.setpointWriteMode !== 'setpoint' && Boolean(a.setpointShiftGa));
+      if (writeByShift) {
+        if (!a.setpointShiftGa) return { ok: false, errorCode: 'unsupported' };
+        const baseTemp =
+          typeof currentState?.targetTemp === 'number' && typeof climateShift?.shiftK === 'number'
+            ? round2(currentState.targetTemp - climateShift.shiftK)
+            : null;
+        if (baseTemp === null) return { ok: false, errorCode: 'unknown_state' };
+        const deltaK = round2(action.temperature - baseTemp);
+        const minShift = cap.setpointShiftMin ?? DEFAULT_SETPOINT_SHIFT_MIN;
+        const maxShift = cap.setpointShiftMax ?? DEFAULT_SETPOINT_SHIFT_MAX;
+        if (deltaK < minShift - 1e-6 || deltaK > maxShift + 1e-6) {
+          return { ok: false, errorCode: 'out_of_range' };
+        }
+        if (dptMainType(a.setpointShiftGa.dpt) === 6) {
+          const step = cap.setpointShiftStep ?? DEFAULT_SETPOINT_SHIFT_STEP;
+          const counts = Math.round(deltaK / step);
+          if (counts < -128 || counts > 127) return { ok: false, errorCode: 'out_of_range' };
+          return { ok: true, writes: [encodeWrite(a.setpointShiftGa, counts)], isDoor: false };
+        }
+        return { ok: true, writes: [encodeWrite(a.setpointShiftGa, deltaK)], isDoor: false };
+      }
+      if (!a.setpointGa) return { ok: false, errorCode: 'unsupported' };
       return { ok: true, writes: [encodeWrite(a.setpointGa, action.temperature)], isDoor: false };
     }
     if (action.kind === 'set_climate_mode') {

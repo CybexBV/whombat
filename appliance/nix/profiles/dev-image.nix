@@ -60,6 +60,7 @@ in
   boot.growPartition = false;
 
   image.repart = {
+    enable = true;
     name = "whombat-dev";
     partitions = {
       "10-esp" = {

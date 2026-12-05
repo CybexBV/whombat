@@ -152,6 +152,16 @@ export const BACKUP_FILES = splitPairs({
         'Inloggegevens voor {count} diensten konden niet in het bestand, dus daar moet je opnieuw inloggen.',
     },
   ],
+  'backupNote.sign_in_left_out_named': [
+    {
+      one: '{names} needs setting up again after the restore.',
+      other: '{names} need setting up again after the restore.',
+    },
+    {
+      one: '{names} moet je na het terugzetten opnieuw instellen.',
+      other: '{names} moet je na het terugzetten opnieuw instellen.',
+    },
+  ],
   'backupNote.files_left_out': [
     {
       one: '1 message comes back without its files, because Files wasn’t in the backup.',

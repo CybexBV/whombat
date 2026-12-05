@@ -12,14 +12,15 @@ import {
   HouseCapabilityKind,
   HouseCapabilityMeta,
   HouseDeviceId,
+  type HouseEngineKind,
   type HouseHaAutomationHandoff,
   HouseHaAutomationHandoffStatus,
-  HouseIntegrationId,
   HouseIntegrationSharing,
   HouseMoveCheckResult,
   HouseMoveDependants,
   HouseMoveDevicePlan,
   HouseMoveId,
+  HouseMoveIntegrationId,
   type HouseMoveRecord,
   HouseMoveScope,
   HouseSourceId,
@@ -52,6 +53,7 @@ import { ApiError, notFound } from '../lib/errors';
 import { loadPrincipalRow } from '../read/principals';
 import { requireHouseOwner } from './access';
 import { houseAutomationsAfterCommit } from './automations-notify';
+import { seedHouseEnergyPicksTx } from './energy-picks';
 import { runningReplacementOf } from './ha-automations-follow';
 import { movedNativeBlocks, movedNativeHolders } from './move-entities';
 import {
@@ -99,6 +101,31 @@ export function formatHouseMoveRecord(row: MoveRow, handoffRows: readonly Handof
     .sort((a, b) => a.haAutomationEntityId.localeCompare(b.haAutomationEntityId))
     .map(formatHaHandoffRow);
   const iso = (d: Date | null) => (d ? d.toISOString() : null);
+  const planHandover = row.plan.find((p) => p.handover)?.handover ?? null;
+  let handover = planHandover;
+  if (planHandover && row.checkResult) {
+    let checkedReadings = 0;
+    let totalReadings = 0;
+    let checkedSettings = 0;
+    let totalSettings = 0;
+    let hasSplit = false;
+    for (const d of row.checkResult.devices) {
+      if (d.totalReadings !== undefined || d.totalSettings !== undefined) {
+        hasSplit = true;
+        checkedReadings += d.liveReadings ?? 0;
+        totalReadings += d.totalReadings ?? 0;
+        checkedSettings += d.liveSettings ?? 0;
+        totalSettings += d.totalSettings ?? 0;
+      }
+    }
+    handover = {
+      ...planHandover,
+      ...(hasSplit ? { checkedReadings, totalReadings, checkedSettings, totalSettings } : {}),
+      liveReadVerified:
+        planHandover.liveReadVerified ||
+        (row.checkResult.nativeAnswering && (hasSplit ? checkedReadings > 0 : true)),
+    };
+  }
   return {
     id: row.id,
     houseId: row.houseId,
@@ -115,6 +142,7 @@ export function formatHouseMoveRecord(row: MoveRow, handoffRows: readonly Handof
     haAutomationHandoffs: handoffs,
     rewrittenAutomationIds: row.rewrittenAutomationIds,
     canRollback: row.state === 'prepared' || row.state === 'switched' || row.state === 'checked',
+    ...(handover ? { handover } : {}),
     createdById: row.createdById,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -237,13 +265,24 @@ async function bumpRevision(tx: Tx, house: typeof houses.$inferSelect, now: Date
 
 /* Step 1: prepare --------------------------------------------------------------------------------------------------- */
 
+function targetCapExternalId(engine: HouseEngineKind, deviceKey: string, capKey: string): string {
+  return engine === 'native' ? encodeNativeCapabilityId(deviceKey, capKey) : capKey;
+}
+
+function isMoveTargetSource(src: { engine: HouseEngineKind; enabled: boolean } | undefined): src is {
+  engine: 'native' | 'protect';
+  enabled: true;
+} {
+  return Boolean(src?.enabled && (src.engine === 'native' || src.engine === 'protect'));
+}
+
 export const houseMovePrepare = defineCommand({
   name: 'house.move.prepare',
   schema: z.object({
     scope: HouseMoveScope,
     haSourceId: HouseSourceId,
     nativeSourceId: HouseSourceId,
-    nativeIntegration: HouseIntegrationId,
+    nativeIntegration: HouseMoveIntegrationId,
     sharing: HouseIntegrationSharing,
     devices: z.array(HouseMoveDevicePlan).min(1).max(MOVE_MAX_DEVICES),
     dependants: HouseMoveDependants,
@@ -263,7 +302,11 @@ export const houseMovePrepare = defineCommand({
     const nativeSrc = sources.find((s) => s.id === input.nativeSourceId);
     if (haSrc?.engine !== 'homeassistant' || !haSrc.enabled)
       throw moveError('bad_request', 'no_ha_source', 'Home Assistant source not found.');
-    if (nativeSrc?.engine !== 'native' || !nativeSrc.enabled)
+    if (!isMoveTargetSource(nativeSrc))
+      throw moveError('bad_request', 'native_instance_not_found', 'Native integration source not found.');
+    const expectedIntegration =
+      nativeSrc.engine === 'protect' ? 'unifi_protect' : nativeSrc.nativeIntegration;
+    if (expectedIntegration !== input.nativeIntegration)
       throw moveError('bad_request', 'native_instance_not_found', 'Native integration source not found.');
 
     const deviceIds = input.devices.map((d) => d.deviceId);
@@ -414,7 +457,7 @@ export const houseMoveSwitch = defineCommand({
       .where(inArray(houseSources.id, [move.haSourceId, move.nativeSourceId]));
     const haSrc = sources.find((s) => s.id === move.haSourceId);
     const nativeSrc = sources.find((s) => s.id === move.nativeSourceId);
-    if (!haSrc?.enabled || !nativeSrc?.enabled || nativeSrc.engine !== 'native')
+    if (!haSrc?.enabled || !isMoveTargetSource(nativeSrc))
       throw moveError('conflict', 'source_unavailable', 'A source of this move is no longer available.');
 
     // Every device must be there on the native side now: a device switched to a source that doesn't report it would
@@ -498,6 +541,7 @@ export const houseMoveSwitch = defineCommand({
           roomName,
           haSourceReadOnly: haSrc.readOnly,
           nativeSourceReadOnly: nativeSrc.readOnly,
+          targetEngine: nativeSrc.engine,
         });
         if (moved.looser)
           throw moveError(
@@ -570,6 +614,7 @@ export const houseMoveSwitch = defineCommand({
       nativeTempUnit: nativeSrc.temperatureUnit,
       haSourceReadOnly: haSrc.readOnly,
       nativeSourceReadOnly: nativeSrc.readOnly,
+      targetEngine: nativeSrc.engine,
       nativeNow,
     });
     const rewrites = await olderAutomationRewrites(tx, {
@@ -683,8 +728,10 @@ export const houseMoveSwitch = defineCommand({
         });
         await tx.delete(houseDevices).where(eq(houseDevices.id, dup.id));
       }
-      // Stray native rows for these capabilities go; what a device of this or an earlier move took over stays.
-      const nativeCapIds = native.capabilities.map((c) => encodeNativeCapabilityId(native.key, c.key));
+      // Stray target rows for these capabilities go; what a device of this or an earlier move took over stays.
+      const nativeCapIds = native.capabilities.map((c) =>
+        targetCapExternalId(nativeSrc.engine, native.key, c.key),
+      );
       if (nativeCapIds.length)
         await tx
           .delete(houseCapabilities)
@@ -696,7 +743,7 @@ export const houseMoveSwitch = defineCommand({
             ),
           );
 
-      // The same device row, now from the native source. Its name is pinned so the native integration's own names
+      // The same device row, now from the target source. Its name is pinned so the target engine's own names
       // never rename what the household knows; its class stays the owner's only when the owner chose it (House's own
       // guess pinned as the owner's would let members use an unmarked switch). Home Assistant's ids stay on it.
       const originEntityIds = [
@@ -710,7 +757,7 @@ export const houseMoveSwitch = defineCommand({
         .update(houseDevices)
         .set({
           sourceId: move.nativeSourceId,
-          engine: 'native',
+          engine: nativeSrc.engine,
           externalId: role.externalId,
           deviceExternalId: native.key,
           entityId: null,
@@ -726,8 +773,8 @@ export const houseMoveSwitch = defineCommand({
         })
         .where(eq(houseDevices.id, dev.id));
 
-      // Matched capabilities keep their ids (tiles, scenes and automations point at them) and take the native values,
-      // exactly what the native integration's next read would write.
+      // Matched capabilities keep their ids (tiles, scenes and automations point at them) and take the target values,
+      // exactly what the target engine's next read would write.
       const nativePos = new Map(native.capabilities.map((c, i) => [c.key, i]));
       const roomName = dev.roomId ? (roomNameById.get(dev.roomId) ?? null) : null;
       const matched = new Set<string>();
@@ -744,13 +791,14 @@ export const houseMoveSwitch = defineCommand({
           roomName,
           haSourceReadOnly: haSrc.readOnly,
           nativeSourceReadOnly: nativeSrc.readOnly,
+          targetEngine: nativeSrc.engine,
         });
         await tx
           .update(houseCapabilities)
           .set({
             sourceId: move.nativeSourceId,
             name: now.name,
-            externalId: encodeNativeCapabilityId(native.key, now.key),
+            externalId: targetCapExternalId(nativeSrc.engine, native.key, now.key),
             deviceExternalId: native.key,
             entityId: null,
             originHaEntityId: cap.entityId ?? m.haEntityId,
@@ -765,12 +813,12 @@ export const houseMoveSwitch = defineCommand({
           .where(eq(houseCapabilities.id, cap.id));
       }
 
-      // What the native device doesn't have leaves with the bridge: nothing uses it, and it is no door, lock, alarm or
-      // climate control (`leftoverBlocks`). Listed to the owner before the move, back on Move back; the native device's
+      // What the target device doesn't have leaves with the bridge: nothing uses it, and it is no door, lock, alarm or
+      // climate control (`leftoverBlocks`). Listed to the owner before the move, back on Move back; the target device's
       // new capabilities join the same device.
       const leaving = caps.filter((c) => !matched.has(c.id)).map((c) => c.id);
       if (leaving.length) await tx.delete(houseCapabilities).where(inArray(houseCapabilities.id, leaving));
-      // Only the device under the native key takes the native capabilities no device of its group pairs with.
+      // Only the device under the target key takes the target capabilities no device of its group pairs with.
       const taken = new Set(
         groupOf(plan).flatMap((p) =>
           p.matchedCapabilities
@@ -789,7 +837,7 @@ export const houseMoveSwitch = defineCommand({
           sourceId: move.nativeSourceId,
           kind: now.kind,
           name: now.name,
-          externalId: encodeNativeCapabilityId(native.key, now.key),
+          externalId: targetCapExternalId(nativeSrc.engine, native.key, now.key),
           deviceExternalId: native.key,
           entityId: null,
           readOnly: now.readOnly,
@@ -823,6 +871,10 @@ export const houseMoveSwitch = defineCommand({
       hidden.push(hiddenRow(null, dev.externalId));
     }
     if (hidden.length) await tx.insert(houseBridgeHidden).values(hidden);
+
+    if (house.energyPicks === null && haSrc.energyPrefs !== null) {
+      await seedHouseEnergyPicksTx(tx, house.id, ctx.now);
+    }
 
     for (const r of rewrites) {
       const written = await writeAutomationDefinition(tx, ctx, {
@@ -1039,6 +1091,8 @@ export const houseMoveRollback = defineCommand({
     moveId: HouseMoveId,
     /** The moved devices Home Assistant answers for now, as the server read it: a take-over move needs them all. */
     haAnsweringDeviceIds: z.array(HouseDeviceId).max(MOVE_MAX_DEVICES).optional(),
+    /** True for a NibeGW take-over move when the relay is still on or Whombat is still receiving gateway frames. */
+    nibeGatewayStillOnWhombat: z.boolean().optional(),
   }),
   async apply(tx, ctx, input) {
     const house = await requireOwner(tx, ctx);
@@ -1055,9 +1109,27 @@ export const houseMoveRollback = defineCommand({
       });
 
     // A take-over integration's network runs on Whombat alone once switched: moving back while Home Assistant doesn't
-    // answer for the devices again would leave them with nobody running them.
+    // answer for the devices again would leave them with nobody running them. For NibeGW, refuse while the relay is
+    // still on or Whombat still receives gateway frames (otherwise Home Assistant looks live only via the relay).
     const switched = move.state === 'switched' || move.state === 'checked';
     if (switched && move.sharing === 'takeover') {
+      if (input.nibeGatewayStillOnWhombat) {
+        const handover = move.plan.find((p) => p.handover?.kind === 'nibegw')?.handover ?? null;
+        const previousTarget = handover?.previousTarget ?? null;
+        const first = move.plan[0];
+        throw moveError(
+          'conflict',
+          'ha_not_answering_for_device',
+          previousTarget
+            ? `Point NibeGW back to ${previousTarget} first and turn off the relay.`
+            : 'Point NibeGW back to Home Assistant first and turn off the relay.',
+          {
+            ...(first ? { deviceId: first.deviceId, deviceName: first.deviceName } : {}),
+            nibeGatewayStillOnWhombat: true,
+            ...(previousTarget ? { previousTarget } : {}),
+          },
+        );
+      }
       const answering = new Set(input.haAnsweringDeviceIds ?? []);
       const silent = move.plan.find((p) => !answering.has(p.deviceId));
       if (silent)

@@ -2,9 +2,11 @@
  * Translates Home Assistant automation conditions (both classic singular and HA 2024.10+ plural forms) into Whombat
  * `HouseAutomationCondition` structures.
  */
+import { normalizeHelperDatetimeValue } from '../automations/helpers.js';
 import {
   conditionDepth,
   type HouseAutomationCondition,
+  type HouseHelperId,
   HouseNumericCondition,
   HouseStateCondition,
   HouseSunCondition,
@@ -159,6 +161,64 @@ function translateStateConditionForEntity(
       }
       const base: HouseAutomationCondition = { kind: 'helper', helperId: def.id, check: 'number', equals: n };
       return negated ? { kind: 'not', condition: base } : base;
+    }
+    if (def.kind === 'schedule') {
+      if (valParsed.values.length !== 1) {
+        c.reasons.push({ code: 'unsupported_condition', entityId: eid });
+        return null;
+      }
+      const vl = (valParsed.values[0] as string).toLowerCase();
+      const is = vl === 'on' || vl === 'true' ? true : vl === 'off' || vl === 'false' ? false : null;
+      if (is === null) {
+        c.reasons.push({ code: 'unsupported_condition', entityId: eid, detail: vl });
+        return null;
+      }
+      return { kind: 'helper', helperId: def.id, check: 'schedule', is: negated ? !is : is };
+    }
+    if (def.kind === 'select') {
+      const resolved: string[] = [];
+      for (const v of valParsed.values) {
+        const hit = def.options.find((o) => o.toLowerCase() === v.trim().toLowerCase());
+        if (!hit) {
+          c.reasons.push({ code: 'unsupported_condition', entityId: eid, detail: v });
+          return null;
+        }
+        resolved.push(hit);
+      }
+      const token = resolved.length === 1 ? (resolved[0] as string) : resolved;
+      return {
+        kind: 'helper',
+        helperId: def.id,
+        check: 'select',
+        ...(negated ? { isNot: token } : { is: token }),
+      };
+    }
+    if (def.kind === 'text') {
+      const vals = valParsed.values.map((v) => v.slice(0, 255));
+      const token = vals.length === 1 ? (vals[0] as string) : vals;
+      return {
+        kind: 'helper',
+        helperId: def.id,
+        check: 'text',
+        ...(negated ? { isNot: token } : { is: token }),
+      };
+    }
+    if (def.kind === 'datetime') {
+      if (valParsed.values.length !== 1) {
+        c.reasons.push({ code: 'unsupported_condition', entityId: eid });
+        return null;
+      }
+      const norm = normalizeHelperDatetimeValue(def.mode, valParsed.values[0] as string);
+      if (!norm) {
+        c.reasons.push({ code: 'unsupported_condition', entityId: eid, detail: valParsed.values[0] });
+        return null;
+      }
+      return {
+        kind: 'helper',
+        helperId: def.id,
+        check: 'datetime',
+        ...(negated ? { isNot: norm } : { is: norm }),
+      };
     }
     return null;
   }
@@ -499,39 +559,71 @@ export function translateSingleCondition(
   if (kind === 'time') {
     let after: string | undefined;
     let before: string | undefined;
+    let afterHelperId: HouseHelperId | undefined;
+    let beforeHelperId: HouseHelperId | undefined;
     if (raw.after !== undefined && raw.after !== null) {
-      const p = parseHaClockTime(raw.after);
-      if (!p.ok) {
-        c.reasons.push({
-          code: p.templated
-            ? 'unsupported_template'
-            : p.dynamic
-              ? 'dynamic_time_trigger'
-              : 'unsupported_condition',
-          platform: 'time',
-        });
-        return null;
+      if (typeof raw.after === 'string' && raw.after.trim().toLowerCase().startsWith('input_datetime.')) {
+        const eid = raw.after.trim().toLowerCase();
+        const found = lookupHelper(c, eid);
+        if (!found) {
+          c.reasons.push({ code: 'unmapped_entity', entityId: eid, platform: 'time' });
+          return null;
+        }
+        if (found.blocked) return null;
+        if (found.def.kind !== 'datetime' || found.def.mode === 'date') {
+          c.reasons.push({ code: 'unsupported_condition', platform: 'time', entityId: eid });
+          return null;
+        }
+        afterHelperId = found.def.id;
+      } else {
+        const p = parseHaClockTime(raw.after);
+        if (!p.ok) {
+          c.reasons.push({
+            code: p.templated
+              ? 'unsupported_template'
+              : p.dynamic
+                ? 'dynamic_time_trigger'
+                : 'unsupported_condition',
+            platform: 'time',
+          });
+          return null;
+        }
+        if (p.hadNonZeroSeconds)
+          c.changes.push({ code: 'time_seconds_rounded', from: String(raw.after), to: p.hhmm });
+        after = p.hhmm;
       }
-      if (p.hadNonZeroSeconds)
-        c.changes.push({ code: 'time_seconds_rounded', from: String(raw.after), to: p.hhmm });
-      after = p.hhmm;
     }
     if (raw.before !== undefined && raw.before !== null) {
-      const p = parseHaClockTime(raw.before);
-      if (!p.ok) {
-        c.reasons.push({
-          code: p.templated
-            ? 'unsupported_template'
-            : p.dynamic
-              ? 'dynamic_time_trigger'
-              : 'unsupported_condition',
-          platform: 'time',
-        });
-        return null;
+      if (typeof raw.before === 'string' && raw.before.trim().toLowerCase().startsWith('input_datetime.')) {
+        const eid = raw.before.trim().toLowerCase();
+        const found = lookupHelper(c, eid);
+        if (!found) {
+          c.reasons.push({ code: 'unmapped_entity', entityId: eid, platform: 'time' });
+          return null;
+        }
+        if (found.blocked) return null;
+        if (found.def.kind !== 'datetime' || found.def.mode === 'date') {
+          c.reasons.push({ code: 'unsupported_condition', platform: 'time', entityId: eid });
+          return null;
+        }
+        beforeHelperId = found.def.id;
+      } else {
+        const p = parseHaClockTime(raw.before);
+        if (!p.ok) {
+          c.reasons.push({
+            code: p.templated
+              ? 'unsupported_template'
+              : p.dynamic
+                ? 'dynamic_time_trigger'
+                : 'unsupported_condition',
+            platform: 'time',
+          });
+          return null;
+        }
+        if (p.hadNonZeroSeconds)
+          c.changes.push({ code: 'time_seconds_rounded', from: String(raw.before), to: p.hhmm });
+        before = p.hhmm;
       }
-      if (p.hadNonZeroSeconds)
-        c.changes.push({ code: 'time_seconds_rounded', from: String(raw.before), to: p.hhmm });
-      before = p.hhmm;
     }
     let days: number[] | undefined;
     if (raw.weekday !== undefined && raw.weekday !== null) {
@@ -572,6 +664,8 @@ export function translateSingleCondition(
       kind: 'time',
       ...(after ? { after } : {}),
       ...(before ? { before } : {}),
+      ...(afterHelperId ? { afterHelperId } : {}),
+      ...(beforeHelperId ? { beforeHelperId } : {}),
       ...(days ? { days } : {}),
       timeZone: c.index.ctx.timeZone,
     });

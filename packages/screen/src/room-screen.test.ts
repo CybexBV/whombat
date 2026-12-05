@@ -3,6 +3,7 @@ import {
   applyRoomScreenLiveUpdate,
   FIXTURE_ROOM_SCREEN_STATE,
   type HouseRoomScreenLiveUpdate,
+  roomScreenDoorWidgets,
   roomScreenWidgets,
 } from './room-screen';
 
@@ -51,6 +52,59 @@ describe('room-screen reducer and widgets', () => {
     // Preserves device order and patches only the changed blind.
     expect(state.devices.map((d) => d.id)).toEqual(initial.devices.map((d) => d.id));
     expect(state.devices[2]?.capabilities[0]?.state).toMatchObject({ coverState: 'closed', position: 0 });
+  });
+
+  it('takes the picked doors from a frame that has them, keeps them when it has none, and clears them on null', () => {
+    const initial = FIXTURE_ROOM_SCREEN_STATE;
+    const gate = initial.doors[0];
+    if (!gate) throw new Error('fixture missing the gate');
+    const base = {
+      houseId: initial.houseId,
+      serverStartId: initial.serverStartId,
+      seq: 1,
+      revision: initial.revision,
+    };
+    const opened = applyRoomScreenLiveUpdate(initial, {
+      ...base,
+      liveVersion: initial.liveVersion + 1,
+      doors: [{ ...gate, open: true }],
+    });
+    expect(opened.needsReload).toBe(false);
+    expect(opened.state.doors.map((d) => [d.deviceId, d.open])).toEqual([['hdv_gate01', true]]);
+
+    const quiet = applyRoomScreenLiveUpdate(opened.state, { ...base, liveVersion: initial.liveVersion + 2 });
+    expect(quiet.state.doors).toBe(opened.state.doors);
+
+    const none = applyRoomScreenLiveUpdate(quiet.state, {
+      ...base,
+      liveVersion: initial.liveVersion + 3,
+      doors: null,
+    });
+    expect(none.state.doors).toEqual([]);
+  });
+
+  it('offers a door only the commands a room screen may give, with open and unlock asking first', () => {
+    const widgets = roomScreenDoorWidgets([
+      ...FIXTURE_ROOM_SCREEN_STATE.doors,
+      {
+        ...(FIXTURE_ROOM_SCREEN_STATE.doors[0] as (typeof FIXTURE_ROOM_SCREEN_STATE.doors)[number]),
+        deviceId: 'hdv_alarm01',
+        doorKind: 'alarm',
+        actions: [{ kind: 'arm_away', asksFirst: true }],
+      },
+    ]);
+    expect(widgets.map((w) => [w.deviceId, w.canAct, w.commands])).toEqual([
+      [
+        'hdv_gate01',
+        true,
+        [
+          { command: 'open', confirm: true },
+          { command: 'close', confirm: false },
+        ],
+      ],
+      ['hdv_frontlock01', true, [{ command: 'unlock', confirm: true }]],
+      ['hdv_alarm01', false, []],
+    ]);
   });
 
   it('ignores frames for another house or older liveVersion', () => {

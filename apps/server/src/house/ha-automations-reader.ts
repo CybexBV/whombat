@@ -229,21 +229,63 @@ function pickHelperAttributes(attrs: Record<string, unknown> | undefined): Recor
     'friendly_name',
     'min',
     'max',
+    'minimum',
+    'maximum',
     'step',
     'unit_of_measurement',
     'mode',
+    'pattern',
     'options',
     'duration',
     'remaining',
     'finishes_at',
     'restore',
     'initial',
+    'has_date',
+    'has_time',
+    'year',
+    'month',
+    'day',
+    'hour',
+    'minute',
+    'second',
+    'timestamp',
   ];
   const out: Record<string, unknown> = {};
   for (const key of keepKeys) {
     if (attrs[key] !== undefined) out[key] = attrs[key];
   }
   return out;
+}
+
+const SCHEDULE_DAY_KEYS = [
+  'monday',
+  'tuesday',
+  'wednesday',
+  'thursday',
+  'friday',
+  'saturday',
+  'sunday',
+] as const;
+
+function pickScheduleBlocks(entry: Record<string, unknown>): Record<string, unknown> | null {
+  const out: Record<string, unknown> = {};
+  let sawAny = false;
+  for (const day of SCHEDULE_DAY_KEYS) {
+    if (!(day in entry)) continue;
+    sawAny = true;
+    const list = entry[day];
+    if (!Array.isArray(list)) continue;
+    out[day] = list
+      .map((item) => {
+        const rec = asRecord(item);
+        const from = typeof rec?.from === 'string' ? rec.from.trim() : null;
+        const to = typeof rec?.to === 'string' ? rec.to.trim() : null;
+        return from && to ? { from, to } : null;
+      })
+      .filter((x): x is { from: string; to: string } => x !== null);
+  }
+  return sawAny ? out : null;
 }
 
 export type ReadHaAutomationsOutcome =
@@ -507,6 +549,22 @@ export async function readHaAutomationConfigs(
           });
         }
 
+        // Fetch weekly schedule blocks when any `schedule.*` helper exists in the snapshot.
+        const hasScheduleHelpers = [...helperEntityIds].some((eid) => eid.startsWith('schedule.'));
+        const scheduleBlocksById = new Map<string, Record<string, unknown>>();
+        if (hasScheduleHelpers && !pastDeadline()) {
+          const schedRes = await ha.call('schedule/list', {}, Math.max(1, remainingMs(CALL_TIMEOUT_MS)));
+          if (schedRes.success) {
+            for (const item of asArray<Record<string, unknown>>(schedRes.result)) {
+              const rec = asRecord(item);
+              const sid = nonEmptyStr(rec?.id, 256)?.toLowerCase();
+              if (!rec || !sid) continue;
+              const blocks = pickScheduleBlocks(rec);
+              if (blocks) scheduleBlocksById.set(sid, blocks);
+            }
+          }
+        }
+
         const storedHelpers: RawHaStoredHelper[] = [];
         for (const eid of [...helperEntityIds].sort()) {
           const domain = (eid.split('.')[0] ?? '') as HouseInventoryHelperKind;
@@ -518,13 +576,24 @@ export async function readHaAutomationConfigs(
             nonEmptyStr(reg?.name, 160) ??
             nonEmptyStr(reg?.original_name, 160) ??
             eid;
+          const attributes = pickHelperAttributes(st?.attributes);
+          if (domain === 'schedule') {
+            const slug = eid.slice('schedule.'.length);
+            const unique = nonEmptyStr(
+              (reg as { unique_id?: unknown } | undefined)?.unique_id,
+              256,
+            )?.toLowerCase();
+            const blocks =
+              (unique ? scheduleBlocksById.get(unique) : undefined) ?? scheduleBlocksById.get(slug);
+            if (blocks) attributes.schedule = blocks;
+          }
           storedHelpers.push({
             entityId: eid,
             entryId: nonEmptyStr(reg?.config_entry_id, 256),
             kind: domain,
             name,
             state: typeof st?.state === 'string' ? st.state.slice(0, 200) : null,
-            attributes: pickHelperAttributes(st?.attributes),
+            attributes,
           });
         }
 

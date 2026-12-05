@@ -41,6 +41,12 @@ export async function loadOrCreateEndpointIdentity(store: SecretStore): Promise<
   return identity;
 }
 
+/** This phone's key if it has one, without making one: null when there is none or the keystore can't be read now. */
+export async function readEndpointIdentity(store: SecretStore): Promise<Identity | null> {
+  const saved = await store.get(KEY).catch(() => null);
+  return saved ? deserializeIdentity(fromBase64(saved)) : null;
+}
+
 /** “Forget this phone”: every appliance treats it as a new device afterwards. */
 export async function deleteEndpointIdentity(store: SecretStore): Promise<void> {
   await store.remove(KEY);

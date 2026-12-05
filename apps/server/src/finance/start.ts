@@ -2,8 +2,9 @@
  * Finance's background parts, started once with the server's other services (`index.ts`, docs/architecture/finance.md):
  * - the Inbox source for Finance's questions;
  * - the listener that reads each stored document into a dossier, the round that reads what a restart left unread, the
- *   round that reads again what an older PDF reader read and nobody touched, and the one that routes again the
- *   documents that wait for a business (after an update, routing may place more);
+ *   round that reads again what an older PDF reader read and nobody touched, the one that routes again the
+ *   documents that wait for a business (after an update, routing may place more), and the one that plans Finance's own
+ *   copies again (an update may tell more of them apart);
  * - the cleanup of files abandoned uploads leave beside the archive;
  * - the mail intake, which reads the folders the owner picked;
  * - the bank link's reader, which reads the owner's bank link after each of the provider's fetches from the bank;
@@ -25,7 +26,9 @@ import { financeBankLinkReaderFor } from './bank-link/reader';
 import { listenForBankLines, matchStrandedBankLines } from './booking/bank-lines';
 import { draftStrandedDossiers, listenForReadyDossiers } from './booking/dossiers';
 import { listenForBookedItems } from './booking/items-booked';
+import { redraftForLearnedDefaultsOnce } from './booking/learned-update-redraft';
 import { redraftForVatSchemesOnce } from './booking/vat-update-redraft';
+import { planCopiesAgain } from './documents/copies-again';
 import { sweepFinanceUploads } from './documents/leftovers';
 import { readStoredDocument, readWaitingDocuments } from './documents/process';
 import type { ReadDeps } from './documents/read';
@@ -64,6 +67,12 @@ export function startFinance(services: Services, deps: ReadDeps = {}): () => voi
       (signal) => readStoredAgain(services, deps, signal),
       { first: 'tick' },
     ),
+    services.housekeeping.add(
+      'finance copies planned again',
+      FINANCE_ROUND_MS,
+      (signal) => planCopiesAgain(services, signal),
+      { first: 'tick' },
+    ),
     services.housekeeping.add('finance leftover uploads', FINANCE_ROUND_MS, () =>
       sweepFinanceUploads(services),
     ),
@@ -97,6 +106,14 @@ export function startFinance(services: Services, deps: ReadDeps = {}): () => voi
     .then((n) => n && services.log.info({ businesses: n }, 'finance drafts follow the dated VAT schemes'))
     .catch((err) =>
       services.log.warn({ err: loggedError(err) }, 'finance drafts not made again for VAT schemes'),
+    );
+  void redraftForLearnedDefaultsOnce(services)
+    .then((n) => n && services.log.info({ businesses: n }, 'finance suspense drafts follow learned accounts'))
+    .catch((err) =>
+      services.log.warn(
+        { err: loggedError(err) },
+        'finance suspense drafts not made again for learned accounts',
+      ),
     );
   void resumeFinanceImports(services)
     .then((n) => n && services.log.info({ imports: n }, 'finance imports go on where they stopped'))

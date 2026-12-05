@@ -974,6 +974,8 @@ const TABLE = {
   'finance.dossiersUpdateFields': NEVER,
   'finance.dossiersRoute': NEVER,
   'finance.dossiersAct': NEVER,
+  // The same answer for a supplier's other waiting invoices (session minor 74).
+  'finance.dossiersSameSupplier': NEVER,
   'finance.questionsList': READ,
   // To do and the figures read what the other reads read (session minor 33).
   'finance.todo': READ,
@@ -1088,6 +1090,8 @@ const TABLE = {
   'house.presence': READ,
   'house.presence.set': NEVER,
   'house.image': READ,
+  // Home or Away from a locked phone (minor 83): replacing this device's presence-only key is the same each time.
+  'house.presence.reporter.set': RECEIPT,
 
   // Whombat House room screens (minor 50): adding consumes a one-time code; removing revokes the screen
   // and its principal at once; room screen actions commit intent with a receipt before acting.
@@ -1098,6 +1102,10 @@ const TABLE = {
   'screen.house.state': READ,
   'screen.house.act': RECEIPT,
   'screen.house.image': READ,
+  // A door from a room screen (`HOUSE_WALL_SCREENS_MINOR`) is never sent again by itself, as `house.door`; the
+  // owner's calendars are a read.
+  'screen.house.door': DESTRUCTIVE_NEVER,
+  'house.roomScreens.calendars': READ,
 
   // Whombat House native integrations (session minor `HOUSE_NATIVE_MINOR`): discovery and instance lists are reads;
   // setup turns act on live setup state (and setupContinue may carry secrets); removing an instance is destructive
@@ -1108,6 +1116,10 @@ const TABLE = {
   'house.native.setupCancel': NEVER,
   'house.native.instances': READ,
   'house.native.instanceRemove': DESTRUCTIVE_NEVER,
+  // Live instance settings (e.g. NibeGW read-only relay): restarts the integration outside a receipt, reversible.
+  'house.native.configure': NEVER,
+  // Starting a house brought back from a backup file: the owner presses again if the answer is lost.
+  'house.native.release': NEVER,
 
   // Whombat House device moving (session minor `HOUSE_MOVING_MINOR`): reads are safe; prepare and check are covered
   // by their commit receipt; switch, confirm and rollback change the controlling source and are never resent
@@ -1148,6 +1160,7 @@ const TABLE = {
   'house.haAutomations.setEnabled': RECEIPT,
   'house.haAutomations.switchOffHa': DESTRUCTIVE_NEVER,
   'house.haAutomations.remove': DESTRUCTIVE_NEVER,
+  'house.haAutomations.alarmPanel': RECEIPT,
 
   // Whombat House's Apple Home bridge (session minor `HOUSE_APPLE_HOME_MINOR`): reads are safe; saving the picks uses
   // receipts; unpairing and a new bridge cut Apple devices off, so they are never resent.
@@ -1164,6 +1177,18 @@ const TABLE = {
   'house.energy': READ,
   'house.history.import': RECEIPT,
   'house.history.imports': READ,
+
+  // Whombat House without Home Assistant (session minor `HOUSE_SWITCH_OFF_MINOR`): the list is a read; pausing and
+  // resuming use receipts; removing Home Assistant from House is never resent.
+  'house.ha.needs': READ,
+  'house.ha.pause': RECEIPT,
+  'house.ha.remove': DESTRUCTIVE_NEVER,
+
+  // Whombat House energy meter picks (session minor `HOUSE_ENERGY_PICKS_MINOR`, owner only): reads are safe; saving
+  // picks or resetting to suggestions uses receipts.
+  'house.energy.picks': READ,
+  'house.energy.candidates': READ,
+  'house.energy.picks.set': RECEIPT,
 } satisfies Record<OperationName, OperationSafety>;
 
 /** `TABLE`, frozen (0.29.1, CT-195). `satisfies` keeps typecheck failing on a missing or an extra op. */

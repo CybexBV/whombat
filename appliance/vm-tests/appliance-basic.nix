@@ -214,7 +214,9 @@ in
 
     with subtest("egress allowlist and sandbox uids"):
         machine1.succeed("curl -sf --max-time 10 http://control:443/ >/dev/null")
-        machine1.fail("curl -sf --max-time 5 http://control:8443/ >/dev/null")
+        # Root may reach any port on the local network (tailscaled, for the owner's own login server there); every
+        # other account only the allowlisted ports.
+        machine1.fail("setpriv --reuid=65534 --regid=65534 --clear-groups curl -sf --max-time 5 http://control:8443/")
         machine1.fail("setpriv --reuid=2000001 --regid=2000001 --clear-groups curl -sf --max-time 5 http://control:443/")
         counters = sh(machine1, "nft list chain inet whombat-egress sandbox")
         assert "fail closed" in counters, counters

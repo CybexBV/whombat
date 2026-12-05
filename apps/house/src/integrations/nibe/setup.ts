@@ -1,7 +1,14 @@
 // Discovery and multi-step setup flow for Nibe heat pumps (connection -> point gateway for NibeGW -> CSV -> choose).
 import { createSocket } from 'node:dgram';
 import { isIPv4 } from 'node:net';
-import type { HouseNativeFound, HouseSetupAnswer, HouseSetupErrorCode, HouseSetupStep } from '@whombat/core';
+import {
+  type HouseNativeFound,
+  type HouseNibeRelaySetting,
+  type HouseSetupAnswer,
+  type HouseSetupErrorCode,
+  type HouseSetupStep,
+  isStrictIpv4,
+} from '@whombat/core';
 import type { IntegrationContext, SetupResult } from '../integration.js';
 import { parseNibeCsv } from './csv.js';
 import { isPreselectedRegister, isWritableOwnerSetting } from './mapping.js';
@@ -52,6 +59,10 @@ export const NIBE_TEXT_KEYS = [
   'nibe.point_gateway.box_address_hint',
   'nibe.point_gateway.listen_port',
   'nibe.point_gateway.listen_port_hint',
+  'nibe.point_gateway.relay_host',
+  'nibe.point_gateway.relay_host_hint',
+  'nibe.point_gateway.relay_port',
+  'nibe.point_gateway.relay_port_hint',
   'nibe.register_export',
   'nibe.choose_registers',
 ] as const;
@@ -201,6 +212,8 @@ type SetupState =
       host: string;
       name: string | null;
       boxAddress: string | null;
+      relayHost?: string;
+      relayPort?: number;
     }
   | {
       phase: 'register_export';
@@ -211,6 +224,7 @@ type SetupState =
       model: string | null;
       unitId: number;
       readWordOrder: NibeWordOrder;
+      relay: HouseNibeRelaySetting | null;
     }
   | {
       phase: 'choose_registers';
@@ -221,6 +235,7 @@ type SetupState =
       model: string | null;
       unitId: number;
       readWordOrder: NibeWordOrder;
+      relay: HouseNibeRelaySetting | null;
       registers: NibeRegister[];
     };
 
@@ -265,7 +280,11 @@ function connectionStep(defaults: ConnectionDefaults): HouseSetupStep {
   };
 }
 
-function pointGatewayStep(boxAddress: string | null, readsUnanswered = false): HouseSetupStep {
+function pointGatewayStep(
+  boxAddress: string | null,
+  readsUnanswered = false,
+  defaults?: { relayHost?: string; relayPort?: number },
+): HouseSetupStep {
   return {
     kind: 'form',
     stepKey: readsUnanswered ? 'nibe.point_gateway_unanswered' : 'nibe.point_gateway',
@@ -287,6 +306,22 @@ function pointGatewayStep(boxAddress: string | null, readsUnanswered = false): H
         optional: true,
         readOnly: true,
         value: NIBEGW_DEFAULT_LISTEN_PORT,
+      },
+      {
+        key: 'relayHost',
+        kind: 'host',
+        labelKey: 'nibe.point_gateway.relay_host',
+        hintKey: 'nibe.point_gateway.relay_host_hint',
+        optional: true,
+        ...(defaults?.relayHost ? { value: defaults.relayHost } : {}),
+      },
+      {
+        key: 'relayPort',
+        kind: 'number',
+        labelKey: 'nibe.point_gateway.relay_port',
+        hintKey: 'nibe.point_gateway.relay_port_hint',
+        optional: true,
+        value: defaults?.relayPort ?? NIBEGW_DEFAULT_LISTEN_PORT,
       },
     ],
   };
@@ -682,13 +717,34 @@ export async function continueNibeSetup(
       model: probe.model ?? state.foundModel,
       unitId,
       readWordOrder: 'low_first',
+      relay: null,
     };
     return { kind: 'step', step: registerExportStep(), state: nextState };
   }
 
   if (state.phase === 'point_gateway') {
     if (answer.kind !== 'form') {
-      return errorResult('refused', null, pointGatewayStep(state.boxAddress, false), state);
+      return errorResult('refused', null, pointGatewayStep(state.boxAddress, false, state), state);
+    }
+
+    const relayHostRaw = typeof answer.values.relayHost === 'string' ? answer.values.relayHost.trim() : '';
+    const relayPort = parseOptionalInt(answer.values.relayPort, 1, 65_535, NIBEGW_DEFAULT_LISTEN_PORT);
+    const retryState: SetupState = {
+      ...state,
+      ...(relayHostRaw ? { relayHost: relayHostRaw } : {}),
+      ...(relayPort !== null ? { relayPort } : {}),
+    };
+    let relay: HouseNibeRelaySetting | null = null;
+    if (relayHostRaw) {
+      if (!isStrictIpv4(relayHostRaw) || relayHostRaw === state.host.trim() || relayPort === null) {
+        return errorResult(
+          'refused',
+          null,
+          pointGatewayStep(state.boxAddress, false, retryState),
+          retryState,
+        );
+      }
+      relay = { targetHost: relayHostRaw, targetPort: relayPort, readOnly: true };
     }
 
     const probe = await probeNibeGw(ctx, { host: state.host }, deps);
@@ -696,8 +752,8 @@ export async function continueNibeSetup(
       return errorResult(
         probe.errorCode,
         probe.detail,
-        pointGatewayStep(state.boxAddress, probe.readsUnanswered),
-        state,
+        pointGatewayStep(state.boxAddress, probe.readsUnanswered, retryState),
+        retryState,
       );
     }
 
@@ -710,6 +766,7 @@ export async function continueNibeSetup(
       model: probe.model ?? state.foundModel,
       unitId: MODBUS_DEFAULT_UNIT_ID,
       readWordOrder: probe.readWordOrder,
+      relay,
     };
     return { kind: 'step', step: registerExportStep(), state: nextState };
   }
@@ -742,6 +799,7 @@ export async function continueNibeSetup(
       model: state.model ?? parsed.model,
       unitId: state.unitId,
       readWordOrder: state.readWordOrder,
+      relay: state.relay,
       registers: ordered,
     };
     return { kind: 'step', step: chooseRegistersStep(state.transport, ordered), state: nextState };
@@ -783,6 +841,7 @@ export async function continueNibeSetup(
             readWordOrder: state.readWordOrder,
             pollIntervalMs: NIBEGW_DEFAULT_POLL_INTERVAL_MS,
             staleAfterMs: NIBEGW_DEFAULT_STALE_AFTER_MS,
+            ...(state.relay ? { relay: state.relay } : {}),
             registers: chosen,
           })
         : NibeConfig.parse({

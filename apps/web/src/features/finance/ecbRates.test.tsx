@@ -20,11 +20,6 @@ import { draftRateOf, rateInput } from './fxRate';
 import { readyNoteText } from './lookWords';
 import { refusalKey } from './model';
 
-// pdf.js needs a real browser; the page beside the booking isn't what these tests are about.
-vi.mock('../messaging/pdf', () => ({
-  openPdf: async () => ({ numPages: 1, destroy: async () => {} }),
-}));
-
 const f = api.finance;
 const burrow = 'burrow-hq';
 const params = { burrow, dossierId: 'fds_fxcafe' };

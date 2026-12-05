@@ -4,13 +4,18 @@ import { validateDefinition } from '../automations/validate.js';
 import type { AutomationDefinition } from '../domain/automation.js';
 import type { HouseAutomationCapabilityInfo } from './automations/model.js';
 import {
+  extractFoundKeyTokens,
+  extractHaCoilAddress,
+  extractHaFoundMatchTokens,
   type HaCapabilityMatchInput,
   type HaDeviceMatchCandidate,
   haWordForHouseState,
   integrationMoveScope,
   type MovingEntityRewriteTarget,
+  mapHaDomainToMoveIntegration,
   matchDeviceCapabilities,
   matchHaAndNativeDevices,
+  matchSingleNibePump,
   type NativeCapabilityMatchInput,
   type NativeDeviceMatchCandidate,
   normalizeCapabilityUnit,
@@ -276,6 +281,27 @@ describe('matchHaAndNativeDevices', () => {
       ['hdv_two_to_one_a', 'ambiguous', null],
       ['hdv_two_to_one_b', 'ambiguous', null],
     ]);
+  });
+
+  it('extracts normalized found-key and HA tokens for device integrations without IP or mDNS fallbacks', () => {
+    const hwHa = extractHaFoundMatchTokens({
+      deviceId: 'hdv_hw_1',
+      deviceName: 'P1 Meter',
+      haDeviceId: 'ha_hw_1',
+      haIntegrationDomain: 'homewizard',
+      identifiers: [['homewizard', 'HWE-P1_5c2faf112233']],
+    });
+    expect(hwHa).toContain('mac:5c2faf112233');
+    expect(extractFoundKeyTokens('homewizard', 'hwe-p1-5c2faf112233')).toContain('mac:5c2faf112233');
+
+    expect(extractFoundKeyTokens('shelly', 'aabbccddeeff')).toContain('mac:aabbccddeeff');
+    expect(extractFoundKeyTokens('esphome', 'aa:bb:cc:11:22:33')).toContain('mac:aabbcc112233');
+    expect(extractFoundKeyTokens('esphome', 'mdns:office-plug.local')).toEqual([]);
+    const sonosTokens = extractFoundKeyTokens('sonos', 'RINCON_000E58A1B2C301400');
+    expect(sonosTokens).toContain('integration_uid:sonos:rincon_000e58a1b2c301400');
+    expect(sonosTokens).toContain('mac:000e58a1b2c3');
+    expect(extractFoundKeyTokens('doorbird', '1ccae3701122')).toContain('mac:1ccae3701122');
+    expect(extractFoundKeyTokens('doorbird', '192.0.2.55')).toEqual([]);
   });
 });
 
@@ -1082,5 +1108,358 @@ describe('free text about the trigger’s state after the move', () => {
     expect(
       haWordForHouseState({ kind: 'valve', meta: { deviceClass: null, haDomain: 'switch' } }, 'on'),
     ).toBe('on');
+  });
+});
+
+describe('UniFi Protect device and capability matching', () => {
+  it('treats UniFi Protect as a shared per-device move target mapped from unifiprotect', () => {
+    expect(mapHaDomainToMoveIntegration('unifiprotect')).toBe('unifi_protect');
+    expect(integrationMoveScope({ integration: 'unifi_protect' })).toEqual({
+      sharing: 'shared',
+      scope: 'device',
+    });
+  });
+
+  it('matches HA unifiprotect devices strictly by MAC, Protect 24-hex id, or <nvrId>_<id>', () => {
+    const haDevices: HaDeviceMatchCandidate[] = [
+      {
+        deviceId: 'hdv_prot_cam_1',
+        deviceName: 'Front Doorbell',
+        haDeviceId: 'ha_dev_cam_1',
+        haIntegrationDomain: 'unifiprotect',
+        identifiers: [['unifiprotect', '74ACB9112233']],
+        connections: [['mac', '74:ac:b9:11:22:33']],
+      },
+      {
+        deviceId: 'hdv_prot_sens_1',
+        deviceName: 'Side Door Sensor',
+        haDeviceId: 'ha_dev_sens_1',
+        haIntegrationDomain: 'unifiprotect',
+        identifiers: [['unifiprotect', 'nvr01abc_65b1234500a1b2c3d4e5f601']],
+      },
+      {
+        deviceId: 'hdv_prot_unmatched',
+        deviceName: 'Front Doorbell',
+        haDeviceId: 'ha_dev_unmatched',
+        haIntegrationDomain: 'unifiprotect',
+        identifiers: [['unifiprotect', 'ffffffff1122']],
+      },
+    ];
+    const protectDevices: NativeDeviceMatchCandidate[] = [
+      {
+        nativeSourceId: 'hsr_protect_1',
+        nativeIntegration: 'unifi_protect',
+        deviceKey: 'protect:camera:cam_doorbell_1',
+        deviceName: 'G4 Doorbell Pro',
+        identifiers: {
+          macs: ['74:ac:b9:11:22:33'],
+          uniqueIds: ['cam_doorbell_1'],
+        },
+      },
+      {
+        nativeSourceId: 'hsr_protect_1',
+        nativeIntegration: 'unifi_protect',
+        deviceKey: 'protect:sensor:65b1234500a1b2c3d4e5f601',
+        deviceName: 'Side Door',
+        identifiers: {
+          uniqueIds: ['65b1234500a1b2c3d4e5f601', 'nvr01abc_65b1234500a1b2c3d4e5f601'],
+        },
+      },
+    ];
+
+    const res = matchHaAndNativeDevices(haDevices, protectDevices);
+    expect(res[0]).toMatchObject({
+      haDeviceId: 'hdv_prot_cam_1',
+      status: 'matched',
+      match: { deviceKey: 'protect:camera:cam_doorbell_1', nativeIntegration: 'unifi_protect' },
+    });
+    expect(res[1]).toMatchObject({
+      haDeviceId: 'hdv_prot_sens_1',
+      status: 'matched',
+      match: { deviceKey: 'protect:sensor:65b1234500a1b2c3d4e5f601', nativeIntegration: 'unifi_protect' },
+    });
+    expect(res[2]).toMatchObject({
+      haDeviceId: 'hdv_prot_unmatched',
+      status: 'unmatched',
+      match: null,
+    });
+  });
+
+  it('preserves exact Protect capability externalIds and never mispairs read-only event buttons with writable buttons', () => {
+    const haCaps: HaCapabilityMatchInput[] = [
+      {
+        id: 'hcp_ha_cam',
+        externalId: 'reg_cam_1',
+        entityId: 'camera.front_door',
+        name: 'Front door',
+        kind: 'camera',
+        readOnly: true,
+        meta: { deviceClass: null, unit: null },
+      },
+      {
+        id: 'hcp_ha_motion',
+        externalId: 'reg_mot_1',
+        entityId: 'binary_sensor.front_door_motion',
+        name: 'Motion',
+        kind: 'binary',
+        readOnly: true,
+        meta: { deviceClass: 'motion', unit: null },
+      },
+      {
+        id: 'hcp_ha_chime',
+        externalId: 'reg_btn_chime',
+        entityId: 'button.front_door_chime',
+        name: 'Chime',
+        kind: 'button',
+        readOnly: false,
+        meta: { deviceClass: null, unit: null },
+      },
+      {
+        id: 'hcp_ha_reboot',
+        externalId: 'reg_btn_reboot',
+        entityId: 'button.front_door_reboot',
+        name: 'Reboot',
+        kind: 'button',
+        readOnly: false,
+        meta: { deviceClass: 'restart', unit: null },
+      },
+    ];
+    const protectCaps: NativeCapabilityMatchInput[] = [
+      {
+        key: 'protect:camera:cam_1',
+        externalId: 'protect:camera:cam_1',
+        name: 'Front door',
+        kind: 'camera',
+        readOnly: true,
+        meta: { deviceClass: null, unit: null },
+      },
+      {
+        key: 'protect:camera:cam_1:motion',
+        externalId: 'protect:camera:cam_1:motion',
+        name: 'Motion',
+        kind: 'binary',
+        readOnly: true,
+        meta: { deviceClass: 'motion', unit: null },
+      },
+      {
+        key: 'protect:camera:cam_1:ring',
+        externalId: 'protect:camera:cam_1:ring',
+        name: 'Doorbell',
+        kind: 'button',
+        readOnly: true,
+        meta: { deviceClass: 'doorbell', unit: null },
+      },
+      {
+        key: 'protect:camera:cam_1:detection',
+        externalId: 'protect:camera:cam_1:detection',
+        name: 'Smart detection',
+        kind: 'button',
+        readOnly: true,
+        meta: { deviceClass: 'detection', unit: null },
+      },
+    ];
+
+    const res = matchDeviceCapabilities('protect:camera:cam_1', haCaps, protectCaps);
+    expect(res.ambiguous).toEqual([]);
+    expect(res.matched.map((m) => [m.haCapabilityId, m.nativeExternalId])).toEqual([
+      ['hcp_ha_cam', 'protect:camera:cam_1'],
+      ['hcp_ha_motion', 'protect:camera:cam_1:motion'],
+    ]);
+    expect(res.unmatchedHa.map((u) => u.capabilityId)).toEqual(['hcp_ha_chime', 'hcp_ha_reboot']);
+    expect(res.unmatchedNative.map((u) => u.capabilityKey)).toEqual([
+      'protect:camera:cam_1:ring',
+      'protect:camera:cam_1:detection',
+    ]);
+  });
+
+  it('never pairs a writable HA floodlight control with a read-only Protect floodlight target', () => {
+    const haCaps: HaCapabilityMatchInput[] = [
+      {
+        id: 'hcp_ha_flood',
+        externalId: 'reg_light_flood',
+        entityId: 'light.driveway_floodlight',
+        name: 'Driveway floodlight',
+        kind: 'light',
+        readOnly: false,
+        meta: { deviceClass: null, unit: null },
+      },
+      {
+        id: 'hcp_ha_flood_motion',
+        externalId: 'reg_bin_flood_motion',
+        entityId: 'binary_sensor.driveway_floodlight_motion',
+        name: 'Driveway motion',
+        kind: 'binary',
+        readOnly: true,
+        meta: { deviceClass: 'motion', unit: null },
+      },
+    ];
+    const protectCaps: NativeCapabilityMatchInput[] = [
+      {
+        key: 'protect:light:light_1',
+        externalId: 'protect:light:light_1',
+        name: 'Driveway floodlight',
+        kind: 'light',
+        readOnly: true,
+        meta: { deviceClass: null, unit: null },
+      },
+      {
+        key: 'protect:light:light_1:motion',
+        externalId: 'protect:light:light_1:motion',
+        name: 'Driveway floodlight motion',
+        kind: 'binary',
+        readOnly: true,
+        meta: { deviceClass: 'motion', unit: null },
+      },
+    ];
+
+    const res = matchDeviceCapabilities('protect:light:light_1', haCaps, protectCaps);
+    expect(res.ambiguous).toEqual([]);
+    expect(res.matched.map((m) => [m.haCapabilityId, m.nativeExternalId])).toEqual([
+      ['hcp_ha_flood_motion', 'protect:light:light_1:motion'],
+    ]);
+    expect(res.unmatchedHa.map((u) => u.capabilityId)).toEqual(['hcp_ha_flood']);
+    expect(res.unmatchedNative.map((u) => u.capabilityKey)).toEqual(['protect:light:light_1']);
+  });
+});
+
+describe('Nibe coil-address matching and single-pump proof', () => {
+  it('extracts numeric coil addresses from Home Assistant nibe_heatpump unique ids', () => {
+    expect(extractHaCoilAddress('01abcde234567890-40004')).toBe(40004);
+    expect(extractHaCoilAddress('entry-id-47370')).toBe(47370);
+    expect(extractHaCoilAddress('40004')).toBe(40004);
+    expect(extractHaCoilAddress('entry-id-s1')).toBeNull();
+    expect(extractHaCoilAddress('entry-id-main')).toBeNull();
+    expect(extractHaCoilAddress('entry-id-99999')).toBeNull();
+    expect(extractHaCoilAddress(null)).toBeNull();
+  });
+
+  it('pairs one HA Nibe pump with one native Nibe pump when coil addresses overlap and refuses ambiguous sets', () => {
+    const haPump = {
+      deviceId: 'hdv_nibe_ha',
+      capabilities: [
+        { meta: { haUniqueId: 'cfg123-40004' } },
+        { meta: { haUniqueId: 'cfg123-43005' } },
+        { meta: { haUniqueId: 'cfg123-47011' } },
+      ],
+    };
+    const nativePump = {
+      nativeSourceId: 'hsr_nibe_1',
+      deviceKey: 'nibegw_10_100_0_20',
+      deviceName: 'Nibe F1255',
+      capabilities: [{ registerAddress: 40004 }, { registerAddress: 47011 }],
+    };
+
+    const ok = matchSingleNibePump([haPump], [nativePump]);
+    expect(ok.status).toBe('matched');
+    expect(ok.haDeviceId).toBe('hdv_nibe_ha');
+    expect(ok.matchedCoils).toEqual([40004, 47011]);
+    expect(ok.proofs).toContainEqual({ kind: 'owner_confirm', value: 'nibe:nibegw_10_100_0_20' });
+    expect(ok.proofs).toContainEqual({ kind: 'coil_address', value: '40004' });
+
+    // No shared coil addresses: never guesses by device count alone.
+    expect(
+      matchSingleNibePump([haPump], [{ ...nativePump, capabilities: [{ registerAddress: 40012 }] }]).status,
+    ).toBe('none');
+
+    // More than one pump on either side: ambiguous.
+    expect(matchSingleNibePump([haPump, { ...haPump, deviceId: 'hdv_nibe_2' }], [nativePump]).status).toBe(
+      'ambiguous',
+    );
+    expect(matchSingleNibePump([haPump], [nativePump, { ...nativePump, deviceKey: 'nibegw_2' }]).status).toBe(
+      'ambiguous',
+    );
+  });
+
+  it('pairs Nibe readings and multiple button settings by coil address with zero ambiguity', () => {
+    const haCaps: HaCapabilityMatchInput[] = [
+      {
+        id: 'hcp_bt1',
+        externalId: 'reg_bt1',
+        entityId: 'sensor.nibe_bt1',
+        name: 'Outdoor temp',
+        kind: 'sensor',
+        meta: { deviceClass: 'temperature', unit: '°C', haUniqueId: 'cfg123-40004' },
+      },
+      {
+        id: 'hcp_dm',
+        externalId: 'reg_dm',
+        entityId: 'sensor.nibe_dm',
+        name: 'Degree minutes',
+        kind: 'sensor',
+        meta: { deviceClass: null, unit: 'DM', haUniqueId: 'cfg123-43005' },
+      },
+      {
+        id: 'hcp_offset',
+        externalId: 'reg_offset',
+        entityId: 'number.nibe_offset',
+        name: 'Heating offset',
+        kind: 'button',
+        meta: { deviceClass: null, unit: null, haUniqueId: 'cfg123-47011' },
+      },
+      {
+        id: 'hcp_lux',
+        externalId: 'reg_lux',
+        entityId: 'select.nibe_lux',
+        name: 'Temporary lux',
+        kind: 'button',
+        meta: { deviceClass: null, unit: null, haUniqueId: 'cfg123-48043' },
+      },
+      {
+        id: 'hcp_extra',
+        externalId: 'reg_extra',
+        entityId: 'number.nibe_extra',
+        name: 'Extra setting not in native',
+        kind: 'button',
+        meta: { deviceClass: null, unit: null, haUniqueId: 'cfg123-47999' },
+      },
+    ];
+    const nativeCaps: NativeCapabilityMatchInput[] = [
+      {
+        key: 'reg_40004',
+        name: 'BT1 Outdoor',
+        kind: 'sensor',
+        meta: { deviceClass: 'temperature', unit: '°C' },
+        registerAddress: 40004,
+      },
+      {
+        key: 'reg_43005',
+        name: 'Gradenminuten',
+        kind: 'sensor',
+        meta: { deviceClass: null, unit: 'GM' },
+        registerAddress: 43005,
+      },
+      {
+        key: 'reg_48043',
+        name: 'Tijdelijke luxe',
+        kind: 'button',
+        meta: { deviceClass: null, unit: null },
+        registerAddress: 48043,
+      },
+      {
+        key: 'reg_47011',
+        name: 'Stooklijn verschuiving',
+        kind: 'button',
+        meta: { deviceClass: null, unit: null },
+        registerAddress: 47011,
+      },
+      {
+        key: 'reg_47041',
+        name: 'Hot water mode',
+        kind: 'button',
+        meta: { deviceClass: null, unit: null },
+        registerAddress: 47041,
+      },
+    ];
+
+    const res = matchDeviceCapabilities('nibegw_10_100_0_20', haCaps, nativeCaps);
+    expect(res.matched.map((m) => [m.haCapabilityId, m.nativeCapabilityKey])).toEqual([
+      ['hcp_bt1', 'reg_40004'],
+      ['hcp_dm', 'reg_43005'],
+      ['hcp_offset', 'reg_47011'],
+      ['hcp_lux', 'reg_48043'],
+    ]);
+    expect(res.ambiguous).toEqual([]);
+    expect(res.unmatchedHa.map((u) => u.capabilityId)).toEqual(['hcp_extra']);
+    expect(res.unmatchedNative.map((u) => u.capabilityKey)).toEqual(['reg_47041']);
   });
 });

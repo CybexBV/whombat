@@ -130,11 +130,35 @@ describe('a To do row', () => {
       }),
       ctx,
     );
+    // One kind and one number can't both stay: the box refuses *No, keep both*, so Open (to correct the number).
     expect(copy.actions).toEqual([
       { kind: 'duplicate', dossierId: 'fds_1', of: 'fds_0' },
-      { kind: 'not_duplicate', dossierId: 'fds_1' },
+      { kind: 'open', target: { dossierId: 'fds_1' } },
     ]);
     expect(copy.line).toContain('fin.todo.dupLine ');
+    const receipt = todoRow(
+      item({
+        group: 'choice',
+        question: question('possible_duplicate'),
+        dossier: { ...dossier, kind: 'receipt' },
+        duplicateOf: { ...dossier, id: 'fds_0' },
+      }),
+      ctx,
+    );
+    expect(receipt.actions.map((a) => a.kind)).toEqual(['duplicate', 'not_duplicate']);
+    // Once the other one is no invoice of its own, the box takes *No, keep both* again.
+    for (const status of ['not_invoice', 'duplicate'] as const) {
+      const gone = todoRow(
+        item({
+          group: 'choice',
+          question: question('possible_duplicate'),
+          dossier,
+          duplicateOf: { ...dossier, id: 'fds_0', status },
+        }),
+        ctx,
+      );
+      expect(gone.actions.map((a) => a.kind)).toEqual(['duplicate', 'not_duplicate']);
+    }
     const numberlessCopy = todoRow(
       item({
         group: 'choice',
@@ -150,6 +174,76 @@ describe('a To do row', () => {
       ctx,
     );
     expect(unnamed.actions.map((a) => a.kind)).toEqual(['open']);
+  });
+
+  it('says what differs when a possible copy has the same number but another amount or day', () => {
+    type Facts = Partial<Omit<typeof dossier, 'totalGross' | 'invoiceNumber'>> & {
+      totalGross?: number | null;
+      invoiceNumber?: string | null;
+    };
+    const ask = (copy: Facts, original: Facts = {}) =>
+      todoRow(
+        item({
+          group: 'choice',
+          question: question('possible_duplicate'),
+          dossier: { ...dossier, ...copy },
+          duplicateOf: { ...dossier, id: 'fds_0', issueDate: '2027-04-07', ...original },
+        }),
+        ctx,
+      ).line;
+    const otherAmount = ask({ totalGross: 354 }, { totalGross: 18000 });
+    expect(otherAmount).toContain('fin.todo.dupLineOtherAmount');
+    expect(otherAmount).toContain('"amount":"354"');
+    expect(otherAmount).toContain('"other":"18000"');
+    expect(otherAmount).toContain('"day":"2027-04-07"');
+    expect(ask({ currency: 'USD' })).toContain('fin.todo.dupLineOtherAmount');
+    expect(ask({ issueDate: '2027-04-09' })).toContain('fin.todo.dupLineOtherDay');
+    expect(ask({ issueDate: '2027-04-07' })).toContain('fin.todo.dupLine ');
+    expect(ask({ totalGross: null })).toContain('fin.todo.dupLineNumber');
+    expect(ask({ issueDate: '2027-04-07' }, { invoiceNumber: null })).toContain('fin.todo.dupLineNoNumber');
+    // Without a number on one, the amount and day are what matched: once they differ, nothing more is said.
+    expect(ask({}, { invoiceNumber: null })).toContain('fin.todo.dupLineMaybe');
+  });
+
+  it('says only that it may be a copy, and offers No, keep both, once the number or supplier differs', () => {
+    const ask = (copy: Partial<typeof dossier>, original: Partial<typeof dossier> = {}) =>
+      todoRow(
+        item({
+          group: 'choice',
+          question: question('possible_duplicate'),
+          dossier: { ...dossier, ...copy },
+          duplicateOf: { ...dossier, id: 'fds_0', ...original },
+        }),
+        ctx,
+      );
+    // The original's number was corrected after the copy was held.
+    const renumbered = ask({}, { invoiceNumber: '2027-0413' });
+    expect(renumbered.line).toContain('fin.todo.dupLineMaybe');
+    expect(renumbered.actions.map((a) => a.kind)).toEqual(['duplicate', 'not_duplicate']);
+    // Its supplier was corrected: by name, whitespace and case aside.
+    const otherSupplier = ask({}, { counterpartyName: 'Example Tools B.V.' });
+    expect(otherSupplier.line).toContain('fin.todo.dupLineMaybe');
+    expect(otherSupplier.actions.map((a) => a.kind)).toEqual(['duplicate', 'not_duplicate']);
+    const sameSupplier = ask({ counterpartyName: '  acme supplies  b.v.' });
+    expect(sameSupplier.line).toContain('fin.todo.dupLine ');
+    expect(sameSupplier.actions.map((a) => a.kind)).toEqual(['duplicate', 'open']);
+  });
+
+  it('offers No, keep both for one kind and number only when the two are in different businesses', () => {
+    const ask = (copy: string | null, original: string | null) =>
+      todoRow(
+        item({
+          group: 'choice',
+          question: question('possible_duplicate'),
+          dossier: { ...dossier, administrationId: copy },
+          duplicateOf: { ...dossier, id: 'fds_0', administrationId: original },
+        }),
+        ctx,
+      ).actions.map((a) => a.kind);
+    expect(ask('fad_hold', 'fad_trade')).toEqual(['duplicate', 'not_duplicate']);
+    expect(ask('fad_hold', 'fad_hold')).toEqual(['duplicate', 'open']);
+    expect(ask(null, 'fad_hold')).toEqual(['duplicate', 'open']);
+    expect(ask('fad_hold', null)).toEqual(['duplicate', 'open']);
   });
 
   it('offers a bank line without a match a booking or not, and one whose invoice waits only that invoice', () => {
@@ -579,6 +673,83 @@ describe('a To do row', () => {
       tab: 'reports',
       search: { admin: 'fad_hold', report: 'compare', period: '2027-Q1' },
     });
+  });
+
+  it('shows the real reason and settling action for a ready dossier without a draft, and keeps today’s line for an older box', () => {
+    const readyDossier = (noDraftReason?: FinanceTodoItem['noDraftReason']) =>
+      todoRow(
+        item({
+          group: 'look',
+          kind: 'dossier',
+          administrationId: 'fad_hold',
+          checksOk: true,
+          dossier: { ...dossier, id: 'fds_ready_1', status: 'ready', openQuestions: 0 },
+          ...(noDraftReason ? { noDraftReason } : {}),
+        }),
+        ctx,
+      );
+
+    // Older box (no `noDraftReason` sent): falls back to today's line.
+    const older = readyDossier();
+    expect(older.line).toBe('fin.todo.checkFails');
+    expect(older.actions.map((a) => a.kind)).toEqual(['open']);
+
+    // Waiting for ECB exchange rate.
+    const ecb = readyDossier({ code: 'fx_rate', currency: 'USD', baseCurrency: 'EUR', wantsEcb: true });
+    expect(ecb.line).toContain('fin.todo.noDraft.fxEcb');
+    expect(ecb.line).toContain('USD');
+    expect(ecb.line).toContain('EUR');
+    expect(ecb.actions.map((a) => a.kind)).toEqual(['open']);
+
+    // Needs manual exchange rate.
+    const manualFx = readyDossier({ code: 'fx_rate', currency: 'ARS', baseCurrency: 'EUR' });
+    expect(manualFx.line).toContain('fin.todo.noDraft.fxRate');
+    expect(manualFx.line).toContain('ARS');
+    expect(manualFx.actions.map((a) => a.kind)).toEqual(['open']);
+
+    // Automatic rate too small / too large.
+    expect(
+      readyDossier({ code: 'fx_rate', currency: 'KRW', baseCurrency: 'EUR', rateProblem: 'too_small' }).line,
+    ).toBe('fin.todo.noDraft.fxTooSmall');
+    expect(
+      readyDossier({ code: 'fx_rate', currency: 'USD', baseCurrency: 'EUR', rateProblem: 'too_large' }).line,
+    ).toBe('fin.todo.noDraft.fxTooLarge');
+
+    // Missing account role offers Settings link beside Open.
+    const missingRole = readyDossier({ code: 'missing_role', role: 'payables' });
+    expect(missingRole.line).toContain('fin.todo.noDraft.missingRole');
+    expect(missingRole.line).toContain('fin.acc.role.payables');
+    expect(missingRole.actions).toEqual([
+      { kind: 'settings', administrationId: 'fad_hold' },
+      { kind: 'open', target: { dossierId: 'fds_ready_1' } },
+    ]);
+
+    // Rejected draft, reversed booking, and waiting draft offer Propose a booking beside Open.
+    for (const [code, key] of [
+      ['rejected', 'fin.todo.noDraft.rejected'],
+      ['reversed', 'fin.todo.noDraft.reversed'],
+      ['drafting', 'fin.todo.noDraft.drafting'],
+    ] as const) {
+      const r = readyDossier({ code });
+      expect(r.line).toBe(key);
+      expect(r.actions).toEqual([
+        { kind: 'propose_dossier', dossierId: 'fds_ready_1' },
+        { kind: 'open', target: { dossierId: 'fds_ready_1' } },
+      ]);
+    }
+
+    // Other ready-without-draft reasons open the document page.
+    for (const [code, key] of [
+      ['credit_link', 'fin.todo.noDraft.creditLink'],
+      ['kind', 'fin.todo.noDraft.kind'],
+      ['amounts', 'fin.todo.noDraft.amounts'],
+      ['issue_date', 'fin.todo.noDraft.issueDate'],
+      ['ai_unconfirmed', 'fin.todo.noDraft.aiUnconfirmed'],
+    ] as const) {
+      const r = readyDossier({ code });
+      expect(r.line).toBe(key);
+      expect(r.actions.map((a) => a.kind)).toEqual(['open']);
+    }
   });
 });
 

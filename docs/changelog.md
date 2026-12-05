@@ -3,8 +3,37 @@
 New things and fixes you can notice, newest first. Every Whombat on Beta gets them within the hour; Production gets
 them once they have been tried on Beta.
 
+## 5 December 2026
+
+- Whombat's operating system moves to NixOS 26.11, with a newer Linux kernel, newer graphics drivers and a newer browser
+  for the screen. This update is a bigger download than usual.
+- Backups made since 4 December can be restored again.
+- House's own widgets also show on the screen plugged into your Whombat, not only on tablets and other screens.
+- Whombat House can run your home without Home Assistant: it shows what still needs Home Assistant, lets you pause it
+  to try life without it, and removes it once nothing needs it, keeping the devices that never moved.
+- A new house starts on Whombat's own integrations, and House offers to take over what Home Assistant still runs.
+- Move KNX thermostats and a Nibe heat pump from Home Assistant to Whombat, or move every matched device at once.
+- UniFi Protect cameras, doorbells and sensors work live inside House, and can move over from Home Assistant.
+- Your Home Assistant alarm panel can become Whombat's alarm: your automations arm and watch it, a trial run makes no
+  sound, and a fired alarm arrives as an urgent notification with the camera's picture after it.
+- Scenes, scripts and helpers brought over from Home Assistant run in Whombat itself, and more of your automations come
+  over, including buttons on Hue, Shelly and other switches.
+- Home or Away comes from each person's own phone, also while it's locked.
+- Room screens can show doors you pick, whole-house scenes and today's calendar, and House has its own widgets for your
+  screens.
+- Energy keeps the meters you picked, also when Home Assistant is paused or gone.
+- A backup file brings back a house that runs on Whombat's own integrations; it waits until you start it.
+
 ## 4 December 2026
 
+- Finance settles an invoice and its payment receipt from the same mail by itself and keeps the invoice, and puts
+  back invoices it had wrongly held as copies of another one.
+- The question whether an invoice is a copy now says only what really matches, and offers only answers that work.
+- Booking one invoice from a supplier updates that supplier’s other waiting drafts to the same account and VAT.
+- After you choose the business for one invoice, or call it private, Whombat offers to do the same for that
+  supplier’s other invoices that still wait for it.
+- To do says why a ready invoice has no booking yet, and AI reading also helps when an invoice’s number, currency or
+  type is missing.
 - The Software page on your Whombat’s screen has a new layout: live streams run from each AI model straight into your
   coding threads, Whombat and the council, with time left on running builds and wider server graphs along the bottom.
 - Restarting Whombat no longer makes its screen stop using the graphics chip.

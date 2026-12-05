@@ -236,12 +236,12 @@ export async function ownAddressItems(
   return items;
 }
 
-/** Registers the Needs you source (the runtime does at its start). */
+/** Registers the Needs you source (the runtime does at its start). Returns a function that removes it. */
 export function registerOwnAddressSource(
   own: () => OwnAddressService | null,
   passkeys?: () => OwnAddressPasskeys | null,
-): void {
-  registerNeedsYouSource('own-address', async (ctx: SourceCtx) => {
+): () => void {
+  return registerNeedsYouSource('own-address', async (ctx: SourceCtx) => {
     const service = own();
     if (!service) return [];
     const person = ctx.reads?.person ?? (await loadPrincipalRow(ctx.db, ctx.personId));

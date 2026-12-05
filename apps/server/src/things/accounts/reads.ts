@@ -160,20 +160,25 @@ export async function accountUnreadCount(
   );
 }
 
-/** Today's calendar items of an account, `window` the start of today to the start of tomorrow in the zone. */
+/**
+ * An account's calendar items in `window` (the desk's widgets: the start of today to the start of tomorrow in the
+ * zone), from its main calendar unless `calendarId` names another of its calendars (a room screen's picked one).
+ */
 export function accountCalendar(
   services: Services,
   accountId: string,
   row: AccountRef,
   window: { from: string; to: string },
+  calendarId = 'primary',
 ): Promise<Held<CalendarEvent[]>> {
+  const which = calendarId === 'primary' ? '' : `\n${calendarId}`;
   return keptOf(services).get(
-    keyOf('calendar', row.id, `${window.from}\n${window.to}`),
+    keyOf('calendar', row.id, `${window.from}\n${window.to}${which}`),
     ACCOUNT_READ_KEEP_MS.calendar,
     () =>
       readAccount(services, accountId, row, (token) =>
         providerWorkspace(services, row.provider).calendarEvents(token, {
-          calendarId: 'primary',
+          calendarId,
           from: window.from,
           to: window.to,
           limit: CALENDAR_LIMIT,

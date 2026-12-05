@@ -8,6 +8,8 @@
 import {
   decodeHaProposalCursor,
   type HouseActionCommand,
+  type HouseHaAlarmPanelBody,
+  type HouseHaAlarmPanelResponse,
   type HouseHaAutomationDetailResponse,
   type HouseHaAutomationRemoveBody,
   type HouseHaAutomationRemoveResponse,
@@ -20,6 +22,8 @@ import {
   type HouseHaAutomationsReadResponse,
   type HouseHaAutomationsRefreshBody,
   type HouseHaAutomationsRefreshResponse,
+  type HouseHaChangeCode,
+  type HouseHaHelperCurrent,
   type HouseHaItemKind,
   type HouseHaKindFilter,
   type HouseHaPlainSummary,
@@ -31,12 +35,18 @@ import {
   type HouseHaSummaryCondition,
   type HouseHaSummaryStep,
   type HouseHaSummaryTrigger,
+  isImportLeftoversHelperKind,
   projectHouseHaProposal,
   projectHouseHaProposalDetail,
   usesExtendedHouseAutomationModel,
+  usesImportLeftoversHouseAutomationModel,
   utf8ByteLength,
 } from '@whombat/core';
-import { HOUSE_AUTOMATIONS_EXTENDED_MINOR } from '@whombat/protocol/session';
+import {
+  HOUSE_AUTOMATIONS_EXTENDED_MINOR,
+  HOUSE_IMPORT_LEFTOVERS_MINOR,
+  HOUSE_WIRING_MINOR,
+} from '@whombat/protocol/session';
 import { and, eq, inArray, notInArray } from 'drizzle-orm';
 import type { BurrowAccess } from '../auth/request';
 import { smartHomePrincipal } from '../automations/home-triggers';
@@ -51,10 +61,11 @@ import {
   houseMoves,
   houseSources,
 } from '../db/schema/index';
+import { burrowLocale } from '../i18n/locale';
 import { ApiError, notFound } from '../lib/errors';
 import { ok } from '../routes/define';
 import type { Services } from '../services';
-import { protocolKnowsHouseHaAutomations, requireHouseOwner } from './access';
+import { protocolKnowsHouseAlarmMove, protocolKnowsHouseHaAutomations, requireHouseOwner } from './access';
 import { knowsAlarmAutomations, refuseDisarmingForOlderApp } from './alarm-older-apps';
 import {
   houseHaAutomationsImport,
@@ -65,14 +76,17 @@ import {
 } from './commands-ha-automations';
 import { houseInventoryPruneTokens } from './commands-inventory';
 import { houseMoveHaAutomationTurnOffRecord } from './commands-moving';
+import { haAlarmPanelsOf, houseHaAlarmPanelSet } from './ha-alarm-panels';
 import { adoptedAutomation } from './ha-automations-adopt';
-import { importRecordOf, loadHaTranslationContext, loadImportRows } from './ha-automations-context';
+import { importRecordOf, loadHaTranslationContext, loadImportRecords } from './ha-automations-context';
 import {
   readHaAutomationConfigs,
   type SwitchOffHaInHaOutcome,
   switchOffHaAutomationInHa,
 } from './ha-automations-reader';
+import { haPausedError } from './ha-paused';
 import {
+  assertHaSourceNotPaused,
   loadActiveConnection,
   loadHouseAndHaSources,
   pickHaSource,
@@ -131,10 +145,147 @@ async function loadSnapshotRow(services: Services, houseId: string, sourceId: st
   return row;
 }
 
-function downgradeReasonCode(code: HouseHaReasonCode): HouseHaReasonCode {
-  if (code === 'media_play_media_not_brought_over') return 'unsupported_service';
-  if (code === 'unsupported_media_source') return 'unsupported_service_option';
+function downgradeReasonCode(code: HouseHaReasonCode, protocolMinor: number | undefined): HouseHaReasonCode {
+  if (
+    protocolMinor !== undefined &&
+    protocolMinor < HOUSE_WIRING_MINOR &&
+    code === 'scene_locks_not_allowed'
+  ) {
+    return 'scene_model_unsupported';
+  }
+  if (protocolMinor !== undefined && protocolMinor < HOUSE_AUTOMATIONS_EXTENDED_MINOR) {
+    if (code === 'media_play_media_not_brought_over') return 'unsupported_service';
+    if (code === 'unsupported_media_source') return 'unsupported_service_option';
+  }
   return code;
+}
+
+function downgradeChangeCode(code: HouseHaChangeCode, protocolMinor: number | undefined): HouseHaChangeCode {
+  if (protocolMinor !== undefined && protocolMinor < HOUSE_WIRING_MINOR && code === 'scene_locks_to_steps') {
+    return 'scene_attribute_omitted';
+  }
+  if (
+    protocolMinor !== undefined &&
+    protocolMinor < HOUSE_IMPORT_LEFTOVERS_MINOR &&
+    code === 'helper_min_length_lowered'
+  ) {
+    return 'helper_current_value_clamped';
+  }
+  return code;
+}
+
+function downgradeLeftoversTrigger(t: HouseHaSummaryTrigger): HouseHaSummaryTrigger {
+  if (t.kind !== 'helper') return t;
+  const idField = t.triggerId !== undefined ? { triggerId: t.triggerId } : {};
+  if (
+    t.change === 'select' ||
+    t.change === 'text' ||
+    t.change === 'datetime' ||
+    t.change === 'datetime_at' ||
+    t.change === 'schedule'
+  ) {
+    return { kind: 'event', ...idField, targetName: t.helperName };
+  }
+  if (t.change === 'mode') {
+    const { forSeconds: _f, ...rest } = t;
+    return rest;
+  }
+  if (t.change === 'numeric') {
+    const { equals: _e, forSeconds: _f, ...rest } = t;
+    return rest;
+  }
+  return t;
+}
+
+function downgradeLeftoversCondition(c: HouseHaSummaryCondition): HouseHaSummaryCondition {
+  if (c.kind === 'logic' && c.checks !== undefined) {
+    return { kind: 'logic', operator: c.operator, count: c.count };
+  }
+  if (c.kind === 'time' && (c.afterHelperName !== undefined || c.beforeHelperName !== undefined)) {
+    return { kind: 'logic', operator: c.negated ? 'not' : 'all', count: 1 };
+  }
+  if (
+    c.kind === 'helper' &&
+    (c.check === 'select' || c.check === 'text' || c.check === 'datetime' || c.check === 'schedule')
+  ) {
+    return { kind: 'logic', operator: c.negated ? 'not' : 'all', count: 1 };
+  }
+  return c;
+}
+
+function downgradeLeftoversStep(step: HouseHaSummaryStep): HouseHaSummaryStep | null {
+  switch (step.kind) {
+    case 'helper': {
+      const op = step.operation.op;
+      if (
+        op === 'number_reset' ||
+        op === 'select_option' ||
+        op === 'select_next' ||
+        op === 'select_previous' ||
+        op === 'select_first' ||
+        op === 'select_last' ||
+        op === 'text_set' ||
+        op === 'datetime_set'
+      ) {
+        return null;
+      }
+      return step;
+    }
+    case 'notify':
+      if (step.parts?.some((p) => p.kind === 'trigger_device')) return null;
+      if (step.parts !== undefined) {
+        const { parts: _p, ...rest } = step;
+        return rest;
+      }
+      return step;
+    case 'condition':
+      return { ...step, conditions: step.conditions.map(downgradeLeftoversCondition) };
+    case 'branch':
+      return { ...step, conditions: step.conditions.map(downgradeLeftoversCondition) };
+    case 'wait_for':
+      return {
+        ...step,
+        triggers: step.triggers.map(downgradeLeftoversTrigger),
+        ...(step.condition ? { condition: downgradeLeftoversCondition(step.condition) } : {}),
+      };
+    case 'repeat':
+      return {
+        ...step,
+        ...(step.while ? { while: step.while.map(downgradeLeftoversCondition) } : {}),
+        ...(step.until ? { until: step.until.map(downgradeLeftoversCondition) } : {}),
+      };
+    default:
+      return step;
+  }
+}
+
+function downgradeLeftoversHelperCurrent(
+  hc: HouseHaHelperCurrent | null | undefined,
+): HouseHaHelperCurrent | null | undefined {
+  if (!hc) return hc;
+  if (hc.kind === 'select') return { kind: 'state', state: hc.option.slice(0, 200) };
+  if (hc.kind === 'text') return { kind: 'state', state: hc.value.slice(0, 200) };
+  if (hc.kind === 'datetime') return { kind: 'state', state: (hc.value ?? '').slice(0, 200) };
+  if (hc.kind === 'schedule') return { kind: 'state', state: hc.on ? 'on' : 'off' };
+  return hc;
+}
+
+function downgradeLeftoversSummary(summary: HouseHaPlainSummary): HouseHaPlainSummary {
+  const helperKind =
+    summary.helperKind && isImportLeftoversHelperKind(summary.helperKind) ? null : summary.helperKind;
+  return {
+    ...summary,
+    triggers: summary.triggers.map(downgradeLeftoversTrigger),
+    conditions: summary.conditions.map(downgradeLeftoversCondition),
+    steps: summary.steps.flatMap((step) => {
+      const downgraded = downgradeLeftoversStep(step);
+      return downgraded ? [downgraded] : [];
+    }),
+    ...(summary.helperKind !== undefined ? { helperKind } : {}),
+    ...(summary.helperCurrent !== undefined
+      ? { helperCurrent: downgradeLeftoversHelperCurrent(summary.helperCurrent) }
+      : {}),
+  };
 }
 
 function downgradeSummaryTrigger(t: HouseHaSummaryTrigger): HouseHaSummaryTrigger {
@@ -199,60 +350,87 @@ function downgradeSummary(summary: HouseHaPlainSummary): HouseHaPlainSummary {
   };
 }
 
-/** Shapes one HA proposal list row so apps below `HOUSE_AUTOMATIONS_EXTENDED_MINOR` decode it cleanly. */
+/** Shapes one HA proposal list row so older apps decode it cleanly. */
 export function downgradeHaProposalItemForMinor(
   item: HouseHaProposalItemSummary,
   protocolMinor: number | undefined,
 ): HouseHaProposalItemSummary {
-  if (protocolMinor === undefined || protocolMinor >= HOUSE_AUTOMATIONS_EXTENDED_MINOR) return item;
-  return {
+  if (protocolMinor === undefined || protocolMinor >= HOUSE_IMPORT_LEFTOVERS_MINOR) return item;
+  let out: HouseHaProposalItemSummary = {
     ...item,
-    topReasonCode: item.topReasonCode ? downgradeReasonCode(item.topReasonCode) : null,
-    summary: downgradeSummary(item.summary),
+    summary: downgradeLeftoversSummary(item.summary),
   };
+  if (protocolMinor < HOUSE_WIRING_MINOR) {
+    out = {
+      ...out,
+      topReasonCode: out.topReasonCode ? downgradeReasonCode(out.topReasonCode, protocolMinor) : null,
+    };
+  }
+  if (protocolMinor < HOUSE_AUTOMATIONS_EXTENDED_MINOR) {
+    out = { ...out, summary: downgradeSummary(out.summary) };
+  }
+  return out;
 }
 
-/** Shapes one HA proposal detail so apps below `HOUSE_AUTOMATIONS_EXTENDED_MINOR` decode it cleanly. */
+/** Shapes one HA proposal detail so older apps decode it cleanly. */
 export function downgradeHaProposalDetailForMinor(
   item: HouseHaProposalItemDetail,
   protocolMinor: number | undefined,
 ): HouseHaProposalItemDetail {
-  if (protocolMinor === undefined || protocolMinor >= HOUSE_AUTOMATIONS_EXTENDED_MINOR) return item;
-  const program = item.program && usesExtendedHouseAutomationModel(item.program) ? null : item.program;
+  if (protocolMinor === undefined || protocolMinor >= HOUSE_IMPORT_LEFTOVERS_MINOR) return item;
+  const belowExtended = protocolMinor < HOUSE_AUTOMATIONS_EXTENDED_MINOR;
+  const program =
+    item.program &&
+    (belowExtended
+      ? usesExtendedHouseAutomationModel(item.program)
+      : usesImportLeftoversHouseAutomationModel(item.program))
+      ? null
+      : item.program;
   const sequence =
     item.sequence &&
-    usesExtendedHouseAutomationModel({
-      revision: 1,
-      triggers: [],
-      conditions: [],
-      steps: item.sequence.steps,
-      mode: 'ignore',
-      maxRunsPerHour: 1,
-    })
+    (belowExtended
+      ? usesExtendedHouseAutomationModel({
+          revision: 1,
+          triggers: [],
+          conditions: [],
+          steps: item.sequence.steps,
+          mode: 'ignore',
+          maxRunsPerHour: 1,
+        })
+      : usesImportLeftoversHouseAutomationModel({
+          revision: 1,
+          triggers: [],
+          conditions: [],
+          steps: item.sequence.steps,
+          mode: 'ignore',
+          maxRunsPerHour: 1,
+        }))
       ? null
       : item.sequence;
-  const scene = item.scene
-    ? {
-        ...item.scene,
-        actions: item.scene.actions.map((a) => {
-          const cmd = a.command;
-          if ((cmd.kind === 'turn_on' || cmd.kind === 'set_color') && cmd.white !== undefined) {
-            const { white: _w, ...rest } = cmd;
-            return { ...a, command: rest };
-          }
-          return a;
-        }),
-      }
-    : null;
+  const helper = item.helper && isImportLeftoversHelperKind(item.helper.definition.kind) ? null : item.helper;
+  const scene =
+    belowExtended && item.scene
+      ? {
+          ...item.scene,
+          actions: item.scene.actions.map((a) => {
+            const cmd = a.command;
+            if ((cmd.kind === 'turn_on' || cmd.kind === 'set_color') && cmd.white !== undefined) {
+              const { white: _w, ...rest } = cmd;
+              return { ...a, command: rest };
+            }
+            return a;
+          }),
+        }
+      : item.scene;
   return {
     ...downgradeHaProposalItemForMinor(item, protocolMinor),
     configReadable: item.configReadable,
     sourceMode: item.sourceMode,
-    changes: item.changes,
-    reasons: item.reasons.map((r) => ({ ...r, code: downgradeReasonCode(r.code) })),
+    changes: item.changes.map((c) => ({ ...c, code: downgradeChangeCode(c.code, protocolMinor) })),
+    reasons: item.reasons.map((r) => ({ ...r, code: downgradeReasonCode(r.code, protocolMinor) })),
     program,
     sequence,
-    helper: item.helper,
+    helper,
     scene,
     ...(item.scenePendingRuntimeWiring !== undefined
       ? { scenePendingRuntimeWiring: item.scenePendingRuntimeWiring }
@@ -342,14 +520,18 @@ export async function readHouseHaAutomations(
     hasAdminToken: tok.active,
     adminTokenExpiresAt: tok.expiresAt ? tok.expiresAt.toISOString() : null,
     missingParts: snapshot?.missingParts ?? [],
+    // The source's alarm panels and which of them is Whombat's alarm, for apps that can map one.
+    ...(protocolKnowsHouseAlarmMove(protocolMinor)
+      ? await haAlarmPanelsOf(services.db, houseId, selected.id)
+      : {}),
   };
   if (!snapshot) return { ...empty, ...head };
 
-  const [{ ctx }, rows] = await Promise.all([
+  const [{ ctx }, imports] = await Promise.all([
     loadHaTranslationContext(services.db, access.burrow.id, services.clock().getTime()),
-    loadImportRows(services.db, houseId, selected.id),
+    loadImportRecords(services.db, houseId, selected.id),
   ]);
-  const projected = projectHouseHaProposal(snapshot, ctx, rows.map(importRecordOf), {
+  const projected = projectHouseHaProposal(snapshot, ctx, imports, {
     kind: query.kind ?? 'all',
     status: query.status ?? 'all',
     q: query.q ?? null,
@@ -383,19 +565,13 @@ export async function readHouseHaAutomationDetail(
       details: { code: 'not_read' },
     });
   }
-  const [{ ctx }, rows, tok, conn] = await Promise.all([
+  const [{ ctx }, imports, tok, conn] = await Promise.all([
     loadHaTranslationContext(services.db, access.burrow.id, services.clock().getTime()),
-    loadImportRows(services.db, houseId, selected.id),
+    loadImportRecords(services.db, houseId, selected.id),
     heldToken(services, access.burrow.id, houseId, selected.id),
     connectionRow(services, selected.connectionId),
   ]);
-  const item = projectHouseHaProposalDetail(
-    snapshot,
-    ctx,
-    rows.map(importRecordOf),
-    query.kind,
-    query.haEntityId,
-  );
+  const item = projectHouseHaProposalDetail(snapshot, ctx, imports, query.kind, query.haEntityId);
   if (!item) throw notFound('Home Assistant item');
   return {
     houseId,
@@ -442,11 +618,11 @@ async function runRefresh(
     ),
   );
 
-  const [{ ctx }, rows] = await Promise.all([
+  const [{ ctx }, imports] = await Promise.all([
     loadHaTranslationContext(services.db, access.burrow.id, services.clock().getTime()),
-    loadImportRows(services.db, houseId, selected.id),
+    loadImportRecords(services.db, houseId, selected.id),
   ]);
-  const { counts } = projectHouseHaProposal(outcome.snapshot, ctx, rows.map(importRecordOf), { limit: 1 });
+  const { counts } = projectHouseHaProposal(outcome.snapshot, ctx, imports, { limit: 1 });
   if (!counts) throw new Error('proposal counts missing for a fresh read');
 
   return {
@@ -472,6 +648,7 @@ export async function refreshHouseHaAutomations(
   await gate(services, access, protocolMinor);
   const { houseId, haSources } = await loadHouseAndHaSources(services, access.burrow.id);
   const selected = pickHaSource(haSources, body.sourceId);
+  assertHaSourceNotPaused(selected);
 
   const inFlight = refreshMapFor(services);
   const flightKey = `${houseId}:${selected.id}`;
@@ -501,6 +678,31 @@ export async function importHouseHaAutomations(
       { burrowId: access.burrow.id, actorId: access.principal.id },
     ),
   );
+}
+
+/**
+ * Says whether one of Home Assistant's alarm panels is Whombat's alarm. Brought-over automations that use the panel are
+ * read again against Whombat's alarm, and the ones already running move onto it.
+ */
+export async function setHouseHaAlarmPanel(
+  services: Services,
+  access: BurrowAccess,
+  body: HouseHaAlarmPanelBody,
+  protocolMinor?: number,
+): Promise<HouseHaAlarmPanelResponse> {
+  await gate(services, access, protocolMinor);
+  if (!protocolKnowsHouseAlarmMove(protocolMinor)) throw notFound(NOT_KNOWN);
+  const { houseId, haSources } = await loadHouseAndHaSources(services, access.burrow.id);
+  const selected = pickHaSource(haSources, body.sourceId);
+  const { updated } = ok(
+    await services.pipeline.commit(
+      houseHaAlarmPanelSet,
+      { sourceId: selected.id, entityId: body.entityId, usesWhombatAlarm: body.usesWhombatAlarm },
+      { burrowId: access.burrow.id, actorId: access.principal.id },
+    ),
+  );
+  const { alarmPanels } = await haAlarmPanelsOf(services.db, houseId, selected.id);
+  return { sourceId: selected.id, alarmPanels, updated };
 }
 
 async function haWritableForImport(services: Services, whombatId: string): Promise<boolean> {
@@ -557,7 +759,8 @@ export async function setHouseHaAutomationEnabled(
     offerSwitchOffHa: result.record.enabled && result.record.haStillEnabled,
     haWritable,
     replacementEventEmitted: result.changed,
-    nothingRunsIt: !result.record.enabled && !result.record.haStillEnabled,
+    nothingRunsIt:
+      result.record.itemKind === 'automation' && !result.record.enabled && !result.record.haStillEnabled,
   };
 }
 
@@ -589,6 +792,11 @@ async function movesHoldingHaAutomation(services: Services, houseId: string, haE
     .orderBy(houseMoves.createdAt);
 }
 
+/** Refuses asking a Home Assistant paused in House, with the plain reason in the owner's language. */
+async function refuseHaPaused(services: Services, burrowId: string): Promise<never> {
+  throw haPausedError(await burrowLocale(services, burrowId));
+}
+
 /**
  * Asks Home Assistant to switch one original off (one `automation.turn_off`, never resent): the call behind “Switch off
  * in Home Assistant”, which Whombat also makes itself when Home Assistant turns an original back on while Whombat's
@@ -601,9 +809,10 @@ export async function switchOffOriginalInHa(
   row: { sourceId: string; haEntityId: string },
 ): Promise<SwitchOffHaInHaOutcome> {
   const [source] = await services.db
-    .select({ connectionId: houseSources.connectionId })
+    .select({ connectionId: houseSources.connectionId, pausedAt: houseSources.pausedAt })
     .from(houseSources)
     .where(and(eq(houseSources.id, row.sourceId), eq(houseSources.houseId, houseId)));
+  if (source?.pausedAt) await refuseHaPaused(services, burrowId);
   const conn = await connectionRow(services, source?.connectionId ?? null);
   if (conn?.catalogId !== 'homeassistant' || conn.status !== 'active') return 'ha_unreachable';
   const tok = await heldToken(services, burrowId, houseId, row.sourceId);
@@ -700,6 +909,11 @@ export async function switchOffHouseHaAutomationInHa(
       bothOn: done.record.bothOn,
       nothingRunsIt: done.nothingRunsIt,
     };
+  }
+
+  // Paused in House: Home Assistant isn't asked (the owner can still say they did it there themselves, above).
+  if (haSources.some((src) => src.id === row.sourceId && src.pausedAt !== null)) {
+    await refuseHaPaused(services, access.burrow.id);
   }
 
   // Asked again just before Home Assistant is: the Whombat one may have been turned off while this was getting ready.

@@ -9,6 +9,7 @@
  * - An app below `WEATHER_NEWS_MINOR` has no `weather` or `news` widgets and no `weather` view. Its layouts come without
  *   them, and when it saves a layout the widgets it couldn't see are put back where they were (`withHiddenWidgets`).
  * - An app below `SOFTWARE_PAGE_MINOR` has no `software` widget and no `flows` view, the same way.
+ * - An app below `HOUSE_WALL_SCREENS_MINOR` can't read a `house:` ref (House's own widgets), the same way.
  */
 import type {
   DeskCatalogGroup,
@@ -19,7 +20,7 @@ import type {
   DeskWidgetView,
 } from '@whombat/core';
 import { DESK_PAGE_WIDGETS_MAX, parseDeskShapeKey } from '@whombat/core';
-import { SOFTWARE_PAGE_MINOR, WEATHER_NEWS_MINOR } from '@whombat/protocol/session';
+import { HOUSE_WALL_SCREENS_MINOR, SOFTWARE_PAGE_MINOR, WEATHER_NEWS_MINOR } from '@whombat/protocol/session';
 
 const NEW_VIEWS: ReadonlySet<string> = new Set(['photo', 'board']);
 /** The widget types and views an app below `WEATHER_NEWS_MINOR` doesn't know. */
@@ -29,10 +30,12 @@ const WEATHER_NEWS_VIEWS: ReadonlySet<string> = new Set(['weather']);
 const SOFTWARE_TYPES: ReadonlySet<string> = new Set(['software']);
 const SOFTWARE_VIEWS: ReadonlySet<string> = new Set(['flows']);
 
-/** The widget types and views an app at `minor` doesn't know. */
-function unknownTo(minor: number | undefined): { types: Set<string>; views: Set<string> } {
+/** The widget types, views and kinds of ref an app at `minor` doesn't know. */
+function unknownTo(minor: number | undefined): { types: Set<string>; views: Set<string>; refs: Set<string> } {
   const types = new Set<string>();
   const views = new Set<string>();
+  const refs = new Set<string>();
+  if (!readsHouseWidgets(minor)) refs.add('house');
   if (!readsWeatherNews(minor)) {
     for (const t of WEATHER_NEWS_TYPES) types.add(t);
     for (const v of WEATHER_NEWS_VIEWS) views.add(v);
@@ -41,8 +44,17 @@ function unknownTo(minor: number | undefined): { types: Set<string>; views: Set<
     for (const t of SOFTWARE_TYPES) types.add(t);
     for (const v of SOFTWARE_VIEWS) views.add(v);
   }
-  return { types, views };
+  return { types, views, refs };
 }
+
+/** The kind of a widget's ref (`house` of `house:home`); empty without one. */
+const refKind = (ref: string | undefined) => (ref ? ref.slice(0, ref.indexOf(':')) : '');
+
+/** Whether an app that doesn't know `unknown` can't read a widget: its type or the kind of its ref. */
+const unreadable = (
+  w: Pick<DeskWidget, 'type' | 'ref'>,
+  unknown: { types: Set<string>; refs: Set<string> },
+) => unknown.types.has(w.type) || unknown.refs.has(refKind(w.ref));
 
 /**
  * Whether a session at `minor` reads them; outside a session (`undefined`), it does. Every app of session major 5
@@ -58,8 +70,13 @@ export const readsWeatherNews = (minor: number | undefined) =>
 export const readsSoftware = (minor: number | undefined) =>
   minor === undefined || minor >= SOFTWARE_PAGE_MINOR;
 
-/** Whether a session at `minor` reads every widget type and view there is. */
-const readsAll = (minor: number | undefined) => readsWeatherNews(minor) && readsSoftware(minor);
+/** Whether a session at `minor` reads House's own widgets (`house:` refs); outside a session (`undefined`), it does. */
+export const readsHouseWidgets = (minor: number | undefined) =>
+  minor === undefined || minor >= HOUSE_WALL_SCREENS_MINOR;
+
+/** Whether a session at `minor` reads every widget type, view and ref there is. */
+const readsAll = (minor: number | undefined) =>
+  readsWeatherNews(minor) && readsSoftware(minor) && readsHouseWidgets(minor);
 
 /** A screen's views as an app at `minor` reads them. */
 export function viewsFor<V extends Pick<DeskWidgetView, 'kind'>>(
@@ -82,10 +99,12 @@ export function catalogFor(
       .map((g) => ({ ...g, items: g.items.filter((i) => !i.view || !NEW_VIEWS.has(i.view)) }));
   if (!readsAll(minor)) {
     const unknown = unknownTo(minor);
-    out = out.map((g) => ({
-      ...g,
-      items: g.items.filter((i) => !unknown.types.has(i.type) && (!i.view || !unknown.views.has(i.view))),
-    }));
+    out = out
+      .filter((g) => !unknown.refs.has(refKind(g.thing)))
+      .map((g) => ({
+        ...g,
+        items: g.items.filter((i) => !unreadable(i, unknown) && (!i.view || !unknown.views.has(i.view))),
+      }));
   }
   return out;
 }
@@ -93,7 +112,7 @@ export function catalogFor(
 /** A layout without the widgets an app at `minor` doesn't know. */
 export function layoutFor(layout: DeskLayout, minor: number | undefined): DeskLayout {
   if (readsAll(minor)) return layout;
-  const unknown = unknownTo(minor).types;
+  const unknown = unknownTo(minor);
   return {
     ...layout,
     pages: layout.pages.map((p) => ({
@@ -101,7 +120,7 @@ export function layoutFor(layout: DeskLayout, minor: number | undefined): DeskLa
       layouts: Object.fromEntries(
         Object.entries(p.layouts).map(([shape, widgets]) => [
           shape,
-          widgets.filter((w) => !unknown.has(w.type)),
+          widgets.filter((w) => !unreadable(w, unknown)),
         ]),
       ),
     })),
@@ -119,12 +138,12 @@ export function screenDetailFor(detail: DeskScreenDetail, minor: number | undefi
  */
 export function gridFor(grid: DeskGrid, minor: number | undefined): DeskGrid {
   if (readsAll(minor)) return grid;
-  const unknown = unknownTo(minor).types;
+  const unknown = unknownTo(minor);
   const hidden = new Set(
     grid.layout.pages.flatMap((p) =>
       Object.values(p.layouts)
         .flat()
-        .filter((w) => unknown.has(w.type))
+        .filter((w) => unreadable(w, unknown))
         .map((w) => w.id),
     ),
   );
@@ -139,7 +158,7 @@ const overlaps = (a: DeskWidget, b: DeskWidget) =>
   a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
 /**
- * A layout an app at `minor` saves, with the widgets it couldn't see (`stored`'s weather, news and Software) put back: on the same
+ * A layout an app at `minor` saves, with the widgets it couldn't see (`stored`'s weather, news, Software and House) put back: on the same
  * page and shape, at the same place and size, while that place is free, inside the shape and the page has room. One
  * whose page or shape the app removed, or whose place it filled, is left out.
  */
@@ -149,7 +168,7 @@ export function withHiddenWidgets(
   minor: number | undefined,
 ): DeskLayout {
   if (readsAll(minor)) return saved;
-  const unknown = unknownTo(minor).types;
+  const unknown = unknownTo(minor);
   const storedPages = new Map(stored.pages.map((p) => [p.id, p]));
   return {
     ...saved,
@@ -158,7 +177,7 @@ export function withHiddenWidgets(
       if (!before) return page;
       const layouts = Object.fromEntries(
         Object.entries(page.layouts).map(([shape, widgets]) => {
-          const hidden = (before.layouts[shape] ?? []).filter((w) => unknown.has(w.type));
+          const hidden = (before.layouts[shape] ?? []).filter((w) => unreadable(w, unknown));
           const size = parseDeskShapeKey(shape);
           const out = [...widgets];
           for (const w of hidden) {

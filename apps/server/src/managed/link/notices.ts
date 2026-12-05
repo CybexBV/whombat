@@ -100,9 +100,9 @@ export function linkItems(view: LinkView, locale?: string | null): NeedsYouItem[
   return [];
 }
 
-/** Registers the Needs you source (the runtime does at its start). */
-export function registerLinkSource(link: () => LinkService | null): void {
-  registerNeedsYouSource('link', async (ctx: SourceCtx) => {
+/** Registers the Needs you source (the runtime does at its start). Returns a function that removes it. */
+export function registerLinkSource(link: () => LinkService | null): () => void {
+  return registerNeedsYouSource('link', async (ctx: SourceCtx) => {
     const service = link();
     if (!service) return [];
     const person = ctx.reads?.person ?? (await loadPrincipalRow(ctx.db, ctx.personId));

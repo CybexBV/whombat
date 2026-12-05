@@ -6,6 +6,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   HouseIntegrationId,
+  HouseNativeConfigureBody,
+  HouseNativeConfigureResponse,
   HouseNativeDeviceRemoveResponse,
   HouseNativeFound,
   HouseSetupAnswer,
@@ -25,6 +27,7 @@ import { useSessionProtocol, useWhombat } from '../react/context';
 import type { ChunkSource } from '../session/types';
 import {
   houseNativeAvailable,
+  houseNativeConfigureAvailable,
   houseNativeDeadlineMs,
   houseServiceStarting,
   sendSetupFile,
@@ -37,7 +40,7 @@ const DEVICES_KEY = 'house.native.devices';
 /** How long the apps wait for a house service that is starting (the server answers “starting” for about 20 s). */
 export const HOUSE_SERVICE_START_WAIT_MS = 30_000;
 const START_RETRY_MS = 2_000;
-const NATIVE_READS = ['house.native.found', 'house.native.instances', DEVICES_KEY] as const;
+const NATIVE_READS = ['house.native.found', 'house.native.instances', 'house.preview', DEVICES_KEY] as const;
 
 function okOrThrow<T>(result: CommitResult<T>): T {
   if (result.status === 'ok') return result.data;
@@ -62,7 +65,13 @@ export function invalidateHouseNative(qc: ReturnType<typeof useQueryClient>): vo
  */
 export function useHouseNativeFound(
   burrow: string | null | undefined,
-  options: { enabled?: boolean; retryMs?: number } = {},
+  options: {
+    enabled?: boolean;
+    retryMs?: number;
+    staleTime?: number;
+    refetchOnWindowFocus?: boolean;
+    refetchOnReconnect?: boolean;
+  } = {},
 ) {
   const { client } = useWhombat();
   const protocol = useSessionProtocol();
@@ -83,7 +92,11 @@ export function useHouseNativeFound(
     enabled,
     retry: startRetry(retryMs),
     retryDelay: retryMs,
-    staleTime: 15_000,
+    staleTime: options.staleTime ?? 15_000,
+    ...(options.refetchOnWindowFocus !== undefined
+      ? { refetchOnWindowFocus: options.refetchOnWindowFocus }
+      : {}),
+    ...(options.refetchOnReconnect !== undefined ? { refetchOnReconnect: options.refetchOnReconnect } : {}),
   });
   return { ...query, supported, starting: query.isPending && houseServiceStarting(query.failureReason) };
 }
@@ -91,7 +104,13 @@ export function useHouseNativeFound(
 /** The integrations set up on this box, with their health (`house.native.instances`). */
 export function useHouseNativeInstances(
   burrow: string | null | undefined,
-  options: { enabled?: boolean; retryMs?: number } = {},
+  options: {
+    enabled?: boolean;
+    retryMs?: number;
+    staleTime?: number;
+    refetchOnWindowFocus?: boolean;
+    refetchOnReconnect?: boolean;
+  } = {},
 ) {
   const { client } = useWhombat();
   const protocol = useSessionProtocol();
@@ -105,7 +124,11 @@ export function useHouseNativeInstances(
     enabled,
     retry: startRetry(retryMs),
     retryDelay: retryMs,
-    staleTime: 15_000,
+    staleTime: options.staleTime ?? 15_000,
+    ...(options.refetchOnWindowFocus !== undefined
+      ? { refetchOnWindowFocus: options.refetchOnWindowFocus }
+      : {}),
+    ...(options.refetchOnReconnect !== undefined ? { refetchOnReconnect: options.refetchOnReconnect } : {}),
   });
   return { ...query, supported, starting: query.isPending && houseServiceStarting(query.failureReason) };
 }
@@ -186,18 +209,58 @@ export function useHouseNativeInstanceRemove(burrow: string) {
   });
 }
 
+/** Whether this box supports live native instance configuration (`house.native.configure`). */
+export function useHouseNativeConfigureSupported(): boolean {
+  const { client } = useWhombat();
+  const protocol = useSessionProtocol();
+  return !client.session || houseNativeConfigureAvailable(protocol);
+}
+
+/** Updates a live native integration's configuration (e.g. NibeGW side-by-side read-only relay). */
+export function useHouseNativeConfigure(burrow: string) {
+  const { client } = useWhombat();
+  const qc = useQueryClient();
+  return useMutation<HouseNativeConfigureResponse, Error, HouseNativeConfigureBody>({
+    mutationFn: async (body) =>
+      okOrThrow(
+        await client.request(h['native.configure'], {
+          params: { burrow },
+          body,
+        }),
+      ),
+    onSettled: () => {
+      invalidateHouseNative(qc);
+      void qc.invalidateQueries({ queryKey: queryKeys.scope('house.move.preview') });
+    },
+  });
+}
+
+/**
+ * Starts a house that came back from a backup file (`house.native.release`): its integrations run from this Whombat
+ * from now on. Only while `house.native.instances` says `heldSince`.
+ */
+export function useHouseNativeRelease(burrow: string) {
+  const { client } = useWhombat();
+  const qc = useQueryClient();
+  return useMutation<{ released: boolean }, Error, void>({
+    mutationFn: async () => okOrThrow(await client.request(h['native.release'], { params: { burrow } })),
+    onSettled: () => invalidateHouseNative(qc),
+  });
+}
+
 /**
  * Puts a set-up integration into House (`house.rooms.set` with `addNativeInstanceIds`), unless it is in already.
- * Answers whether it is in House now.
+ * Returns the House source id once attached, or null if the response omitted it.
  */
-export async function addInstanceToHouse(
+export async function addInstanceToHouseSource(
   client: ReturnType<typeof useWhombat>['client'],
   burrow: string,
   instanceId: string,
-): Promise<boolean> {
+): Promise<string | null> {
   const settings = okOrThrow(await client.request(h.settings, { params: { burrow } }));
-  if (settings.sources.some((s) => s.nativeInstanceId === instanceId)) return true;
-  okOrThrow(
+  const existing = settings.sources.find((s) => s.nativeInstanceId === instanceId);
+  if (existing) return existing.id;
+  const saved = okOrThrow(
     await client.request(h['rooms.set'], {
       params: { burrow },
       body: {
@@ -217,7 +280,34 @@ export async function addInstanceToHouse(
       },
     }),
   );
+  return saved.sources.find((s) => s.nativeInstanceId === instanceId)?.id ?? null;
+}
+
+/**
+ * Puts a set-up integration into House (`house.rooms.set` with `addNativeInstanceIds`), unless it is in already.
+ * Answers whether it is in House now.
+ */
+export async function addInstanceToHouse(
+  client: ReturnType<typeof useWhombat>['client'],
+  burrow: string,
+  instanceId: string,
+): Promise<boolean> {
+  await addInstanceToHouseSource(client, burrow, instanceId);
   return true;
+}
+
+/** Adds a set-up integration to House and returns its source id (used by guided Home Assistant take-over). */
+export function useHouseNativeAttachToHouse(burrow: string) {
+  const { client } = useWhombat();
+  const qc = useQueryClient();
+  return useMutation<string | null, Error, { instanceId: string }>({
+    mutationFn: ({ instanceId }) => addInstanceToHouseSource(client, burrow, instanceId),
+    onSettled: () => {
+      invalidateHouseNative(qc);
+      void qc.invalidateQueries({ queryKey: queryKeys.scope('house.move.matches') });
+      void qc.invalidateQueries({ queryKey: queryKeys.scope('house.move.preview') });
+    },
+  });
 }
 
 /** Adds a set-up integration to House from its page (when adding it right after setup didn't work). */
@@ -256,7 +346,14 @@ export type HouseSetupView =
       busy: { since: number; progress: number | null } | null;
     }
   /** `purpose`: what the setup came to, which may differ from what it began as (another hub than the one set up again). */
-  | { phase: 'done'; instanceId: string; title: string; inHouse: boolean; purpose: HouseSetupPurpose }
+  | {
+      phase: 'done';
+      instanceId: string;
+      title: string;
+      inHouse: boolean;
+      sourceId?: string | null;
+      purpose: HouseSetupPurpose;
+    }
   | {
       phase: 'failed';
       why: 'refused' | 'expired' | 'request' | 'gate';
@@ -288,11 +385,15 @@ export function finishedPurpose(setup: BeginHouseSetup, doneInstanceId: string):
  * server (`house.native.setupCancel`), which aborts the integration's own wait: a pairing window closes, a button
  * wait stops. A new integration goes into House when it is done.
  */
-export function useHouseNativeSetup(burrow: string, options: { now?: () => number; retryMs?: number } = {}) {
+export function useHouseNativeSetup(
+  burrow: string,
+  options: { now?: () => number; retryMs?: number; addToHouse?: boolean } = {},
+) {
   const { client } = useWhombat();
   const qc = useQueryClient();
   const now = options.now ?? Date.now;
   const retryMs = options.retryMs ?? START_RETRY_MS;
+  const shouldAddToHouse = options.addToHouse ?? true;
   const [view, setView] = useState<HouseSetupView>({ phase: 'idle' });
   const [setup, setSetup] = useState<BeginHouseSetup | null>(null);
   const live = useRef({
@@ -369,9 +470,11 @@ export function useHouseNativeSetup(burrow: string, options: { now?: () => numbe
       state.setupId = null;
       const purpose = finishedPurpose(started, turn.instanceId);
       let inHouse = purpose !== 'new';
-      if (purpose === 'new') {
+      let sourceId: string | null = null;
+      if (purpose === 'new' && shouldAddToHouse) {
         try {
-          inHouse = await addInstanceToHouse(client, burrow, turn.instanceId);
+          sourceId = await addInstanceToHouseSource(client, burrow, turn.instanceId);
+          inHouse = true;
         } catch {
           // Set up all the same; its page offers “Add to House”.
           inHouse = false;
@@ -379,10 +482,17 @@ export function useHouseNativeSetup(burrow: string, options: { now?: () => numbe
       }
       invalidateHouseNative(qc);
       if (state.mounted) {
-        setView({ phase: 'done', instanceId: turn.instanceId, title: turn.title, inHouse, purpose });
+        setView({
+          phase: 'done',
+          instanceId: turn.instanceId,
+          title: turn.title,
+          inHouse,
+          sourceId,
+          purpose,
+        });
       }
     },
-    [burrow, cancelOnServer, client, qc],
+    [burrow, cancelOnServer, client, qc, shouldAddToHouse],
   );
 
   const failRequest = useCallback((err: unknown) => {

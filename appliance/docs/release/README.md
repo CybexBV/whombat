@@ -67,7 +67,7 @@ hasn't been (or isn't built). “Done” never means “ready for commercial pro
 | 21 | Reproducible contracts Go tarball | not-run | rebuilt digest differs every build (`provenance.json`, manifest build report) |
 | 22 | Vulnerability scan of every SBOM with triage decisions | done | `release/out/…/vulnerabilities.md`: 177 rows, 0 untriaged |
 | 23 | Fix the affected finding: golang.org/x/text ≥ v0.39.0 in the appliance (whombat-backup links the vulnerable code); bump x/crypto ≥ v0.56.0 | not-run | triage `affected` / `fix-planned` |
-| 24 | Resolve the 67 NixOS-closure findings under investigation (nixos-26.05 bump + rescan) | not-run | triage `under-investigation` (W2-NX) |
+| 24 | Resolve the 67 NixOS-closure findings under investigation (rescan after the nixos-26.11 bump) | not-run | triage `under-investigation` (W2-NX) |
 | 25 | Resolve the 3 Android findings under investigation (commons-io, gson) | not-run | triage `under-investigation` (W2-APP) |
 | 26 | Vulnerability-response process with contacts and SLAs | done (written); contacts external-gate | `vulnerability-response.md` §9 |
 

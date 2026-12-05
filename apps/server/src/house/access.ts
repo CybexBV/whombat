@@ -11,14 +11,18 @@
 import {
   EMPTY_HOUSE_PERMISSIONS,
   type HouseMemberPermissions,
+  type HouseSnapshot,
   type HouseViewer,
   normalizeHousePermissions,
 } from '@whombat/core';
 import {
   HOUSE_ALARM_MINOR,
+  HOUSE_ALARM_MOVE_MINOR,
   HOUSE_APPLE_HOME_MINOR,
   HOUSE_AUTOMATIONS_MINOR,
+  HOUSE_ENERGY_PICKS_MINOR,
   HOUSE_HA_AUTOMATIONS_MINOR,
+  HOUSE_HEATING_MOVES_MINOR,
   HOUSE_HISTORY_MINOR,
   HOUSE_INVENTORY_MINOR,
   HOUSE_MEMBER_SCENES_MINOR,
@@ -27,8 +31,12 @@ import {
   HOUSE_MOVING_MINOR,
   HOUSE_NATIVE_MINOR,
   HOUSE_PRESENCE_ALERTS_MINOR,
+  HOUSE_PROTECT_MINOR,
   HOUSE_SCENES_MINOR,
+  HOUSE_SETUP_FIRST_MINOR,
   HOUSE_SETUP_PREVIEW_MINOR,
+  HOUSE_SWITCH_OFF_MINOR,
+  HOUSE_WALL_SCREENS_MINOR,
 } from '@whombat/protocol/session';
 import { and, eq, isNotNull, isNull } from 'drizzle-orm';
 import type { BurrowAccess } from '../auth/request';
@@ -72,6 +80,11 @@ export function protocolKnowsHouseFor(
 /** True when the asking app knows the House inventory (minor 47, owner only). */
 export function protocolKnowsHouseInventory(protocolMinor?: number): boolean {
   return protocolMinor === undefined || protocolMinor >= HOUSE_INVENTORY_MINOR;
+}
+
+/** True when the asking app knows House without Home Assistant: its `house.ha.*` ops, a source's `paused` and `retired`. */
+export function protocolKnowsHouseSwitchOff(protocolMinor?: number): boolean {
+  return protocolMinor === undefined || protocolMinor >= HOUSE_SWITCH_OFF_MINOR;
 }
 
 /** True when the asking app knows Whombat scenes (or when called outside a versioned session). */
@@ -124,6 +137,11 @@ export function protocolKnowsHousePreview(protocolMinor?: number): boolean {
   return protocolMinor === undefined || protocolMinor >= HOUSE_SETUP_PREVIEW_MINOR;
 }
 
+/** True when the asking app knows native-first House setup preview (`HOUSE_SETUP_FIRST_MINOR`). */
+export function protocolKnowsHouseSetupFirst(protocolMinor?: number): boolean {
+  return protocolMinor === undefined || protocolMinor >= HOUSE_SETUP_FIRST_MINOR;
+}
+
 /** True when the asking app knows native House integrations (`HOUSE_NATIVE_MINOR`). */
 export function protocolKnowsHouseNative(protocolMinor?: number): boolean {
   return protocolMinor === undefined || protocolMinor >= HOUSE_NATIVE_MINOR;
@@ -132,6 +150,14 @@ export function protocolKnowsHouseNative(protocolMinor?: number): boolean {
 /** True when the asking app knows House alarm settings ops (`HOUSE_ALARM_MINOR`). */
 export function protocolKnowsHouseAlarm(protocolMinor?: number): boolean {
   return protocolMinor === undefined || protocolMinor >= HOUSE_ALARM_MINOR;
+}
+
+/**
+ * True when the asking app knows the alarm's trial run and the Home Assistant panels it stands in for
+ * (`HOUSE_ALARM_MOVE_MINOR`).
+ */
+export function protocolKnowsHouseAlarmMove(protocolMinor?: number): boolean {
+  return protocolMinor === undefined || protocolMinor >= HOUSE_ALARM_MOVE_MINOR;
 }
 
 /** True when the asking app knows Home Assistant automation migration (`HOUSE_HA_AUTOMATIONS_MINOR`). */
@@ -144,6 +170,43 @@ export function protocolKnowsHouseMoving(protocolMinor?: number): boolean {
   return protocolMinor === undefined || protocolMinor >= HOUSE_MOVING_MINOR;
 }
 
+/** True when the asking app knows Move all matched, Nibe handover/relay and native configure (`HOUSE_HEATING_MOVES_MINOR`). */
+export function protocolKnowsHouseHeatingMoves(protocolMinor?: number): boolean {
+  return protocolMinor === undefined || protocolMinor >= HOUSE_HEATING_MOVES_MINOR;
+}
+
+/** True when the asking app knows UniFi Protect moving and capabilities (`HOUSE_PROTECT_MINOR`). */
+export function protocolKnowsHouseProtect(protocolMinor?: number): boolean {
+  return protocolMinor === undefined || protocolMinor >= HOUSE_PROTECT_MINOR;
+}
+
+/**
+ * Strips capability/device `nameKey` values added at `HOUSE_PROTECT_MINOR` (`smart_detection`)
+ * when serving an older app session so its Zod schema never fails decoding.
+ */
+export function snapshotForProtocol(snapshot: HouseSnapshot, protocolMinor?: number): HouseSnapshot {
+  if (protocolKnowsHouseProtect(protocolMinor)) return snapshot;
+  let changed = false;
+  const devices = snapshot.devices.map((dev) => {
+    let devChanged = false;
+    const capabilities = dev.capabilities.map((cap) => {
+      if (cap.meta.nameKey !== 'smart_detection') return cap;
+      devChanged = true;
+      changed = true;
+      const { nameKey: _drop, ...metaRest } = cap.meta;
+      return { ...cap, meta: metaRest };
+    });
+    if (dev.nameKey === 'smart_detection') {
+      devChanged = true;
+      changed = true;
+      const { nameKey: _drop, ...devRest } = dev;
+      return { ...devRest, capabilities };
+    }
+    return devChanged ? { ...dev, capabilities } : dev;
+  });
+  return changed ? { ...snapshot, devices } : snapshot;
+}
+
 /** True when the asking app knows Whombat's Apple Home bridge (`HOUSE_APPLE_HOME_MINOR`). */
 export function protocolKnowsAppleHome(protocolMinor?: number): boolean {
   return protocolMinor === undefined || protocolMinor >= HOUSE_APPLE_HOME_MINOR;
@@ -152,6 +215,11 @@ export function protocolKnowsAppleHome(protocolMinor?: number): boolean {
 /** True when the asking app knows House history and energy (`HOUSE_HISTORY_MINOR`). */
 export function protocolKnowsHouseHistory(protocolMinor?: number): boolean {
   return protocolMinor === undefined || protocolMinor >= HOUSE_HISTORY_MINOR;
+}
+
+/** True when the asking app knows Whombat House energy meter picks (`HOUSE_ENERGY_PICKS_MINOR`). */
+export function protocolKnowsHouseEnergyPicks(protocolMinor?: number): boolean {
+  return protocolMinor === undefined || protocolMinor >= HOUSE_ENERGY_PICKS_MINOR;
 }
 
 /**
@@ -170,6 +238,11 @@ export async function houseHistoryViewerFor(
 /** True when the asking app knows house automations (`HOUSE_AUTOMATIONS_MINOR`). */
 export function protocolKnowsHouseAutomations(protocolMinor?: number): boolean {
   return protocolMinor === undefined || protocolMinor >= HOUSE_AUTOMATIONS_MINOR;
+}
+
+/** True when the asking app knows what the owner puts on a room screen: doors, whole-house scenes, a calendar. */
+export function protocolKnowsWallScreens(protocolMinor?: number): boolean {
+  return protocolMinor === undefined || protocolMinor >= HOUSE_WALL_SCREENS_MINOR;
 }
 
 /** Verifies the caller is the box owner (never a member, admin, older non-member row, or system signer). */

@@ -52127,6 +52127,48 @@
       "name": "no list member",
       "valid": false,
       "value": {}
+    },
+    {
+      "schema": "PushSendRequest",
+      "name": "urgent (a fired house alarm)",
+      "valid": true,
+      "value": {
+        "kind": "approval",
+        "ref": "q3Vx9LpA0dZkT7mW2bNcYe",
+        "handles": [
+          "hNd1e_0123456789abcdefgh"
+        ],
+        "ttlS": 600,
+        "urgent": true
+      }
+    },
+    {
+      "schema": "PushSendRequest",
+      "name": "urgent as a word",
+      "valid": false,
+      "value": {
+        "kind": "approval",
+        "ref": "q3Vx9LpA0dZkT7mW2bNcYe",
+        "handles": [
+          "hNd1e_0123456789abcdefgh"
+        ],
+        "ttlS": 600,
+        "urgent": "yes"
+      }
+    },
+    {
+      "schema": "PushSendRequest",
+      "name": "urgent false",
+      "valid": false,
+      "value": {
+        "kind": "approval",
+        "ref": "q3Vx9LpA0dZkT7mW2bNcYe",
+        "handles": [
+          "hNd1e_0123456789abcdefgh"
+        ],
+        "ttlS": 600,
+        "urgent": false
+      }
     }
   ]
 }

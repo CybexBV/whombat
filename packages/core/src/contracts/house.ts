@@ -52,6 +52,7 @@ import {
   HouseTileRef,
   ProjectedHouseScene,
 } from '../domain/house.js';
+import { HouseHaPlainSummary } from '../domain/house-ha-automations.js';
 import {
   HouseInventoryDecision,
   HouseInventoryItemKey,
@@ -71,6 +72,9 @@ import {
   HouseIntegrationId,
   HouseIntegrationSharing,
   HouseNativeFound,
+  HouseNativeInstancePatch,
+  HouseNibeRelaySetting,
+  HouseNibeRelayStatus,
   HouseSetupAnswer,
   HouseSetupTurn,
   HouseTextKey,
@@ -105,6 +109,7 @@ import { houseAppleHomeEndpoints } from './house-apple-home.js';
 import { houseHaAutomationsEndpoints } from './house-ha-automations.js';
 import { houseHistoryEndpoints } from './house-history.js';
 import { houseMoveEndpoints } from './house-moving.js';
+import { houseSwitchOffEndpoints } from './house-switch-off.js';
 
 export const HOUSE_DEVICES_DEFAULT_LIMIT = 30;
 export const HOUSE_DEVICES_MAX_LIMIT = 60;
@@ -193,6 +198,8 @@ export const HOUSE_ERROR_CODES = [
   'move_in_progress',
   'move_unmatched_control',
   'unmatched_capability_in_use',
+  'owner_confirmation_required',
+  'invalid_relay_target',
   'native_source_not_answering',
   'ha_not_answering_for_device',
   'already_set_up',
@@ -216,6 +223,9 @@ export const HOUSE_ERROR_CODES = [
   'device_not_writable',
   'uses_scene',
   'automation_acts_on_source',
+  'ha_still_needed',
+  'ha_not_read',
+  'source_paused',
 ] as const;
 export const HouseErrorCode = z.enum(HOUSE_ERROR_CODES);
 export type HouseErrorCode = z.infer<typeof HouseErrorCode>;
@@ -437,6 +447,17 @@ export const HouseSetupBody = z.object({
 });
 export type HouseSetupBody = z.infer<typeof HouseSetupBody>;
 
+export const HousePreviewNativeSource = z.object({
+  instanceId: HouseNativeInstanceId,
+  integration: HouseIntegrationId,
+  title: z.string().min(1).max(120),
+  selected: z.boolean(),
+  answering: z.boolean(),
+  roomCount: Count,
+  deviceCount: Count,
+});
+export type HousePreviewNativeSource = z.infer<typeof HousePreviewNativeSource>;
+
 export const HousePreviewSource = z.object({
   connectionId: ConnectionId,
   engine: HouseEngineKind,
@@ -451,6 +472,7 @@ export type HousePreviewSource = z.infer<typeof HousePreviewSource>;
 
 export const HousePreviewGroup = z.object({
   connectionId: ConnectionId.optional(),
+  nativeInstanceId: HouseNativeInstanceId.optional(),
   externalFloorId: z.string().min(1).max(256).nullable(),
   name: z.string().min(1).max(80),
 });
@@ -458,6 +480,7 @@ export type HousePreviewGroup = z.infer<typeof HousePreviewGroup>;
 
 export const HousePreviewRoom = z.object({
   connectionId: ConnectionId.optional(),
+  nativeInstanceId: HouseNativeInstanceId.optional(),
   externalAreaId: z.string().min(1).max(256),
   externalFloorId: z.string().min(1).max(256).nullable(),
   name: z.string().min(1).max(80),
@@ -475,6 +498,8 @@ export const HousePreviewNeedsWord = z.object({
 export type HousePreviewNeedsWord = z.infer<typeof HousePreviewNeedsWord>;
 
 export const HousePreviewResponse = z.object({
+  /** Running native integrations ready to build the house from; omitted for sessions below `HOUSE_SETUP_FIRST_MINOR`. */
+  nativeSources: z.array(HousePreviewNativeSource).optional(),
   sources: z.array(HousePreviewSource),
   groups: z.array(HousePreviewGroup),
   rooms: z.array(HousePreviewRoom),
@@ -718,6 +743,11 @@ export type HousePresenceSetBody = z.infer<typeof HousePresenceSetBody>;
 
 export const HousePresenceSetResponse = z.object({
   me: HouseMyPresence,
+  /**
+   * The house's circle as it is now (session minor 83): only to a phone's presence-only key, which can read nothing
+   * else, so it learns that the owner moved or cleared the circle.
+   */
+  spot: HouseSpot.nullable().optional(),
 });
 export type HousePresenceSetResponse = z.infer<typeof HousePresenceSetResponse>;
 
@@ -748,8 +778,27 @@ export const HouseNativeInstanceSummary = z.object({
   deviceCount: Count,
   /** House source id if this instance is already joined to the house, else null. */
   sourceId: HouseSourceId.nullable(),
+  /** Protocol variant (`nibegw` vs `modbus` for Nibe); omitted for sessions below `HOUSE_HEATING_MOVES_MINOR`. */
+  protocol: z.string().min(1).max(40).nullable().optional(),
+  /** Gateway IP/host for single-target UDP gateways (NibeGW); omitted below `HOUSE_HEATING_MOVES_MINOR`. */
+  gatewayHost: z.string().min(1).max(255).nullable().optional(),
+  /** Active read-only side-by-side relay target on NibeGW; omitted below `HOUSE_HEATING_MOVES_MINOR`. */
+  relay: HouseNibeRelaySetting.nullable().optional(),
+  /** Live runtime status of the NibeGW relay (active, fault, or external controller); omitted below `HOUSE_HEATING_MOVES_MINOR`. */
+  relayStatus: HouseNibeRelayStatus.nullable().optional(),
 });
 export type HouseNativeInstanceSummary = z.infer<typeof HouseNativeInstanceSummary>;
+
+export const HouseNativeConfigureBody = z.object({
+  instanceId: HouseNativeInstanceId,
+  patch: HouseNativeInstancePatch,
+});
+export type HouseNativeConfigureBody = z.infer<typeof HouseNativeConfigureBody>;
+
+export const HouseNativeConfigureResponse = z.object({
+  instance: HouseNativeInstanceSummary,
+});
+export type HouseNativeConfigureResponse = z.infer<typeof HouseNativeConfigureResponse>;
 
 export const HouseNativeFoundResponse = z.object({
   found: z.array(HouseNativeFound),
@@ -778,10 +827,17 @@ export type HouseNativeSetupCancelBody = z.infer<typeof HouseNativeSetupCancelBo
 export const HouseNativeInstancesResponse = z.object({
   ready: z.boolean(),
   paused: z.boolean(),
+  /**
+   * Since when the house, brought back from a backup file onto this Whombat, waits for its owner to start it
+   * (`house.native.release`); null or absent: it isn't waiting (absent from boxes before it).
+   */
+  heldSince: Timestamp.nullable().optional(),
   storeVersion: z.number().int().min(1).nullable(),
   storeFloor: z.number().int().min(1).nullable(),
   integrations: z.array(HouseNativeIntegrationSummary),
   instances: z.array(HouseNativeInstanceSummary),
+  /** Box's own LAN IPv4 address when known, for instructions like pointing Home Assistant's Nibe integration here. */
+  localAddress: z.string().max(255).nullable().optional(),
 });
 export type HouseNativeInstancesResponse = z.infer<typeof HouseNativeInstancesResponse>;
 
@@ -834,6 +890,8 @@ export type HouseAutomationsHelperSetResponse = z.infer<typeof HouseAutomationsH
 
 export const HouseAutomationsSequencesResponse = z.object({
   sequences: z.array(HouseSequenceDefinition),
+  /** Plain-words step summaries keyed by sequence id (minor `HOUSE_IMPORT_LEFTOVERS_MINOR`+), naming real devices. */
+  summaries: z.record(z.string(), HouseHaPlainSummary).optional(),
 });
 export type HouseAutomationsSequencesResponse = z.infer<typeof HouseAutomationsSequencesResponse>;
 
@@ -1295,6 +1353,26 @@ export const houseEndpoints = {
     response: z.object({ removed: z.boolean() }),
   }),
 
+  'native.configure': endpoint({
+    id: 'house.native.configure',
+    method: 'POST',
+    path: '/burrows/:burrow/house/native/instances/configure',
+    summary:
+      'Update live settings of a running native integration instance such as NibeGW read-only relay (owner only)',
+    params: z.object({ burrow: BurrowParam }),
+    body: HouseNativeConfigureBody,
+    response: HouseNativeConfigureResponse,
+  }),
+  'native.release': endpoint({
+    id: 'house.native.release',
+    method: 'POST',
+    path: '/burrows/:burrow/house/native/release',
+    summary:
+      'Start a house brought back from a backup file: its devices are controlled from this Whombat from now on (owner only)',
+    params: z.object({ burrow: BurrowParam }),
+    response: z.object({ released: z.boolean() }),
+  }),
+
   'automations.helpers': endpoint({
     id: 'house.automations.helpers',
     method: 'GET',
@@ -1382,6 +1460,8 @@ export const houseEndpoints = {
   ...houseAppleHomeEndpoints,
 
   ...houseHistoryEndpoints,
+
+  ...houseSwitchOffEndpoints,
 } as const;
 
 export type HouseApiOpName = `house.${keyof typeof houseEndpoints & string}`;

@@ -42,6 +42,7 @@ import {
 } from '../db/schema/index';
 import { ApiError } from '../lib/errors';
 import { loadPrincipalRow } from '../read/principals';
+import { seedHouseEnergyPicksTx } from './energy-picks';
 import type { DiscoveredCapability, DiscoveredDevice, DiscoveredPerson, EngineDiscovery } from './engine';
 import { type DeviceLifecycleChange, diffSourceDiscovery, initialClassForDevice } from './ha-mapper';
 import { keepMovedStrictness } from './move-plan';
@@ -819,6 +820,10 @@ export const houseSyncSource = defineCommand({
           updatedAt: ctx.now,
         })
         .where(eq(houseSources.id, src.id));
+    }
+
+    if (nextEnergyPrefs !== null && house.energyPicks === null) {
+      await seedHouseEnergyPicksTx(tx, house.id, ctx.now);
     }
 
     // Upsert HA person users.
