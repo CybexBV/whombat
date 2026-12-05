@@ -208,27 +208,41 @@ export class PersonalPasskeyService {
     return this.trust.ownAddress?.hosts() ?? [];
   }
 
+  /** The hosted app origins this box accepts (`https://app.whombat.com` plus configured `WHOMBAT_APP_URL` in dev). */
+  hostedOrigins(): string[] {
+    const configured = this.services.config.WHOMBAT_APP_URL
+      ? new URL(this.services.config.WHOMBAT_APP_URL).origin
+      : null;
+    return configured && configured !== HOSTED_APP_ORIGIN
+      ? [HOSTED_APP_ORIGIN, configured]
+      : [HOSTED_APP_ORIGIN];
+  }
+
+  /** Whether `origin` is the hosted unified app origin (`https://app.whombat.com` or configured dev `WHOMBAT_APP_URL`). */
+  isHostedOrigin(origin: string | null | undefined): boolean {
+    return typeof origin === 'string' && this.hostedOrigins().includes(origin);
+  }
+
   /** The origins a touch of your passkey may carry here; none while the box has no own address. */
   origins(): string[] {
     const hosts = this.hosts();
-    return hosts.length ? personalPasskeyOrigins(hosts) : [];
+    return hosts.length ? personalPasskeyOrigins(hosts, this.hostedOrigins()) : [];
   }
 
   /**
    * The origins allowed for a specific personal passkey RP ID (`app.whombat.com` or `whombat.app`):
-   * `app.whombat.com` accepts only `https://app.whombat.com` (web and iOS) and Android app origins (never
-   * `https://whombat.app`); `whombat.app` accepts this box's own pages and native apps. When `appsOnly` is true,
-   * browser origins are excluded unless `allowHostedAppOrigin` permits `https://app.whombat.com` (native iOS client
-   * or hosted app session).
+   * `app.whombat.com` accepts only the hosted app origin (`https://app.whombat.com` or dev `WHOMBAT_APP_URL`) and
+   * Android app origins (never `https://whombat.app`); `whombat.app` accepts this box's own pages and native apps.
+   * When `appsOnly` is true, browser origins are excluded unless `allowHostedAppOrigin` permits the hosted app origin.
    */
   originsFor(rpId: string, appsOnly = false, options: { allowHostedAppOrigin?: boolean } = {}): string[] {
     if (rpId === HOSTED_APP_RP_ID) {
       if (appsOnly) {
         return options.allowHostedAppOrigin
-          ? [HOSTED_APP_ORIGIN, ...PASSKEY_ANDROID_ORIGINS]
+          ? [...this.hostedOrigins(), ...PASSKEY_ANDROID_ORIGINS]
           : [...PASSKEY_ANDROID_ORIGINS];
       }
-      return [HOSTED_APP_ORIGIN, ...PASSKEY_ANDROID_ORIGINS];
+      return [...this.hostedOrigins(), ...PASSKEY_ANDROID_ORIGINS];
     }
     const hosts = this.hosts();
     if (!hosts.length) return [];
@@ -253,12 +267,9 @@ export class PersonalPasskeyService {
    */
   rpIdFor(transport?: SessionTransport, requestedRpId?: string | null): string | null {
     if (!this.rpIdHere()) return null;
-    const configuredOrigin = this.services.config.WHOMBAT_APP_URL
-      ? new URL(this.services.config.WHOMBAT_APP_URL).origin
-      : null;
     if (transport?.via === 'direct') {
       const origin = transport.page?.origin ?? null;
-      if (origin === HOSTED_APP_ORIGIN || (configuredOrigin && origin === configuredOrigin)) {
+      if (this.isHostedOrigin(origin)) {
         return HOSTED_APP_RP_ID;
       }
       if (origin !== null) return PERSONAL_PASSKEY_RP_ID;

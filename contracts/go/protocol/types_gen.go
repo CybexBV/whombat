@@ -426,9 +426,10 @@ const (
 var OwnAddressZoneValues = []OwnAddressZone{OwnAddressZoneWhombatApp, OwnAddressZoneDevWhombatApp, OwnAddressZoneBoxWhombatApp}
 
 type NativePushToken struct {
-	Platform string `json:"platform"`
-	Token    string `json:"token"`
-	AppID    string `json:"appId"`
+	Platform string       `json:"platform"`
+	Token    string       `json:"token"`
+	AppID    string       `json:"appId"`
+	WebPush  *WebPushKeys `json:"webPush,omitempty"`
 }
 
 type BackupClearing struct {
@@ -731,6 +732,12 @@ const (
 
 // RemoteHelpOffReasonValues lists every RemoteHelpOffReason.
 var RemoteHelpOffReasonValues = []RemoteHelpOffReason{RemoteHelpOffReasonOwner, RemoteHelpOffReasonDesk, RemoteHelpOffReasonExpired, RemoteHelpOffReasonWrongCodes}
+
+type WebPushKeys struct {
+	P256dh         string `json:"p256dh"`
+	Auth           string `json:"auth"`
+	ExpirationTime *int64 `json:"expirationTime"`
+}
 
 type BackupIncomplete struct {
 	Attachments *int64 `json:"attachments,omitempty"`

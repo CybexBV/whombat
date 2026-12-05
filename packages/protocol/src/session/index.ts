@@ -25,7 +25,9 @@ export {
   LinkPageUrl,
   LinkState,
   NativePushToken,
+  nativePushTokenComplete,
   normalizeLinkCode,
+  WebPushKeys,
 } from '../link.js';
 export * from './assistant-settings/index.js';
 export * from './backup.js';

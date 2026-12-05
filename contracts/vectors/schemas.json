@@ -51365,11 +51365,11 @@
     },
     {
       "schema": "PushRegisterRequest",
-      "name": "Web Push is not through the box",
+      "name": "unknown platform",
       "valid": false,
       "value": {
         "token": {
-          "platform": "webpush",
+          "platform": "sms",
           "token": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
           "appId": "com.whombat.mobile"
         }
@@ -52168,6 +52168,23 @@
         ],
         "ttlS": 600,
         "urgent": false
+      }
+    },
+    {
+      "schema": "PushRegisterRequest",
+      "name": "Web Push through the box",
+      "valid": true,
+      "value": {
+        "token": {
+          "platform": "webpush",
+          "token": "https://push.example/sub/abcdef0123456789",
+          "appId": "webpush",
+          "webPush": {
+            "p256dh": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+            "auth": "AAAAAAAAAAAAAAAAAAAAAA",
+            "expirationTime": null
+          }
+        }
       }
     }
   ]

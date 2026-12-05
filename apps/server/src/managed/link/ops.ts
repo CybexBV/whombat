@@ -15,18 +15,20 @@
  * - `push.token.set {token}`, `push.token.clear {}` (the device itself): push through the box (`push-tokens.ts`).
  */
 import { LOCAL_API_VERSION } from '@whombat/control-contracts/local';
-import type {
-  LinkMailSetInput,
-  LinkOutput,
-  LinkWhombatsOutput,
-  PushTokenSetInput,
-  PushTokenSetOutput,
-  ReachGetOutput,
-  UpdateChannelAuditPayload,
-  UpdatesChannelOutput,
-  UpdatesChannelSetInput,
+import {
+  type LinkMailSetInput,
+  type LinkOutput,
+  type LinkWhombatsOutput,
+  nativePushTokenComplete,
+  type PushTokenSetInput,
+  type PushTokenSetOutput,
+  type ReachGetOutput,
+  type UpdateChannelAuditPayload,
+  type UpdatesChannelOutput,
+  type UpdatesChannelSetInput,
 } from '@whombat/protocol/session';
 import type { z } from 'zod';
+import { applianceState } from '../../db/schema/index';
 import { ApiError } from '../../lib/errors';
 import { appendApplianceEvent } from '../audit';
 import type { SessionOpContext } from '../dispatcher';
@@ -175,8 +177,16 @@ export const LINK_SESSION_HANDLERS = {
     input: z.output<typeof PushTokenSetInput>,
   ): Promise<PushTokenSetOutput> => {
     const { endpoint } = requireEnrolled(c.principal);
+    if (!nativePushTokenComplete(input.token)) {
+      throw new ApiError('bad_request', 'The push token is incomplete.');
+    }
     if (!c.pushTokens) return { registered: false };
-    return { registered: await c.pushTokens.set(endpoint.id, input.token) };
+    const registered = await c.pushTokens.set(endpoint.id, input.token);
+    const [state] = await c.services.db
+      .select({ device: applianceState.claimDeviceId })
+      .from(applianceState)
+      .limit(1);
+    return { registered, ...(state?.device ? { device: state.device } : {}) };
   },
   'push.token.clear': async (c: SessionOpContext): Promise<{ ok: true }> => {
     const { endpoint } = requireEnrolled(c.principal);

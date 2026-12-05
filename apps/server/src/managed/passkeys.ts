@@ -12,6 +12,7 @@ import {
   verifyRegistrationResponse,
 } from '@simplewebauthn/server';
 import {
+  HOSTED_APP_RP_ID,
   type OwnerPasskeyRecord,
   PASSKEY_ENROLL_FAILURES_PER_HOUR,
   PASSKEY_REGISTER_BEGIN_TTL_S,
@@ -411,16 +412,21 @@ export class PasskeyService {
     if (!row || row.removedAt) throw new PasskeyRefused('unknown or removed credential');
     if (options.personal && isPersonalPasskey(row)) {
       if (options.isEnroll && options.transport?.via === 'direct' && options.transport.page !== null) {
-        throw new PasskeyRefused('browser page must use boxPasskey.enroll');
+        // Unified `app.whombat.com` sign-in enrolls every Whombat on the list with one touch over the door;
+        // `whombat.app` personal passkeys and any non-hosted browser page must still use `boxPasskey.enroll`.
+        const hostedOrigin = this.trust.personalPasskeys.isHostedOrigin(options.transport.page.origin);
+        if (row.rpId !== HOSTED_APP_RP_ID || !hostedOrigin) {
+          throw new PasskeyRefused('browser page must use boxPasskey.enroll');
+        }
       }
       if (options.isEnroll && this.trust.ownAddress && !this.trust.ownAddress.joinsAllowed()) {
         throw new PasskeyRefused('own-address joins paused');
       }
       try {
-        const isNativeEnroll = options.isEnroll === true;
+        const isEnroll = options.isEnroll === true;
         return await this.trust.personalPasskeys.verifyAssertion(row, response, challenge, {
-          appsOnly: isNativeEnroll || row.rpId === PERSONAL_PASSKEY_RP_ID,
-          allowHostedAppOrigin: isNativeEnroll,
+          appsOnly: isEnroll || row.rpId === PERSONAL_PASSKEY_RP_ID,
+          allowHostedAppOrigin: isEnroll,
         });
       } catch (err) {
         if (err instanceof PersonalPasskeyRefused) throw new PasskeyRefused(`your passkey: ${err.message}`);
