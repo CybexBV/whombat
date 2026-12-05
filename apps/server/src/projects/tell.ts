@@ -3,11 +3,18 @@
  * thread, as their assistant, inside the commit that paused it or made it wait, with a notification. Never asks the
  * agent anything (no turn), and never says more than the person needs to act.
  */
+import { eq } from 'drizzle-orm';
 import type { ApplyContext } from '../commit/types';
-import type { ProjectQuestion, ProjectRow } from '../db/schema/index';
+import {
+  type ProjectMilestone,
+  type ProjectQuestion,
+  type ProjectRow,
+  type ProjectStage,
+  plans,
+} from '../db/schema/index';
 import { postMessage } from '../domain/messages';
 import { agentContext } from '../guides/place';
-import { tServer } from '../i18n/catalog';
+import { type ServerMessageKey, tServer } from '../i18n/catalog';
 import { burrowLocale } from '../i18n/locale';
 import { loadConversationRow } from '../read/conversations';
 import { loadAgentRow } from '../read/principals';
@@ -24,7 +31,21 @@ export type ProjectNotice =
   | 'project.ask.sensitive'
   | 'project.ask.design'
   | 'project.ask.contract'
-  | 'project.finished';
+  | 'project.finished'
+  | 'project.milestone.started'
+  | 'project.milestone.startedWith'
+  | 'project.stage.moved';
+
+const STAGE_KEY: Record<ProjectStage, ServerMessageKey> = {
+  design: 'project.stage.design',
+  contract: 'project.stage.contract',
+  backend: 'project.stage.backend',
+  frontend: 'project.stage.frontend',
+  optimisation: 'project.stage.optimisation',
+};
+
+/** The localized name of a milestone stage. Pure. */
+export const stageWord = (locale: string | null, stage: ProjectStage) => tServer(locale, STAGE_KEY[stage]);
 
 /** The step's number on the plan, for the person: its place among the milestones. Pure. */
 export const stepNumber = (project: Pick<ProjectRow, 'milestones'>, stepId: string | null | undefined) =>
@@ -37,6 +58,7 @@ export async function tellProject(
   notice: ProjectNotice,
   stepId?: string | null,
   vars: Record<string, string> = {},
+  opts: { notify?: boolean } = {},
 ): Promise<void> {
   const conversation = await loadConversationRow(ctx.tx, project.conversationId);
   const agent = await loadAgentRow(ctx.tx, project.burrowId);
@@ -47,13 +69,60 @@ export async function tellProject(
     title: project.title,
     step: stepNumber(project, stepId),
   });
+  const notify = opts.notify !== false;
   await postMessage(agentContext(ctx, agent), {
     conversation,
     threadRootId: project.threadRootId,
     text,
     dispatch: false,
-    notifyDmPerson: true,
+    notify,
+    notifyDmPerson: notify,
   });
+}
+
+/** Announces that a milestone's lead started work, quietly so the thread stays alive without buzzing. */
+export async function tellLeadStarted(
+  ctx: ApplyContext,
+  project: Pick<
+    ProjectRow,
+    'burrowId' | 'conversationId' | 'threadRootId' | 'title' | 'planId' | 'milestones'
+  >,
+  m: Pick<ProjectMilestone, 'stepId' | 'software'>,
+  stage: ProjectStage,
+): Promise<void> {
+  const [planRow] = project.planId
+    ? await ctx.tx.select({ steps: plans.steps }).from(plans).where(eq(plans.id, project.planId))
+    : [];
+  const stepTitle = planRow?.steps.find((s) => s.id === m.stepId)?.title ?? project.title;
+  const locale = await burrowLocale(ctx.services, project.burrowId);
+  const builder = m.software?.[stage]?.builder?.modelLabel ?? null;
+  await tellProject(
+    ctx,
+    project,
+    builder ? 'project.milestone.startedWith' : 'project.milestone.started',
+    m.stepId,
+    { stepTitle, stage: stageWord(locale, stage), ...(builder ? { builder } : {}) },
+    { notify: false },
+  );
+}
+
+/** Announces quietly that a milestone moved from one stage to the next. */
+export async function tellStageMoved(
+  ctx: ApplyContext,
+  project: Pick<ProjectRow, 'burrowId' | 'conversationId' | 'threadRootId' | 'title' | 'milestones'>,
+  stepId: string,
+  from: ProjectStage,
+  to: ProjectStage,
+): Promise<void> {
+  const locale = await burrowLocale(ctx.services, project.burrowId);
+  await tellProject(
+    ctx,
+    project,
+    'project.stage.moved',
+    stepId,
+    { from: stageWord(locale, from), to: stageWord(locale, to) },
+    { notify: false },
+  );
 }
 
 /** The notice a pause tells, by its reason; none for a pause the person made themselves. */

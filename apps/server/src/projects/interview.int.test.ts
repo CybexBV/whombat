@@ -9,6 +9,7 @@ import { api, buildPath, PROJECT_SUMMARY_MAX } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { setProjects } from '../commands/burrows';
+import { sendMessage } from '../commands/messages';
 import { startPlanStep, updatePlanStep } from '../commands/plans';
 import { startT3Code, type T3CodeStub } from '../connections/testing/t3code-stub';
 import {
@@ -479,6 +480,39 @@ describe('a redraft with a named check', () => {
         status: 'drafted',
       });
       expect((await projectRow(id)).milestones[0]).toMatchObject({ stepId: first, state: 'running' });
+
+      // Prose sentences in sensitive are refused with a clear path hint.
+      expect(
+        await x.call('project_roadmap', {
+          projectId: id,
+          milestones: [fast, more],
+          sensitive: ['Shadow mode is read-only: never write to devices'],
+        }),
+      ).toMatchObject({ status: 'refused', reason: 'missing' });
+
+      // When messages bury the plan card, redrafting moves the card to the bottom and updates plans.messageId.
+      const [planBefore] = await db().select().from(plans).where(eq(plans.id, drafted.planId));
+      const oldCardMsgId = planBefore?.messageId;
+      expect(oldCardMsgId).toBeTruthy();
+      await t.commit(IDS.mara, sendMessage, {
+        conversationId: IDS.dmDusty,
+        threadRootId: 'msg_dm-mara-redraft-check',
+        text: 'Add one more milestone please',
+      });
+      const third = { title: 'Export CSV', stages: ['backend'], doneCheck: 'CSV exports cleanly' };
+      expect(
+        await x.call('project_roadmap', { projectId: id, milestones: [fast, more, third] }),
+      ).toMatchObject({
+        status: 'drafted',
+      });
+      const [planAfter] = await db().select().from(plans).where(eq(plans.id, drafted.planId));
+      expect(planAfter?.messageId).toBeTruthy();
+      expect(planAfter?.messageId).not.toBe(oldCardMsgId);
+      const [oldMsg] = oldCardMsgId
+        ? await db().select().from(messages).where(eq(messages.id, oldCardMsgId))
+        : [];
+      // Default plan intro message was removed cleanly once the card moved to the end.
+      expect(oldMsg).toBeUndefined();
     } finally {
       await x.close();
       if (id)

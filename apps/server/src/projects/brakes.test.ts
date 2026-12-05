@@ -1,3 +1,4 @@
+import { isValidSensitivePath } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { nextMilestone } from './commands';
 import { leadBrief } from './drive';
@@ -5,17 +6,21 @@ import {
   checkNumber,
   DAY_CAPS,
   leadReportOf,
+  milestoneRepo,
+  milestoneT3ProjectId,
   newMilestone,
   onlyLandingFiles,
   reviewOf,
   sensitiveOf,
   spendDay,
   stageMayStart,
+  stageTriesOf,
   stageWaits,
   targetMet,
   triesOf,
   WHOMBAT_SENSITIVE,
 } from './record';
+import { PROGRESS_WAKE_MS, STALL_MS, wakeEvents, wakeLine } from './wake';
 
 const SHA = 'ab12cd34ef56ab12cd34ef56ab12cd34ef56ab12';
 
@@ -156,8 +161,81 @@ describe('milestones', () => {
     expect(nextMilestone({ milestones: [m('a', 'landed'), m('b', 'queued', 'a')] })?.stepId).toBe('b');
   });
 
-  it('count their tries over every stage', () => {
+  it('count their tries per stage and over every stage', () => {
     expect(triesOf({ fails: { design: 1, backend: 2 } })).toBe(3);
+    expect(stageTriesOf({ fails: { design: 2, contract: 1 } }, 'design')).toBe(2);
+    expect(stageTriesOf({ fails: { design: 2, contract: 1 } }, 'contract')).toBe(1);
+    expect(stageTriesOf({ fails: { design: 2 } }, 'backend')).toBe(0);
+  });
+
+  it('resolve per-milestone repo and T3 project overrides with fallback to the project default', () => {
+    const base = { repo: 'acme/home', t3ProjectId: 'mcp:p-home' };
+    expect(milestoneRepo(base, { repo: null })).toBe('acme/home');
+    expect(milestoneRepo(base, { repo: 'acme/whombat' })).toBe('acme/whombat');
+    expect(milestoneT3ProjectId(base, { t3ProjectId: null })).toBe('mcp:p-home');
+    expect(milestoneT3ProjectId(base, { t3ProjectId: 'mcp:p-wb' })).toBe('mcp:p-wb');
+  });
+
+  it('validate sensitive entries as repo-relative paths, rejecting prose sentences', () => {
+    for (const ok of [
+      'apps/server/src/db/',
+      'package.json',
+      'packages/core/src/contracts/mcp.ts',
+      '.github/workflows/',
+    ])
+      expect(isValidSensitivePath(ok), ok).toBe(true);
+    for (const bad of [
+      '',
+      'Shadow mode is read-only: never write to devices',
+      '/etc/passwd',
+      './src/index.ts',
+      '../secret',
+      'src//double',
+    ])
+      expect(isValidSensitivePath(bad), bad).toBe(false);
+  });
+
+  it('emit periodic check-in and rich failed-try wakes without colliding with stalls', () => {
+    const now = new Date('2026-12-05T19:00:00.000Z');
+    const recentEvent = new Date(now.getTime() - 5 * 60_000).toISOString();
+    const oldProgress = new Date(now.getTime() - PROGRESS_WAKE_MS - 1000).toISOString();
+    const running = newMilestone({
+      stepId: 's1',
+      stages: ['design', 'contract'],
+      doneCheck: 'x',
+      state: 'running',
+      stage: 'design',
+      handoffs: {
+        eventAt: recentEvent,
+        progressAt: oldProgress,
+        activity: 'Changing index.html · Running the tests',
+      },
+    });
+    const project = { state: 'running' as const, milestones: [running], ask: null, questions: [] };
+    expect(wakeEvents(project, now)).toEqual([{ stepId: 's1', key: `woke:progress:${oldProgress}` }]);
+    const line = wakeLine(project, 's1', `woke:progress:${oldProgress}`);
+    expect(line).toContain('Periodic check-in');
+    expect(line).toContain('Changing index.html');
+
+    // Stalled milestones get a stall wake, not a routine periodic check-in.
+    const stalledAt = new Date(now.getTime() - STALL_MS - 1000).toISOString();
+    const stalled = { ...running, handoffs: { ...running.handoffs, eventAt: stalledAt } };
+    expect(wakeEvents({ ...project, milestones: [stalled] }, now)).toEqual([
+      { stepId: 's1', key: `woke:stall:${stalledAt}` },
+    ]);
+
+    // Failed tries include the stage, why and a snippet of fixDetail.
+    const failed = {
+      ...running,
+      fails: { design: 2 },
+      handoffs: { ...running.handoffs, fixWhy: 'review', fixDetail: 'Phone cell overflows right border' },
+    };
+    const evs = wakeEvents({ ...project, milestones: [failed] }, now);
+    expect(evs).toEqual([{ stepId: 's1', key: 'woke:failed:design:2' }]);
+    const failLine = wakeLine({ milestones: [failed] }, 's1', 'woke:failed:design:2');
+    expect(failLine).toContain('Try 2 of 3');
+    expect(failLine).toContain('design stage');
+    expect(failLine).toContain('Phone cell overflows');
   });
 
   it('are sensitive in Whombat’s own repository by default, and the list only grows', () => {

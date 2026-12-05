@@ -5,14 +5,17 @@
  */
 import { createHash } from 'node:crypto';
 import { PROJECT_BRIEF_FIELDS, type ProjectMilestoneInput } from '@whombat/core';
+import { eq } from 'drizzle-orm';
 import type { ApplyContext } from '../commit/types';
-import type {
-  MilestoneCheck,
-  MilestoneState,
-  ProjectMilestone,
-  ProjectRow,
-  ProjectStage,
+import {
+  type MilestoneCheck,
+  type MilestoneState,
+  type ProjectMilestone,
+  type ProjectRow,
+  type ProjectStage,
+  plans,
 } from '../db/schema/index';
+import { movePlanCardMessage } from '../domain/card-move';
 import { commandWriter, newStep, type PlanRow, type StoredStep, savePlan } from '../domain/plans';
 import { type ServerMessageKey, tServer } from '../i18n/catalog';
 import { burrowLocale } from '../i18n/locale';
@@ -29,7 +32,7 @@ export function missingOf(project: Pick<ProjectRow, 'brief' | 't3ProjectId' | 'r
 export function roadmapFingerprint(
   milestones: readonly Pick<
     ProjectMilestone,
-    'stepId' | 'stages' | 'doneCheck' | 'uses' | 'sensitive' | 'check' | 'councils'
+    'stepId' | 'stages' | 'doneCheck' | 'uses' | 'sensitive' | 'check' | 'councils' | 'repo'
   >[],
   titles: ReadonlyMap<string, string>,
   sensitive: readonly string[],
@@ -46,6 +49,7 @@ export function roadmapFingerprint(
       sensitive: [...m.sensitive].sort(),
       check: checkKey(m.check),
       councils: m.councils.map((c) => ({ title: c.title, question: c.question })),
+      ...(m.repo ? { repo: m.repo } : {}),
     })),
     sensitive: [...sensitive].sort(),
     // Only a project with its own builders has the key, so a roadmap from before keeps its fingerprint.
@@ -139,6 +143,17 @@ export async function syncPlan(
     text: null,
     roadmap: 'project',
   });
+}
+
+/** Moves a project's buried plan card to the end of its thread and updates `plans.messageId`. */
+export async function movePlanToEnd(
+  ctx: ApplyContext,
+  plan: Pick<PlanRow, 'id' | 'messageId'>,
+): Promise<void> {
+  if (!plan.messageId) return;
+  const moved = await movePlanCardMessage(ctx, plan.id, plan.messageId);
+  if (moved && moved !== plan.messageId)
+    await ctx.tx.update(plans).set({ messageId: moved }).where(eq(plans.id, plan.id));
 }
 
 /** A new plan step for a milestone title. */

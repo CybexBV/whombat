@@ -36,9 +36,12 @@ import { softwareSetupOf } from '../software/setup';
 import { stageModelsOf } from './models';
 import {
   AT_WORK,
+  attemptOf,
+  clearStage,
   LANDED,
   MAX_TRIES,
   milestoneOf,
+  milestoneRepo,
   newMilestone,
   PROJECT_ENDED,
   projectRequestId,
@@ -46,19 +49,20 @@ import {
   stageDone,
   stageKey,
   stageMayStart,
+  stageTriesOf,
   stageWaits,
-  triesOf,
 } from './record';
 import {
   checkKey,
   missingOf,
+  movePlanToEnd,
   orderedStages,
   roadmapApproved,
   roadmapFingerprint,
   roadmapStep,
   syncPlan,
 } from './roadmap';
-import { PAUSE_NOTICE, tellProject } from './tell';
+import { PAUSE_NOTICE, tellLeadStarted, tellProject, tellStageMoved } from './tell';
 
 const Id = z.string().min(1).max(64);
 const ThreadId = z.string().min(1).max(300);
@@ -264,6 +268,7 @@ export const launchAnswered = defineCommand({
     if (row.state !== 'sent') return { state: row.state };
     // Sent before Cancel, its answer lost and found again: a launch that isn't the milestone's current one any more is
     // kept, to stop its thread, and never counts as at work.
+    let started: { project: ProjectRow; milestone: ProjectMilestone } | null = null;
     if (input.threadId) {
       const [project] = await tx.select().from(projects).where(eq(projects.id, row.projectId)).for('update');
       const m = project ? milestoneOf(project, row.milestoneId) : null;
@@ -284,6 +289,7 @@ export const launchAnswered = defineCommand({
           .where(eq(projectLaunches.requestId, row.requestId));
         return { state: 'stop' };
       }
+      if (row.kind === 'lead' && !m.handoffs.startedTold) started = { project, milestone: m };
     }
     const state = input.threadId ? 'started' : 'refused';
     await tx
@@ -295,6 +301,21 @@ export const launchAnswered = defineCommand({
         ...(input.threadId ? {} : { endedAt: ctx.now }),
       })
       .where(eq(projectLaunches.requestId, row.requestId));
+    if (started) {
+      const { project, milestone: m } = started;
+      await tx
+        .update(projects)
+        .set({
+          milestones: project.milestones.map((x) =>
+            x.stepId === m.stepId
+              ? { ...x, handoffs: { ...x.handoffs, startedTold: row.attempt, progressAt: ctx.at } }
+              : x,
+          ),
+          updatedAt: ctx.now,
+        })
+        .where(eq(projects.id, project.id));
+      await tellLeadStarted(ctx, project, m, row.stage);
+    }
     return { state };
   },
 });
@@ -352,9 +373,7 @@ export const pauseProject = defineCommand({
   },
 });
 
-/** A launch's try number: every new lead takes the next, so its request id is never one used before. Pure. */
-export const attemptOf = (m: Pick<ProjectMilestone, 'handoffs'>) =>
-  typeof m.handoffs.attempt === 'number' ? m.handoffs.attempt : 0;
+export { attemptOf };
 
 /**
  * Lets a paused project go on from where it was, on the person's word. A milestone the tries stopped gets three new
@@ -415,7 +434,9 @@ export const resumeProject = defineCommand({
         if (m.state === 'landing') await endLeads(tx, ctx, project.id, m.stepId);
     // The time it was paused isn't a stall: what is at work is measured from now.
     const fresh = milestones.map((m) =>
-      AT_WORK.includes(m.state) ? { ...m, handoffs: { ...m.handoffs, eventAt: ctx.at } } : m,
+      AT_WORK.includes(m.state)
+        ? { ...m, handoffs: { ...m.handoffs, eventAt: ctx.at, progressAt: ctx.at } }
+        : m,
     );
     await tx
       .update(projects)
@@ -463,9 +484,9 @@ export const launchRefused = defineCommand({
       await saveOne(tx, ctx, project, { ...m, handoffs });
       return { next: 'again' };
     }
-    // A review T3 Code keeps refusing counts toward the brake like any failed try; the commit waits for its review.
+    // A review T3 Code keeps refusing counts toward the stage's brake like any failed try; the commit waits for its review.
     const fails = { ...m.fails, [m.stage]: (m.fails[m.stage] ?? 0) + 1 };
-    const stopped = triesOf({ fails }) >= MAX_TRIES;
+    const stopped = stageTriesOf({ fails }, stage) >= MAX_TRIES;
     const saved = await saveMilestones(
       tx,
       ctx,
@@ -641,15 +662,26 @@ async function settleRoadmap(
  * its record), new ones are added, ones left out are cancelled. Refused while the brief misses anything. The roadmap then
  * waits for the person's Go ahead; a redraft after an approval needs a new one before anything more starts.
  */
+const DraftRoadmapSchema = ProjectRoadmapInput.extend({
+  /** Resolved per-milestone T3 Code project & repo (keyed by milestone index), when a milestone names another repo. */
+  places: z
+    .record(
+      z.string(),
+      z.object({ t3ProjectId: z.string().min(1).max(300), repo: z.string().min(1).max(300) }),
+    )
+    .optional(),
+});
+
 export const draftRoadmap = defineCommand({
   name: 'project.roadmap',
-  schema: ProjectRoadmapInput,
+  schema: DraftRoadmapSchema,
   async apply(tx, ctx, input): Promise<{ planId: string }> {
     asWhombat(ctx);
     const project = await lockProject(tx, ctx, input.projectId);
     if (isEnded(project)) throw conflict('This project has ended.');
     const missing = missingOf(project);
     if (missing.length) throw new ApiError('conflict', 'missing', { details: { missing } });
+    const hadPlan = !!project.planId;
     let plan = project.planId ? await lockPlanRow(tx, ctx.burrow.id, project.planId) : null;
     if (!plan) {
       const conversation = await loadConversationRow(tx, project.conversationId);
@@ -700,6 +732,7 @@ export const draftRoadmap = defineCommand({
         throw new ApiError('conflict', 'started', {
           details: { message: 'A milestone that has started keeps what done means for it.' },
         });
+      const place = input.places?.[String(i)];
       milestones.push(
         newMilestone({
           ...(kept ?? {}),
@@ -710,6 +743,8 @@ export const draftRoadmap = defineCommand({
           uses: m.uses ?? null,
           sensitive: m.sensitive ?? [],
           check: m.check ?? null,
+          t3ProjectId: started && kept ? (kept.t3ProjectId ?? null) : (place?.t3ProjectId ?? null),
+          repo: started && kept ? (kept.repo ?? null) : (place?.repo ?? null),
           councils: (m.councils ?? []).map((c) => ({
             title: c.title,
             question: c.question,
@@ -729,6 +764,7 @@ export const draftRoadmap = defineCommand({
     const sensitive = [...new Set([...project.sensitive, ...(input.sensitive ?? [])])];
     const next = await settleRoadmap(tx, ctx, project, { milestones, sensitive }, steps);
     await syncPlan(ctx, plan, next, steps);
+    if (hadPlan) await movePlanToEnd(ctx, plan);
     return { planId: plan.id };
   },
 });
@@ -806,7 +842,7 @@ async function failTry(
   await endLeads(tx, ctx, project.id, m.stepId);
   const stage = m.stage ?? m.stages[0] ?? 'backend';
   const fails = { ...m.fails, [stage]: (m.fails[stage] ?? 0) + 1 };
-  const stopped = triesOf({ fails }) >= MAX_TRIES;
+  const stopped = stageTriesOf({ fails }, stage) >= MAX_TRIES;
   const next: ProjectMilestone = {
     ...m,
     fails,
@@ -852,7 +888,7 @@ export const startMilestone = defineCommand({
       state: 'running',
       // Back where it stopped: the first stage that hasn't handed on its commit yet.
       stage: m.stages.find((st) => !stageDone(m, st)) ?? m.stages[0] ?? null,
-      handoffs: { ...m.handoffs, attempt: attemptOf(m) + 1 },
+      handoffs: { ...m.handoffs, attempt: attemptOf(m) + 1, eventAt: ctx.at, progressAt: ctx.at },
     };
     await saveMilestones(
       tx,
@@ -877,43 +913,6 @@ async function saveOne(tx: Tx, ctx: ApplyContext, project: ProjectRow, next: Pro
   );
 }
 
-/** The stage's own handoffs cleared for another go: its commit and what passed on it. Pure. */
-const clearStage = (m: ProjectMilestone, s: ProjectStage): ProjectMilestone['handoffs'] => ({
-  ...m.handoffs,
-  [stageKey(s, 'Commit')]: null,
-  [stageKey(s, 'Reviewed')]: null,
-  [stageKey(s, 'Checked')]: null,
-  [stageKey(s, 'Done')]: null,
-});
-
-/**
- * A milestone Cancel stopped, started again under a new approval: the stage it was at starts over (nobody looked its
- * commit through to the end), from the last stage that passed; one past its last stage does that one again, so the new
- * lead has its own commit to land. Pure.
- */
-export function restarted(m: ProjectMilestone): ProjectMilestone {
-  const open = m.stages.find((s) => !stageDone(m, s)) ?? m.stages.at(-1) ?? null;
-  const round = open ? stageKey(open, 'Round') : null;
-  return {
-    ...m,
-    state: 'queued',
-    approvedCommit: null,
-    handoffs: {
-      ...(open ? clearStage(m, open) : m.handoffs),
-      // A review sent before Cancel is never this one's.
-      ...(round ? { [round]: Number(m.handoffs[round] ?? 1) + 1 } : {}),
-      attempt: attemptOf(m) + 1,
-      ready: null,
-      landTold: null,
-      landedReport: null,
-      landingOk: null,
-      tell: null,
-      told: null,
-      earlyOk: null,
-    },
-  };
-}
-
 /** Why a stage didn't pass, as the lead is told. */
 export type StageFail = 'order' | 'review' | 'ci' | 'target' | 'no_number' | 'no_check' | 'unknown' | 'base';
 
@@ -932,7 +931,8 @@ async function failStage(
 ): Promise<'fix' | 'stopped'> {
   const s = m.stage ?? m.stages[0] ?? 'backend';
   const fails = { ...m.fails, [s]: (m.fails[s] ?? 0) + 1 };
-  const stopped = triesOf({ fails }) >= MAX_TRIES;
+  const tries = stageTriesOf({ fails }, s);
+  const stopped = tries >= MAX_TRIES;
   if (stopped) await endLeads(tx, ctx, project.id, m.stepId);
   await endReviews(tx, ctx, project.id, m.stepId, s);
   const next: ProjectMilestone = {
@@ -941,7 +941,7 @@ async function failStage(
     state: stopped ? 'failed' : 'running',
     handoffs: {
       ...clearStage(m, s),
-      tell: stopped ? null : `fix:${s}:${triesOf({ fails })}`,
+      tell: stopped ? null : `fix:${s}:${tries}`,
       fixWhy: why,
       fixDetail: detail ? detail.slice(0, 2000) : null,
     },
@@ -1154,26 +1154,43 @@ export const stageAdvance = defineCommand({
         commit,
         at: ctx.at,
       };
-      const saved = await saveMilestones(tx, ctx, project, project.milestones, { ask });
+      const saved = await saveMilestones(
+        tx,
+        ctx,
+        project,
+        project.milestones.map((x) =>
+          x.stepId === m.stepId ? { ...x, handoffs: { ...x.handoffs, progressAt: ctx.at } } : x,
+        ),
+        { ask },
+      );
+      if (saved.planId) {
+        const plan = await lockPlanRow(tx, ctx.burrow.id, saved.planId);
+        if (plan) await movePlanToEnd(ctx, plan);
+      }
+      const repo = milestoneRepo(saved, m);
       await tellProject(
         ctx,
         saved,
         s === 'design' ? 'project.ask.design' : 'project.ask.contract',
         m.stepId,
         {
-          link: project.repo ? `https://github.com/${project.repo}/commit/${commit}` : commit,
+          link: repo ? `https://github.com/${repo}/commit/${commit}` : commit,
         },
       );
       return { next: 'ask' };
     }
     if (waits !== 'passed' || !commit) return { next: 'stay' };
-    const done = { ...m.handoffs, [stageKey(s, 'Done')]: commit };
+    const done = { ...m.handoffs, [stageKey(s, 'Done')]: commit, progressAt: ctx.at };
     const following = m.stages[m.stages.indexOf(s) + 1];
     if (following) {
       const moved: ProjectMilestone = { ...m, stage: following, handoffs: done };
       // The order is the record's: a stage that may not start yet stays where it is.
       if (!stageMayStart(moved, following)) return { next: 'stay' };
-      await saveOne(tx, ctx, project, { ...moved, handoffs: { ...done, tell: `go:${following}` } });
+      const saved = await saveOne(tx, ctx, project, {
+        ...moved,
+        handoffs: { ...done, tell: `go:${following}`, activity: null },
+      });
+      await tellStageMoved(ctx, saved, m.stepId, s, following);
       return { next: 'stage' };
     }
     await saveOne(tx, ctx, project, {
@@ -1247,7 +1264,19 @@ export const gateDecided = defineCommand({
       )
         return { next: 'ask' };
       const ask: ProjectAsk = { kind: 'sensitive', stepId: m.stepId, fingerprint: null, commit, at: ctx.at };
-      const saved = await saveMilestones(tx, ctx, project, project.milestones, { ask });
+      const saved = await saveMilestones(
+        tx,
+        ctx,
+        project,
+        project.milestones.map((x) =>
+          x.stepId === m.stepId ? { ...x, handoffs: { ...x.handoffs, progressAt: ctx.at } } : x,
+        ),
+        { ask },
+      );
+      if (saved.planId) {
+        const plan = await lockPlanRow(tx, ctx.burrow.id, saved.planId);
+        if (plan) await movePlanToEnd(ctx, plan);
+      }
       await tellProject(ctx, saved, 'project.ask.sensitive', m.stepId);
       return { next: 'ask' };
     }
@@ -1383,23 +1412,42 @@ export const wakeProject = defineCommand({
     });
     if (!woken) return { status: 'not_now' };
     const milestones = project.milestones.map((x) =>
-      x.stepId === m.stepId ? { ...x, handoffs: { ...x.handoffs, [input.key]: woken.dispatchId } } : x,
+      x.stepId === m.stepId
+        ? { ...x, handoffs: { ...x.handoffs, [input.key]: woken.dispatchId, progressAt: ctx.at } }
+        : x,
     );
     await tx.update(projects).set({ milestones, day, updatedAt: ctx.now }).where(eq(projects.id, project.id));
     return { status: 'woken', dispatchId: woken.dispatchId };
   },
 });
 
-/** The lead's thread moved (new items): a job event, so a long run isn't taken for a stall. */
+/** The lead's or reviewer's thread moved: a job event (and optional activity text for periodic updates). */
 export const leadActive = defineCommand({
   name: 'project.lead_active',
-  schema: z.object({ projectId: Id, stepId: Id, items: z.number().int().min(0) }),
+  schema: z.object({
+    projectId: Id,
+    stepId: Id,
+    items: z.number().int().min(0),
+    activity: z.string().max(200).nullable().optional(),
+  }),
   async apply(tx, ctx, input): Promise<{ noted: boolean }> {
     asWhombat(ctx);
     const project = await lockProject(tx, ctx, input.projectId);
     const m = milestoneOf(project, input.stepId);
-    if (!m || m.handoffs.items === input.items) return { noted: false };
-    const next = { ...m, handoffs: { ...m.handoffs, items: input.items, eventAt: ctx.at } };
+    if (!m) return { noted: false };
+    const activity = input.activity !== undefined ? input.activity : (m.handoffs.activity ?? null);
+    if (m.handoffs.items === input.items && m.handoffs.activity === activity && m.handoffs.progressAt)
+      return { noted: false };
+    const next = {
+      ...m,
+      handoffs: {
+        ...m.handoffs,
+        items: input.items,
+        activity,
+        eventAt: ctx.at,
+        progressAt: typeof m.handoffs.progressAt === 'string' ? m.handoffs.progressAt : ctx.at,
+      },
+    };
     await tx
       .update(projects)
       .set({

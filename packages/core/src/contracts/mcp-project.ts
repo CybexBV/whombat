@@ -45,8 +45,8 @@ export const ProjectTurnContext = z.object({
   state: z.string(),
   /** Where it stands in a few lines, made by Whombat and cut at `PROJECT_SUMMARY_MAX`. */
   summary: z.string().max(PROJECT_SUMMARY_MAX),
-  /** In the project's own wake: what woke the agent (a step landed or failed, a stall), in a line. */
-  event: z.string().max(300).nullable().optional(),
+  /** In the project's own wake: what woke the agent (a step landed or failed, a stall, a check-in), in a line. */
+  event: z.string().max(600).nullable().optional(),
 });
 export type ProjectTurnContext = z.infer<typeof ProjectTurnContext>;
 
@@ -87,15 +87,31 @@ export const ProjectBriefOutput = z.discriminatedUnion('status', [
 ]);
 export type ProjectBriefOutput = z.infer<typeof ProjectBriefOutput>;
 
+/**
+ * Whether `entry` is a repo-relative file or folder path (like `apps/server/src/db/` or `package.json`), rather than
+ * a prose sentence or an invalid path traversal. Pure.
+ */
+const SENSITIVE_PATH_RE = /^(?!\/)(?!.*\/\/)(?!.*\.\.)[A-Za-z0-9._@+-]+(?:\/[A-Za-z0-9._@+-]+)*\/?$/;
+export function isValidSensitivePath(entry: string): boolean {
+  const s = entry.trim();
+  return s.length > 0 && s.length <= 200 && !s.startsWith('./') && SENSITIVE_PATH_RE.test(s);
+}
+
 export const ProjectMilestoneInput = z.object({
   title: z.string().trim().min(1).max(160),
-  /** The stages it runs, in any order: they run design, contract, backend, frontend, optimisation. */
+  /**
+   * The stages it runs, in any order (they run design, contract, backend, frontend, optimisation).
+   * Use `design` only for UI/screen mockups (HTML or pictures approved before `frontend`) — never for architecture
+   * decisions or API specs (use `contract` or `backend` for those).
+   */
   stages: z.array(ProjectStage).min(1).max(5),
   /** What “done” means for it, checked before it counts as finished. */
   doneCheck: Text,
   /** What it uses of the milestone before it (the link kept with it); null for the first. */
   uses: Text.nullable().optional(),
-  /** Paths beyond the project's list that are sensitive for this milestone. */
+  /** Optional T3 Code project name when this milestone runs in a different repository than the project's default. */
+  project: z.string().trim().min(1).max(300).optional(),
+  /** Repo-relative file or folder paths (e.g. `src/auth/` or `package.json`) that are sensitive for this milestone. */
   sensitive: z.array(z.string().trim().min(1).max(300)).max(50).optional(),
   /** For an optimisation stage: the named check whose summary prints the number and the target to meet. */
   check: z
@@ -116,7 +132,7 @@ export type ProjectMilestoneInput = z.infer<typeof ProjectMilestoneInput>;
 export const ProjectRoadmapInput = z.object({
   projectId: ProjectId,
   milestones: z.array(ProjectMilestoneInput).min(1).max(PROJECT_MILESTONES_MAX),
-  /** Paths to add to the project's sensitive list (it never shrinks without the person). */
+  /** Repo-relative file or folder paths (not sentences) to add to the project's sensitive list. */
   sensitive: z.array(z.string().trim().min(1).max(300)).max(50).optional(),
 });
 export const ProjectRoadmapOutput = z.discriminatedUnion('status', [
@@ -209,7 +225,7 @@ export const PROJECT_MCP_TOOLS = {
     name: 'project_roadmap',
     title: 'Draft the project’s roadmap',
     description:
-      'Drafts or redrafts the roadmap as the project’s plan, one milestone per step, once the brief is complete. Ground it in a read-only look at the repository first. The person approves it with Go ahead on the plan card; a change after that needs their Go ahead again.',
+      'Drafts or redrafts the roadmap as the project’s plan, one milestone per step, once the brief is complete. Ground it in a read-only look at the repository first. Use the `design` stage only for UI/screen mockups (use `contract` or `backend` for architecture decisions and APIs), pass only repo-relative file or folder paths in `sensitive` (never sentences), and set a milestone’s `project` field when it belongs in another T3 Code repository. The person approves it with Go ahead on the plan card; a change after that needs their Go ahead again.',
     input: ProjectRoadmapInput,
     output: ProjectRoadmapOutput,
     requiredKey: null,

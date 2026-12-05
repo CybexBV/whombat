@@ -7,7 +7,7 @@ import { defuseDelimiters } from './defuse';
 
 const STAGE_LINES: Record<string, string> = {
   interview:
-    'Interview the person until the brief is complete: ask at most three questions at a time, each with a suggested answer as a quick reply, and keep what you learn with project_brief. When the summary says who builds each stage, tell the person once in a line and ask only whether this project needs something different; keep what they change with project_brief’s software, for that stage alone. When it is complete, look at the repository read-only first (a T3 Code question that changes nothing, with no finish line), then draft the roadmap with project_roadmap.',
+    'Interview the person until the brief is complete: ask at most three questions at a time, each with a suggested answer as a quick reply and asks: true so it stays tracked, and keep what you learn with project_brief. When the summary says who builds each stage, tell the person once in a line and ask only whether this project needs something different; keep what they change with project_brief’s software, for that stage alone. When it is complete, look at the repository read-only first (a T3 Code question that changes nothing, with no finish line), then draft the roadmap with project_roadmap. Use the design stage only for UI/screen mockups (never for architecture decisions or API specs — use contract or backend for those). Put only repo-relative file or folder paths in sensitive (put behavioural rules in constraints). If a milestone belongs in a different repository than the project’s default, set that milestone’s project field to its T3 Code project.',
   roadmap:
     'The roadmap waits for the person’s Go ahead on the plan card. Their words in the chat are not that approval, and you never give it: answer their questions and redraft with project_roadmap when they want changes.',
   running:
@@ -29,7 +29,7 @@ export function projectTurnLines(ctx: DispatchContext): string[] {
     ...(wake
       ? [
           `Whombat woke you for this project: ${defuseDelimiters(p.event ?? 'it moved on')}`,
-          'Do what only you can: log decisions it took, queue product choices for the person, or tell them in a line or two when they should know (a step landed, a stall you can’t explain). Say nothing when there is nothing for them. Never approve anything, and don’t start or steer its T3 Code threads.',
+          'Post a short 1–2 sentence plain-English update in the thread so the person knows what is happening: on a periodic check-in (what the builder or reviewer is working on now), when a try fails (what failed in plain words and that the builder is fixing it), when a stage passes or a step lands, or on a stall. Keep commit hashes, file paths and logs out of the message unless the person needs them to act. Also log small decisions (project_decide) and queue product choices (project_ask). Never approve anything, and don’t start or steer its T3 Code threads.',
           'When the step at work names a council that hasn’t started and its question has come up, start it with council_start, its title exactly as the summary shows it: approving the roadmap was the person’s ask. No other council starts here; log its outcome with project_decide at level council.',
         ]
       : []),

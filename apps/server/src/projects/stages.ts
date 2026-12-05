@@ -19,10 +19,12 @@ import type { Services } from '../services';
 import { chooseReviewer, t3Caps } from '../software/choose';
 import { reviewLines, withReviewers } from '../software/review';
 import { readLastAnswer } from '../t3code/answer';
+import { mergeSteps, shownSteps } from '../t3code/handoff';
 import { launchTitle, needsOf, stateArgs, threadStateOf } from '../t3code/threads';
 import { callT3 } from '../things/kinds/business/t3code';
 import {
   launchRefused,
+  leadActive,
   leadTold,
   pauseProject,
   reviewReported,
@@ -37,6 +39,8 @@ import {
   checkNumber,
   loadProject,
   milestoneOf,
+  milestoneRepo,
+  milestoneT3ProjectId,
   needsChecks,
   projectRequestId,
   REVIEW_FAILED,
@@ -171,10 +175,15 @@ async function reviewThread(
 }
 
 /** Whether GitHub has the commit; null when there is no GitHub to ask. */
-async function known(services: Services, project: ProjectRow, commit: string): Promise<boolean | null> {
+async function known(
+  services: Services,
+  project: ProjectRow,
+  m: ProjectMilestone,
+  commit: string,
+): Promise<boolean | null> {
   const adapter = services.github.adapter;
-  if (!adapter || !project.repo) return null;
-  const repo = project.repo;
+  const repo = milestoneRepo(project, m);
+  if (!adapter || !repo) return null;
   return githubScope.run(
     { burrowId: project.burrowId },
     async () => !!(await adapter.commitParents(repo, commit)),
@@ -199,12 +208,13 @@ export function previousDone(
 async function holds(
   services: Services,
   project: ProjectRow,
+  m: ProjectMilestone,
   base: string,
   commit: string,
 ): Promise<boolean> {
   const adapter = services.github.adapter;
-  if (!adapter || !project.repo) return true;
-  const repo = project.repo;
+  const repo = milestoneRepo(project, m);
+  if (!adapter || !repo) return true;
   return githubScope.run({ burrowId: project.burrowId }, async () => {
     const status = await adapter.compareStatus(repo, base, commit);
     return status === 'ahead' || status === 'identical';
@@ -215,11 +225,12 @@ async function holds(
 async function onDefaultBranch(
   services: Services,
   project: ProjectRow,
+  m: ProjectMilestone,
   commit: string,
 ): Promise<boolean | null> {
   const adapter = services.github.adapter;
-  if (!adapter || !project.repo) return null;
-  const repo = project.repo;
+  const repo = milestoneRepo(project, m);
+  if (!adapter || !repo) return null;
   return githubScope.run({ burrowId: project.burrowId }, async () => {
     const [head] = await adapter.listCommits(repo, { limit: 1 });
     if (!head) return null;
@@ -241,18 +252,18 @@ async function review(
   const round = Number(m.handoffs[stageKey(s, 'Round')] ?? 1);
   const existing = await reviewThread(services, project, m, s, round);
   if (!existing) {
-    if ((await known(services, project, commit)) === false) {
+    if ((await known(services, project, m, commit)) === false) {
       await fail(services, project, m, s, commit, 'unknown');
       return;
     }
     // Each stage builds on what passed before it: a commit without it would drop approved work.
     const before = previousDone(m, s);
-    if (before && !(await holds(services, project, before, commit))) {
+    if (before && !(await holds(services, project, m, before, commit))) {
       await fail(services, project, m, s, commit, 'base', { detail: before });
       return;
     }
     // A lead lands only on Whombat's word, after the gate: work on the default branch already got there without it.
-    if (m.handoffs.earlyOk !== commit && (await onDefaultBranch(services, project, commit))) {
+    if (m.handoffs.earlyOk !== commit && (await onDefaultBranch(services, project, m, commit))) {
       await services.pipeline.commit(
         pauseProject,
         { projectId: project.id, why: 'landed_early', stepId: m.stepId },
@@ -260,7 +271,8 @@ async function review(
       );
       return;
     }
-    if (!project.t3ProjectId) return;
+    const t3ProjectId = milestoneT3ProjectId(project, m);
+    if (!t3ProjectId) return;
     // The stage's reviewer as the milestone's copy of Settings names it, else T3 Code's own choice.
     const k = stageSetup(m, s);
     const reviewer = k.reviewers[0] ?? null;
@@ -272,7 +284,7 @@ async function review(
       attempt: round,
       kind: 'review',
       call: {
-        ...placeArgs({ kind: 'worktree', projectId: project.t3ProjectId, baseRef: commit }),
+        ...placeArgs({ kind: 'worktree', projectId: t3ProjectId, baseRef: commit }),
         title: launchTitle('Review', stepTitle),
         // The stage's other reviewers are started by this one, and every one of them must pass.
         message: withReviewers(
@@ -308,10 +320,37 @@ async function review(
     return;
   }
   if (existing.state !== 'started' || !existing.threadId) return;
-  const state = threadStateOf(
-    await callT3(services, connection, 't3_thread_read', stateArgs(existing.threadId, 0), 'things.read'),
+  const raw = await callT3(
+    services,
+    connection,
+    't3_thread_read',
+    stateArgs(existing.threadId, 0),
+    'things.read',
   );
-  if (!state || needsOf(state).kind !== 'ended') return;
+  const state = threadStateOf(raw);
+  if (!state) return;
+  if (needsOf(state).kind !== 'ended') {
+    const at = typeof m.handoffs.eventAt === 'string' ? Date.parse(m.handoffs.eventAt) : 0;
+    if (services.clock().getTime() - at >= 5 * 60_000) {
+      const steps = shownSteps(mergeSteps([], raw));
+      const detail = steps
+        .slice(-2)
+        .map((x) => x.text)
+        .join(' · ');
+      const activity = detail ? `Reviewer: ${detail}` : 'Second reviewer checking the commit';
+      await services.pipeline.commit(
+        leadActive,
+        {
+          projectId: project.id,
+          stepId: m.stepId,
+          items: typeof m.handoffs.items === 'number' ? m.handoffs.items : 0,
+          activity: activity.slice(0, 200),
+        },
+        projectCommit(project),
+      );
+    }
+    return;
+  }
   if (await stillWorking(services, connection, existing.threadId)) return;
   const answer = await readLastAnswer(services, connection, existing.threadId, state.items);
   const { passed, findings } = reviewOf(answer);
@@ -355,8 +394,8 @@ async function checks(
   commit: string,
 ): Promise<void> {
   const adapter = services.github.adapter;
-  if (!adapter || !project.repo) return;
-  const repo = project.repo;
+  const repo = milestoneRepo(project, m);
+  if (!adapter || !repo) return;
   await githubScope.run({ burrowId: project.burrowId }, async () => {
     if (!(await adapter.commitParents(repo, commit))) return fail(services, project, m, s, commit, 'unknown');
     // A read GitHub didn't answer is no answer: the stage waits for the next pass, never passes on an empty list.

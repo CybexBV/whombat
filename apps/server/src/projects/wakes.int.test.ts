@@ -21,6 +21,7 @@ import {
   projects,
   vaultNetworks,
 } from '../db/schema/index';
+import { rootAnswer } from '../managed/root-socket';
 import { buildDispatchContext } from '../runtime/context';
 import { IDS } from '../seed/test-world';
 import { setConnectionKeys } from '../test/connections';
@@ -33,7 +34,7 @@ import { projectCommit } from './launch';
 import { bundleOf } from './questions';
 import { newMilestone } from './record';
 import { projectsPass } from './sweep';
-import { STALL_MS } from './wake';
+import { PROGRESS_WAKE_MS, STALL_MS } from './wake';
 
 const t = useTestServer({ seed: true, listen: true, env: { WHOMBAT_GITHUB: 'fake' } });
 
@@ -327,6 +328,49 @@ describe('wakes', () => {
     await projectsPass(t.services);
     expect((await projectWakes()).length).toBe(before + 1);
     expect((await row(projectId)).milestones[0]?.handoffs[`woke:stall:${old}`]).toBeTruthy();
+  });
+
+  it('wakes once per periodic check-in window and advances progressAt', async () => {
+    const recent = new Date(t.services.clock().getTime() - 5 * 60_000).toISOString();
+    const due = new Date(t.services.clock().getTime() - PROGRESS_WAKE_MS - 60_000).toISOString();
+    const { projectId } = await aProject({
+      state: 'landing',
+      approvedCommit: 'e'.repeat(40),
+      handoffs: { landTold: 'e'.repeat(40), eventAt: recent, progressAt: due, activity: 'Running the tests' },
+    });
+    const before = (await projectWakes()).length;
+    await projectsPass(t.services);
+    await projectsPass(t.services);
+    const wakes = await projectWakes();
+    expect(wakes.length).toBe(before + 1);
+    const updated = await row(projectId);
+    expect(updated.milestones[0]?.handoffs[`woke:progress:${due}`]).toBeTruthy();
+    expect(updated.milestones[0]?.handoffs.progressAt).not.toBe(due);
+    const woken = wakes.at(-1);
+    if (!woken) throw new Error('no progress wake');
+    const ctx = await buildDispatchContext(t.services, woken);
+    expect(ctx.project?.event).toContain('Periodic check-in');
+    expect(ctx.project?.event).toContain('Running the tests');
+  });
+});
+
+describe('root socket chat thread read', () => {
+  it('returns the thread messages, dispatches and linked project for a message id', async () => {
+    const { projectId } = await aProject({ state: 'landing', approvedCommit: 'f'.repeat(40) });
+    const ans = await rootAnswer(t.services, 'GET', `/chat/threads/${ROOT}`, {});
+    expect(ans.status).toBe(200);
+    const body = ans.body as {
+      rootId: string;
+      messages: { id: string }[];
+      project: { id: string; plan: { id: string } | null } | null;
+    };
+    expect(body.rootId).toBe(ROOT);
+    expect(body.messages.some((m) => m.id === ROOT)).toBe(true);
+    expect(body.project?.id).toBe(projectId);
+    expect(body.project?.plan?.id).toBeTruthy();
+
+    const missing = await rootAnswer(t.services, 'GET', '/chat/threads/msg_missing_999', {});
+    expect(missing.status).toBe(404);
   });
 });
 

@@ -65,7 +65,8 @@ export function projectSummary(
     lines.push(roadmapApproved(project) ? 'Roadmap: approved' : 'Roadmap: not approved yet');
     project.milestones.forEach((m, i) => {
       const stage = m.stage ? `, ${m.stage}` : '';
-      lines.push(`${i + 1}. ${cut(titles.get(m.stepId) ?? '', 80)} — ${m.state}${stage}`);
+      const repoNote = m.repo && m.repo !== project.repo ? ` [${m.repo}]` : '';
+      lines.push(`${i + 1}. ${cut(titles.get(m.stepId) ?? '', 80)}${repoNote} — ${m.state}${stage}`);
       if (!AT_WORK.includes(m.state)) return;
       // What its stages handed on so far, and the councils the roadmap named for it.
       const handed = m.stages.flatMap((s) => {
