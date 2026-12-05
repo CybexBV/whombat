@@ -11,6 +11,7 @@ import type {
   BankAnswerChoice,
   FinanceBankAnswerBody,
   FinanceBankLine,
+  FinanceSameWay,
   PayrollPart,
   PayrollPartOption,
 } from '@whombat/core';
@@ -32,11 +33,14 @@ export function BankAnswerModal({
   bankLine,
   fmt,
   onClose,
+  onAnswered,
 }: {
   burrow: string;
   bankLine: FinanceBankLine;
   fmt: FinanceFormat;
   onClose: () => void;
+  /** After the answer went through, with its reply (which may offer the party's other payments the same answer). */
+  onAnswered?: ((reply: { sameWay?: FinanceSameWay | undefined }) => void) | undefined;
 }) {
   const { t } = fmt;
   const tr = (key: string, values?: Record<string, string | number>) => t(key as never, values);
@@ -63,7 +67,10 @@ export function BankAnswerModal({
     answer.mutate(
       { params: { bankLineId: bankLine.id }, body },
       {
-        onSuccess: () => onClose(),
+        onSuccess: (reply) => {
+          onAnswered?.(reply);
+          onClose();
+        },
         onError: (err) => {
           if (financeRefusal(err)?.code === 'stale') {
             void read.refetch();

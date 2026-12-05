@@ -49,6 +49,7 @@ import {
   FINANCE_RECEIPTS_MINOR,
   FINANCE_REMATCH_MINOR,
   FINANCE_SETUP_LATER_MINOR,
+  FINANCE_SAME_WAY_MINOR,
   FINANCE_SUPPLIER_CHOICE_MINOR,
   FINANCE_SUPPLIER_HINT_MINOR,
   FINANCE_TODO_SETUP_MINOR,
@@ -168,6 +169,13 @@ export const readsFinanceArrivalLookup = (minor: number | undefined): boolean =>
  */
 export const readsFinanceOnePaymentRow = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_ONE_PAYMENT_ROW_MINOR;
+
+/**
+ * Whether the caller reads a bank line's sure answer in To do (`sureAnswer`), the offer after an answer (`sameWay`) and
+ * may send the yes (`finance.bankAnswerSame`).
+ */
+export const readsFinanceSameWay = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_SAME_WAY_MINOR;
 
 /**
  * Whether the caller reads To do's supplier cards (`supplierCards`) and may answer one (`finance.supplierChoice`): only

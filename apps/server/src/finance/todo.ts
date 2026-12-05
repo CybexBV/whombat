@@ -25,6 +25,7 @@ import type {
   FinanceRouting,
   FinanceSetupFact,
   FinanceSupplierCard,
+  FinanceSureAnswer,
   FinanceTodoBeforeStart,
   FinanceTodoItem,
   FinanceTodoPair,
@@ -97,6 +98,7 @@ import { evaluateDraftLook, loadLookSnapshot } from './booking/look';
 import { computeCanPaysItem } from './booking/pays-item';
 import { withProblems } from './booking/proposals';
 import { loadSupplierCards, type SupplierCards } from './booking/supplier-choice';
+import { computeSureAnswers } from './booking/sure-answers';
 import { dayIn } from './dates';
 import { loadBusinessDeadlines, loadOverdueSales } from './deadlines';
 import { isDateBeforeStart, isUntouchedRuleDraft } from './documents/before-start';
@@ -136,6 +138,7 @@ import {
   readsFinanceRatesBeforeStart,
   readsFinanceReceipts,
   readsFinanceSetupLater,
+  readsFinanceSameWay,
   readsFinanceSupplierChoice,
   readsFinanceSupplierHint,
   readsFinanceTodoSetup,
@@ -1099,6 +1102,7 @@ export async function financeTodo(
         pairs,
         readyDraftOf,
         onePaymentRow,
+        today: todayDay,
       }),
       forms && !query.staging
         ? buildTodoStrips(snapshot, burrowId, scoped, draftFacts, rolesReady, protocolMinor)
@@ -1225,6 +1229,8 @@ async function fill(
     readyDraftOf: ReadonlyMap<string, string>;
     /** Whether the app reads one payment in one row: an item's row then offers its payment's pair. */
     onePaymentRow: boolean;
+    /** The box's today, which a payroll answer's room is read against. */
+    today: string;
   },
 ): Promise<FinanceTodoItem[]> {
   const { gathered, drafts, toBookViews, ownIbansByAdmin, protocolMinor, guards } = ctx;
@@ -1380,6 +1386,22 @@ async function fill(
         : { reasons: new Map(), suggestedRates: new Map() },
       whoFromFor(db, burrowId, whoFromIds),
     ]);
+  // The answer a bank line's own words make sure of, for its row's first button: only where the line waits in its own
+  // row with no draft and takes quick answers.
+  const sureAnswers =
+    answersOn && readsFinanceSameWay(protocolMinor) && answerFlagsByLine
+      ? await computeSureAnswers(
+          db,
+          burrowId,
+          places.flatMap((place) => {
+            const row =
+              place.kind === 'bank_line' && place.bankLineId ? lineRowOf.get(place.bankLineId) : undefined;
+            return row ? [row] : [];
+          }),
+          (id) => answerFlagsByLine.get(id)?.canAnswer === true,
+          ctx.today,
+        )
+      : new Map<string, FinanceSureAnswer>();
   const noDraftByDossier = readyDetails.reasons;
   const suggestedRateByDossier = readyDetails.suggestedRates;
 
@@ -1475,6 +1497,9 @@ async function fill(
         : {}),
       ...(place.kind === 'dossier' && place.dossierId && suggestedRateByDossier.has(place.dossierId)
         ? { suggestedRate: suggestedRateByDossier.get(place.dossierId) }
+        : {}),
+      ...(place.kind === 'bank_line' && place.bankLineId && sureAnswers.has(place.bankLineId)
+        ? { sureAnswer: sureAnswers.get(place.bankLineId) }
         : {}),
       ...(pair ? { pair } : {}),
       ...(place.questionId && place.dossierId && whoFrom.has(place.dossierId)

@@ -34,6 +34,7 @@ import {
   orderBankAnswers,
   periodRange,
   rangeFilesRegularReturn,
+  readVatRefundQuarter,
   suspenseAnswerFor,
   taxReferencePick,
   vatSchemeForRange,
@@ -288,12 +289,11 @@ export async function computeBankAnswerFlags(
   return out;
 }
 
-/** Checks whether any unbooked live document of `adminId` fits `line` under C1's document rule. */
-async function hasFittingUnbookedDocument(
-  db: Reader,
-  line: BankLineRow,
-  ownIbans: ReadonlyMap<string, string>,
-): Promise<boolean> {
+/** The unbooked live documents of a business, as C1's document rule reads them. */
+export type FitDocument = Parameters<typeof documentFitsBankLine>[1];
+
+/** Reads the unbooked live documents of `adminId` once, for `fitsAnyDocument`. */
+export async function unbookedFitDocuments(db: Reader, adminId: string): Promise<FitDocument[]> {
   const docs = await db
     .select({
       id: financeDossiers.id,
@@ -311,10 +311,40 @@ async function hasFittingUnbookedDocument(
     .leftJoin(financeCounterparties, eq(financeCounterparties.id, financeDossiers.counterpartyId))
     .where(
       and(
-        eq(financeDossiers.adminId, line.adminId),
+        eq(financeDossiers.adminId, adminId),
         notInArray(financeDossiers.status, ['booked', 'duplicate', 'not_invoice']),
       ),
     );
+  return docs.map((d) => {
+    const f = d.fields;
+    return {
+      id: d.id,
+      administrationId: d.adminId as string,
+      kind: d.kind as FitDocument['kind'],
+      status: d.status as FitDocument['status'],
+      setAside: d.setAsideAt !== null,
+      invoiceNumber: f.invoiceNumber ?? null,
+      counterpartyName: d.cpName ?? f.supplier?.name ?? f.buyer?.name ?? null,
+      counterpartyIbans: [
+        ...(d.cpIbans ?? []),
+        ...(f.supplier?.iban ? [f.supplier.iban] : []),
+        ...(f.buyer?.iban ? [f.buyer.iban] : []),
+      ],
+      totalGross: f.totalGross ?? null,
+      currency: f.currency ?? null,
+      issueDate: f.issueDate ?? null,
+      paymentReference: f.paymentReference ?? null,
+      createdAt: d.createdAt.toISOString(),
+    };
+  });
+}
+
+/** Whether any of `docs` fits `line` under C1's document rule. */
+export function fitsAnyDocument(
+  line: BankLineRow,
+  docs: readonly FitDocument[],
+  ownIbans: ReadonlyMap<string, string>,
+): boolean {
   const lineInput = {
     id: line.id,
     administrationId: line.adminId,
@@ -327,48 +357,16 @@ async function hasFittingUnbookedDocument(
     description: line.description,
     endToEndId: line.endToEndId,
   };
-  for (const d of docs) {
-    const f = d.fields;
-    const ok = documentFitsBankLine(
-      lineInput,
-      {
-        id: d.id,
-        administrationId: d.adminId,
-        kind: d.kind as
-          | 'purchase_invoice'
-          | 'sales_invoice'
-          | 'purchase_credit_note'
-          | 'sales_credit_note'
-          | 'receipt'
-          | 'other',
-        status: d.status as
-          | 'new'
-          | 'needs_review'
-          | 'ready'
-          | 'proposed'
-          | 'booked'
-          | 'duplicate'
-          | 'not_invoice'
-          | 'error',
-        setAside: d.setAsideAt !== null,
-        invoiceNumber: f.invoiceNumber ?? null,
-        counterpartyName: d.cpName ?? f.supplier?.name ?? f.buyer?.name ?? null,
-        counterpartyIbans: [
-          ...(d.cpIbans ?? []),
-          ...(f.supplier?.iban ? [f.supplier.iban] : []),
-          ...(f.buyer?.iban ? [f.buyer.iban] : []),
-        ],
-        totalGross: f.totalGross ?? null,
-        currency: f.currency ?? null,
-        issueDate: f.issueDate ?? null,
-        paymentReference: f.paymentReference ?? null,
-        createdAt: d.createdAt.toISOString(),
-      },
-      { ownIbans },
-    );
-    if (ok) return true;
-  }
-  return false;
+  return docs.some((doc) => documentFitsBankLine(lineInput, doc, { ownIbans }));
+}
+
+/** Checks whether any unbooked live document of `adminId` fits `line` under C1's document rule. */
+async function hasFittingUnbookedDocument(
+  db: Reader,
+  line: BankLineRow,
+  ownIbans: ReadonlyMap<string, string>,
+): Promise<boolean> {
+  return fitsAnyDocument(line, await unbookedFitDocuments(db, line.adminId), ownIbans);
 }
 
 /**
@@ -594,8 +592,19 @@ export async function readBankLineAnswers(
     const payrollRoomMatched = hasPayroll && Boolean(payrollOptions?.matchedPart);
 
     // The tax office's payment reference names the tax and its period: that answer comes first, picked already.
+    // A refund's own text names its quarter the same way (“TERUGGAAF … OB.2EKWART26”).
+    const refundQuarter = isTaxOffice && line.amount > 0 ? readVatRefundQuarter(line.description) : null;
     const pick = isTaxOffice
-      ? taxReferencePick(paymentReference, line.bookingDate, isVatPeriod, formKind)
+      ? (taxReferencePick(paymentReference, line.bookingDate, isVatPeriod, formKind) ??
+        (refundQuarter
+          ? {
+              tax: 'vat' as const,
+              first: 'vat' as const,
+              vatPeriod: isVatPeriod(refundQuarter) ? refundQuarter : null,
+              payrollPeriod: null,
+              year: null,
+            }
+          : null))
       : null;
     const vatPick = referenceVatPeriod(pick, lastEndedVat, vatPeriods);
     const ordered = orderBankAnswers({

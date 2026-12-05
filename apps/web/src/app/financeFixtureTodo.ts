@@ -43,6 +43,7 @@ import { type FixtureBankLinks, fixtureTodoLinks } from './financeFixtureBankLin
 import type { FixtureDeadlinesStore } from './financeFixtureDeadlines';
 import { fixtureSuggestedRate } from './financeFixtureFx';
 import { fixtureItemAsks } from './financeFixtureItemPayment';
+import { fixtureSureAnswer } from './financeFixtureSameWay';
 import { type FixtureSupplierCards, fixtureSupplierCardsAnswer } from './financeFixtureSupplierChoice';
 import { fixtureWhoFrom } from './financeFixtureSupplierHint';
 import {
@@ -372,6 +373,8 @@ export function todoItems(
         .find((a) => a && a.role !== 'bank');
       return other ? { code: other.code, name: other.name } : null;
     })();
+    // The answer a bank line's own words make sure of, as To do's first button.
+    const sure = line ? fixtureSureAnswer(world, line) : null;
     return item(place.group, place.key, {
       kind: place.kind,
       administrationId: place.administrationId,
@@ -381,6 +384,7 @@ export function todoItems(
       bankLine: line
         ? { ...line, canPaysItem: fixtureCanPaysItem(world, line), canAnswer: fixtureCanAnswer(world, line) }
         : null,
+      ...(sure ? { sureAnswer: sure } : {}),
       proposal,
       difference: differences.find((x) => x.id === place.differenceId) ?? null,
       checksOk: d ? d.checks.every((c) => c.ok) : null,

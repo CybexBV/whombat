@@ -187,6 +187,7 @@ export const SECRET_OPS = [
   'finance.bankAct',
   'finance.bankPayItem',
   'finance.bankAnswer',
+  'finance.bankAnswerSame',
   'finance.bankLinkAccountRemove',
   'finance.bankLinkRead',
   'finance.bankLinkRemove',

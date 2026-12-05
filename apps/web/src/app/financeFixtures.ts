@@ -76,6 +76,12 @@ import {
   fixtureSameSupplier,
   fixtureWaitsForBusiness,
 } from './financeFixtureSameSupplier';
+import {
+  financeSameWaySeeded,
+  fixtureAnswerSameWay,
+  fixtureSameWayOffer,
+  seedSameWay,
+} from './financeFixtureSameWay';
 import { fixtureSupplierChoice, seedSupplierCards } from './financeFixtureSupplierChoice';
 import {
   financeSupplierHintOn,
@@ -214,6 +220,7 @@ export function createFinanceFixtures(
     aiShared?: boolean;
     itemPayment?: boolean;
     supplierHint?: boolean;
+    sameWay?: boolean;
   } = {},
 ) {
   const kind = financeFixtureKind(options.kind);
@@ -224,6 +231,7 @@ export function createFinanceFixtures(
   if (kind === 'seeded' && financeItemPaymentOn(options.itemPayment)) seedItemPayment(world, startedAt);
   if (kind === 'seeded' && financeSupplierHintOn(options.supplierHint))
     seedSupplierHintExtras(world, startedAt);
+  if (kind === 'seeded' && (options.sameWay ?? financeSameWaySeeded())) seedSameWay(world);
   const deadlines = createFixtureDeadlines(world, startedAt);
   const links = seedBankLinks(world, startedAt, kind === 'seeded');
   const suppliers = seedSupplierCards(world.accounts, kind === 'seeded');
@@ -1423,7 +1431,12 @@ export function createFinanceFixtures(
             ? stale(res.current)
             : refuse(409, 'conflict', 'in_use', { reason: 'missing_transit_role' });
         }
-        return json(res.data);
+        return json({ ...res.data, ...fixtureSameWayOffer(world, params.bankLineId as string, b) });
+      }
+      case f.bankAnswerSame.id: {
+        const b = await body<Parameters<typeof fixtureAnswerSameWay>[2]>(req);
+        const done = fixtureAnswerSameWay(world, params.bankLineId as string, b);
+        return done ? json(done) : refuse(409, 'conflict', 'not_ready', { reason: 'same_way_changed' });
       }
       case f.importsList.id: {
         const only = q('administrationId');

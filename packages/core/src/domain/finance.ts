@@ -17,6 +17,7 @@ import { FinanceNoDraftReason } from './finance-no-draft.js';
 import { SamePurchaseReason } from './finance-pairs.js';
 import { FinanceItemAsk, FinanceReceiptFacts } from './finance-receipt-types.js';
 import { FinanceWhoFrom } from './finance-supplier-hint.js';
+import { FinanceSureAnswer } from './finance-same-way.js';
 import {
   CountryCode,
   CurrencyCode,
@@ -63,6 +64,7 @@ export * from './finance-limits.js';
 export * from './finance-no-draft.js';
 export * from './finance-pairs.js';
 export * from './finance-receipt-types.js';
+export * from './finance-same-way.js';
 export * from './finance-set-aside.js';
 export * from './finance-supplier-hint.js';
 export * from './finance-types.js';
@@ -1399,6 +1401,8 @@ export const FinanceTodoItem = z.object({
    * all it waits for (from FINANCE_SUPPLIER_HINT_MINOR).
    */
   whoFrom: FinanceWhoFrom.optional(),
+  /** A bank line's answer its own words make sure of, filled in for one press (from FINANCE_SAME_WAY_MINOR). */
+  sureAnswer: FinanceSureAnswer.optional(),
 });
 export type FinanceTodoItem = z.infer<typeof FinanceTodoItem>;
 

@@ -197,6 +197,8 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * points to waits under that item's row (`paymentsHere`, and `pair` there when one press books it), the payments of
  * invoices a supplier's card stands for wait under the card (`payments`), and a group of “Which business?” stands for its
  * rows, which leave the list and the counts.
+ * Minor 100 (`FINANCE_SAME_WAY_MINOR`) is the obvious bank answer first and the same answer for the rest: To do's
+ * `sureAnswer` on a bank line, `sameWay` on `finance.bankAnswer`'s reply and `finance.bankAnswerSame`.
  *
  * Retired: minors 42, 46 to 51, 53, 55 to 60, 63, 64, 69 and 76 to 85 were Whombat House's, whose Beta trial ended. Its
  * ops, events and fields are gone and an app that asks for one gets `unknown_op`; the numbers stay used, so the major
@@ -223,7 +225,7 @@ export const HOSTED_PASSKEY_ENROLL_MINOR = 89;
 export const BOX_WEBPUSH_MINOR = 89;
 
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 99 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 100 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -550,6 +552,14 @@ export const FINANCE_SUPPLIER_HINT_MINOR = 98;
  * grouped questions stay rows.
  */
 export const FINANCE_ONE_PAYMENT_ROW_MINOR = 99;
+
+/**
+ * Session protocol minor (major 5) for the obvious bank answer first and the same answer for the rest: To do's
+ * `sureAnswer` on a bank line (an answer its own words make sure of, filled in for one press), `sameWay` on
+ * `finance.bankAnswer`'s reply (the party's other waiting lines) and `finance.bankAnswerSame` (the owner's yes). Below it
+ * the fields are left out and the web offers neither.
+ */
+export const FINANCE_SAME_WAY_MINOR = 100;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

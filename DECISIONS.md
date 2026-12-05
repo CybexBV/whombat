@@ -187,6 +187,11 @@ decision gets a row in the section it belongs to.
 | FIN-2346 | Session minor 99 gates payments under an item row or a card and groups standing for their rows; older apps keep every row. (`finance.md`) |
 | FIN-2320…FIN-2326, FIN-2329 | A purchase whose text names no supplier takes it from its bank payment or its mail when sure; else To do and its page suggest it in one tap. (`finance.md`) |
 | FIN-2327, FIN-2328 | The same whole text sent twice in staging or without a supplier is one invoice: the later one is the earlier's quiet copy. (`finance.md`) |
+| FIN-2360, FIN-2361 | A bank line whose own words make its answer sure (a tax's reference, a refund, a salary month, dividend tax for the accountant) gets it as To do's first button. (`finance.md`) |
+| FIN-2362 | A VAT refund is read only from the tax office's own words on money in; income tax and Zvw get no first button, only their pre-pick. (`finance.md`) |
+| FIN-2363, FIN-2364 | After an answer, the party's other waiting lines are offered the same answer, each its own period; the owner's yes answers each as alone and names refusals. (`finance.md`) |
+| FIN-2365 | A new transfer between a business's own accounts is drafted through transit, unless the other leg is booked straight against this side. (`finance.md`) |
+| FIN-2366 | Session minor 100 gates the sure answer, the same-way offer and its yes. (`finance.md`) |
 | HRM-01 | Whombat House is gone: its service, screens, contracts, data and pushes; Home Assistant stays a connection like any other. (`house-removed.md`) |
 | HRM-02…HRM-09 | What House left that may still arrive stays readable and is refused or ignored: its backup category and schemas, checkpoint source, topic, upload target, refs and ids. (`house-removed.md`) |
 | HRM-10, HRM-11 | House's migrations stay for good and its tables one more release, unused and named by no code outside the schema. (`house-removed.md`) |

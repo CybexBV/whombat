@@ -12,6 +12,7 @@ import type {
   FinanceProposal,
   FinancePurchasePairBody,
   FinanceSuggestedRate,
+  FinanceSureAnswer,
   FinanceTodoItem,
   FinanceWhoFrom,
   PeriodKey,
@@ -67,6 +68,8 @@ export type TodoAction =
   | { kind: 'type_receipt'; dossierId: string }
   | ItemAnswerAction
   | { kind: 'quick_answer'; bankLine: FinanceBankLine }
+  /** The answer the line's own words make sure of, filled in: one press drafts it. */
+  | { kind: 'sure_answer'; bankLineId: string; sure: FinanceSureAnswer }
   | {
       kind: 'suspense_answer';
       bankLineId: string;
@@ -843,6 +846,15 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
         return bankRow(text, [...ownAction, ignoreAction, suspenseAction]);
       }
       const quickAction: TodoAction = { kind: 'quick_answer', bankLine: line };
+      // The answer its own words make sure of comes first, the menu beside it; a sure answer for the accountant takes
+      // the place of the plain one.
+      const sure = item.sureAnswer;
+      if (sure) {
+        const sureAction: TodoAction = { kind: 'sure_answer', bankLineId: line.id, sure };
+        const suspense =
+          sure.answer === 'for_accountant' || sure.answer === 'decide_later' ? [] : [suspenseAction];
+        return bankRow(text, [sureAction, quickAction, ...paysActions, ...suspense, ignoreAction]);
+      }
       return bankRow(text, [...paysActions, quickAction, suspenseAction, ignoreAction]);
     }
 
