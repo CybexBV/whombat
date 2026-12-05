@@ -5,6 +5,10 @@ them once they have been tried on Beta.
 
 ## 5 December 2026
 
+- Finance's To do holds back its one-tap payment suggestion when there is doubt: a receipt of the same amount from that
+  supplier, a payment the bank returned, or a name two suppliers share.
+- “Which business?” says money came into a business's account, rather than that it was paid from it, for a payment
+  received.
 - The Software page shows each change on its way to your Whombat, named after the thread working on it: being
   checked, joining, then in the next release. A problem a check catches shows in amber while it is fixed, red only
   when something needs you, and “How it works” explains the steps.

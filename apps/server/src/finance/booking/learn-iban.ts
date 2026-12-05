@@ -4,11 +4,11 @@
  * its next payment pairs by the account and not only by name. Never for an account a payment provider collects on for
  * many shops (“Allekabels B.V. via Stichting Mollie Payments”), a batch, one of this Whombat's own accounts, an
  * account another supplier or customer already holds, or a line whose name isn't the party's own as rows compare names
- * (one that only contains it, “Voorbeeld Print Holding” for “Voorbeeld Print”, is another's): a payment paired by the
- * invoice number it names may come from someone paying for them.
+ * (one that only contains it, “Voorbeeld Print Holding” for “Voorbeeld Print”, is another's) or is another party's too
+ * (two firms of one name): a payment paired by the invoice number it names may come from someone paying for them.
  */
 import { collectedByProvider, isValidIban, normalizeIban } from '@whombat/core/finance';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, ne, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
 import type { Tx } from '../../db/client';
 import { financeBankAccounts, financeBankLines, financeCounterparties } from '../../db/schema/index';
@@ -70,6 +70,18 @@ export async function learnPaymentIban(
     .for('update');
   if (!party || party.ibans.length >= IBANS_MAX) return;
   if (!line.name || normalizeCounterpartyName(line.name) !== party.nameNorm) return;
+  const [namesake] = await tx
+    .select({ id: financeCounterparties.id })
+    .from(financeCounterparties)
+    .where(
+      and(
+        eq(financeCounterparties.burrowId, burrowId),
+        eq(financeCounterparties.nameNorm, party.nameNorm),
+        ne(financeCounterparties.id, party.id),
+      ),
+    )
+    .limit(1);
+  if (namesake) return;
   await tx
     .update(financeCounterparties)
     .set({ ibans: [...party.ibans, iban], updatedAt: ctx.now })

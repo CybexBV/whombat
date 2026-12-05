@@ -275,8 +275,10 @@ async function gather(db: Reader, burrowId: string, query: TodoQuery) {
     draftRows,
     lineRows: [...currentLineRows.map((r) => r.line), ...preStartLineRows.map((r) => r.line)],
     differences: differenceRows,
-    /** Whether the lines and documents that wait were read whole, not cut at the scan's limit. */
-    complete: currentLineRows.length < TODO_SCAN && dossierRows.length < TODO_SCAN,
+    /** Whether every read was whole, none cut at the scan's limit: the rows' pairs are offered only then. */
+    complete: [questions, dossierRows, draftRows, currentLineRows, preStartLineRows, differenceRows].every(
+      (rows) => rows.length < TODO_SCAN,
+    ),
   };
 }
 
@@ -787,22 +789,7 @@ export async function financeTodo(
           (i.questionId !== null && reasonOf.get(i.questionId) === 'choose_administration'),
       );
     const pairs = pairsWanted
-      ? await loadTodoPairs(
-          snapshot,
-          burrowId,
-          query,
-          {
-            complete: gathered.complete,
-            lines: toBookRows,
-            dossiers: gathered.dossiers,
-            items: allOpenItems,
-            reservations: lookSnap?.reservations,
-            ownAccounts,
-            bounds: boundsByAdmin,
-            askedLineIds: new Set(gathered.questions.flatMap((q) => (q.bankLineId ? [q.bankLineId] : []))),
-          },
-          TODO_SCAN,
-        )
+      ? await loadTodoPairs(snapshot, burrowId, gathered.complete, TODO_SCAN)
       : NO_PAIRS;
     // An invoice's draft that *Book* books as it is: the one a pair with its payment books first.
     const readyDraftOf = new Map(
