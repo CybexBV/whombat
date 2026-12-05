@@ -10,6 +10,21 @@
 }:
 let
   p = config.whombat.persistDir;
+
+  # Rebuilds the indexes of a database whose text sort rules changed with the C library (postgres-collation.sh).
+  collationCheck = pkgs.writeShellApplication {
+    name = "whombat-postgres-collation";
+    runtimeInputs = [
+      config.services.postgresql.finalPackage
+      pkgs.gnugrep
+    ];
+    # Never errexit: a failed check must not fail PostgreSQL's start.
+    bashOptions = [
+      "nounset"
+      "pipefail"
+    ];
+    text = builtins.readFile ./postgres-collation.sh;
+  };
 in
 {
   options.whombat.postgres.sharedBuffers = lib.mkOption {
@@ -68,7 +83,13 @@ in
     systemd.services.postgresql = {
       requires = [ "whombat-persist.target" ];
       after = [ "whombat-persist.target" ];
+      # PostgreSQL counts as started once the check has run, so everything that waits for it finds the indexes in the
+      # order of today's sort rules.
+      postStart = "${collationCheck}/bin/whombat-postgres-collation";
       serviceConfig = {
+        # Rebuilding a large database's indexes after a new C library takes longer than NixOS's 120 s (which stays
+        # the time to stop). Well within a host update's 20 minutes to boot.
+        TimeoutStartSec = "15min";
         Slice = "whombat-critical.slice";
         OOMScoreAdjust = -900;
         IPAddressDeny = "any";

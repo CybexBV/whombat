@@ -227,6 +227,8 @@ operator emergency stop. Development TUF roots only in this work.
 `manager/` (journal, TUF cache, staging, known-good), `backup/` (staging, state), `secrets/` (master key).
 Users: `whombat` (server), `whombat-runner`, per-task sandbox uids, `postgres`, `whombat-manager`; helper is a
 root socket-activated unit. Reserved CPU/memory/IO for Postgres, manager and interactive API (systemd slices).
+Postgres counts as started once each database whose text sort rules changed with the C library has its indexes
+rebuilt (NX-534).
 
 ## 14. Backups (MA-13)
 

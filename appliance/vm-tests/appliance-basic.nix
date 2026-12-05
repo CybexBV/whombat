@@ -99,6 +99,27 @@ in
         # PostgreSQL: its data directory is on /persist and it listens on loopback only.
         machine1.succeed("test -e /persist/postgres/17/PG_VERSION")
 
+    with subtest("a database sorted by another C library's rules has its indexes rebuilt as PostgreSQL starts"):
+        def pg(sql, db="whombat"):
+            return sh(machine1, f"runuser -u postgres -- psql -X -At -d {db} -c \"{sql}\"")
+
+        # As after an update that brings another C library: the versions recorded differ from the system's.
+        machine1.wait_for_unit("postgresql-setup.service")
+        pg("CREATE TABLE sort_probe (name text PRIMARY KEY); INSERT INTO sort_probe VALUES ('b'), ('a')")
+        before = pg("SELECT relfilenode FROM pg_class WHERE relname = 'sort_probe_pkey'")
+        pg("UPDATE pg_database SET datcollversion = '0.1' WHERE datname IN ('whombat', 'template1')", db="postgres")
+        stale = "SELECT count(*) FROM pg_database WHERE datallowconn AND datcollversion IS DISTINCT FROM pg_database_collation_actual_version(oid)"
+        assert pg(stale, db="postgres") == "2"
+        machine1.succeed("systemctl restart postgresql.service")
+        machine1.wait_for_unit("postgresql.service")
+        assert pg(stale, db="postgres") == "0"
+        assert pg("SELECT relfilenode FROM pg_class WHERE relname = 'sort_probe_pkey'") != before, "index not rebuilt"
+        assert pg("SELECT string_agg(name, ',' ORDER BY name) FROM sort_probe") == "a,b"
+        machine1.succeed("journalctl -b -u postgresql.service --no-pager | grep -q 'collation check: whombat rebuilt'")
+        # The rebuild has time beyond NixOS's 120 s to start.
+        assert sh(machine1, "systemctl show -P TimeoutStartUSec postgresql.service") == "15min"
+        pg("DROP TABLE sort_probe")
+
     def make_medium(m):
         station = json.dumps({
             "v": 1, "environment": "dev", "controlUrl": "http://control:4600",
