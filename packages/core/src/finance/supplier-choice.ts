@@ -1,0 +1,166 @@
+/**
+ * One plain choice per supplier (Whombat finance.md, To do): the words a supplier card offers, the chart template's
+ * account each one books on and the VAT rule it carries. A supplier whose invoices wait on the suspense account gets one
+ * card; the owner's choice becomes that supplier's account and VAT in that business, as a booking would teach them.
+ * Pure, so the server and the web's fixture world read the same choices.
+ */
+import type { AccountRole, AccountType, VatCode } from '../domain/finance.js';
+import type { SupplierChoiceKey } from '../domain/finance-supplier-choice.js';
+import { EU_COUNTRIES } from './vat-nl.js';
+
+/** The choices that book on one account of the chart template. */
+export type PlainSupplierChoice = Exclude<SupplierChoiceKey, 'other' | 'for_accountant'>;
+
+/** The template account a plain choice books on, and the VAT that comes with it. */
+export interface SupplierChoiceAccount {
+  readonly code: string;
+  readonly name: string;
+  readonly type: 'expense' | 'asset';
+  /** `invoice`: the VAT the invoice shows (reverse charged for a supplier abroad); `exempt`: VAT-free by law. */
+  readonly vat: 'invoice' | 'exempt';
+  /** Goods rather than services: from elsewhere in the EU, reverse charged as an acquisition of goods. */
+  readonly goods: boolean;
+}
+
+const acc = (
+  code: string,
+  name: string,
+  options: Partial<Pick<SupplierChoiceAccount, 'type' | 'vat' | 'goods'>> = {},
+): SupplierChoiceAccount =>
+  Object.freeze({
+    code,
+    name,
+    type: options.type ?? 'expense',
+    vat: options.vat ?? 'invoice',
+    goods: options.goods ?? false,
+  });
+
+/** Each plain choice's account in the chart template (names as the template has them). */
+export const SUPPLIER_CHOICE_ACCOUNTS: Readonly<Record<PlainSupplierChoice, SupplierChoiceAccount>> =
+  Object.freeze({
+    software: acc('4220', 'Software en abonnementen'),
+    hosting: acc('4220', 'Software en abonnementen'),
+    phone_internet: acc('4210', 'Telefoon en internet'),
+    accountant: acc('4600', 'Accountants- en advieskosten'),
+    energy: acc('4110', 'Gas, water en elektra'),
+    office: acc('4200', 'Kantoorbenodigdheden', { goods: true }),
+    equipment: acc('0200', 'Computers en software', { type: 'asset', goods: true }),
+    travel: acc('4400', 'Reis- en verblijfkosten'),
+    insurance: acc('4700', 'Verzekeringen', { vat: 'exempt' }),
+  });
+
+/** The order the card shows the choices in: the plain ones, then *Something else…*, then *Let my accountant decide*. */
+export const SUPPLIER_CHOICE_ORDER: readonly SupplierChoiceKey[] = Object.freeze([
+  'software',
+  'hosting',
+  'phone_internet',
+  'accountant',
+  'energy',
+  'office',
+  'equipment',
+  'travel',
+  'insurance',
+  'other',
+  'for_accountant',
+]);
+
+export function isPlainSupplierChoice(choice: SupplierChoiceKey): choice is PlainSupplierChoice {
+  return choice !== 'other' && choice !== 'for_accountant';
+}
+
+/**
+ * What an account must be for a supplier's purchases to book on it, as a booking teaches it: a cost or an asset of its
+ * own, without a role (an account Whombat books by role is never a learned one).
+ */
+export function fitsSupplierAccount(account: {
+  type: AccountType;
+  role: AccountRole | (string & {}) | null;
+}): boolean {
+  return account.role === null && (account.type === 'expense' || account.type === 'asset');
+}
+
+/**
+ * The plain choice an account stands for: the template's code and name both, else the name alone (an imported chart).
+ * Null for any other account. Several choices share an account; the first in the card's order names it.
+ */
+export function choiceOfAccount(account: { code: string; name: string }): PlainSupplierChoice | null {
+  const plain = SUPPLIER_CHOICE_ORDER.filter(isPlainSupplierChoice);
+  return (
+    plain.find((c) => {
+      const t = SUPPLIER_CHOICE_ACCOUNTS[c];
+      return t.code === account.code && t.name === account.name;
+    }) ??
+    plain.find((c) => SUPPLIER_CHOICE_ACCOUNTS[c].name === account.name) ??
+    null
+  );
+}
+
+/** The VAT rule a choice carries: a plain choice's own, an account the owner picked by its kind, suspense's the invoice's. */
+export function supplierChoiceRule(
+  choice: SupplierChoiceKey,
+  picked?: { type: AccountType } | null,
+): { vat: 'invoice' | 'exempt'; goods: boolean } {
+  if (isPlainSupplierChoice(choice)) {
+    const t = SUPPLIER_CHOICE_ACCOUNTS[choice];
+    return { vat: t.vat, goods: t.goods };
+  }
+  return { vat: 'invoice', goods: choice === 'other' && picked?.type === 'asset' };
+}
+
+/** The VAT a supplier's documents follow after a choice: a code to fall back on, and the Dutch rate reverse charge takes. */
+export interface SupplierChoiceVat {
+  vatCode: VatCode | null;
+  reverseChargeRate: '21' | '9' | null;
+}
+
+const DUTCH_STATED: ReadonlySet<VatCode> = new Set(['nl_high', 'nl_low', 'nl_zero']);
+
+/**
+ * The VAT a choice teaches for one supplier. A Dutch supplier's invoices keep the rate they show: the code learned is the
+ * one most of its waiting invoices name (none when they name none, so each keeps its own), or `nl_exempt` for what is
+ * VAT-free by law. A supplier elsewhere in the EU charges no VAT and the business charges itself Dutch VAT at 21%
+ * (`eu_services`, `eu_goods`); one outside the EU likewise for services (goods pay their VAT at customs, which an
+ * invoice doesn't show). Where nothing says where the supplier is, or for VAT-free costs from abroad, nothing is
+ * learned and its invoices keep asking about their VAT.
+ */
+export function supplierChoiceVat(input: {
+  rule: { vat: 'invoice' | 'exempt'; goods: boolean };
+  /** Where the supplier is from (an ISO country code), null when nothing says. */
+  country: string | null;
+  /** The Dutch code most of its waiting invoices name by their own rate, if any. */
+  statedCode: VatCode | null;
+}): SupplierChoiceVat {
+  const { rule, country } = input;
+  const none: SupplierChoiceVat = { vatCode: null, reverseChargeRate: null };
+  if (!country) return none;
+  if (country === 'NL') {
+    if (rule.vat === 'exempt') return { vatCode: 'nl_exempt', reverseChargeRate: null };
+    return {
+      vatCode: input.statedCode && DUTCH_STATED.has(input.statedCode) ? input.statedCode : null,
+      reverseChargeRate: null,
+    };
+  }
+  if (rule.vat === 'exempt') return none;
+  if (EU_COUNTRIES.has(country))
+    return { vatCode: rule.goods ? 'eu_goods' : 'eu_services', reverseChargeRate: '21' };
+  return rule.goods ? none : { vatCode: 'non_eu_services', reverseChargeRate: '21' };
+}
+
+/** The Dutch code most of the given codes are (21% before 9% before 0% on a tie); null when none is Dutch. */
+export function commonDutchCode(codes: readonly (VatCode | null | undefined)[]): VatCode | null {
+  const counts = new Map<VatCode, number>();
+  for (const code of codes) if (code && DUTCH_STATED.has(code)) counts.set(code, (counts.get(code) ?? 0) + 1);
+  let best: VatCode | null = null;
+  for (const code of ['nl_high', 'nl_low', 'nl_zero'] as const) {
+    const n = counts.get(code) ?? 0;
+    if (n > 0 && (best === null || n > (counts.get(best) ?? 0))) best = code;
+  }
+  return best;
+}
+
+/** The Dutch rate reverse charge was booked at, as stored: `21` or `9`; null for anything else. */
+export function reverseChargeRateOf(rate: string | null | undefined): '21' | '9' | null {
+  if (!rate) return null;
+  const m = /^(\d{1,2})(?:\.0{1,2})?$/.exec(rate.trim());
+  return m?.[1] === '21' ? '21' : m?.[1] === '9' ? '9' : null;
+}

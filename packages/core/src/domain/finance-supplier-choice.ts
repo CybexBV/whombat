@@ -1,0 +1,71 @@
+/**
+ * One plain choice per supplier (session minor 88, `FINANCE_SUPPLIER_CHOICE_MINOR`): when a supplier's invoices wait on
+ * the suspense account because Finance doesn't know what they are for, To do shows one card for that supplier in that
+ * business with a few plain choices instead of one draft row per invoice. Each choice carries an account of the
+ * business's chart and a VAT rule (`finance/supplier-choice.ts`); the owner's choice is learned for that supplier at
+ * once and its waiting drafts are made again. Kept in a file of its own so `domain/finance.ts` stays under the
+ * file-size cap. Pure.
+ */
+import { z } from 'zod';
+import { AccountCode } from './finance.js';
+import { FinanceAdministrationId, FinanceCounterpartyId } from './finance-types.js';
+
+/**
+ * What a supplier's invoices are for, in the owner's words. The plain ones each book on one account of the chart
+ * template; `other` is an account the owner picks from the chart; `for_accountant` books on the suspense account on
+ * purpose, with the invoice's own VAT, for the accountant to sort out later.
+ */
+export const SupplierChoiceKey = z.enum([
+  'software',
+  'hosting',
+  'phone_internet',
+  'accountant',
+  'energy',
+  'office',
+  'equipment',
+  'travel',
+  'insurance',
+  'other',
+  'for_accountant',
+]);
+export type SupplierChoiceKey = z.infer<typeof SupplierChoiceKey>;
+
+/** One choice the card offers, with the account it books on in this business. */
+export const FinanceSupplierOption = z.object({
+  choice: SupplierChoiceKey,
+  /** The account's code in this chart; null when the chart doesn't have it yet (the choice adds it). */
+  accountCode: AccountCode.nullable(),
+  accountName: z.string().max(200),
+});
+export type FinanceSupplierOption = z.infer<typeof FinanceSupplierOption>;
+
+/** The most supplier cards one To do carries. */
+export const FINANCE_SUPPLIER_CARDS_MAX = 200;
+
+/**
+ * A supplier whose waiting invoices in one business follow one choice: while they wait on the suspense account for the
+ * first choice, or after a choice made on this card that nothing was booked with yet (it can be changed again).
+ */
+export const FinanceSupplierCard = z.object({
+  administrationId: FinanceAdministrationId,
+  counterpartyId: FinanceCounterpartyId,
+  /** The supplier's name as Finance knows it. */
+  name: z.string().max(200),
+  /** How many of its invoices and credit notes the choice drafts again (Whombat's own drafts nobody changed). */
+  documents: z.number().int().min(1),
+  /** The choice made on this card, while it can still be changed; null while the invoices wait for one. */
+  chosen: z
+    .object({
+      choice: SupplierChoiceKey,
+      accountCode: AccountCode.nullable(),
+      accountName: z.string().max(200).nullable(),
+    })
+    .nullable(),
+  /** The choice made for the same supplier in another business: shown selected, never applied by itself. */
+  suggested: SupplierChoiceKey.nullable(),
+  /** The account `other` starts at when the suggestion is one of this chart's accounts. */
+  suggestedAccountCode: AccountCode.nullable(),
+  /** The plain choices, then `for_accountant`, each with its account here. `other` is the chart's own picker. */
+  options: z.array(FinanceSupplierOption).max(20),
+});
+export type FinanceSupplierCard = z.infer<typeof FinanceSupplierCard>;

@@ -88,6 +88,11 @@ export interface BookingCounterparty {
   /** The account its invoices book on (an expense for a supplier, revenue for a customer). */
   defaultAccountCode: string | null;
   defaultVatCode: VatCode | null;
+  /**
+   * The Dutch rate (`21`, `9`) it charges itself under reverse charge, learned with a reverse-charge `defaultVatCode`
+   * when an invoice that showed none (0%, or a foreign rate) was booked or chosen for: its next ones draft at that rate.
+   */
+  reverseChargeRate?: string | null;
   /** Its VAT id and country as saved, evidence of where it is when an invoice doesn't say. */
   vatId?: string | null;
   country?: string | null;
@@ -386,8 +391,8 @@ export function evidencedCountry(
  * A counterparty's defaults as they apply to one side. A business can buy from and sell to the same counterparty, and
  * it keeps one learned account: an expense account its purchases taught isn't where its sales go, nor a revenue account
  * where its purchases go. An account that plays a role (such as bank, suspense or transit) is never a learned default
- * either, as `learnDefaults` never learns one. Such an account is no default here, and the VAT code learned with it
- * neither.
+ * either, as `learnDefaults` never learns one. Such an account is no default here, and the VAT code and reverse-charge
+ * rate learned with it neither.
  */
 function defaultsFor(
   counterparty: BookingCounterparty | null,
@@ -401,7 +406,9 @@ function defaultsFor(
     !!account &&
     account.role === null &&
     (side === 'sale' ? account.type === 'revenue' : account.type === 'expense' || account.type === 'asset');
-  return fits ? counterparty : { ...counterparty, defaultAccountCode: null, defaultVatCode: null };
+  return fits
+    ? counterparty
+    : { ...counterparty, defaultAccountCode: null, defaultVatCode: null, reverseChargeRate: null };
 }
 
 /**
@@ -411,7 +418,13 @@ function defaultsFor(
  */
 export function buildInvoiceProposal(given: InvoiceBookingInput): BookingResult {
   const side = given.kind === 'sales_invoice' || given.kind === 'sales_credit_note' ? 'sale' : 'purchase';
-  const input = { ...given, counterparty: defaultsFor(given.counterparty, given.accounts, side) };
+  const counterparty = defaultsFor(given.counterparty, given.accounts, side);
+  // The rate given wins; else the one the counterparty's reverse-charge code was learned with.
+  const input = {
+    ...given,
+    counterparty,
+    reverseChargeRate: given.reverseChargeRate ?? counterparty?.reverseChargeRate ?? null,
+  };
   const { kind, fields, accounts } = input;
   if (kind === 'other') return { ok: false, missing: ['kind'] };
   const credit = kind === 'purchase_credit_note' || kind === 'sales_credit_note';
