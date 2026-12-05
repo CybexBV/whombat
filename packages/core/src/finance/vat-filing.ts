@@ -414,7 +414,8 @@ export function vatCorrection(
  *   that day says nothing more of when;
  * - `lookingUp`: a mail it came in still has its own date looked up in the mailbox.
  *
- * `on_time` when it was in by the period's end; `late` with the day it arrived; `looking_up` when only the mailbox can
+ * `on_time` when it was in by the period's end; `late` with the day it arrived (a mail's own day counts only when it isn't
+ * after the first day Whombat had the document); `looking_up` when only the mailbox can
  * say whether it came in after the period, and it is still asked; `ask` when it was stored only after the period ended
  * and nothing says when it came in: the owner is asked, `suggested` being a day that says when they had it (the day an
  * upload was stored), null when nothing does. `latest` is the first day Whombat had it: it came in by then. A document
@@ -445,8 +446,10 @@ export function documentArrival(input: {
   const first = min([...(mail ? [mail] : []), ...(stored ? [stored] : []), ...(input.mailStoredDays ?? [])]);
   if (first === null) return null;
   if (input.periodEnd === null || first <= input.periodEnd) return { kind: 'on_time', day: first };
-  // A mail says the day it came in; stored any other way first, the business may have had it before.
-  if (mail !== null && (stored === null || mail <= stored)) return { kind: 'late', day: mail };
+  // A mail says the day it came in, unless Whombat had the document before it: stored any other way first, the
+  // business may have had it before, and stored first from a mail whose own date is still unknown, it had come in by
+  // that day, which a copy received later doesn't change.
+  if (mail !== null && mail === first) return { kind: 'late', day: mail };
   // The mailbox may still say it came in on time: nobody is asked until it has.
   if (input.lookingUp) return { kind: 'looking_up', latest: first };
   return { kind: 'ask', suggested: stored, latest: first };

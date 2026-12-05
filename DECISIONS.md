@@ -152,7 +152,7 @@ decision gets a row in the section it belongs to.
 | ISG-01…04 | The installer's checksum shows a whole download; it is signed once the release key exists. (`installer-signature.md`) |
 | NM-01…NM-17 | A Whombat moves to Wi-Fi without losing its servers. (`network-move.md`, `network-move-server.md`, `docs/app/decisions/network-move-app.md`) |
 | FIN-* | Finance keeps the owner's books, off until turned on: owner only, the assistant in their own turns and on their card, a journal the database guards, no figures in events. (`finance.md`) |
-| FIN-2184…FIN-2191 | Mail stored without its own date gets it from the mailbox it was read from, each mailbox in turn; nothing asks the owner meanwhile, and Whombat's drafts follow the day found. (`finance.md`) |
+| FIN-2184…FIN-2192 | Mail stored without its own date gets it from the mailboxes it was read from; nothing asks or books meanwhile, a later copy's date never counts, and drafts follow the day found. (`finance.md`) |
 | FIN-2220…FIN-2229 | To do groups “Which business?” by addressee or supplier for one answer; *Private* and *Not an invoice* work on Whombat's untouched draft. (`finance.md`) |
 | FIN-2200…FIN-2214 | One plain choice per supplier in To do teaches its account and VAT at once and drafts its waiting invoices again. (`finance.md`) |
 | FIN-2215 | An invoice's own Dutch rate beats a learned Dutch rate; against a learned VAT-free or reverse-charge code it still asks. (`finance.md`) |

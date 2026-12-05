@@ -983,19 +983,23 @@ It never sends, marks, moves or labels anything.
   later stores nothing twice.
 - **The day stored mail came in** (`mail/received-days.ts`). The intake keeps each message's own date with the
   documents it stores (`source_ref.receivedAt`); mail stored before it did has none. A round at the start and with
-  Finance's hourly rounds, on each box with Finance on, takes up to 1,000 such source rows a box whose mail source is
+  Finance's hourly rounds, on each box with Finance on, reads up to 1,000 such source rows a box whose mail source is
   still there and on and still reads the folder the row was stored from, on an active connection with mail
   (`mailDayToLookUp`; any other is left as it is: a source the owner pointed at another folder keeps its id, and its
-  earlier folder isn't read). It takes the box's mailboxes in turn, oldest first (each connection's first row before
-  any connection's second), so a mailbox that stays busy or signed out doesn't keep the others' mail waiting. It asks
-  the mailbox for each message's header (`folderMessage`) signed by Finance's mail signer, and stores the dates 25
-  messages a command, at most 200 copies an item, a message stored more often in parts (`finance_mail_dated`, event
-  `finance.mail_dated` with counts only). The owner may change a source while a round goes: each place is checked
-  against `mailDayToLookUp` again right before every request to its mailbox, a retry after a wait or a new sign-in
-  too, and the command dates only rows that still pass it. Copies under one Message-ID take
-  one day, from a copy that has one already without asking. A message that went, left its folder or has no date is
+  earlier folder isn't read), to pick its messages, and then takes every waiting copy of each picked message, also
+  those past that cap (`withEveryCopy`). It takes the box's mailboxes in turn, oldest first (each connection's first
+  row before any connection's second), so a mailbox that stays busy or signed out doesn't keep the others' mail
+  waiting. It asks the mailbox for each message's header (`folderMessage`) signed by Finance's mail signer, and stores
+  the dates 25 messages a command, at most 200 copies an item, a message stored more often in parts
+  (`finance_mail_dated`, event `finance.mail_dated` with counts only). The owner may change a source or switch Finance
+  off while a round goes: each place is checked against `mailDayToLookUp`, and Finance's switch with it, again before
+  the round signs in to its mailbox and right before every request to it, a retry after a wait or a new sign-in too;
+  Finance off ends the box's round, and the command dates only rows that still pass. Copies under one Message-ID take
+  one day, from a copy that has one already without asking; otherwise each of the message's places is asked in turn
+  until one gives the day, also after one failed. A message that went, left its folder or has no date is
   marked `receivedAtMissing` and isn't asked again, once every place it was stored from answered; one with a place
-  that couldn't be asked this round (its mailbox busy or signed out, its folder no longer read) waits for the next.
+  that couldn't be asked this round (its mailbox busy, failing or signed out, its folder no longer read) and no place
+  that gave the day waits for the next.
   The mailbox is waited for as the intake does; a rate limit, a sign-in that went or three failures in a row end the
   round for that mailbox, and the next round goes on. The same command dates Whombat's own drafts of those documents
   again, as the owner's answer does (`draftFollowsArrival`). A dossier's documents carry the mail's own date
@@ -3138,7 +3142,9 @@ pages, read on the day core's `VAT_FILING_FACTS_READ_ON` names.
   VAT scheme of the day it books on (`buildDossierDraft`): arriving under KOR or an exemption, its VAT is a cost; a
   change of scheme drafts an untouched one again when its invoice date or its booking day moved between a standard
   and a KOR or exempt day (`redraftForSchemeChange`). The day it arrived is the owner's (`finance.dossierArrivalSet`, `arrived_on`), else the
-  mailbox's own date for a mail, else the day Whombat stored it; an upload or photo stored only after its period asks
+  mailbox's own date for a mail when it isn't after the first day Whombat had the document (stored earlier from a mail
+  whose own date isn't known yet, or uploaded earlier, it had come in by then: it waits for the lookup, or asks), else
+  the day Whombat stored it; an upload or photo stored only after its period asks
   the owner (`finance.dossierArrival`'s `ask`, the stored day filled in) and is drafted on the day the rule gives for
   that day (`bookingDayOf`'s `draftDay`). That draft waits (`arrivalWait`): from minor 72 To do holds it in `look`
   with `waitsOn: 'arrival'` (“Say when it arrived”, opening the document) and approval refuses it (`not_ready`,
@@ -3146,7 +3152,8 @@ pages, read on the day core's `VAT_FILING_FACTS_READ_ON` names.
   its own date waits for the mailbox's (“Mail intake”, the day stored mail came in): until the round asked, its page
   says Finance is still looking it up and asks nothing (`looking_up` from minor 95, `unknown` below), its draft is on its
   invoice date and waits (`lookup`): To do says so with `waitsOn: 'arrival_lookup'` from minor 95 (held in `look`
-  below) and approval refuses it at any minor (`not_ready`, `arrival_lookup`). When the mailbox couldn't say, it asks
+  below) and approval refuses it at any minor (`not_ready`, `arrival_lookup`), also when its period ends with the
+  fiscal year and it books on its invoice date either way (arriving the next year, it goes to the accountant). When the mailbox couldn't say, it asks
   as an upload does, but with no day filled in (an app below minor 95 is offered the stored day, as before) and drafted
   on its invoice date: a later day, which moves its VAT to a later return, comes only from the mailbox's date, an
   upload's stored day or the owner. A draft the rule made

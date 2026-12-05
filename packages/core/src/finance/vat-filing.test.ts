@@ -325,6 +325,31 @@ describe('a purchase invoice that arrives after its period', () => {
       day: '2025-03-10',
     });
   });
+
+  it('never takes a later copy’s mail day past the day Whombat had the document', () => {
+    const q1 = { periodEnd: '2025-03-31', ownerDay: null, mailDays: [], storedDays: [] };
+    // Stored in May from a mail whose own date is unknown, so it was in by May; a copy received in October says no more.
+    const may = { ...q1, mailStoredDays: ['2025-05-12'], mailDays: ['2025-10-20'] };
+    expect(documentArrival({ ...may, lookingUp: true })).toEqual({
+      kind: 'looking_up',
+      latest: '2025-05-12',
+    });
+    expect(documentArrival(may)).toEqual({ kind: 'ask', suggested: null, latest: '2025-05-12' });
+    // An upload in June still fills in its day, never October's.
+    expect(documentArrival({ ...may, storedDays: ['2025-06-01'] })).toEqual({
+      kind: 'ask',
+      suggested: '2025-06-01',
+      latest: '2025-05-12',
+    });
+    // A mail day on or before the first day Whombat had it is when it came in.
+    expect(documentArrival({ ...q1, mailStoredDays: ['2025-05-12'], mailDays: ['2025-05-12'] })).toEqual({
+      kind: 'late',
+      day: '2025-05-12',
+    });
+    expect(
+      documentArrival({ ...q1, mailStoredDays: ['2025-05-12'], mailDays: ['2025-10-20', '2025-04-28'] }),
+    ).toEqual({ kind: 'late', day: '2025-04-28' });
+  });
 });
 
 describe('a reference after a change of cadence', () => {
