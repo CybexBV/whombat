@@ -5,11 +5,13 @@ import {
   type DeskWidget,
   deskLayoutProblem,
 } from '@whombat/core';
-import { HOUSE_WALL_SCREENS_MINOR, SOFTWARE_PAGE_MINOR, WEATHER_NEWS_MINOR } from '@whombat/protocol/session';
+import { SOFTWARE_PAGE_MINOR, WEATHER_NEWS_MINOR } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { catalogFor, gridFor, layoutFor, screenDetailFor, viewsFor, withHiddenWidgets } from './older-apps';
 
 const OLD = WEATHER_NEWS_MINOR - 1;
+/** The first minor whose apps parse a `house:` ref. */
+const HOUSE_REFS = 78;
 const w = (id: string, type: DeskWidget['type'], x: number, y: number, wd = 2, h = 2): DeskWidget => ({
   id,
   type,
@@ -51,7 +53,7 @@ describe('an app from before the weather and the news', () => {
     expect(deskLayoutProblem(old)).toBeNull();
     expect(layoutFor(stored, WEATHER_NEWS_MINOR)).toEqual(stored);
     expect(layoutFor(stored, SOFTWARE_PAGE_MINOR)).toEqual(stored);
-    expect(layoutFor(stored, HOUSE_WALL_SCREENS_MINOR)).toBe(stored);
+    expect(layoutFor(stored, HOUSE_REFS)).toBe(stored);
     expect(layoutFor(stored, undefined)).toBe(stored);
     const detail = { layout: stored } as Parameters<typeof screenDetailFor>[0];
     expect(screenDetailFor(detail, OLD).layout).toEqual(old);
@@ -103,7 +105,7 @@ describe('an app from before the weather and the news', () => {
     const saved = layoutFor(stored, OLD);
     expect(withHiddenWidgets(saved, stored, WEATHER_NEWS_MINOR)).toEqual(saved);
     expect(withHiddenWidgets(saved, stored, SOFTWARE_PAGE_MINOR)).toEqual(saved);
-    expect(withHiddenWidgets(saved, stored, HOUSE_WALL_SCREENS_MINOR)).toBe(saved);
+    expect(withHiddenWidgets(saved, stored, HOUSE_REFS)).toBe(saved);
   });
 
   it('reads no weather view, no weather or news in Add a widget, and a grid without them', () => {
@@ -188,8 +190,8 @@ describe('an app from before the Software page', () => {
   });
 });
 
-describe('an app from before House’s own widgets', () => {
-  const BEFORE = HOUSE_WALL_SCREENS_MINOR - 1;
+describe('a layout that still holds a `house:` ref from Whombat House’s Beta', () => {
+  const BEFORE = HOUSE_REFS - 1;
   const house = (id: string, panel: string, x: number): DeskWidget => ({
     ...w(id, 'panel', x, 0),
     ref: 'house:home',
@@ -210,10 +212,10 @@ describe('an app from before House’s own widgets', () => {
     size: 'normal',
   };
 
-  it('reads layouts and Add a widget without them, and gets them back where they were when it saves', () => {
+  it('saves with it, and an app below minor 78 reads it without and gets it back where it was when it saves', () => {
     const old = layoutFor(withHouse, BEFORE);
     expect(old.pages[0]?.layouts['8x5']?.map((x) => x.id)).toEqual(['w_clock']);
-    expect(layoutFor(withHouse, HOUSE_WALL_SCREENS_MINOR)).toBe(withHouse);
+    expect(layoutFor(withHouse, HOUSE_REFS)).toBe(withHouse);
     expect(withHiddenWidgets(old, withHouse, BEFORE).pages[0]?.layouts['8x5']?.map((x) => x.id)).toEqual([
       'w_clock',
       'w_rooms',
@@ -225,9 +227,6 @@ describe('an app from before House’s own widgets', () => {
       { key: 'connection:con_plex', label: 'Plex', thing: 'connection:con_plex', items: [] },
     ];
     expect(catalogFor(groups, BEFORE).map((g) => g.key)).toEqual(['connection:con_plex']);
-    expect(catalogFor(groups, HOUSE_WALL_SCREENS_MINOR).map((g) => g.key)).toEqual([
-      'house:home',
-      'connection:con_plex',
-    ]);
+    expect(catalogFor(groups, HOUSE_REFS).map((g) => g.key)).toEqual(['house:home', 'connection:con_plex']);
   });
 });

@@ -17,7 +17,6 @@ import { restoreAgents, restoreScheduleThread } from './agents';
 import { restoreAutomations } from './automations';
 import { restoreConnections } from './connections';
 import { restoreFiles } from './files';
-import { restoreHouse, restoreHouseLater } from './house';
 import { guardMemories, restoreMemories } from './memories';
 import { restoreMessages } from './messages';
 import { restoreRepositories } from './repositories';
@@ -42,15 +41,16 @@ export const RESTORERS: { [C in BackupCategoryId]: Restorer<C> } = {
   vault: restoreVault,
   messages: restoreMessages,
   servers: restoreServersLine,
-  house: restoreHouse,
+  // Retired with Whombat House: no line of it parses, so none reaches here.
+  house: async () => 'skipped',
   files: restoreFiles,
   repositories: restoreRepositories,
 };
 
 /**
  * The order a restore brings categories back in: what others point to first (people and channels, connections, agents,
- * the Vault agents hold keys to, the servers — pointed here with those keys —, house — matching restored connections —,
- * skills attached to agents and bound to Vault entries, …; servers and house before automations, which may name them).
+ * the Vault agents hold keys to, the servers — pointed here with those keys —, skills attached to agents and bound to
+ * Vault entries, …; servers before automations, which may name them, BF-S43).
  */
 export const RESTORE_ORDER: readonly BackupCategoryId[] = [
   'settings',
@@ -58,7 +58,6 @@ export const RESTORE_ORDER: readonly BackupCategoryId[] = [
   'agents',
   'vault',
   'servers',
-  'house',
   'skills',
   'memories',
   'automations',
@@ -119,8 +118,6 @@ export async function applyRecords(
     if (phase === 'later') {
       if (category === 'settings' && !run.dry)
         await run.tx.transaction(async () => restoreWidget(run, record as never)).catch(() => {});
-      if (category === 'house' && !run.dry)
-        await run.tx.transaction(async () => restoreHouseLater(run, record as never)).catch(() => {});
       continue;
     }
     if (phase === 'guard') {

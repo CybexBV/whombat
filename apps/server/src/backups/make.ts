@@ -28,7 +28,6 @@ import { collectAgents } from './collect/agents';
 import { collectAutomations } from './collect/automations';
 import { collectConnections } from './collect/connections';
 import { collectFiles } from './collect/files';
-import { collectHouse } from './collect/house';
 import { collectMemories } from './collect/memories';
 import { collectMessages } from './collect/messages';
 import { collectRepositories } from './collect/repositories';
@@ -62,7 +61,8 @@ export const COLLECTORS: Record<BackupCategoryId, Collector> = {
   vault: collectVault,
   messages: collectMessages,
   servers: collectServers,
-  house: collectHouse,
+  // Retired with Whombat House: never offered, so nothing is made of it.
+  house: async () => {},
   files: collectFiles,
   repositories: collectRepositories,
 };
@@ -155,8 +155,7 @@ export async function makeBackupFile(services: Services, job: MakeJob): Promise<
         const out = outs.get(id) as CategoryOut;
         return { id, count: out.count, bytes: out.bytes };
       }),
-      // The house service's copy holds its integrations' keys: a file with it holds sign-ins like a connection's.
-      includesSecrets: backupIncludesSecrets(categories) || all.houseService !== null,
+      includesSecrets: backupIncludesSecrets(categories),
       // What couldn't go in, said in the restore preview (BF-19, BF-S12).
       notes: [...all.notes.values()].slice(0, 20),
     };
@@ -165,7 +164,6 @@ export async function makeBackupFile(services: Services, job: MakeJob): Promise<
       done +
       categories.length +
       (all.hostsBackup ? 1 : 0) +
-      (all.houseService ? 1 : 0) +
       all.blobs.size +
       all.canvases.size +
       all.bundles.size +
@@ -203,15 +201,6 @@ export async function makeBackupFile(services: Services, job: MakeJob): Promise<
         step = 'servers';
         await writer.stream(backupEntryName.hostsBackup, hostsBackup.size, hostsBackup.spool.read());
         await hostsBackup.spool.remove();
-        tick();
-        guard();
-      }
-      // The house service's copy, once, after it.
-      const houseService = all.houseService;
-      if (houseService) {
-        step = 'house';
-        await writer.stream(backupEntryName.houseService, houseService.size, houseService.spool.read());
-        await houseService.spool.remove();
         tick();
         guard();
       }
@@ -257,7 +246,6 @@ export async function makeBackupFile(services: Services, job: MakeJob): Promise<
     for (const out of outs.values()) await out.spool.remove().catch(() => {});
     for (const spool of all.canvases.values()) await spool.remove().catch(() => {});
     await all.hostsBackup?.spool.remove().catch(() => {});
-    await all.houseService?.spool.remove().catch(() => {});
     await rm(scratch, { recursive: true, force: true }).catch(() => {});
   }
 }

@@ -35,6 +35,7 @@ import { reloadAccountLocale } from '../../i18n/locale';
 import { localModelKeyOf, sealLocalModelKey } from '../../local-model/store';
 import { loadPrincipalRow, toPerson } from '../../read/principals';
 import { sealWebSearchKey, webSearchKeyOf } from '../../web-search/store';
+import { defaultsWithoutRetired } from '../retired';
 import { storeBlob } from './messages';
 import type { RecordOutcome, RestoreRun } from './run';
 
@@ -62,9 +63,12 @@ async function settings(run: RestoreRun, r: BackupSettingsRecord): Promise<Recor
   const stored = b.aiGateway as { connectionId?: string; claude?: boolean; codex?: boolean } | null;
   const networks = await run.db.select({ cidr: vaultNetworks.cidr }).from(vaultNetworks);
   const haveCidrs = new Set(networks.map((n) => n.cidr));
+  // A retired category's tick never comes back; a file that ticked nothing else leaves the defaults as they are.
+  const backupDefaults = defaultsWithoutRetired(r.backupDefaults);
+  const haveDefaults = defaultsWithoutRetired(b.backupDefaults);
   const sameDefaults =
-    JSON.stringify(b.backupDefaults ? sortBackupCategories(b.backupDefaults) : null) ===
-    JSON.stringify(r.backupDefaults ? sortBackupCategories(r.backupDefaults) : null);
+    JSON.stringify(haveDefaults ? sortBackupCategories(haveDefaults) : null) ===
+    JSON.stringify(backupDefaults ? sortBackupCategories(backupDefaults) : null);
   // The model on the person's network (CT-1177): put back as it was, untested. One missing here comes back whatever
   // “When something is different” says (`localModelAbsent`); one that differs here follows it.
   const localModel = r.localModel ? restoredLocalModel(run, r.localModel) : null;
@@ -109,8 +113,8 @@ async function settings(run: RestoreRun, r: BackupSettingsRecord): Promise<Recor
         timeZone: r.timeZone,
         linkPreviews: r.linkPreviews,
         agentsReachLan: r.agentsReachLan,
-        ...(r.backupDefaults
-          ? { backupDefaults: sortBackupCategories(r.backupDefaults), backupDefaultsAt: run.ctx.now }
+        ...(backupDefaults
+          ? { backupDefaults: sortBackupCategories(backupDefaults), backupDefaultsAt: run.ctx.now }
           : {}),
         ...(wantGateway ? { aiGateway: wantGateway } : {}),
         ...(localModel ?? {}),
