@@ -2,9 +2,9 @@
  * “Which business?” in bulk (docs/architecture/finance.md, To do):
  * - To do groups the questions by the person they are addressed to (none of the businesses), else by supplier, each
  *   document once, and an older app hears of none;
- * - answering a group answers each listed document that is still as shown, as answering it alone would; one changed
- *   since is left as it is and counted; an addressee group's *Private* never marks a supplier, a supplier's *Private*
- *   for all it had waiting does;
+ * - answering a group answers each listed document that is still as shown and still in that group, as answering it
+ *   alone would; one changed since, or in another group now, is left as it is and counted; an addressee group's
+ *   *Private* never marks a supplier, a supplier's *Private* for all it had waiting does;
  * - *Private*, *Not an invoice* and *Duplicate* let Whombat's own draft go and still refuse one someone made, and
  *   *Private* takes an invoice out of the business it was routed to;
  * - a document's page names the business whose account paid an invoice that waits for “Which business?”.
@@ -253,6 +253,37 @@ describe('“Which business?” in groups', () => {
       supplierPrivate: true,
     });
     expect(await supplierPrivate(shop.id)).toBe(true);
+  });
+
+  it('leaves alone an invoice a new bill to the same person took out of its supplier’s group', async () => {
+    const shop = await party('Voorbeeld Bezorging B.V.');
+    const noor = {
+      name: 'Noor Jansen',
+      address: { ...HOME, street: 'Voorbeeldlaan 7', postcode: '1234 CD' },
+    };
+    const household = await waiting(shop, noor);
+    const rest = [await waiting(shop, { name: null }), await waiting(shop, { name: null })];
+    const card = groupOf(await groups(), household);
+    expect(card).toMatchObject({ by: 'supplier', key: `supplier:${shop.id}` });
+    expect(card?.dossiers.map((d) => d.id)).toEqual([household, ...rest]);
+
+    // Another supplier's bill to the same person arrives: the first invoice is in that person's group now, unchanged.
+    const other = await waiting(await party('Voorbeeld Water Thuis B.V.'), noor);
+    const now = await groups();
+    expect(groupOf(now, household)).toMatchObject({ by: 'addressee' });
+    expect(groupOf(now, other)?.dossiers.map((d) => d.id)).toEqual([household, other]);
+
+    // The supplier's card from before answers its own two, and neither sets the household's bill aside nor marks the
+    // supplier while that bill still waits.
+    expect(await answerGroup(card, { to: 'private' })).toEqual({
+      done: 2,
+      changed: 1,
+      supplierPrivate: false,
+    });
+    for (const id of rest) expect((await dossier(id)).privateAt).not.toBeNull();
+    expect(await dossier(household)).toMatchObject({ privateAt: null, setAsideAt: null, adminId: null });
+    expect(await supplierPrivate(shop.id)).toBe(false);
+    expect(groupOf(await groups(), household)?.by).toBe('addressee');
   });
 
   it('refuses a business that isn’t one of the box’s, changing nothing', async () => {
