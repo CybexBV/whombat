@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 5 December 2026
 
+- A project Whombat runs for you keeps its decisions, and sends you the choices only you can make together, at most
+  once a day, each with its suggestion.
 - On a Whombat that gets Beta updates, you can let Whombat run a large project for you through T3 Code: it asks what
   you want, drafts a roadmap, and starts only when you tap Go ahead (Settings → your assistant).
 - A project Whombat runs for you goes step by step: it lands nothing that touches sensitive files without your yes,
