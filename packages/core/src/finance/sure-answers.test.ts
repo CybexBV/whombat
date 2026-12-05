@@ -158,7 +158,7 @@ describe('sureAnswerReading and sureAnswerFor', () => {
       period: '2026-01',
     });
     expect(
-      sureAnswerFor(sureAnswerReading(dividend, setup), { ...CAN, officialFiler: 'owner' })?.answer,
+      sureAnswerFor(sureAnswerReading(dividend, setup), { ...CAN, officialFiler: 'whombat' })?.answer,
     ).toBe('decide_later');
     expect(sureAnswerReading(dividend, { ...setup, formKind: 'eenmanszaak' })).toBeNull();
   });
