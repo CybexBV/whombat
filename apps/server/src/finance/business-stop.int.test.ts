@@ -16,7 +16,7 @@
 import { type FinanceRouting, type InvoiceFields, newId } from '@whombat/core';
 import { emptyInvoiceFields } from '@whombat/core/finance';
 import { FINANCE_BUSINESS_STOP_MINOR } from '@whombat/protocol/session';
-import { eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   financeAdministrations,
@@ -675,6 +675,72 @@ describe('stopping a business from a date', () => {
     // The owner's own draft is theirs to book.
     const own = await approve(ownDraft.id, 2);
     expect(own.status).toBe('ok');
+    await db()
+      .update(financeAdministrations)
+      .set({ endedOn: null })
+      .where(eq(financeAdministrations.id, oldCoId));
+  });
+
+  it('routes a stopped business’s documents first when more wait than one round takes', async () => {
+    // One invoice waits in staging, and the stopped business holds at least one untouched one from after its stop.
+    const staged = await seedDossier({
+      adminId: activeCoId,
+      issueDate: '2025-11-02',
+      invoiceNumber: 'STAGED-1',
+      net: 1000,
+      vat: 210,
+      vatRate: '21',
+    });
+    await db()
+      .update(financeDossiers)
+      .set({
+        adminId: null,
+        routing: { decision: 'ask', rule: null, evidence: [], candidates: [], reason: 'no_evidence' },
+      })
+      .where(eq(financeDossiers.id, staged));
+    const stopped = await seedDossier({
+      adminId: oldCoId,
+      counterpartyId: supplierId,
+      issueDate: '2025-10-20',
+      invoiceNumber: 'STOPPED-FIRST',
+      net: 10000,
+      vat: 2100,
+      vatRate: '21',
+    });
+    await db()
+      .update(financeDossiers)
+      .set({
+        fields: purchaseFields('2025-10-20', { vatId: 'NL000099998B57', name: 'Oude Voorbeeld B.V.' }),
+        routing: {
+          decision: 'assigned',
+          rule: 'buyer_vat_id',
+          evidence: [{ field: 'buyer.vatId', value: 'NL000099998B57' }],
+          candidates: [oldCoId],
+          reason: null,
+        },
+      })
+      .where(eq(financeDossiers.id, stopped));
+    await db()
+      .update(financeAdministrations)
+      .set({ endedOn: '2025-09-30' })
+      .where(eq(financeAdministrations.id, oldCoId));
+    const inStopped = async () =>
+      (
+        await db()
+          .select({ id: financeDossiers.id })
+          .from(financeDossiers)
+          .where(
+            and(
+              eq(financeDossiers.adminId, oldCoId),
+              sql`${financeDossiers.fields}->>'issueDate' > '2025-09-30'`,
+            ),
+          )
+      ).length;
+    const before = await inStopped();
+    // A round that takes one: the stopped business's oldest goes, not the staged invoice.
+    const round = await routeWaitingAgain(t.services, TEST_BURROW_ID, 1);
+    expect(round).toMatchObject({ looked: 1, changed: 1 });
+    expect(await inStopped()).toBe(before - 1);
     await db()
       .update(financeAdministrations)
       .set({ endedOn: null })

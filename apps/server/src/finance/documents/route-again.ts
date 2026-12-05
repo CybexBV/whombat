@@ -157,12 +157,13 @@ export const financeRouteAgain = financeCommand({
 
 /**
  * Routes the burrow's waiting dossiers — and any untouched rule-routed dossiers sitting in a stopped business after
- * its `endedOn` (or without an issue date) — again (oldest first, at most `ROUTE_AGAIN_MAX`), each that routing now
- * sees otherwise by its own command; one that fails is logged and waits for the next change.
+ * its `endedOn` (or without an issue date) — again (the stopped business's first, then oldest first, at most `max`),
+ * each that routing now sees otherwise by its own command; one that fails is logged and waits for the next change.
  */
 export async function routeWaitingAgain(
   services: Services,
   burrowId: string,
+  max = ROUTE_AGAIN_MAX,
 ): Promise<{ looked: number; changed: number; moved: number }> {
   const done = { looked: 0, changed: 0, moved: 0 };
   if (!(await financeEnabled(services.db, burrowId))) return done;
@@ -184,7 +185,7 @@ export async function routeWaitingAgain(
         ),
       )
       .orderBy(asc(financeDossiers.createdAt), asc(financeDossiers.id))
-      .limit(ROUTE_AGAIN_MAX),
+      .limit(max),
     stoppedIds.length === 0
       ? []
       : services.db
@@ -208,10 +209,11 @@ export async function routeWaitingAgain(
             ),
           )
           .orderBy(asc(financeDossiers.createdAt), asc(financeDossiers.id))
-          .limit(ROUTE_AGAIN_MAX)
+          .limit(max)
           .then((list) => list.map((x) => x.dossier)),
   ]);
-  const rows = [...waitingRows, ...stoppedRows].slice(0, ROUTE_AGAIN_MAX);
+  // A stopped business's documents first: a box with thousands waiting in staging would otherwise never reach them.
+  const rows = [...stoppedRows, ...waitingRows].slice(0, max);
   done.looked = rows.length;
   if (rows.length === 0) return done;
   const actorId = await financePrincipal.ensure(services, burrowId);

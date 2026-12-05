@@ -711,9 +711,9 @@ Each save goes through `documents/save.ts`, which plans the dossier first (`docu
 **Routed again** (`documents/route-again.ts`). When what routing reads changes (a business added; a business's names,
 legal form, ids, addresses, `matchByAddress` or `endedOn` changed; the businesses a mail folder reads for changed), the
 dossiers that wait for a business — and any untouched rule-routed dossiers in a stopped business dated after `endedOn`
-or without an issue date — are routed again after that change commits, on Finance's serial lane, oldest first and at
-most 2,000 a round: not set aside or private, not a duplicate or booked, not placed by a person or assistant, not a
-typed receipt and without an edited or non-rule draft. A document
+or without an issue date — are routed again after that change commits, on Finance's serial lane, the stopped
+business's first, then oldest first, at most 2,000 a round: not set aside or private, not a duplicate or booked, not
+placed by a person or assistant, not a typed receipt and without an edited or non-rule draft. A document
 that came by mail counts with the businesses its mail folder (`sourceRef.mailSourceId`) reads for today. Each one
 routing now sees otherwise is saved by one `finance_route_again` command, signed by Finance's signer and planned as the
 intake plans a new one (superseding any untouched version-1 rule draft and withdrawing stale `unknown_vat` questions
