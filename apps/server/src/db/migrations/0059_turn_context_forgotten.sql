@@ -1,1 +1,0 @@
-ALTER TABLE "dispatches" ADD COLUMN "context_forgotten_at" timestamp with time zone;

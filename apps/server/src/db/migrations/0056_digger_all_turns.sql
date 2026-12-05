@@ -1,1 +1,0 @@
-ALTER TABLE "burrows" ADD COLUMN "digger_all_turns" boolean DEFAULT false NOT NULL;

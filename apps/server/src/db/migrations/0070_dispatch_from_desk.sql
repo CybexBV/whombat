@@ -1,1 +1,0 @@
-ALTER TABLE "dispatches" ADD COLUMN "from_desk" boolean;

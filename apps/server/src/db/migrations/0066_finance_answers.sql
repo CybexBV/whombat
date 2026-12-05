@@ -1,1 +1,0 @@
-ALTER TABLE "messages" ADD COLUMN "finance" boolean DEFAULT false NOT NULL;

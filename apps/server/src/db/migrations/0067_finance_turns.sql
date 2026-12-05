@@ -1,1 +1,0 @@
-ALTER TABLE "dispatches" ADD COLUMN "finance" boolean DEFAULT false NOT NULL;

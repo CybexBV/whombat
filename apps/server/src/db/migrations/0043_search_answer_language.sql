@@ -1,1 +1,0 @@
-ALTER TABLE "search_answers" ADD COLUMN "language" text;
