@@ -1740,15 +1740,8 @@ export async function recheckConnection(
   if (nextStatus !== row.status && row.status !== 'needs_reauth') {
     current = (await applyChanges(services, viewer, current, { status: nextStatus }, ['status'])).row;
   } else if (row.status === 'needs_reauth' && outcome.ok) {
-    current = (
-      await applyChanges(
-        services,
-        viewer,
-        current,
-        { status: 'active', reauthReason: null, repairNotifiedAt: null },
-        ['status'],
-      )
-    ).row;
+    const back = { status: 'active', reauthReason: null, repairNotifiedAt: null } as const;
+    current = (await applyChanges(services, viewer, current, back, ['status'])).row;
   }
   const recorded = outcome.ok
     ? await syncAndRecord(services, current, outcome.checks)
