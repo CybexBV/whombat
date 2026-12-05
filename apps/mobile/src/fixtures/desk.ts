@@ -313,6 +313,7 @@ export function createDemoDesk(options: DemoDeskOptions): DemoDesk {
     tryOnScreen: (input) => call().tryOnScreen(input),
     setName: (name) => call().setName(name),
     screens: () => call().screens(),
+    updateScreens: (input) => call().updateScreens(input),
     screen: (id) => call().screen(id),
     updateScreen: (input) => call().updateScreen(input),
     screenViews: (input) => call().screenViews(input),

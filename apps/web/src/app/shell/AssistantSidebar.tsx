@@ -61,6 +61,7 @@ const NAV_ICONS: Record<AssistantNavId, LucideIcon> = {
   connections: Plug,
   automations: Zap,
   finance: ReceiptEuro,
+  screens: Monitor,
   files: Folder,
   vault: Lock,
 };

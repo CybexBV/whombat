@@ -50,6 +50,7 @@ import {
   DeskScreenViews,
   DeskVoiceSample,
   SCREEN_TIMES_MINOR,
+  SCREENS_IN_APP_MINOR,
 } from '@whombat/protocol/session';
 import { and, asc, desc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -1965,6 +1966,29 @@ describe('screens of widgets (DK-126…DK-149)', () => {
     expect((await refusal(desk.screenGet(mara, { screen: 'out_dp-9' }))).details).toEqual({
       code: 'unknown_screen',
     });
+  });
+
+  it('keeps Screens in the app off until the person turns it on, and tells only an app that knows it', async () => {
+    expect(DeskScreensList.parse(await desk.screensList(mara)).inApp).toBe(false);
+    changed.length = 0;
+    const on = DeskScreensList.parse(await desk.screensUpdate(mara, { inApp: true }));
+    expect(on.inApp).toBe(true);
+    const [row] = await db()
+      .select({ on: burrows.screensInApp })
+      .from(burrows)
+      .where(eq(burrows.id, TEST_BURROW_ID));
+    expect(row?.on).toBe(true);
+    const [event] = await db().select().from(events).where(eq(events.type, 'desk.screens_in_app_set'));
+    expect(event).toMatchObject({ actorId: IDS.mara, text: null });
+    expect(changed).toContain(topics.me(IDS.mara));
+    const older = { ...mara, protocolMinor: SCREENS_IN_APP_MINOR - 1 } as SessionPrincipal;
+    expect(DeskScreensList.parse(await desk.screensList(older)).inApp).toBeUndefined();
+    // The same choice again writes nothing.
+    await desk.screensUpdate(mara, { inApp: true });
+    expect(await db().select().from(events).where(eq(events.type, 'desk.screens_in_app_set'))).toHaveLength(
+      1,
+    );
+    expect(DeskScreensList.parse(await desk.screensUpdate(mara, { inApp: false })).inApp).toBe(false);
   });
 
   it('keeps a layout as it was saved, signed without words; one it can’t keep is refused', async () => {

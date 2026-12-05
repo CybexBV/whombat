@@ -918,6 +918,7 @@ const TABLE = {
   // Screens of widgets (3.6): reads are safe; a screen's settings and layout are one commit; *Try on the screen* lives a
   // minute in memory; adding a device is a secret, once-only exchange; removing one revokes it, which a person decides.
   'desk.screens': READ,
+  'desk.screens.update': RECEIPT,
   'desk.screen.get': READ,
   'desk.screen.update': RECEIPT,
   'desk.screen.addPage': RECEIPT,

@@ -122,6 +122,7 @@ import {
   DeskScreenAddInput,
   DeskScreenGetInput,
   DeskScreenRemoveInput,
+  DeskScreensUpdateInput,
   DeskScreenTryInput,
   DeskScreenTryOutput,
   DeskScreenUpdateInput,
@@ -698,6 +699,9 @@ export const sessionOps = {
    */
   /** Every screen, the box's own first, and whether another can be added. */
   deskScreens: (s: ApplianceSession, o?: CallOptions) => run(s, 'desk.screens', {}, DeskScreensList, o),
+  /** *Screens in the app* on or off for the Whombat (minor 87): the list as it is after. */
+  deskScreensUpdate: (s: ApplianceSession, input: z.input<typeof DeskScreensUpdateInput>, o?: CallOptions) =>
+    run(s, 'desk.screens.update', DeskScreensUpdateInput.parse(input), DeskScreensList, o),
   /** One screen with its layout and its choices for *What’s going on* and *Servers*; `unknown_screen` when gone. */
   deskScreenGet: (s: ApplianceSession, screen: string, o?: CallOptions) =>
     run(s, 'desk.screen.get', DeskScreenGetInput.parse({ screen }), DeskScreenDetail, o),

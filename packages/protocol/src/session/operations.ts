@@ -143,6 +143,7 @@ import {
   DeskScreenGetInput,
   DeskScreenRemoveInput,
   DeskScreensInput,
+  DeskScreensUpdateInput,
   DeskScreenTryInput,
   DeskScreenTryOutput,
   DeskScreenUpdateInput,
@@ -933,6 +934,7 @@ const SESSION_SPECS = [
   session('desk.setName', DeskSetNameInput, DeskScreen, 'app'),
   // Screens of widgets (3.6): Settings → Screens and the editor.
   session('desk.screens', DeskScreensInput, DeskScreensList, 'app', false),
+  session('desk.screens.update', DeskScreensUpdateInput, DeskScreensList, 'app'),
   session('desk.screen.get', DeskScreenGetInput, DeskScreenDetail, 'app', false),
   session('desk.screen.update', DeskScreenUpdateInput, DeskScreenDetail, 'app'),
   // The assistant's “make me a page”.

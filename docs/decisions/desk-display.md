@@ -1052,3 +1052,13 @@ to see when the usage resets.” DK-211 and DK-214 say it as it is now.
   so its layouts, *Add a widget* and grids come without them, and they are put back where they were when it saves, as
   for the weather and the news (DK-161, DK-188). *Why:* a phone that updates a day later shouldn't lose Settings →
   Screens or the house widgets on them.
+- **DK-217 Screens in the app.** A switch in Settings → Screens, *Screens in the app*, off until the person turns it
+  on, puts Screens in the apps' menu: a page that draws the Whombat's screens as they show now, one at a time, the
+  box's own first (`/screens`, a screen's own `/screens/<id>`). It is the Whombat's choice (`burrows.screens_in_app`),
+  saved with `desk.screens.update {inApp}` and told by `desk.screens`' `inApp` (session minor 87, `SCREENS_IN_APP_MINOR`;
+  an older app isn't told, so it offers neither the switch nor the page). The page reads the views every 10 s, the pace a
+  screen asks at, as Settings' picture reads them (`desk.screen.views`, unlocked: only the signed-in person sees it).
+  Nothing pops up over it by itself: the app has its own Inbox. *Why:* John, 2026-12-05: “research if we can have the
+  screens in the WEB UI itself”, then “build it at /screens It should be optional, so enabling it should be an
+  option.” A page in the app needs no new screen to enrol and no lock; the switch keeps the menu as it was for
+  everyone who doesn't want it.

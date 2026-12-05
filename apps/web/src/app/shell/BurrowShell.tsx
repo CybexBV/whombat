@@ -1,5 +1,6 @@
 import { Outlet, useRouterState } from '@tanstack/react-router';
 import { chatRoomsOf, needsYouBadge, needsYouStatusLevel, needsYouWorst } from '@whombat/client';
+import { useDeskScreens } from '@whombat/client/desk/react';
 import { useFinanceStatus } from '@whombat/client/finance/status';
 import { useHostsStatus } from '@whombat/client/hosts/status';
 import { WHATS_NEW_PATH } from '@whombat/client/managed';
@@ -15,6 +16,7 @@ import { topics } from '@whombat/core/contracts';
 import { lazy, Suspense, useCallback, useMemo } from 'react';
 import { useInboxSplit } from '../../features/chats/inboxNav';
 import { DeskUnlockNotice } from '../../features/desk/DeskUnlock';
+import { useDeskHere } from '../../features/desk/useDeskHere';
 import { MessageFilesProvider } from '../../features/messaging/messageFiles';
 import { useOwnerLocaleSync, useWebI18n } from '../../i18n/provider';
 import { appPlaceWords } from '../../i18n/shared';
@@ -117,6 +119,8 @@ function OwnerShell({ burrow }: { burrow: string }) {
   const hosts = useMemo(() => (hostsStatus ? { present: hostsStatus.present } : undefined), [hostsStatus]);
   // Finance (Whombat finance.md): the owner's place, once it is on; nobody else's sidebar asks.
   const finance = useFinanceStatus(burrow).shown;
+  // Screens (Whombat desk-display.md DK-217): its place once *Screens in the app* is on; a box without it never says so.
+  const screens = useDeskScreens(useDeskHere(burrow).api).data?.inApp === true;
   // The rooms under Chat (members-channels.md): Private first, then each channel; none on an older Whombat.
   const { data: channelList } = useChannels(burrow);
   const assistant = useTheAgent(burrow).words.name;
@@ -158,10 +162,25 @@ function OwnerShell({ burrow }: { burrow: string }) {
               hosts,
               rooms,
               finance,
+              screens,
             },
           )
         : null,
-    [burrowInfo, me, principals, location, things, needs, worst, broken, chats?.chats, hosts, rooms, finance],
+    [
+      burrowInfo,
+      me,
+      principals,
+      location,
+      things,
+      needs,
+      worst,
+      broken,
+      chats?.chats,
+      hosts,
+      rooms,
+      finance,
+      screens,
+    ],
   );
   // Chat keeps its row; its rooms hang under it.
   const sidebarModel = useMemo(() => (model ? { ...model, channels } : null), [model, channels]);

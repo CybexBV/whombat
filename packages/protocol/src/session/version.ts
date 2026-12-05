@@ -164,14 +164,15 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * 75 adds optional `noDraftReason` on Finance's To do items for a `ready` dossier without a draft
  * (`FINANCE_NO_DRAFT_REASON_MINOR`), omitted below it;
  * minor 86 (`FINANCE_PAYMENT_PAIRS_MINOR`) is a payment and the one invoice it pays booked in one tap:
- * `finance.bookPair`, and To do's `pair` and `paidFrom`.
+ * `finance.bookPair`, and To do's `pair` and `paidFrom`; minor 87 (`SCREENS_IN_APP_MINOR`) is *Screens in the app*:
+ * `desk.screens.update` and `inApp` on `desk.screens`.
  *
  * Retired: minors 42, 46 to 51, 53, 55 to 60, 63, 64, 69 and 76 to 85 were Whombat House's, whose Beta trial ended. Its
  * ops, events and fields are gone and an app that asks for one gets `unknown_op`; the numbers stay used, so the major
  * stays 5 and no new feature takes them. Only Beta boxes and the apps talking to them ever spoke them.
  */
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 86 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 87 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -406,6 +407,13 @@ export const FINANCE_NO_DRAFT_REASON_MINOR = 75;
  * the web offers nothing new.
  */
 export const FINANCE_PAYMENT_PAIRS_MINOR = 86;
+
+/**
+ * Session protocol minor (major 5) for *Screens in the app*: `desk.screens` says whether the Whombat's apps show their
+ * screens on a page of their own (`inApp`), and `desk.screens.update` turns that on or off. Below it `inApp` is left
+ * out, so an older app offers neither the switch nor the page.
+ */
+export const SCREENS_IN_APP_MINOR = 87;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

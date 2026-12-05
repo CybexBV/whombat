@@ -113,6 +113,7 @@ export {
   DeskErrorCode,
   DeskPreviewInput,
   DeskScreenAddInput,
+  DeskScreensUpdateInput,
   DeskScreenUpdateInput,
   DeskScreenViews,
   DeskScreenViewsInput,

@@ -8,12 +8,15 @@
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { PRESENCE_KEEP_S, type PresenceState } from '@whombat/control-contracts/local';
 import {
+  DESK_LOCK_AGAIN,
   DESK_PAIRING_TTL_S,
   DESK_PHONE_UNLOCK_TTL_S,
   DESK_PRESENCE_GONE_S,
   DESK_PRESENCE_MAX_S,
   DESK_TRIES,
   DESK_UNLOCKED_IDLE_S,
+  type DeskDisplay,
+  type DeskLockAgain,
 } from '@whombat/core';
 import { generateClaimLetters } from '@whombat/protocol/claim';
 import type { PresenceSeen } from './presence';
@@ -348,4 +351,20 @@ export class DeskLock {
     this.lock();
     this.#request = null;
   }
+}
+
+/**
+ * `DeskScreen.lockAgain` (DK-74, CT-644): the choices this runtime offers, in `DESK_LOCK_AGAIN`'s order — *After 2
+ * minutes* and *When you press Lock* always, *When you leave* where the camera works.
+ */
+export function lockAgainChoices(cameraWorks: boolean): DeskLockAgain[] {
+  return DESK_LOCK_AGAIN.filter((choice) => choice !== 'away' || cameraWorks);
+}
+
+/**
+ * *Show Whombat on this screen* now (DK-20, DK-S28): what the person chose, else on exactly when a real screen is
+ * connected — or while the screen is paired (it paired itself and the monitor is off or unplugged for now).
+ */
+export function screenOn(choice: boolean | null, display: DeskDisplay, paired: boolean): boolean {
+  return choice ?? (paired || display.real);
 }

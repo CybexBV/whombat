@@ -1695,6 +1695,12 @@ export const NL = {
   'screenMode.next': 'Volgende',
   'screenMode.removed': 'Dit apparaat is geen scherm meer.',
   'screenMode.page': 'Pagina {name}',
+  // The apps' Screens page (desk-display.md DK-217)
+  'screensPage.title': 'Schermen',
+  'screensPage.which': 'Welk scherm',
+  'screensPage.settings': 'Instellingen',
+  'screensPage.reading': 'Lezen wat het toont…',
+  'screensPage.couldntRead': 'De schermen konden niet gelezen worden. Het probeert het zo opnieuw.',
   // Settings, sharing and team reports
   'agentsNetwork.label': 'LOKAAL NETWERK',
   'agentsNetwork.failed': 'Dat is niet opgeslagen. Probeer het zo opnieuw.',
