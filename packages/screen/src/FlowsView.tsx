@@ -503,7 +503,7 @@ function PulseStrip({
       ? fw.justNow
       : fillWords(fw.ago, { ago: agoText(at, now, locale) })
     : '';
-  const nText = news ? newsText(news, fw) : '';
+  const nText = news ? newsText(news, fw, locale) : '';
   const newsTone =
     news?.kind === 'failed' ? (calmFailures ? 'warn' : 'bad') : news?.kind === 'waits' ? 'warn' : 'ok';
 
