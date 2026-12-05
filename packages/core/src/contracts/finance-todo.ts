@@ -74,19 +74,19 @@ export const FinanceTodoList = z.object({
   bankLinks: z.array(FinanceTodoBankLink).max(FINANCE_BANK_LINKS_MAX).optional(),
   /**
    * “Which business?” questions one answer can settle together, by the person they are addressed to or by supplier
-   * (from session minor 90): on the first page of everything or of the `choice` group, for all businesses or staging.
+   * (from session minor 91): on the first page of everything or of the `choice` group, for all businesses or staging.
    */
   businessGroups: z.array(FinanceBusinessGroup).max(FINANCE_BUSINESS_GROUPS_MAX).optional(),
   /**
    * Suppliers whose waiting invoices follow one plain choice, one card per supplier and business, on the first page
-   * (from session minor 89). Their drafts the card covers are left out of `items` and `counts` while it waits.
+   * (from session minor 90). Their drafts the card covers are left out of `items` and `counts` while it waits.
    */
   supplierCards: z.array(FinanceSupplierCard).max(FINANCE_SUPPLIER_CARDS_MAX).optional(),
-  /** On the first page: what stands in the way of each business's next return, not left out (from session minor 92). */
+  /** On the first page: what stands in the way of each business's next return, not left out (from session minor 93). */
   setup: z.array(FinanceSetupFact).max(FINANCE_SETUP_MAX).optional(),
-  /** On the first page: each business's next VAT return and how much of To do books in it (from session minor 92). */
+  /** On the first page: each business's next VAT return and how much of To do books in it (from session minor 93). */
   vatLines: z.array(FinanceTodoVatLine).max(FINANCE_ADMINISTRATIONS_MAX).optional(),
-  /** Documents dated before each business's first day, grouped once per business with *Set aside* (from minor 93). */
+  /** Documents dated before each business's first day, grouped once per business with *Set aside* (from minor 94). */
   beforeStart: z.array(FinanceTodoBeforeStart).max(FINANCE_ADMINISTRATIONS_MAX).optional(),
 });
 export type FinanceTodoList = z.infer<typeof FinanceTodoList>;

@@ -440,7 +440,7 @@ afterAll(() => {
 });
 
 describe('Finance shared-source AI reading and waiting tap', () => {
-  it('requires every business of a shared mail source to match model and route, gates fields by minor 94, and stops reads when any business changes', async () => {
+  it('requires every business of a shared mail source to match model and route, gates fields by minor 95, and stops reads when any business changes', async () => {
     const allThree = [adminAId, adminBId, adminCId].sort();
     const createdIds: string[] = [];
     try {
@@ -459,7 +459,7 @@ describe('Finance shared-source AI reading and waiting tap', () => {
       // Stays unread because C is off.
       expect(waitingScan.aiRead ?? null).toBeNull();
 
-      // `dossiersGet` reports `aiConsent` at minor 94 and omits it below minor 94.
+      // `dossiersGet` reports `aiConsent` at minor 95 and omits it below minor 95.
       const atNew = await apiAt<{ dossier: FinanceDossier; aiConsent?: FinanceDossierAiConsent }>(
         'finance.dossiersGet',
         FINANCE_AI_SHARED_MAIL_MINOR,
@@ -477,7 +477,7 @@ describe('Finance shared-source AI reading and waiting tap', () => {
       );
       expect(atOld.body.aiConsent).toBeUndefined();
 
-      // `aiReadingModels` reports `sharedBlocked` at minor 94 and omits waiting/sharedBlocked below minor 94.
+      // `aiReadingModels` reports `sharedBlocked` at minor 95 and omits waiting/sharedBlocked below minor 95.
       const modelsNew = await apiAt<{
         waiting?: FinanceAiWaitingCounts;
         sharedBlocked?: FinanceAiSharedBlocked[];
@@ -530,7 +530,7 @@ describe('Finance shared-source AI reading and waiting tap', () => {
         ).statusCode,
       ).toBe(409);
 
-      // Switching C to the SAME model & route: does NOT start reading automatically, returns `waiting` at minor 94 only.
+      // Switching C to the SAME model & route: does NOT start reading automatically, returns `waiting` at minor 95 only.
       const cAdmin = await adminOf(adminCId);
       const localWhere = await shownWhere(LOCAL.provider, LOCAL.model);
       const setOld = await apiAt<{ administration: FinanceAdministration; waiting?: FinanceAiWaitingCounts }>(

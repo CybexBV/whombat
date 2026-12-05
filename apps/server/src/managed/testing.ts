@@ -36,6 +36,7 @@ import {
   RuntimeMailSendRequest,
   RuntimePasskeyRecordGetRequest,
   RuntimePasskeyRecordPutRequest,
+  type RuntimePushRegisterRequest,
   RuntimeShareDeleteRequest,
   RuntimeSharePutRequest,
   RuntimeShareViewsRequest,
@@ -723,10 +724,10 @@ export class FakeManager implements ManagerPort {
     this.channel = { channel, ...(stays ? { staysOn: stays } : {}) };
     return { v: 1 as const, ...this.channel };
   }
-  /** Phones' tokens control registered for this box, by handle; refused (404) while Link isn't running. */
-  pushHandles = new Map<string, { platform: string; token: string; appId: string }>();
+  /** Devices' push tokens control registered for this box, by handle; refused (404) while Link isn't running. */
+  pushHandles = new Map<string, z.output<typeof RuntimePushRegisterRequest>['token']>();
   pushUnregistered: string[] = [];
-  async pushRegister(request: { token: { platform: 'apns' | 'fcm'; token: string; appId: string } }) {
+  async pushRegister(request: { token: z.output<typeof RuntimePushRegisterRequest>['token'] }) {
     const state = this.link?.link.state;
     if (!this.link || !(state === 'starting' || state === 'on' || state === 'grace'))
       throw new ManagerCallError(MANAGER_PATHS.pushRegister, 404, 'unavailable', 'Link isn’t on');

@@ -1,5 +1,5 @@
 /**
- * One plain choice per supplier (session minor 89, `FINANCE_SUPPLIER_CHOICE_MINOR`, owner only): To do's supplier cards
+ * One plain choice per supplier (session minor 90, `FINANCE_SUPPLIER_CHOICE_MINOR`, owner only): To do's supplier cards
  * (`FinanceTodoList.supplierCards`) and `finance.supplierChoice`, the owner's answer to one. The choice becomes the
  * supplier's account and VAT in that business at once, and its waiting drafts that nobody changed are made again.
  * Part of `financeEndpoints`, kept in its own file so `contracts/finance.ts` stays under the file-size cap.

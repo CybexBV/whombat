@@ -1,8 +1,8 @@
 /**
- * Tolerant decoding across session minor 91 → 92 (the top of To do): To do's list gained `setup` and `vatLines`, an
- * item `paymentsHere`, and the overview's bank `withoutStatements`. A minor-92 answer parses under minor 92's endpoint
- * schema and decodes with minor 91's schema through `decodeTolerant` and `decodeForUi` (the path
- * `packages/client/src/http/client.ts` uses) with nothing skipped; a minor-91 answer, without them, still parses.
+ * Tolerant decoding across session minor 92 → 93 (the top of To do): To do's list gained `setup` and `vatLines`, an
+ * item `paymentsHere`, and the overview's bank `withoutStatements`. A minor-93 answer parses under minor 93's endpoint
+ * schema and decodes with minor 92's schema through `decodeTolerant` and `decodeForUi` (the path
+ * `packages/client/src/http/client.ts` uses) with nothing skipped; a minor-92 answer, without them, still parses.
  */
 import { type FinanceTodoItem, FinanceTodoList, newId } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
@@ -12,7 +12,7 @@ import { decodeForUi } from '../tolerant';
 
 const F = api.finance;
 
-// Minor 91's To do list: the same, without the top of To do or the payments under an invoice.
+// Minor 92's To do list: the same, without the top of To do or the payments under an invoice.
 const FinanceTodoList90 = FinanceTodoList.omit({ setup: true, vatLines: true }).extend({
   items: FinanceTodoList.shape.items.element.omit({ paymentsHere: true }).array(),
 });
@@ -63,8 +63,8 @@ const answer91 = {
   ],
 };
 
-describe('To do’s top across minor 91 → 92', () => {
-  it('parses a minor-92 answer, and a minor-91 app decodes it with nothing skipped', () => {
+describe('To do’s top across minor 92 → 93', () => {
+  it('parses a minor-93 answer, and a minor-92 app decodes it with nothing skipped', () => {
     const checked = F.todo.response.safeParse(answer91);
     expect(checked.success, checked.success ? '' : JSON.stringify(checked.error.issues)).toBe(true);
 
@@ -79,7 +79,7 @@ describe('To do’s top across minor 91 → 92', () => {
     if (ui.ok) expect(ui.skipped).toEqual([]);
   });
 
-  it('parses a minor-91 answer under minor 92, without the top', () => {
+  it('parses a minor-92 answer under minor 93, without the top', () => {
     const checked = F.todo.response.safeParse(answer90);
     expect(checked.success).toBe(true);
     if (!checked.success) return;

@@ -142,7 +142,7 @@ export const financeBookingRoutes: RouteDef[] = [
     return { entry, reversal };
   }),
 
-  // One plain choice for a supplier's waiting invoices in a business (session minor 89): owner only.
+  // One plain choice for a supplier's waiting invoices in a business (session minor 90): owner only.
   financeRoute(F.supplierChoice, (ctx) =>
     commitAs(ctx, financeSupplierChoice, { counterpartyId: ctx.params.counterpartyId, body: ctx.body }),
   ),

@@ -1,5 +1,5 @@
 /**
- * “Which business?” in bulk (session minor 90, `FINANCE_BUSINESS_GROUPS_MINOR`): To do puts the questions it can answer
+ * “Which business?” in bulk (session minor 91, `FINANCE_BUSINESS_GROUPS_MINOR`): To do puts the questions it can answer
  * many at a time in groups, by the person the documents are addressed to (none of the businesses) or else by their
  * supplier (`@whombat/core/finance` `whichBusinessGroups`).
  * - `businessGroups` on To do's first page: each group with its documents, oldest first.

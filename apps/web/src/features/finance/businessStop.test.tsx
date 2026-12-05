@@ -1,8 +1,8 @@
 /**
  * Stopping a business from a date on the web (Whombat finance.md):
- * - Settings → BusinessForm offers “Stopped on” from minor 91, explains plainly what setting or clearing it does,
+ * - Settings → BusinessForm offers “Stopped on” from minor 92, explains plainly what setting or clearing it does,
  *   saves `endedOn` (and clears it via *Clear date*), and shows it in History;
- * - below minor 91 the field is hidden and never sent;
+ * - below minor 92 the field is hidden and never sent;
  * - Settings → Finance shows a calm stopped badge in the Businesses list and caps `bookYears` at `endedOn`;
  * - Finance → Overview shows the stopped business with a calm stopped badge and no threshold alarms;
  * - Reports offers and opens periods up to the stop day only (the Opgaaf ICP too), and none before the books when the
@@ -111,7 +111,7 @@ describe('stopping a business on the web', () => {
     expect(sent[1]).toMatchObject({ changes: { endedOn: null } });
   });
 
-  it('hides Stopped on and never sends endedOn below minor 91', async () => {
+  it('hides Stopped on and never sends endedOn below minor 92', async () => {
     const user = userEvent.setup();
     const services = atMinor(fixtureServices({ finance: 'seeded' }), FINANCE_BUSINESS_STOP_MINOR - 1);
     const sent: { changes: Partial<FinanceAdministration> }[] = [];

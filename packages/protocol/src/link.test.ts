@@ -10,6 +10,7 @@ import {
   LinkCode,
   LinkState,
   NativePushToken,
+  nativePushTokenComplete,
   normalizeLinkCode,
 } from './link.js';
 import { ASSISTANT_SETTINGS } from './session/assistant-settings/index.js';
@@ -60,10 +61,22 @@ describe('Whombat Link', () => {
     );
   });
 
-  it('takes an APNs or FCM token only', () => {
-    const token = { platform: 'apns', token: 'f'.repeat(64), appId: 'com.whombat.mobile' };
-    expect(NativePushToken.safeParse(token).success).toBe(true);
-    expect(NativePushToken.safeParse({ ...token, platform: 'webpush' }).success).toBe(false);
+  it('takes APNs, FCM, and Web Push tokens and validates platform completeness', () => {
+    const native = { platform: 'apns' as const, token: 'f'.repeat(64), appId: 'com.whombat.mobile' };
+    expect(NativePushToken.safeParse(native).success).toBe(true);
+    expect(nativePushTokenComplete(native)).toBe(true);
+    const webPush = {
+      platform: 'webpush' as const,
+      token: 'https://push.example/sub/abcdef0123456789',
+      appId: 'webpush',
+      webPush: { p256dh: 'B'.repeat(87), auth: 'A'.repeat(22), expirationTime: null },
+    };
+    expect(NativePushToken.safeParse(webPush).success).toBe(true);
+    expect(nativePushTokenComplete(webPush)).toBe(true);
+    expect(nativePushTokenComplete({ ...webPush, webPush: undefined })).toBe(false);
+    expect(nativePushTokenComplete({ ...webPush, token: 'http://insecure.example/sub/12345' })).toBe(false);
+    expect(nativePushTokenComplete({ ...native, webPush: webPush.webPush })).toBe(false);
+    expect(NativePushToken.safeParse({ ...native, platform: 'sms' }).success).toBe(false);
   });
 
   it('adds the session ops with their safety and assistant access', () => {

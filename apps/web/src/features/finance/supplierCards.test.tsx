@@ -1,5 +1,5 @@
 /**
- * To do's supplier cards against the fixture world (session minor 89): one card per supplier and business with the
+ * To do's supplier cards against the fixture world (session minor 90): one card per supplier and business with the
  * plain choices, *Something else…* and *Let my accountant decide* last; a suggestion from another business starts
  * selected but sends nothing; a choice sends what the card showed (the choice and its account) as expected, and the
  * card then shows the choice with *Change*; *Something else…* offers only accounts a supplier's invoice may take; an

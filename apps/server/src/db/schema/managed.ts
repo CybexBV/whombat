@@ -3,7 +3,7 @@
  * claim, pairing and device links, the recovery authority, the appliance's own signed audit log, durable command
  * receipts, the session event log and resumable session uploads. Empty (and unused) in the self-hosted mode.
  */
-import type { EndpointEnrolledVia, PersonalPasskeyList } from '@whombat/protocol/session';
+import type { EndpointEnrolledVia, NativePushToken, PersonalPasskeyList } from '@whombat/protocol/session';
 import { sql } from 'drizzle-orm';
 import {
   bigint,
@@ -56,11 +56,11 @@ export const applianceEndpoints = pgTable(
     /** The endpoint's opaque control push handle (CT-11), for content-free push; null = no push. */
     pushHandle: text('push_handle'),
     /**
-     * Push through the box (Whombat Link, whombat-link.md LNK-36): the phone app's own APNs or FCM token
-     * (`push.token.set`), kept so the box can register it at control whenever Link is on, and the handle control gave
-     * this box for it (null until registered). The box sends to that handle rather than `pushHandle`.
+     * Push through the box (Whombat Link): the device's APNs, FCM, or Web Push token (`push.token.set`), kept so the
+     * box can register it at control whenever Link is on, and the handle control gave this box for it (null until
+     * registered). The box sends to that handle rather than `pushHandle`.
      */
-    pushToken: jsonb('push_token').$type<{ platform: 'apns' | 'fcm'; token: string; appId: string }>(),
+    pushToken: jsonb('push_token').$type<NativePushToken>(),
     pushTokenHandle: text('push_token_handle'),
     /** The passkey (credential id) that enrolled it (`via: 'passkey'`, PK-05); `PasskeySummary.current` reads it. */
     enrolledPasskeyId: text('enrolled_passkey_id'),

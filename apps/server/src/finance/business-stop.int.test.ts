@@ -1,6 +1,6 @@
 /**
  * Stopping a business from a date (`endedOn`, docs/architecture/finance.md):
- * - setting and clearing `endedOn` persists, records in `finance_admin_changes`, and is omitted below minor 91;
+ * - setting and clearing `endedOn` persists, records in `finance_admin_changes`, and is omitted below minor 92;
  * - stopping a business re-routes untouched rule-routed dossiers dated after `endedOn` (or undated), superseding
  *   their untouched rule drafts, while leaving on/before-end and owner-answered dossiers untouched; waiting dossiers
  *   that previously conflicted with the stopped business's VAT id resolve to the remaining business; clearing
@@ -189,7 +189,7 @@ async function setEndedOn(id: string, endedOn: string | null) {
 }
 
 describe('stopping a business from a date', () => {
-  it('persists endedOn, records settings history, rejects impossible dates and gates below minor 91', async () => {
+  it('persists endedOn, records settings history, rejects impossible dates and gates below minor 92', async () => {
     // Reject impossible calendar date.
     const { administration: before } = await getAdmin(oldCoId);
     await expect(
@@ -203,7 +203,7 @@ describe('stopping a business from a date', () => {
     const updated = await setEndedOn(oldCoId, '2025-12-31');
     expect(updated.administration.endedOn).toBe('2025-12-31');
 
-    // Minor 91 sees endedOn on detail, list, status and history.
+    // Minor 92 sees endedOn on detail, list, status and history.
     const detail90 = await getAdmin(oldCoId, MINOR);
     expect(detail90.administration.endedOn).toBe('2025-12-31');
     expect(detail90.changes.some((c: { changed: Record<string, unknown> }) => 'endedOn' in c.changed)).toBe(
@@ -216,7 +216,7 @@ describe('stopping a business from a date', () => {
       '2025-12-31',
     );
 
-    // Below minor 91 omits endedOn from detail, list, status and history.
+    // Below minor 92 omits endedOn from detail, list, status and history.
     const older = MINOR - 1;
     const detailOld = await getAdmin(oldCoId, older);
     expect('endedOn' in detailOld.administration).toBe(false);

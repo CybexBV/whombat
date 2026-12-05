@@ -29,7 +29,7 @@ describe('a refusal’s details as an older app reads them', () => {
     expect(detailsForMinor(details, FINANCE_REMATCH_MINOR)).toEqual(details);
   });
 
-  it('drops beforeStart and suggestedRate below minor 93, keeping the rest', () => {
+  it('drops beforeStart and suggestedRate below minor 94, keeping the rest', () => {
     const details: JsonValue = {
       code: 'stale',
       current: {
@@ -45,7 +45,7 @@ describe('a refusal’s details as an older app reads them', () => {
     });
   });
 
-  it('drops whether the owner asked for a read below minor 94, keeping the read', () => {
+  it('drops whether the owner asked for a read below minor 95, keeping the read', () => {
     const details: JsonValue = {
       code: 'stale',
       current: { id: 'fds_1', aiRead: { status: 'reading', askedByOwner: true }, beforeStart: true },
@@ -57,7 +57,7 @@ describe('a refusal’s details as an older app reads them', () => {
     expect(detailsForMinor(details, FINANCE_AI_SHARED_MAIL_MINOR)).toEqual(details);
   });
 
-  it('reads a draft stopped with its business as one that no longer fits below minor 91, once', () => {
+  it('reads a draft stopped with its business as one that no longer fits below minor 92, once', () => {
     const another = {
       code: 'another_draft_first',
       itemRef: 'fcp_1:INV-1',
@@ -86,7 +86,7 @@ describe('a refusal’s details as an older app reads them', () => {
     expect(detailsForMinor(kept, FINANCE_BUSINESS_STOP_MINOR)).toEqual(kept);
   });
 
-  it('drops a business’s stop day below minor 91, keeping the day KOR ended in a reason', () => {
+  it('drops a business’s stop day below minor 92, keeping the day KOR ended in a reason', () => {
     const details: JsonValue = {
       code: 'stale',
       current: { id: 'fad_1', legalName: 'Voorbeeld B.V.', startDate: '2025-01-01', endedOn: '2025-09-30' },

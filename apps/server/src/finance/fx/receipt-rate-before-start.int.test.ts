@@ -1,5 +1,5 @@
 /**
- * Foreign-receipt rate suggestions and documents dated before a business's first day (session minor 93):
+ * Foreign-receipt rate suggestions and documents dated before a business's first day (session minor 94):
  * - A waiting foreign receipt counts as ECB rate demand (so the box stores rates for currencies only receipts use)
  *   while never auto-drafting without the owner's tap.
  * - Both `finance.todo` and `finance.dossiersGet` offer the linked euro bank line's implied rate first, else the
@@ -12,7 +12,7 @@
  * - Set-aside before-start documents stay in Documents and Files marked `beforeStart: true` (in their kind's folder),
  *   can't move to another business until reopened, and moving `startDate` earlier re-queues eligible ready documents
  *   in the newly open span and brings back the set-aside ones dated on or after the new first day.
- * - Below session minor 93, every new field (`suggestedRate`, `beforeStart`) is omitted.
+ * - Below session minor 94, every new field (`suggestedRate`, `beforeStart`) is omitted.
  * Needs Postgres: exercises commit pipeline, stored ECB rates, dossiers, proposals, To do, and Files queries.
  */
 import { randomBytes } from 'node:crypto';
@@ -419,7 +419,7 @@ describe('foreign receipt rate suggestions and ECB demand', () => {
     await httpCall('POST', `/dossiers/${dossierId}/act`, { action: 'not_invoice', expectedVersion: 1 });
   });
 
-  it('suggests exact day, weekend fallback, and none when missing, and omits suggestedRate below minor 93', async () => {
+  it('suggests exact day, weekend fallback, and none when missing, and omits suggestedRate below minor 94', async () => {
     await storeEcb(
       'USD',
       [
@@ -479,7 +479,7 @@ describe('foreign receipt rate suggestions and ECB demand', () => {
     });
     expect(missPage.suggestedRate).toBeNull();
 
-    // To do carries suggestedRate on ready foreign receipts at minor 93.
+    // To do carries suggestedRate on ready foreign receipts at minor 94.
     const todo92 = await apiCall<FinanceTodoList>('finance.todo', {
       query: { administrationId: holding, group: 'look' },
     });
@@ -491,7 +491,7 @@ describe('foreign receipt rate suggestions and ECB demand', () => {
     expect(sunRow?.suggestedRate).toEqual(sunPage.suggestedRate);
     expect(missRow?.suggestedRate).toBeUndefined();
 
-    // Below minor 93, suggestedRate is omitted from both dossiersGet and To do.
+    // Below minor 94, suggestedRate is omitted from both dossiersGet and To do.
     const monOld = await apiCall<FinanceDossierAnswer>(
       'finance.dossiersGet',
       { params: { dossierId: mondayId } },
@@ -759,7 +759,7 @@ describe('invoices from before the books start', () => {
       totalGross: 1900,
     });
 
-    // To do at minor 93 groups pre-start docs once per business, excluding them + untouched rule drafts from items,
+    // To do at minor 94 groups pre-start docs once per business, excluding them + untouched rule drafts from items,
     // while keeping the edited draft in `items` (`look`).
     const todo92 = await apiCall<FinanceTodoList>('finance.todo', { query: {} });
     expect(todo92.beforeStart).toHaveLength(2);
@@ -775,7 +775,7 @@ describe('invoices from before the books start', () => {
     expect(todo92.items.some((i) => i.proposal?.id === untouchedDraftId)).toBe(false);
     expect(todo92.items.some((i) => i.proposal?.id === editedDraftId && i.group === 'look')).toBe(true);
 
-    // Below minor 93: `beforeStart` is omitted and pre-start items stay in `items`.
+    // Below minor 94: `beforeStart` is omitted and pre-start items stay in `items`.
     const todoOld = await apiCall<FinanceTodoList>(
       'finance.todo',
       { query: { administrationId: holding } },
@@ -834,7 +834,7 @@ describe('invoices from before the books start', () => {
     });
     expect(files2025.documents.find((e) => e.dossierId === preFreshId)?.beforeStart).toBe(true);
 
-    // Dossier page shows `beforeStart: true` at minor 93 and omits it below minor 93.
+    // Dossier page shows `beforeStart: true` at minor 94 and omits it below minor 94.
     const page92 = await apiCall<FinanceDossierAnswer>('finance.dossiersGet', {
       params: { dossierId: preFreshId },
     });

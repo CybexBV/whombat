@@ -11,7 +11,8 @@
           "type": "string",
           "enum": [
             "apns",
-            "fcm"
+            "fcm",
+            "webpush"
           ]
         },
         "token": {
@@ -25,6 +26,37 @@
           "minLength": 1,
           "maxLength": 200,
           "pattern": "^[A-Za-z0-9._:-]+$"
+        },
+        "webPush": {
+          "type": "object",
+          "properties": {
+            "p256dh": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{87}$"
+            },
+            "auth": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{22}$"
+            },
+            "expirationTime": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4102444800000
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "p256dh",
+            "auth",
+            "expirationTime"
+          ],
+          "additionalProperties": false
         }
       },
       "required": [
