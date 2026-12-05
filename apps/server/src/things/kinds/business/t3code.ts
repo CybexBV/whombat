@@ -25,7 +25,7 @@ import {
 } from '@whombat/core';
 import { externalEffect } from '../../../commit/scope';
 import { ConnectionChangedError } from '../../../connections/call-target';
-import { connectionsFor } from '../../../connections/pool';
+import { connectionsFor, signedInUntil } from '../../../connections/pool';
 import type { CatalogConnectionRow } from '../../../connections/types';
 import { ApiError, conflict, forbidden } from '../../../lib/errors';
 import type { Services } from '../../../services';
@@ -68,6 +68,7 @@ import {
   viewOrProblem,
   webUrl,
 } from './common';
+import { LINKS_OFF_TEXT, linksOff, SIGNED_OUT, signedOut } from './t3code-signin';
 import { weekCounts, withStat } from './week';
 
 const NAME = 'T3 Code';
@@ -598,13 +599,6 @@ function failureOf(text: string): T3Failure {
   }
 }
 
-/** Whombat's sign-in there was refused or ended (it lasts 30 days and isn't renewed). */
-const signedOut = (err: unknown) =>
-  err instanceof VaultCallError &&
-  (err.status === 401 || err.status === 403 || err.message === 'needs_reauth');
-
-const SIGNED_OUT = 'Whombat’s sign-in to T3 Code has ended. Sign in again with a new pairing code.';
-
 /**
  * One tool call on the connection's MCP server: its JSON answer, or T3 Code's refusal as a `T3Failure`. A read
  * (`things.read`) may be made again; a button's call (`things.action`) is reported once and never resent. The watcher of
@@ -645,6 +639,7 @@ export async function callT3(
 /** A read's failure in words for the page. */
 function readProblem(err: unknown): ReadProblem {
   if (err instanceof ReadProblem) return err;
+  if (linksOff(err)) return new ReadProblem(LINKS_OFF_TEXT);
   if (signedOut(err)) return new ReadProblem(SIGNED_OUT, true);
   if (err instanceof T3Failure) return new ReadProblem(`${NAME} answered with an error.`);
   return problemOf(err, NAME);
@@ -1280,7 +1275,8 @@ export function t3Notices(input: T3Input): KindNotice[] {
       tone: ended ? 'bad' : 'warn',
       icon: 'key',
       title,
-      detail: 'Make a new pairing code in T3 Code (Settings → Sharing & access) and sign in again with it.',
+      detail:
+        'Turn on Linked environments in T3 Code (Settings → Labs), then make a new pairing code (Settings → Sharing & access) and sign in again: the new sign-in stays while Whombat uses it.',
       link: { kind: 'tab', label: 'Sign in again', tab: 'settings' },
       nature: 'you',
       check: T3_CHECKS.signin,
@@ -1644,7 +1640,7 @@ async function t3Page(ctx: KindCtx): Promise<KindView> {
       now: ctx.now,
       timeZone: ctx.timeZone,
       address: ctx.row.baseUrl,
-      signedInUntil: ctx.row.accessExpiresAt ?? null,
+      signedInUntil: signedInUntil(ctx.services, ctx.row),
       button: buttonsFor(ctx),
     }),
   );
@@ -1653,6 +1649,7 @@ async function t3Page(ctx: KindCtx): Promise<KindView> {
 /** A button's call failed: plain words for the toast, never T3 Code's own. */
 function actProblem(err: unknown): ApiError {
   if (err instanceof ApiError) return err;
+  if (linksOff(err)) return conflict(LINKS_OFF_TEXT);
   if (signedOut(err)) return conflict(`${NAME} needs you to sign in again first.`);
   if (err instanceof T3Failure) {
     switch (err.code) {
@@ -1775,7 +1772,7 @@ export const T3CODE_KIND: KindModule = {
         now,
         timeZone,
         address: row.baseUrl,
-        signedInUntil: row.accessExpiresAt ?? null,
+        signedInUntil: signedInUntil(services, row),
       }),
       ['working', 'waiting'],
       undefined,

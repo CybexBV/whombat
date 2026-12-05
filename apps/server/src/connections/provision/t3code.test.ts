@@ -1,13 +1,14 @@
 /**
  * Sign in once for T3 Code (docs/decisions/t3code.md T3-02, T3-03, T3-05) against a stand-in T3 Code: the descriptor
  * first, registration, the approval with the pairing code (PKCE S256, state, resource) and the token exchange as a form;
- * Look only as Read only, Manage as Full access; the token's end; the refusals in the person's words, the code never in
- * them and never sent to something that isn't T3 Code.
+ * Look only as Read only, Manage as Full access; a link where T3 Code makes one (T3-73), else an outside agent's sign-in
+ * with a note; the token's end; the refusals in the person's words, the code never in them and never sent to something
+ * that isn't T3 Code.
  */
 import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { startT3Code, type T3CodeStub } from '../testing/t3code-stub';
-import { pairingCode, provisionT3Code, T3_REDIRECT_URI } from './t3code';
+import { pairingCode, provisionT3Code, T3_LINK_SOFTWARE_ID, T3_REDIRECT_URI } from './t3code';
 import { formOf, NOW, networkInput, refusalOf, type StubServer, startStub } from './testing-network';
 
 let t3: T3CodeStub;
@@ -24,6 +25,8 @@ beforeEach(() => {
   t3.seen.length = 0;
   t3.knobs.old = false;
   t3.knobs.spendsShortCode = false;
+  t3.knobs.linksOff = false;
+  t3.knobs.noLinks = false;
 });
 
 const input = (password: string, access: 'read' | 'manage' = 'manage') =>
@@ -37,8 +40,8 @@ describe('T3 Code’s pairing code (T3-02)', () => {
     const made = await provisionT3Code(input(code.toLowerCase()));
     expect(made).toMatchObject({ fields: {}, limited: true, externalName: 'thetitan', note: null });
     expect(made.secret).toBe(t3.issued.at(-1)?.token);
-    expect(t3.issued.at(-1)?.access).toBe('full-access');
-    // 30 days from now: T3 Code has no refresh.
+    expect(t3.issued.at(-1)).toMatchObject({ access: 'full-access', link: true });
+    // 30 days from now; T3 Code moves it out again whenever the link is used.
     expect(made.expiresAt?.getTime()).toBe(NOW.getTime() + 30 * 24 * 60 * 60 * 1000);
     expect(t3.seen.map((r) => `${r.method} ${r.path}`)).toEqual([
       'GET /.well-known/t3/environment',
@@ -49,6 +52,7 @@ describe('T3 Code’s pairing code (T3-02)', () => {
     expect(JSON.parse(sent('/oauth/mcp/register')[0]?.body ?? '')).toEqual({
       client_name: 'Whombat',
       redirect_uris: [T3_REDIRECT_URI],
+      software_id: T3_LINK_SOFTWARE_ID,
     });
     const decision = JSON.parse(sent('/oauth/mcp/decision')[0]?.body ?? '');
     expect(decision.decision).toEqual({ _tag: 'pairing-code', access: 'full-access', code });
@@ -72,6 +76,34 @@ describe('T3 Code’s pairing code (T3-02)', () => {
       client_id: decision.authorization.client_id,
       resource: `${t3.url}/mcp`,
     });
+  });
+
+  it('signs in as an outside agent, and says why, where T3 Code makes no link (T3-73)', async () => {
+    const plain = () => JSON.parse(sent('/oauth/mcp/register').at(-1)?.body ?? '{}');
+    // Linked environments off: the link's registration is refused, the code isn't spent, the plain one signs in.
+    t3.knobs.linksOff = true;
+    const off = await provisionT3Code(input(t3.pairingCode()));
+    expect(sent('/oauth/mcp/register').map((r) => JSON.parse(r.body).software_id)).toEqual([
+      T3_LINK_SOFTWARE_ID,
+      undefined,
+    ]);
+    expect(t3.issued.at(-1)).toMatchObject({ token: off.secret, link: false });
+    expect(off.note).toMatch(/Linked environments/);
+    expect(off.expiresAt?.getTime()).toBe(NOW.getTime() + 30 * 24 * 60 * 60 * 1000);
+    // A T3 Code without links is never asked for one.
+    t3.seen.length = 0;
+    t3.knobs.linksOff = false;
+    t3.knobs.noLinks = true;
+    const old = await provisionT3Code(input(t3.pairingCode()));
+    expect(sent('/oauth/mcp/register')).toHaveLength(1);
+    expect(plain().software_id).toBeUndefined();
+    expect(old.note).toMatch(/t3 update/);
+    // An app approval code never makes a link: asked for as an outside agent's sign-in.
+    t3.seen.length = 0;
+    t3.knobs.noLinks = false;
+    await refusalOf(provisionT3Code(input('FULL-ABCD2345EFGH')), 'FULL-ABCD2345EFGH');
+    expect(sent('/oauth/mcp/register')).toHaveLength(1);
+    expect(plain().software_id).toBeUndefined();
   });
 
   it('asks T3 Code for Read only when the agent may only look (T3-03)', async () => {
