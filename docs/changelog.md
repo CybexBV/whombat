@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 5 December 2026
 
+- Projects (Beta) stop when work reaches the main branch before Whombat checked it, ask for your Go ahead again when the brief changes, finish by themselves, and pause or go on when you tell Dusty.
 - Projects (Beta, off unless you switch them on) run each step in stages: a second reviewer checks every stage, you
   approve the design and the contract before they are built on, and an optimisation must reach its target.
 - A project Whombat runs for you keeps its decisions, and sends you the choices only you can make together, at most
