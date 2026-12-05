@@ -16,7 +16,7 @@
 import { type FinanceRouting, type InvoiceFields, newId } from '@whombat/core';
 import { emptyInvoiceFields } from '@whombat/core/finance';
 import { FINANCE_BUSINESS_STOP_MINOR } from '@whombat/protocol/session';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   financeAdministrations,
@@ -31,9 +31,11 @@ import { financeVatKit } from '../test/finance-vat';
 import { useTestServer } from '../test/harness';
 import { financeApproveProposal } from './commands/booking';
 import { routeWaitingAgain } from './documents/route-again';
+import { untouchedInStoppedBusiness, untouchedInStoppedBusinesses } from './documents/stopped';
 import { businessIdentity } from './imports/read';
 import { questionGroups, waitingLineGroups } from './inbox';
 import { financeOverview } from './overview';
+import { routingAdministrations } from './routing/facts';
 import { financeTodo } from './todo';
 
 const t = useTestServer({ seed: true });
@@ -847,6 +849,63 @@ describe('stopping a business from a date', () => {
     expect(older.refuses).toBe(true);
     expect(older.lookReasons).toContainEqual({ code: 'draft_outdated' });
     expect(older.lookReasons).not.toContainEqual({ code: 'business_stopped' });
+    await biz.stopOn(null);
+  });
+
+  it('routes again only what it can move: answered, edited, redrafted or rejected work stays out of the round', async () => {
+    const biz = await newBusiness('KeepCo', 'NL000066655B57');
+    const at = (minute: number) => new Date(`2026-01-01T00:0${minute}:00Z`);
+    // Older documents the owner already worked on.
+    const answered = await biz.invoice('KEEP-ANSWERED', '2025-10-15', at(1));
+    await db()
+      .insert(financeQuestions)
+      .values({
+        id: newId('financeQuestion'),
+        burrowId: TEST_BURROW_ID,
+        dossierId: answered,
+        adminId: biz.id,
+        reason: 'unknown_vat',
+        status: 'answered',
+        dossierVersion: 1,
+        createdAt: at(1),
+      });
+    const edited = await biz.invoice('KEEP-EDITED', '2025-10-15', at(2));
+    const editedDraft = await draftForDossier(edited);
+    await db().update(financeProposals).set({ edited: true }).where(eq(financeProposals.id, editedDraft.id));
+    const redrafted = await biz.invoice('KEEP-REDRAFTED', '2025-10-15', at(3));
+    const redraft = await draftForDossier(redrafted);
+    await db().update(financeProposals).set({ version: 2 }).where(eq(financeProposals.id, redraft.id));
+    const rejected = await biz.invoice('KEEP-REJECTED', '2025-10-15', at(4));
+    const rejectedDraft = await draftForDossier(rejected);
+    await db()
+      .update(financeProposals)
+      .set({ status: 'rejected' })
+      .where(eq(financeProposals.id, rejectedDraft.id));
+    // The newest one is Whombat's own and untouched.
+    const untouched = await biz.invoice('MOVE-ME', '2025-10-15', at(5));
+    await draftForDossier(untouched);
+    await biz.stopOn('2025-09-30');
+
+    // The list's SQL and the per-document test agree.
+    const all = [answered, edited, redrafted, rejected, untouched];
+    const admins = await routingAdministrations(db(), TEST_BURROW_ID);
+    const rows = await db().select().from(financeDossiers).where(inArray(financeDossiers.id, all));
+    const movable = new Set<string>();
+    for (const row of rows) if ((await untouchedInStoppedBusiness(db(), row, admins)).ok) movable.add(row.id);
+    expect(movable).toEqual(new Set([untouched]));
+    expect(await untouchedInStoppedBusinesses(db(), TEST_BURROW_ID, all)).toEqual(new Set([untouched]));
+
+    // A round that takes one reaches the one that can move, though four older ones sit in the same business.
+    const round = await routeWaitingAgain(t.services, TEST_BURROW_ID, 1);
+    expect(round).toMatchObject({ looked: 1, moved: 1 });
+    const placed = await db()
+      .select({ id: financeDossiers.id, adminId: financeDossiers.adminId })
+      .from(financeDossiers)
+      .where(inArray(financeDossiers.id, all));
+    expect(placed.filter((d) => d.adminId === biz.id).map((d) => d.id)).toEqual(
+      expect.arrayContaining([answered, edited, redrafted, rejected]),
+    );
+    expect(placed.find((d) => d.id === untouched)?.adminId).not.toBe(biz.id);
     await biz.stopOn(null);
   });
 

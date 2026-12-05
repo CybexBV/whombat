@@ -714,7 +714,9 @@ legal form, ids, addresses, `matchByAddress` or `endedOn` changed; the businesse
 dossiers that wait for a business — and any untouched rule-routed dossiers in a stopped business dated after `endedOn`
 or without an issue date — are routed again after that change commits, on Finance's serial lane, the stopped
 business's first, then oldest first, at most 2,000 a round: not set aside or private, not a duplicate or booked, not
-placed by a person or assistant, not a typed receipt and without an edited or non-rule draft. A document
+placed by a person or assistant, not a typed receipt, without an answered question and without a draft that is
+edited, made again, not Whombat's own or no longer a draft (the round's query reads only those, with the same test as
+the command, `untouchedInStoppedBusinessSql`, so work it can't move never takes a round's places). A document
 that came by mail counts with the businesses its mail folder (`sourceRef.mailSourceId`) reads for today. Each one
 routing now sees otherwise is saved by one `finance_route_again` command, signed by Finance's signer and planned as the
 intake plans a new one (superseding any untouched version-1 rule draft and withdrawing stale `unknown_vat` questions
