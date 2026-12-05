@@ -2,11 +2,13 @@
  * The day stored mail came in, looked up again in the mailbox (docs/architecture/finance.md, "Mail intake"): mail
  * Finance stored before it kept each message's date waits for the round, which asks the fake Gmail, stores the day
  * through the commit pipeline and dates Whombat's own drafts again; until then nothing asks the owner or suggests the
- * day it was stored. A message gone from its folder falls back to asking, copies under one Message-ID take one day, a
- * paused source or a folder the owner took out of Finance is left alone (also when the owner changes it while the round
- * waits to ask again), a busy or signed-out mailbox waits for the next round without holding up the box's other
- * mailboxes, and a message stored hundreds of times is dated in parts. Needs Postgres: the round reads source rows by
- * their mail source and connection, and every answer is a commit.
+ * day it was stored. A message gone from its folder falls back to asking, copies under one Message-ID take one day
+ * (every place asked, also past the round's cap and after one failed), a paused source or a folder the owner took out
+ * of Finance is left alone (also when the owner changes it while the round waits to ask again, and not signed in to),
+ * switching Finance off stops the round, a busy or signed-out mailbox waits for the next round without holding up the
+ * box's other mailboxes, and a message stored hundreds of times is dated in parts. A later copy's mail day never moves
+ * an invoice past the day Whombat had it, and a year-end invoice waits for the lookup too. Needs Postgres: the round
+ * reads source rows by their mail source and connection, and every answer is a commit.
  */
 import { googleScopesFor, newId } from '@whombat/core';
 import { FINANCE_ARRIVAL_LOOKUP_MINOR, FINANCE_RATES_BEFORE_START_MINOR } from '@whombat/protocol/session';
@@ -718,6 +720,123 @@ describe('the day stored mail came in', () => {
     expect(await round()).toMatchObject({ dated: 1, missing: 0, failed: 0 });
     expect(await arrival(dossierId)).toMatchObject({ state: 'late', arrivedOn: '2025-04-20' });
     expect((await liveDraft(dossierId)).entryDate).toBe('2025-04-20');
+  });
+
+  it('asks a message’s next place when its first mailbox fails, in the same round', async () => {
+    const { admin } = await covered('Mailbox next place BV');
+    await round();
+    const theirs = fake.addUserLabel(FAKE_ACCESS_TOKEN, 'Failing bills');
+    const second = await secondMailbox(theirs, 'next@example.com');
+    deliver('next', '2025-11-12T09:00:00Z', [label, theirs]);
+    const mine = await storedMail(admin, '2025-11-10', 'next', { rfc: '<next@example.com>' });
+    const shared = await storedMail(admin, '2025-11-10', 'next', {
+      rfc: '<next@example.com>',
+      source: second.sourceId,
+      connection: second.connectionId,
+      folder: theirs,
+    });
+    const ask = fake.folderMessage.bind(fake);
+    const asked = vi.spyOn(fake, 'folderMessage').mockImplementation(async (token, folderId, messageId) => {
+      if (folderId === label) throw new Error('mailbox fault');
+      return ask(token, folderId, messageId);
+    });
+
+    expect(await round()).toMatchObject({ dated: 2, missing: 0, failed: 0 });
+    expect(asked.mock.calls.map((c) => c[1])).toEqual([label, theirs]);
+    expect(await refOf(mine.documentId)).toMatchObject({ receivedAt: '2025-11-12T09:00:00.000Z' });
+    expect(await refOf(shared.documentId)).toMatchObject({ receivedAt: '2025-11-12T09:00:00.000Z' });
+  });
+
+  it('asks every copy of a message the round picked, also those past its cap, before marking it missing', async () => {
+    const { admin } = await covered('Mailbox capped BV');
+    await round();
+    const theirs = fake.addUserLabel(FAKE_ACCESS_TOKEN, 'Capped bills');
+    const second = await secondMailbox(theirs, 'capped@example.com');
+    // Only the second mailbox's folder has it; the cap leaves its copy out of the rows the round reads.
+    deliver('capped', '2025-11-20T09:00:00Z', [theirs]);
+    const mine = await storedMail(admin, '2025-11-18', 'capped', { rfc: '<capped@example.com>' });
+    const shared = await storedMail(admin, '2025-11-18', 'capped', {
+      rfc: '<capped@example.com>',
+      source: second.sourceId,
+      connection: second.connectionId,
+      folder: theirs,
+    });
+    const one = () =>
+      dateStoredMail(t.services, undefined, { perRound: 1, busyWaitsMs: [], sleep: async () => {} });
+
+    expect(await one()).toMatchObject({ dated: 2, missing: 0, failed: 0 });
+    expect(await refOf(mine.documentId)).toMatchObject({ receivedAt: '2025-11-20T09:00:00.000Z' });
+    expect(await refOf(mine.documentId)).not.toHaveProperty('receivedAtMissing');
+    expect(await refOf(shared.documentId)).toMatchObject({ receivedAt: '2025-11-20T09:00:00.000Z' });
+  });
+
+  it('stops asking once Finance is off, and never signs in for a folder no longer read', async () => {
+    const { admin } = await covered('Mailbox switched off BV');
+    await round();
+    const tokens = t.services.google.tokens;
+    const off = () => t.commit(IDS.mara, financeSetEnabled, { enabled: false });
+    const on = () => t.commit(IDS.mara, financeSetEnabled, { enabled: true });
+
+    // The owner switches Finance off while the round waits for a busy mailbox: it isn't asked again.
+    deliver('off-wait', '2025-11-25T09:00:00Z');
+    const waited = await storedMail(admin, '2025-11-24', 'off-wait');
+    let asked = vi
+      .spyOn(fake, 'folderMessage')
+      .mockRejectedValueOnce(new GoogleApiError(429, 'Too many requests', 'rate_limited'));
+    try {
+      const run = await dateStoredMail(t.services, undefined, {
+        busyWaitsMs: [1],
+        sleep: async () => {
+          await off();
+        },
+      });
+      expect(run).toMatchObject({ dated: 0, missing: 0, failed: 0 });
+      expect(asked).toHaveBeenCalledTimes(1);
+    } finally {
+      await on();
+    }
+    vi.restoreAllMocks();
+
+    // … or when Google refuses the sign-in: no new one is bought.
+    asked = vi.spyOn(fake, 'folderMessage').mockImplementationOnce(async () => {
+      await off();
+      throw new GoogleApiError(401, 'Invalid credentials', 'unauthorized');
+    });
+    const signIns = vi.spyOn(tokens, 'accessFor');
+    try {
+      expect(await round()).toMatchObject({ dated: 0, missing: 0, failed: 0 });
+      expect(asked).toHaveBeenCalledTimes(1);
+      expect(signIns.mock.calls.filter((c) => c[2]?.forceRefresh)).toHaveLength(0);
+    } finally {
+      await on();
+    }
+    vi.restoreAllMocks();
+    expect(await refOf(waited.documentId)).not.toHaveProperty('receivedAt');
+    expect(await refOf(waited.documentId)).not.toHaveProperty('receivedAtMissing');
+
+    // A mailbox whose only folder the owner paused while the round went isn't signed in to.
+    const theirs = fake.addUserLabel(FAKE_ACCESS_TOKEN, 'Paused later');
+    const later = await secondMailbox(theirs, 'paused-later@example.com');
+    deliver('paused-later', '2025-11-26T09:00:00Z', [theirs]);
+    const pausedLater = await storedMail(admin, '2025-11-24', 'paused-later', {
+      source: later.sourceId,
+      connection: later.connectionId,
+      folder: theirs,
+    });
+    const ask = fake.folderMessage.bind(fake);
+    vi.spyOn(fake, 'folderMessage').mockImplementation(async (token, folderId, messageId) => {
+      const header = await ask(token, folderId, messageId);
+      await db()
+        .update(financeMailSources)
+        .set({ enabled: false })
+        .where(eq(financeMailSources.id, later.sourceId));
+      return header;
+    });
+    const signedIn = vi.spyOn(tokens, 'accessFor');
+    expect(await round()).toMatchObject({ dated: 1, missing: 0, failed: 0 });
+    expect(signedIn.mock.calls.map((c) => c[0])).not.toContain(later.accountId);
+    expect(await refOf(waited.documentId)).toMatchObject({ receivedAt: '2025-11-25T09:00:00.000Z' });
+    expect(await refOf(pausedLater.documentId)).not.toHaveProperty('receivedAt');
   });
 
   it('holds a December invoice stored in January while its mail’s day is looked up, as its page says', async () => {

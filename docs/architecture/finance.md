@@ -983,19 +983,23 @@ It never sends, marks, moves or labels anything.
   later stores nothing twice.
 - **The day stored mail came in** (`mail/received-days.ts`). The intake keeps each message's own date with the
   documents it stores (`source_ref.receivedAt`); mail stored before it did has none. A round at the start and with
-  Finance's hourly rounds, on each box with Finance on, takes up to 1,000 such source rows a box whose mail source is
+  Finance's hourly rounds, on each box with Finance on, reads up to 1,000 such source rows a box whose mail source is
   still there and on and still reads the folder the row was stored from, on an active connection with mail
   (`mailDayToLookUp`; any other is left as it is: a source the owner pointed at another folder keeps its id, and its
-  earlier folder isn't read). It takes the box's mailboxes in turn, oldest first (each connection's first row before
-  any connection's second), so a mailbox that stays busy or signed out doesn't keep the others' mail waiting. It asks
-  the mailbox for each message's header (`folderMessage`) signed by Finance's mail signer, and stores the dates 25
-  messages a command, at most 200 copies an item, a message stored more often in parts (`finance_mail_dated`, event
-  `finance.mail_dated` with counts only). The owner may change a source while a round goes: each place is checked
-  against `mailDayToLookUp` again right before every request to its mailbox, a retry after a wait or a new sign-in
-  too, and the command dates only rows that still pass it. Copies under one Message-ID take
-  one day, from a copy that has one already without asking. A message that went, left its folder or has no date is
+  earlier folder isn't read), to pick its messages, and then takes every waiting copy of each picked message, also
+  those past that cap (`withEveryCopy`). It takes the box's mailboxes in turn, oldest first (each connection's first
+  row before any connection's second), so a mailbox that stays busy or signed out doesn't keep the others' mail
+  waiting. It asks the mailbox for each message's header (`folderMessage`) signed by Finance's mail signer, and stores
+  the dates 25 messages a command, at most 200 copies an item, a message stored more often in parts
+  (`finance_mail_dated`, event `finance.mail_dated` with counts only). The owner may change a source or switch Finance
+  off while a round goes: each place is checked against `mailDayToLookUp`, and Finance's switch with it, again before
+  the round signs in to its mailbox and right before every request to it, a retry after a wait or a new sign-in too;
+  Finance off ends the box's round, and the command dates only rows that still pass. Copies under one Message-ID take
+  one day, from a copy that has one already without asking; otherwise each of the message's places is asked in turn
+  until one gives the day, also after one failed. A message that went, left its folder or has no date is
   marked `receivedAtMissing` and isn't asked again, once every place it was stored from answered; one with a place
-  that couldn't be asked this round (its mailbox busy or signed out, its folder no longer read) waits for the next.
+  that couldn't be asked this round (its mailbox busy, failing or signed out, its folder no longer read) and no place
+  that gave the day waits for the next.
   The mailbox is waited for as the intake does; a rate limit, a sign-in that went or three failures in a row end the
   round for that mailbox, and the next round goes on. The same command dates Whombat's own drafts of those documents
   again, as the owner's answer does (`draftFollowsArrival`). A dossier's documents carry the mail's own date
