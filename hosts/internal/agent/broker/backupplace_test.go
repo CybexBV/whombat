@@ -228,10 +228,6 @@ func (f *placeFixture) ensure(client, pw string, port int) (proto.PlaceResult, e
 
 const testRestPW = "correct-horse-battery-staple-42"
 
-// The backup place tests hash a few dozen htpasswd lines; what they check is
-// which lines are kept or written, not bcrypt's cost.
-func init() { htpasswdCost = bcrypt.MinCost }
-
 func TestPlaceEnsure(t *testing.T) {
 	f := newPlaceFixture(t)
 	res, err := f.ensure("whombat-home-4hxx", testRestPW, 0)
