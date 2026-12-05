@@ -644,6 +644,47 @@ describe('landing', () => {
     expect((await notices(since)).length).toBe(1);
   });
 
+  it('follows a landing the person let go on until it reaches the default branch, without pausing again', async () => {
+    const { projectId } = await approvedProject();
+    await projectsPass(t.services);
+    const thread = await liveLead(projectId);
+    const commit = await fake().simulateCommitOn({
+      repo: REPO,
+      branch: 'project-branch-7',
+      parent: await mainHead(),
+      files: ['apps/web/src/report.tsx'],
+    });
+    await handOn(projectId, thread, commit);
+    await projectsPass(t.services);
+    // It says it landed a commit that is only on its branch so far.
+    const later = await fake().simulateCommitOn({
+      repo: REPO,
+      branch: 'project-branch-7',
+      parent: commit,
+      files: ['apps/web/src/report.test.tsx'],
+    });
+    t3.finish(thread, `${LANDED_MARK} ${later}]`);
+    await projectsPass(t.services);
+    expect(await row(projectId)).toMatchObject({ state: 'paused', pausedWhy: 'landed_differs' });
+    expect((await t.commit(IDS.mara, resumeProject, { projectId })).status).toBe('ok');
+    await projectsPass(t.services);
+    let r = await row(projectId);
+    expect(r.state).toBe('running');
+    expect(r.milestones[0]).toMatchObject({ state: 'landing' });
+    await fake().simulateCommitOn({
+      repo: REPO,
+      branch: 'main',
+      message: 'Merge the project branch',
+      parent: await mainHead(),
+      merge: later,
+      files: [],
+    });
+    await projectsPass(t.services);
+    r = await row(projectId);
+    expect(r.state).toBe('running');
+    expect(r.milestones[0]).toMatchObject({ state: 'landed', landedCommit: later });
+  });
+
   it('counts a commit GitHub doesn’t have as a failed try, and tells the same lead to push it', async () => {
     const { projectId } = await approvedProject();
     await projectsPass(t.services);

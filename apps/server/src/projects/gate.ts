@@ -157,11 +157,15 @@ export async function followLanding(
     const onMain =
       sameSha(landed, head.sha) || contains(await gh.adapter.compareStatus(gh.repo, landed, head.sha));
     const mainSeen = typeof m.handoffs.mainSeen === 'string' ? m.handoffs.mainSeen : null;
+    // The person let a landing that differed go on: it counts, but only once it is on the default branch; until then it
+    // is followed, not checked again.
+    const accepted = m.handoffs.landingOk === landed;
+    if (accepted && !onMain) return;
     const before = onMain ? await landedAsApproved(gh.adapter, gh.repo, landed, approved, mainSeen) : null;
-    // The person let a landing that differed go on: it counts, but only once it is on the default branch.
-    const accepted = onMain && m.handoffs.landingOk === landed;
-    // What the milestone changed decides whether it must reach Beta: only Whombat's own runtime files do.
-    const own = before ? await gh.adapter.compareFiles(gh.repo, before, approved) : null;
+    // What the milestone changed decides whether it must reach Beta: only Whombat's own runtime files do. When the
+    // default branch held the approved commit before the landing (it got there early), what it changed is unknown.
+    const early = before !== null && contains(await gh.adapter.compareStatus(gh.repo, approved, before));
+    const own = before && !early ? await gh.adapter.compareFiles(gh.repo, before, approved) : null;
     const runtime = isOwnRepository(gh.repo) && affectsRuntime(own?.files ?? null, own?.truncated ?? true);
     await services.pipeline.commit(
       landedChecked,
@@ -240,5 +244,8 @@ export async function landedAsApproved(
   const own = new Set(branch?.files);
   const fits = (files: readonly string[] | undefined, ok: Set<string>) =>
     (files ?? []).every((f) => ok.has(f) || onlyLandingFiles([f]));
-  return fits(added?.files, merged) && fits(brought?.files, own) ? before : null;
+  // Every file the branch changed must reach the default branch changed: a merge that kept the default branch's copy
+  // of one dropped the reviewed work.
+  const reached = fits(branch?.files, new Set(brought?.files));
+  return fits(added?.files, merged) && fits(brought?.files, own) && reached ? before : null;
 }

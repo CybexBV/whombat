@@ -270,16 +270,23 @@ async function review(
     if (out.status === 'refused')
       await services.pipeline.commit(
         launchRefused,
-        { projectId: project.id, stepId: m.stepId, kind: 'review' },
+        { projectId: project.id, stepId: m.stepId, kind: 'review', round, refused: true },
         projectCommit(project),
       );
     return;
   }
-  // A review Cancel ended, or one T3 Code refused, has no verdict to read: the same commit gets a new review.
+  // A review Cancel ended, or one T3 Code refused, has no verdict to read: the same commit gets a new review. A refusal
+  // is a failed try; Cancel isn't.
   if (existing.state === 'ended' || existing.state === 'refused') {
     await services.pipeline.commit(
       launchRefused,
-      { projectId: project.id, stepId: m.stepId, kind: 'review', round },
+      {
+        projectId: project.id,
+        stepId: m.stepId,
+        kind: 'review',
+        round,
+        refused: existing.state === 'refused',
+      },
       projectCommit(project),
     );
     return;
@@ -347,6 +354,19 @@ async function checks(
     if (!runs || !statuses) return;
     const handedAt = Date.parse(String(m.handoffs[stageKey(s, 'At')] ?? '')) || 0;
     const late = services.clock().getTime() - handedAt >= NO_CHECKS_MS;
+    // What the default branch requires before a merge must have reported on the commit: a green check beside it isn't
+    // the required one. Not there after the half hour, it failed.
+    const required = await adapter
+      .getRepo(repo)
+      .then((r) => adapter.requiredStatusChecks(repo, r.defaultBranch))
+      .catch(() => null);
+    if (!required) return;
+    const reported = new Set([...runs.map((r) => r.name), ...statuses.map((x) => x.context)]);
+    const missing = required.filter((name) => !reported.has(name));
+    if (missing.length)
+      return late
+        ? fail(services, project, m, s, commit, 'ci', { detail: `${missing.join(', ')} didn’t run` })
+        : undefined;
     const ok = (more: { before?: number | null; after?: number | null; base?: string } = {}) =>
       services.pipeline.commit(
         stageChecked,

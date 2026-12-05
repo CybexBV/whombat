@@ -58,8 +58,15 @@ export async function projectGoAhead(
     if (!project.fingerprint || ask.fingerprint !== project.fingerprint) throw conflict(ROADMAP_CHANGED);
     set.approval = { fingerprint: project.fingerprint, at: ctx.at, by: ctx.actor.id };
     if (project.state === 'roadmap') set.state = 'running';
-    // A milestone Cancel stopped starts again where it was, under the new approval.
-    milestones = milestones.map((m) => (m.state === 'stopped' ? restarted(m) : m));
+    // A milestone Cancel stopped starts again where it was, under the new approval; one whose lead wasn't told to land
+    // yet goes through the gate again, as the roadmap now says (its sensitive files, its councils).
+    milestones = milestones.map((m) =>
+      m.state === 'stopped'
+        ? restarted(m)
+        : m.state === 'landing' && m.handoffs.landTold !== m.approvedCommit
+          ? { ...m, state: 'gate' as const, approvedCommit: null }
+          : m,
+    );
     set.milestones = milestones;
   } else {
     // A milestone's design, contract or sensitive change, approved as the commit it was offered at.

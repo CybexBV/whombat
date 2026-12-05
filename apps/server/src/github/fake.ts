@@ -911,6 +911,27 @@ export class FakeGitHub implements GitHubAdapter {
           };
         });
     }
+    // A commit's id (or its start) lists from that commit, as GitHub does: here just the commit itself.
+    if (opts.sha && /^[0-9a-f]{7,40}$/i.test(opts.sha) && !r.branches.has(opts.sha)) {
+      const full = [...r.shas].find((x) => x.startsWith(opts.sha?.toLowerCase() ?? ''));
+      if (!full) return [];
+      const known = r.commits.get(full);
+      const at = known?.at ?? new Date().toISOString();
+      return [
+        known
+          ? { ...known, fullMessage: known.message, committedAt: known.committedAt ?? known.at }
+          : {
+              sha: full,
+              message: '',
+              fullMessage: '',
+              authorName: this.login,
+              authorEmail: null,
+              authorLogin: this.login,
+              at,
+              committedAt: at,
+            },
+      ].map(({ branch: _b, ...c }: GhCommit & { branch?: string }) => c);
+    }
     const sinceMs = opts.since ? Date.parse(opts.since) : Number.NaN;
     return this.branchCommits(r, branch)
       .reverse()
@@ -1876,6 +1897,11 @@ export class FakeGitHub implements GitHubAdapter {
     }
     if (c.files) r.changedFiles.set(sha, [...c.files]);
     return sha;
+  }
+
+  /** The checks `branch`'s protection requires before a merge. */
+  simulateRequiredChecks(c: { repo: string; branch: string; checks: string[] }): void {
+    this.repo(c.repo).requiredChecks.set(c.branch, [...c.checks]);
   }
 
   /** A push that fast-forwards `branch` to `to` (in-memory repos): the commits from its head up to `to` become its own. */

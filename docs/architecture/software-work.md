@@ -91,7 +91,7 @@ record, from the last stage's passed commit when there is one. The lead works th
 and stops after each, naming the commit it pushed (a run that ended while its own helpers still work isn't read yet),
 with a draft pull request so the repository's checks run (`projects/stages.ts`); the commit must hold the stage before's commit and
 mustn't be on the default branch yet (then the project pauses): a second T3 Code thread reviews that commit in a worktree of its own (`project.review_report`),
-the pass reads GitHub's check runs and commit statuses on it, or for the optimisation stage the named check's number before and after against
+the pass reads GitHub's check runs and commit statuses on it (including every check the default branch requires), or for the optimisation stage the named check's number before and after against
 the target (`project.stage_check`), and a design or contract waits for the person's Go ahead on exactly that commit.
 `project.stage_advance` then keeps the commit as the stage's and the same lead is told to go on (`project.lead_told`);
 the backend only after the contract's approval, the frontend only after the design's. A failed review or check sends
@@ -102,12 +102,14 @@ told to land exactly it, with a fixed request id on each message so a resend is 
 commit must hold the approved one, every commit in between must be a merge of what the default branch held before the
 landing or a commit of What's new, translations or the lockfile, what it merged as the default branch must be the
 newest commit Whombat saw there with only merges on top (a fast-forward is that commit itself), and each file it changed
-on top of the approved commit one of those (`landedAsApproved`, `project.landed_check`). A lead whose run ended
+on top of the approved commit one of those, while each file the branch changed reaches it changed (`landedAsApproved`,
+`project.landed_check`). A lead whose run ended
 without a landed line while its approved commit is already on the default branch is checked as landed. Failed tries (a launch T3 Code
 refuses is one), the day's caps (`ProjectDay`) and an ended sign-in pause the project, and `projects/tell.ts` says why in
 its thread; the person pauses it or lets it go on in their own turn (`project_pause`, `project.resume`). While it is
 paused, reports and checks wait (their commands refuse a project that isn't running); going on restarts the stall
-clock, and a council's own wake in the project's thread counts as the project's turn.
+clock, and a council's own wake in the project's thread counts as the project's turn. A project's council is started
+and linked to its milestone in one commit (`linkCouncil`), and a new lead waits until the one Cancel stopped settled.
 
 The agent keeps the project's decisions with their level and queues product choices for the person (`project_decide`,
 `project_ask`, `project_answer`); the pass sends queued questions together, at most once a day (`project.bundle`).

@@ -7,8 +7,8 @@
 import { projectsOn } from '@whombat/core';
 import { eq, inArray, isNull } from 'drizzle-orm';
 import { z } from 'zod';
-import { defineCommand } from '../commit/types';
-import type { Db } from '../db/client';
+import { type ApplyContext, defineCommand } from '../commit/types';
+import type { Db, Tx } from '../db/client';
 import { burrows, councils, type ProjectMilestone, projects } from '../db/schema/index';
 import { forbidden, notFound } from '../lib/errors';
 import { AT_WORK, DAY_CAPS, dayOf, milestoneOf, spendDay } from './record';
@@ -56,19 +56,32 @@ export const councilLinked = defineCommand({
     councilId: z.string().min(1).max(64),
   }),
   async apply(tx, ctx, input): Promise<{ linked: boolean }> {
-    if (ctx.actor.kind !== 'agent') throw forbidden('Only Whombat runs a project.');
-    const [project] = await tx.select().from(projects).where(eq(projects.id, input.projectId)).for('update');
-    if (!project || project.burrowId !== ctx.burrow.id) throw notFound('Project');
-    const m = milestoneOf(project, input.stepId);
-    const at = m?.councils.findIndex((c) => !c.councilId && same(c.title, input.title)) ?? -1;
-    const day = spendDay(project, ctx.at, 'councils');
-    if (!m || at < 0 || !day) return { linked: false };
-    const councils = m.councils.map((c, i) => (i === at ? { ...c, councilId: input.councilId } : c));
-    const milestones = project.milestones.map((x) => (x.stepId === m.stepId ? { ...m, councils } : x));
-    await tx.update(projects).set({ milestones, day, updatedAt: ctx.now }).where(eq(projects.id, project.id));
-    return { linked: true };
+    return { linked: await linkCouncil(tx, ctx, input) };
   },
 });
+
+/**
+ * Links a council to the roadmap's entry it is and counts it in the day's two, in the commit that starts it: false
+ * when the project doesn't run now, projects are off, the entry was taken or the day's two were sat.
+ */
+export async function linkCouncil(
+  tx: Tx,
+  ctx: ApplyContext,
+  input: { projectId: string; stepId: string; title: string; councilId: string },
+): Promise<boolean> {
+  if (ctx.actor.kind !== 'agent') throw forbidden('Only Whombat runs a project.');
+  const [project] = await tx.select().from(projects).where(eq(projects.id, input.projectId)).for('update');
+  if (!project || project.burrowId !== ctx.burrow.id) throw notFound('Project');
+  if (project.state !== 'running' || !projectsOn(ctx.burrow)) return false;
+  const m = milestoneOf(project, input.stepId);
+  const at = m?.councils.findIndex((c) => !c.councilId && same(c.title, input.title)) ?? -1;
+  const day = spendDay(project, ctx.at, 'councils');
+  if (!m || at < 0 || !day) return false;
+  const councils = m.councils.map((c, i) => (i === at ? { ...c, councilId: input.councilId } : c));
+  const milestones = project.milestones.map((x) => (x.stepId === m.stepId ? { ...m, councils } : x));
+  await tx.update(projects).set({ milestones, day, updatedAt: ctx.now }).where(eq(projects.id, project.id));
+  return true;
+}
 
 /** The councils linked to a project that hasn't ended: no council time-out applies to them. */
 export async function projectCouncilIds(db: Db): Promise<string[]> {

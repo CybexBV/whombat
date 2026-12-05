@@ -398,6 +398,8 @@ export const launchRefused = defineCommand({
     kind: z.enum(['lead', 'review']),
     /** For a review: the round whose launch ended or was refused; an older one was seen already. */
     round: z.number().int().optional(),
+    /** For a review: T3 Code refused it (a failed try), rather than Cancel ending it. */
+    refused: z.boolean().optional(),
   }),
   async apply(tx, ctx, input): Promise<{ next: 'seen' | 'retry' | 'stopped' | 'again' }> {
     asWhombat(ctx);
@@ -408,10 +410,29 @@ export const launchRefused = defineCommand({
     if (!m.stage) return { next: 'seen' };
     const round = stageKey(m.stage, 'Round');
     if (input.round !== undefined && Number(m.handoffs[round] ?? 1) !== input.round) return { next: 'seen' };
-    await saveOne(tx, ctx, project, {
-      ...m,
-      handoffs: { ...m.handoffs, [round]: Number(m.handoffs[round] ?? 1) + 1 },
-    });
+    const handoffs = { ...m.handoffs, [round]: Number(m.handoffs[round] ?? 1) + 1 };
+    if (!input.refused) {
+      await saveOne(tx, ctx, project, { ...m, handoffs });
+      return { next: 'again' };
+    }
+    // A review T3 Code keeps refusing counts toward the brake like any failed try; the commit waits for its review.
+    const fails = { ...m.fails, [m.stage]: (m.fails[m.stage] ?? 0) + 1 };
+    const stopped = triesOf({ fails }) >= MAX_TRIES;
+    const saved = await saveMilestones(
+      tx,
+      ctx,
+      project,
+      project.milestones.map((x) =>
+        x.stepId === m.stepId
+          ? { ...m, fails, handoffs, ...(stopped ? { state: 'failed' as const } : {}) }
+          : x,
+      ),
+    );
+    if (stopped) {
+      await endLeads(tx, ctx, project.id, m.stepId);
+      await pause(tx, ctx, saved, 'tries', m.stepId);
+      return { next: 'stopped' };
+    }
     return { next: 'again' };
   },
 });
@@ -430,6 +451,8 @@ export const milestoneFollowed = defineCommand({
   async apply(tx, ctx, input): Promise<{ milestone: ProjectMilestone | null }> {
     asWhombat(ctx);
     const project = await lockProject(tx, ctx, input.projectId);
+    // Paused in the same pass (another milestone's brake): nothing moves until the person lets it go on.
+    if (project.state === 'paused') return { milestone: null };
     let result: ProjectMilestone | null = null;
     const milestones = withMilestone(project, input.stepId, (m) => {
       const next: ProjectMilestone = { ...m, checkedAt: ctx.at };
