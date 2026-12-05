@@ -142,6 +142,7 @@ function openYears(world: World, admin: FinanceAdministration, today: string): n
       fiscalYearStartMonth: admin.fiscalYearStartMonth,
       startDate: admin.startDate,
       addedOn: admin.createdAt.slice(0, 10),
+      endedOn: admin.endedOn ?? null,
     },
     handed,
     saved,

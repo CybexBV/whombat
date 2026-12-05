@@ -166,6 +166,7 @@ export function seedWorld(now: number, kind: FinanceFixtureKind): World {
     baseCurrency: 'EUR',
     fiscalYearStartMonth: 1,
     startDate: start,
+    endedOn: null,
     vatPeriod: 'quarter',
     vatFiling: 'returns',
     vatSchemes: [{ startsOn: start, endsOn: null, scheme: 'standard' }],
@@ -1125,6 +1126,7 @@ export function statusOf(world: World) {
       legalName: a.legalName,
       baseCurrency: a.baseCurrency,
       officialFiler: a.officialFiler,
+      endedOn: a.endedOn ?? null,
       closedThrough: world.closed[a.id] ?? null,
       counts: {
         openQuestions: questions.filter((q) => q.administrationId === a.id).length,
@@ -1132,7 +1134,10 @@ export function statusOf(world: World) {
         dossiersToReview: world.dossiers.filter(
           (d) => d.administrationId === a.id && (d.status === 'new' || d.status === 'needs_review'),
         ).length,
-        bankLinesToBook: world.lines.filter((l) => l.administrationId === a.id && l.status === 'new').length,
+        bankLinesToBook: world.lines.filter(
+          (l) =>
+            l.administrationId === a.id && l.status === 'new' && (!a.endedOn || l.bookingDate <= a.endedOn),
+        ).length,
         draftProposals: world.proposals.filter((p) => p.administrationId === a.id && p.status === 'draft')
           .length,
         openDifferences: comparisonRows(world, a.id).filter((r) => r.status === 'open').length,

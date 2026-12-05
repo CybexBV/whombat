@@ -699,3 +699,17 @@ a.todoTitle:focus-visible {
 .paysUnbooked {
   margin-bottom: 12px;
 }
+
+/* A settings row whose title and status badge wrap cleanly on phone width while keeping the chevron on the right. */
+.rowMain {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  min-width: 0;
+}
+
+.rowMain > :first-child {
+  flex: 1 1 180px;
+}

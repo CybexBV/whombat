@@ -70,6 +70,7 @@ export async function routingAdministrations(
         registrationId: financeAdministrations.registrationId,
         addresses: financeAdministrations.addresses,
         matchByAddress: financeAdministrations.matchByAddress,
+        endedOn: financeAdministrations.endedOn,
       })
       .from(financeAdministrations)
       .where(eq(financeAdministrations.burrowId, burrowId))

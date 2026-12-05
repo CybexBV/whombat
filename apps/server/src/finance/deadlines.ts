@@ -73,6 +73,7 @@ export function toDeadlineAdminFacts(
     vatPeriod: row.vatPeriod,
     fiscalYearStartMonth: row.fiscalYearStartMonth,
     startDate: row.startDate,
+    endedOn: row.endedOn ?? null,
     officialFiler: row.officialFiler,
     ...history,
     ...(vatSchemes ? { vatSchemes } : {}),

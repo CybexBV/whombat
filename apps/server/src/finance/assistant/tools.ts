@@ -624,6 +624,7 @@ async function settings(ctx: ToolContext, input: In<'finance_settings'>): Promis
           baseCurrency: 'EUR',
           fiscalYearStartMonth: a.fiscalYearStartMonth ?? 1,
           startDate: a.startDate ?? today(ctx, await burrowTimeZone(ctx)),
+          ...(a.endedOn !== undefined ? { endedOn: a.endedOn } : {}),
           vatPeriod: a.vatPeriod ?? 'quarter',
           formKind: a.formKind ?? null,
           vatFiling: a.vatFiling ?? null,

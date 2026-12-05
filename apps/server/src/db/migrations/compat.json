@@ -651,6 +651,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Projects switch (docs/decisions/projects.md): burrows.projects (boolean, not null, default false), whether Whombat may run projects through T3 Code, and projects.ask (jsonb, nullable), the one step that waits for the person's Go ahead. The release before it reads and writes past them, and its burrow inserts take the default (off). Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0107_finance_home_setup": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat Finance (docs/decisions/finance.md): nullable finance_administrations.ended_on (date), the last day a business trades in Whombat; and two jsonb columns on finance_counterparties, not null with default {}: default_vat_rate (business id → the Dutch rate reverse charge is charged at, kept beside a reverse-charge default_vat_code) and supplier_choice (business id → the owner's choice on that supplier's card: its words, account, VAT and when). The release before it reads and writes past them: its inserts leave ended_on null and take the defaults, a supplier it then drafts asks about its reverse-charge rate again, and a card choice of “Let my accountant decide” waits on suspense for an account again. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

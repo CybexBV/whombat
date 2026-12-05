@@ -103,6 +103,8 @@ export const FinanceAdministration = z.object({
   fiscalYearStartMonth: z.number().int().min(1).max(12),
   /** The first day Whombat keeps these books. */
   startDate: FinanceDate,
+  /** The last day this business trades in Whombat; null while active (omitted below FINANCE_BUSINESS_STOP_MINOR). */
+  endedOn: FinanceDate.nullable().optional(),
   vatPeriod: VatPeriod,
   ledgerOfRecord: LedgerOfRecord,
   officialFiler: OfficialFiler,
@@ -179,6 +181,8 @@ export const FinanceAdministrationSummary = z.object({
   legalName: Name,
   baseCurrency: CurrencyCode,
   officialFiler: OfficialFiler,
+  /** The last day this business trades in Whombat; null while active (omitted below FINANCE_BUSINESS_STOP_MINOR). */
+  endedOn: FinanceDate.nullable().optional(),
   /** The last month that is closed, if any (`2027-01`). */
   closedThrough: PeriodKey.nullable(),
   counts: FinanceCounts,

@@ -234,6 +234,13 @@ A stale `expectedVersion` gets the object as it is now in `details.current`.
   finished: one running, or a part of the opening (its balances or its open items) an import posted only partly
   (`import_unfinished`, with the `part`; see Imports). A base currency, like a bank account's, must be one whose
   decimals core knows (`KnownCurrencyCode`).
+  Each administration also has a nullable stop date (`endedOn`, `finance_administrations.ended_on`, gated at
+  `FINANCE_BUSINESS_STOP_MINOR` 90 and omitted below it from administration reads, status summaries and change history):
+  the last day the business trades in Whombat, never hard-deleted. It may be earlier than `startDate` when a company
+  stopped before Whombat's books began, is recorded in `finance_admin_changes`, triggers re-routing (`ROUTING_FIELDS`)
+  and refreshes Inbox and Overview; clearing it or moving it later reopens eligible `new` bank lines in the reopened
+  span (`reopenBankLinesForMatching`). Mail sources continue listing stopped businesses so pre-end documents can still
+  arrive.
 - **Chart.** A chart change upserts accounts by code. It also carries the day it counts from (today or earlier), and
   it raises the administration's version. A role other than `bank` belongs to one account per administration; accounts that change
   roles in one save let go of their old ones first, so two can swap. Applying the template again adds only the
@@ -316,7 +323,9 @@ A stale `expectedVersion` gets the object as it is now in `details.current`.
   14-day overdue window so monthly filers keep overdue reminders across month boundaries) and treats them as not
   moving for a weekend (`weekend`, `payByDate`); an owner-entered notice date always wins over the standard date and
   survives filing-cadence changes. New VAT dates validate against the cadence in force for that period, and years
-  outside `1900–2999` are refused. Without `period`, each business's list carries its VAT return periods (`vatPeriods`,
+  outside `1900–2999` are refused. When a business has `endedOn`, obligations, VAT return periods and report periods
+  keep the period or fiscal year holding `endedOn` (none when `endedOn < startDate`) and stop after it
+  (`deadlinePeriodAfterEnd`), refusing new dates past the end while still allowing clearing. Without `period`, each business's list carries its VAT return periods (`vatPeriods`,
   `vatReturnPeriods`) and the VAT report's periods (`reportPeriods`, those of the cadence in force begun by today,
   whatever the filing, `vatCadencePeriods`), newest first, at most 400 each, read from the whole dated history; the
   Overview, To do and Inbox reads build neither. The Settings editor offers the return periods from three years back
@@ -541,7 +550,9 @@ the pages' text and works out the dossier:
    (`routing/facts.ts`).
 2. Its **administration**, by core's `routeDossier` over the businesses the document's sources allow. A mail source
    lists them in `source_ref.adminIds`; an upload allows all, and its `administrationId` only puts that business first
-   among the choices. Routing reads only our side of the document: the buyer on a purchase, the seller on a sale. A
+   among the choices. A stopped business (`endedOn`) is ignored whenever the document has no issue date or its issue
+   date is after `endedOn` (`administrationActiveOn`), across names, former names, addresses, VAT ids, VAT tax numbers
+   and KVK numbers; documents dated on or before `endedOn` still route to it normally. Routing reads only our side of the document: the buyer on a purchase, the seller on a sale. A
    business's VAT tax number counts as its VAT id (a BV's is the same `NL…B01`, and owners often fill in only one). An
    invoice dated before a business changed its VAT id is compared with the VAT id the business had that day (from
    `finance_admin_changes`, read by their days: the change saved last counts from its day on, and before every change's
@@ -685,12 +696,16 @@ Each save goes through `documents/save.ts`, which plans the dossier first (`docu
   booking. After *Reopen* it waits for the owner's *Ready*.
 
 **Routed again** (`documents/route-again.ts`). When what routing reads changes (a business added; a business's names,
-legal form, ids, addresses or `matchByAddress` changed; the businesses a mail folder reads for changed), the dossiers
-that wait for a business are routed again after that change commits, on Finance's serial lane, oldest first and at
-most 2,000 a round: in no business, routing asking, not set aside or private, not a duplicate or booked. A document
+legal form, ids, addresses, `matchByAddress` or `endedOn` changed; the businesses a mail folder reads for changed), the
+dossiers that wait for a business — and any untouched rule-routed dossiers in a stopped business dated after `endedOn`
+or without an issue date — are routed again after that change commits, on Finance's serial lane, oldest first and at
+most 2,000 a round: not set aside or private, not a duplicate or booked, not placed by a person or assistant, not a
+typed receipt and without an edited or non-rule draft. A document
 that came by mail counts with the businesses its mail folder (`sourceRef.mailSourceId`) reads for today. Each one
 routing now sees otherwise is saved by one `finance_route_again` command, signed by Finance's signer and planned as the
-intake plans a new one, so it may become ready; a round where nothing changed only reads. One whose fields the
+intake plans a new one (superseding any untouched version-1 rule draft and withdrawing stale `unknown_vat` questions
+when moving out of a stopped business), so it may become ready or ask “Which business?”; a round where nothing changed
+only reads. One whose fields the
 assistant changed stays: routing never moves a dossier on the assistant's word. The hourly round (first soon after a
 start) does the same for every box with Finance on, so an update whose routing places more reaches the invoices that
 already wait.
@@ -822,8 +837,8 @@ business (`counts`). `proposalsList` and `entriesList` give their total on the f
 
 - one item per administration (or staging) and reason with open questions, staging first;
 - one waiting-lines reminder (`<administrationId>:waiting_lines`) per business that has eligible `new` or `proposed`
-  bank lines (in an open month on or after the books' first day, any currency, with no open `paid_by_other` question)
-  waiting more than 14 days since `max(coalesce(waiting_since, created_at), c1_answers)`;
+  bank lines (in an open month on or after the books' first day and on or before `endedOn`, any currency, with no open
+  `paid_by_other` question) waiting more than 14 days since `max(coalesce(waiting_since, created_at), c1_answers)`;
 - one unpaid-sales reminder (`<administrationId>:overdue_sales`) per business with unpaid sales invoices strictly past
   their payment term (`isOverdueSalesInvoice`, open amount less pending drafts via `booking/reservations.ts`, read in
   one snapshot, using dossier due dates or, for opening-imported receivables, the dates of the opening in force);
@@ -1184,8 +1199,8 @@ runs:
 - each identifier both sides give agrees (`other_administration` otherwise): the KVK number, eight digits, and the VAT
   id, whole with its country, which may be the business's current one, its VAT number or one it had on a day of the
   file's year (the VAT-id changes routing reads). A Dutch VAT number the file writes without its `NL`
-  (`000099998B57`) is compared as `NL…`. A VAT id another business has too decides nothing without a KVK number: the
-  name does then;
+  (`000099998B57`) is compared as `NL…`. A VAT id another business has too (by either its `vatId` or `vatTaxNumber`,
+  `othersVatIds` in `imports/read.ts`) decides nothing without a KVK number: the name does then;
 - an identifier the file leaves out, or writes in a shape that isn't one (a fiscal number where the VAT id goes), isn't
   compared;
 - only when no identifier could be compared does the name decide: the legal name, the short name, a trade name or a
@@ -1581,8 +1596,8 @@ last day (the link's last settled day, its start, or the last whole day of a sta
 a file still being imported) hasn't moved two days past when a working feed
 would have moved on from it (the start of the sixth day after it), and never sooner than two days after the later of the
 link first seeing it and the business adding it, is behind (`stalled`) whatever the reason, one waiting for its first
-read in the books too: `views.ts` works it out from what is stored, so it holds while the
-reader writes nothing, and storing a day keeps an account's reason and its timer. An account Ponto stopped giving after
+read in the books too (skipped once the business is stopped past `endedOn`): `views.ts` works it out from what is
+stored, so it holds while the reader writes nothing, and storing a day keeps an account's reason and its timer. An account Ponto stopped giving after
 the link brought days for it stays as `gone` until Ponto gives it again or the owner takes it off the link; what the
 link brought for it stays.
 
@@ -2582,12 +2597,16 @@ questions are answered (`reports/year-end.ts`, `yearEndTodo`). A checklist opens
 last three months (core's `yearEndWindow`) and stays until the owner hands it over, however many years roll over
 (`yearEndYearsOpen`): back to the fiscal year before the one the business came into Whombat in (its `created_at`, on
 the box's day), and every older year the owner saved answers for (a stored checklist without answers counts as nothing
-saved, `yearEndHasAnswers`, as in Settings), never before the books' first, at most the newest ten (`YEAR_END_OPEN_MAX`). The rows carry counts only, and the box's
-today comes from its clock in the burrow's time zone.
+saved, `yearEndHasAnswers`, as in Settings), never before the books' first and never past the fiscal year holding
+`endedOn` (`yearEndAfterBusiness`, none when `endedOn < startDate`), at most the newest ten (`YEAR_END_OPEN_MAX`). The rows carry counts only, and the box's
+today comes from its clock in the burrow's time zone. Bank lines dated strictly after `endedOn` (`lineAfterBusinessEnd`)
+are skipped by matching, To do, status counts and 14-day waiting reminders, while ledger bookings on later days remain
+allowed so final VAT or corporate tax returns can still settle.
 
 **The overview** (`finance.overview`, `overview.ts`) gives each business's figures, by name, on the box's today:
 
-- the result from the fiscal year's start (or the books' first day, when later) to today, from the trial balance's
+- the result from the fiscal year's start (or the books' first day, when later) to today (capped at `endedOn` once
+  stopped, or €0 when stopped before `startDate`), from the trial balance's
   revenue and expenses, and last year's over the same days when the books go back that far, plus (from minor 40)
   `waitingPayments` (unbooked `new` bank lines + uncleared suspense answer entries) and `beforeCorporateTax` (true for
   BVs without a posted entry on `9000` in the fiscal year);
@@ -2595,11 +2614,12 @@ today comes from its clock in the burrow's time zone.
   `loadBusinessDeadlines`, so an owner-entered notice date wins over the standard VAT date and the cadence and filing
   in force for the period decide whether it has one), how many lines wait
   to be placed, and (from minor 40) `incomingWaiting` and `incomingOtherAnswers` counts (excluding own-IBAN transfers) —
-  omitted (`vat: null`) for `kor` and `exempt` businesses, and for `unity` businesses sent without `due` at
+  omitted (`vat: null`) for `kor` and `exempt` businesses, once stopped past the final period with no open VAT return,
+  and for `unity` businesses sent without `due` at
   `FINANCE_FORMS_MINOR` (39) and `vat: null` below minor 39;
 - the bank: the last statement's closing balance of each bank account in the books' currency, plus the ledger's balance
   of an account without statements (a ledger account two bank accounts share counts once), the earliest statement day,
-  and the sum of the gaps between statements (none when there are no gaps). No bank accounts, no bank figure;
+  and the sum of the gaps between statements up to `endedOn` (none when there are no gaps). No bank accounts, no bank figure;
 - what is owed to the business and what it owes (open items today, excluding `receipt` items), with how many items and
   parties, plus (from `FINANCE_DEADLINES_MINOR`) `overdueSalesCount` (open receivables less pending drafts via
   `booking/reservations.ts`, both read in one snapshot) and `nextDeadline` (`pickNextDeadline`: reminded dates first, else the earliest upcoming
@@ -3103,7 +3123,8 @@ was.
   chose that below €10,000, for at least two years) are separate settings: choosing sets the first, and clearing the
   first clears the choice. Sales taxed abroad stay out of the KOR count.
 
-Overview (`overviewThresholdsForAdmins`: one query for the lines and one for the settings history of all businesses)
+Overview (`overviewThresholdsForAdmins`: one query for the lines and one for the settings history of all businesses;
+skipped for stopped businesses past `endedOn`)
 shows a calm note near (80%) or past a limit that opens today's period; KOR notes stop once KOR has ended, a note set
 off by last year says so, and an ICP goods note says when an earlier quarter set it off. The Inbox item `finance:<adminId>:vat_threshold` is a count without
 amounts (FIN-04), dated when the threshold was passed, gone once addressed, and left out for apps below

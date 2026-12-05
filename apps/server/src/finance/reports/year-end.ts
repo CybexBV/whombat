@@ -66,6 +66,7 @@ const yearsOf = (admin: AdministrationRow, timeZone: string) => ({
   fiscalYearStartMonth: admin.fiscalYearStartMonth,
   startDate: admin.startDate,
   addedOn: dayIn(admin.createdAt, timeZone),
+  endedOn: admin.endedOn ?? null,
 });
 
 /**

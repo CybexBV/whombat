@@ -186,7 +186,9 @@ export function createVatFilingFixture(world: World) {
   }
 
   function setAside(adminId: string): FinanceSetAside {
-    const owed = Math.max(0, vat('5g'));
+    const admin = world.admins.find((a) => a.id === adminId);
+    const stoppedBeforeBooks = Boolean(admin?.endedOn && admin.endedOn < admin.startDate);
+    const owed = stoppedBeforeBooks ? 0 : Math.max(0, vat('5g'));
     const items = (assessments.get(adminId) ?? []).map((a) => ({
       kind: a.kind,
       from: a.from,

@@ -106,7 +106,10 @@ async function bankFigures(
   });
   // Two bank accounts booked on one ledger account have one balance there between them.
   const fromBooks = new Set(counted.filter((a) => !statementOf.has(a.id)).map((a) => a.accountId));
-  const gaps = withStatement.flatMap((s) => (s.gap ? [s.gap.amount] : []));
+  // Statement gaps after a business stopped are not an alarm on Overview.
+  const gaps = withStatement.flatMap((s) =>
+    s.gap && (!admin.endedOn || s.toDate <= admin.endedOn) ? [s.gap.amount] : [],
+  );
   const days = withStatement.map((s) => s.toDate).sort();
   return {
     amount: exact(() =>
@@ -134,26 +137,59 @@ async function figuresOf(
   protocolMinor?: number,
 ): Promise<FinanceBusinessFigures> {
   const adminDeadlines = loaded?.deadlines ?? [];
-  // The fiscal year that holds today, from its first day or the books' first day when that is later.
-  const yearStart = fiscalYearStart(today, admin.fiscalYearStartMonth);
-  const from = admin.startDate > yearStart ? (admin.startDate > today ? today : admin.startDate) : yearStart;
-  const movements = await accountMovements(db, admin, from, today);
+  const stopped = admin.endedOn !== null && today > admin.endedOn;
+  const resultEnd = stopped ? (admin.endedOn as string) : today;
+  const stoppedBeforeBooks = stopped && resultEnd < admin.startDate;
+  // The fiscal year that holds `resultEnd` (or the books' first day when later; zero result when stopped before books).
+  const yearStart = fiscalYearStart(resultEnd, admin.fiscalYearStartMonth);
+  const from = stoppedBeforeBooks
+    ? resultEnd
+    : admin.startDate > yearStart
+      ? admin.startDate > resultEnd
+        ? resultEnd
+        : admin.startDate
+      : yearStart;
+  const movements = stoppedBeforeBooks
+    ? admin.startDate <= today
+      ? await accountMovements(db, admin, admin.startDate, today)
+      : []
+    : await accountMovements(db, admin, from, resultEnd);
   const ledgerClosing = new Map(movements.map((m) => [m.account.id, m.closing]));
   const lastFrom = yearEarlier(from);
   const lastYear =
-    admin.startDate <= lastFrom ? await resultOver(db, admin, lastFrom, yearEarlier(today)) : null;
+    !stoppedBeforeBooks && admin.startDate <= lastFrom
+      ? await resultOver(db, admin, lastFrom, yearEarlier(resultEnd))
+      : null;
   // Today's status read from the dated schemes, so the Overview never shows one that fell behind them.
   const filing = vatFilingFromSchemes((admin.vatFiling as VatFiling | null) ?? null, schemes);
   const knowsVatScheme = readsFinanceVatScheme(protocolMinor);
   // Today's period by the dated cadence: a cadence change saved mid-period starts later (`vatCadenceChangeStart`). A
   // business set up ahead of its first day shows the VAT period its books open with: an earlier one holds none of
-  // their days.
-  const refDay = vatSchemeRefDay(today, admin.startDate);
-  const period =
-    (refDay === today ? loaded?.vatPeriodToday : undefined) ?? vatPeriodOf(refDay, admin.vatPeriod);
+  // their days. Once stopped past its final period without an open VAT return, Overview hides the VAT tile calmly.
+  const openStoppedVat = stopped
+    ? adminDeadlines.find(
+        (d) =>
+          d.kind === 'vat' &&
+          d.doneAt === null &&
+          d.dueDate !== null &&
+          d.dateSource !== 'none' &&
+          (d.reminded || d.dueDate >= today),
+      )
+    : undefined;
+  const stoppedEndPeriod = stopped && !stoppedBeforeBooks ? vatPeriodOf(resultEnd, admin.vatPeriod) : null;
+  const stoppedVatDone =
+    stopped &&
+    (stoppedBeforeBooks ||
+      (!openStoppedVat && (stoppedEndPeriod === null || today > periodRange(stoppedEndPeriod).to)));
+  const refDay = stopped ? resultEnd : vatSchemeRefDay(today, admin.startDate);
+  const period = openStoppedVat
+    ? openStoppedVat.period
+    : ((!stopped && refDay === today ? loaded?.vatPeriodToday : undefined) ??
+      vatPeriodOf(refDay, admin.vatPeriod));
   const span = periodRange(period);
   const periodScheme = vatSchemeForRange(schemes, span.from, span.to, filing, admin.startDate);
   const hideVat =
+    stoppedVatDone ||
     admin.baseCurrency !== 'EUR' ||
     (!knowsVatScheme &&
       (isNoVatReturns(filing) || (filing === 'unity' && !readsFinanceForms(protocolMinor))));
@@ -161,7 +197,9 @@ async function figuresOf(
   const omitDue = filing === 'unity' || isNoVatScheme(periodScheme);
   const deadlinesOn = readsFinanceDeadlines(protocolMinor);
   const [resultNotes, vat] = await Promise.all([
-    answersOn ? overviewResultNotes(db, admin, from, today) : Promise.resolve(null),
+    answersOn && !stoppedBeforeBooks
+      ? overviewResultNotes(db, admin, from, resultEnd)
+      : Promise.resolve(null),
     hideVat
       ? Promise.resolve(null)
       : (async () => {
@@ -205,8 +243,8 @@ async function figuresOf(
     bank: await bankFigures(db, burrowId, admin, ledgerClosing),
     result: {
       from,
-      to: today,
-      amount: profitAndLoss({ rows: movements.map(toRow) }).result,
+      to: resultEnd,
+      amount: stoppedBeforeBooks ? 0 : profitAndLoss({ rows: movements.map(toRow) }).result,
       lastYear,
       ...(resultNotes
         ? {

@@ -53,7 +53,7 @@ import type { Db, Tx } from '../../db/client';
 import { financeBankAccounts, financeBankLines, financeBankStatements } from '../../db/schema/index';
 import type { Services } from '../../services';
 import { isBankLinkFile, readBankLinkFile } from '../bank-link/envelope';
-import { dayBlockedReason, postingBounds } from '../booking/facts';
+import { dayBlockedReason, lineAfterBusinessEnd, postingBounds } from '../booking/facts';
 import {
   type CamtEntry,
   CamtError,
@@ -1327,9 +1327,14 @@ export async function applyBankChunk(
                 status: 'new' as const,
                 waitingSince: ctx.now,
                 createdAt: ctx.now,
-                // Lines before the business's first day or in a closed month are skipped by matching and marked
-                // looked-at on arrival so they never fill the catch-up queue.
-                updatedAt: bounds && dayBlockedReason(l.bookingDate, bounds) !== null ? lookedAt : ctx.now,
+                // Lines before the business's first day, after its end day, or in a closed month are skipped by
+                // matching and marked looked-at on arrival so they never fill the catch-up queue.
+                updatedAt:
+                  bounds &&
+                  (dayBlockedReason(l.bookingDate, bounds) !== null ||
+                    lineAfterBusinessEnd(l.bookingDate, bounds))
+                    ? lookedAt
+                    : ctx.now,
               })),
             )
             .onConflictDoNothing({ target: [financeBankLines.bankAccountId, financeBankLines.lineHash] })
@@ -1337,7 +1342,11 @@ export async function applyBankChunk(
     counts.bankLines += inserted.length;
     counts.bankLinesSkipped += rows.length - inserted.length;
     for (const r of inserted) {
-      if (!bounds || dayBlockedReason(r.bookingDate, bounds) === null) insertedIds.push(r.id);
+      if (
+        !bounds ||
+        (dayBlockedReason(r.bookingDate, bounds) === null && !lineAfterBusinessEnd(r.bookingDate, bounds))
+      )
+        insertedIds.push(r.id);
     }
   }
   if (insertedIds.length > 0)

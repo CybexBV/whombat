@@ -157,6 +157,8 @@ export const EN_FINANCE = {
   'fin.ov.drafts': 'Draft bookings',
   'fin.ov.differences': 'Differences to explain',
   'fin.ov.calm': 'Nothing waits.',
+  'fin.ov.stopped': 'Stopped {date}',
+  'fin.ov.stopsOn': 'Stops {date}',
   'fin.ov.lastClosed': 'Last closed month',
   'fin.ov.noneClosed': 'None yet',
   'fin.ov.filer': 'Files officially',
@@ -831,6 +833,14 @@ export const EN_FINANCE = {
   'fin.biz.yearStarts': 'Year starts in',
   'fin.biz.startDate': 'Books start on',
   'fin.biz.startDateHint': 'Whombat books from this day. What came before is the opening balance.',
+  'fin.biz.endedOn': 'Stopped on',
+  'fin.biz.endedOnHint':
+    'The last day this business trades in Whombat. Leave empty while active; clear the date to undo.',
+  'fin.biz.endedOnClear': 'Clear date',
+  'fin.biz.endedOnExplain':
+    'After {date}: Whombat won’t route new documents to this business and will re-route untouched documents dated after it. Bank lines after that day, and VAT periods, deadlines and year-end checklists after that period, will stop. Everything up to and including that period — including the last VAT return and year-end — stays. Clear the date any time to undo.',
+  'fin.biz.endedOnClearing':
+    'Clearing this date makes the business active again: waiting documents that match it will route back, and bank lines, deadlines and year-end checklists will resume.',
   'fin.biz.chart': 'Accounts to start with',
   'fin.biz.filer': 'Who files officially',
   'fin.biz.filerLine': 'Whombat never files anything itself.',

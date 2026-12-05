@@ -231,14 +231,17 @@ export function yearEndWindow(
  */
 export function yearEndYearsOpen(
   today: string,
-  admin: { fiscalYearStartMonth: number; startDate: string; addedOn: string },
+  admin: { fiscalYearStartMonth: number; startDate: string; addedOn: string; endedOn?: string | null },
   handedOver: ReadonlySet<number> = new Set(),
   saved: Iterable<number> = [],
 ): number[] {
   const m = admin.fiscalYearStartMonth;
   const first = Math.max(fiscalYearOf(admin.startDate, m), fiscalYearOf(admin.addedOn, m) - 1);
+  const last = admin.endedOn
+    ? Math.min(fiscalYearOf(today, m), fiscalYearOf(admin.endedOn, m))
+    : fiscalYearOf(today, m);
   const years = new Set<number>();
-  for (let y = fiscalYearOf(today, m); y >= first && years.size < YEAR_END_OPEN_MAX; y--) {
+  for (let y = last; y >= first && years.size < YEAR_END_OPEN_MAX; y--) {
     if (today >= yearEndWindow(y, m).opensOn && !handedOver.has(y)) years.add(y);
   }
   for (const y of saved) if (!handedOver.has(y) && yearEndOpenFor(y, today, admin)) years.add(y);
@@ -284,14 +287,23 @@ export function yearEndBeforeBooks(
   return fiscalYear < fiscalYearOf(admin.startDate, admin.fiscalYearStartMonth);
 }
 
+/** Whether a fiscal year starts after a stopped business's `endedOn` day, so it has no checklist. */
+export function yearEndAfterBusiness(
+  fiscalYear: number,
+  admin: { fiscalYearStartMonth: number; endedOn?: string | null },
+): boolean {
+  return Boolean(admin.endedOn && fiscalYear > fiscalYearOf(admin.endedOn, admin.fiscalYearStartMonth));
+}
+
 /** Whether a fiscal year's checklist can be shown and filled in on `today`. */
 export function yearEndOpenFor(
   fiscalYear: number,
   today: string,
-  admin: { fiscalYearStartMonth: number; startDate: string },
+  admin: { fiscalYearStartMonth: number; startDate: string; endedOn?: string | null },
 ): boolean {
   return (
     !yearEndBeforeBooks(fiscalYear, admin) &&
+    !yearEndAfterBusiness(fiscalYear, admin) &&
     today >= yearEndWindow(fiscalYear, admin.fiscalYearStartMonth).opensOn
   );
 }

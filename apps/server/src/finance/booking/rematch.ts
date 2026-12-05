@@ -49,7 +49,14 @@ import { lineHolders } from '../receipts/holds';
 import type { ProposalRow } from '../views';
 import { type BankLineRow, bankLineFacts, ledgerCodeForBankAccount } from './bank-lines';
 import { isUnedited, storeDraftProposal } from './drafts';
-import { bookingChart, dayBlockedReason, type OpenItemRow, openItems, postingBounds } from './facts';
+import {
+  bookingChart,
+  dayBlockedReason,
+  lineAfterBusinessEnd,
+  type OpenItemRow,
+  openItems,
+  postingBounds,
+} from './facts';
 import { isBatchBankLine } from './match';
 import {
   applyReservations,
@@ -342,7 +349,9 @@ export const financeRematchItems = financeCommand({
     const payable = (line: BankLineRow): boolean =>
       line.amount !== 0 &&
       line.currency.toUpperCase() === chart.administration.baseCurrency.toUpperCase() &&
-      (!bounds || dayBlockedReason(line.bookingDate, bounds) === null) &&
+      (!bounds ||
+        (dayBlockedReason(line.bookingDate, bounds) === null &&
+          !lineAfterBusinessEnd(line.bookingDate, bounds))) &&
       !isOwnAccountLine(line, own);
     const eligible = (line: BankLineRow): boolean =>
       payable(line) && !isBatchBankLine(line) && !withQuestion.has(line.id) && replaceable(line) !== false;

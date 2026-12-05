@@ -31,6 +31,7 @@ import {
   FINANCE_AI_SHARED_MAIL_MINOR,
   FINANCE_ANSWERS_MINOR,
   FINANCE_ARRIVAL_LOOKUP_MINOR,
+  FINANCE_BUSINESS_STOP_MINOR,
   FINANCE_COST_ANSWERS_MINOR,
   FINANCE_DEADLINES_MINOR,
   FINANCE_ECB_RATES_MINOR,
@@ -162,6 +163,10 @@ export const readsFinanceArrivalLookup = (minor: number | undefined): boolean =>
  */
 export const readsFinanceSupplierChoice = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_SUPPLIER_CHOICE_MINOR;
+
+/** Whether the caller reads a business's `endedOn` date (stopping a business from a day). */
+export const readsFinanceBusinessStop = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_BUSINESS_STOP_MINOR;
 
 const RELEASE_B_LOOK_REASONS: ReadonlySet<DraftLookReasonCode> = new Set([
   'vat_unconfirmed',
@@ -347,6 +352,7 @@ export function toFinanceAdministration(
     baseCurrency: row.baseCurrency,
     fiscalYearStartMonth: row.fiscalYearStartMonth,
     startDate: row.startDate,
+    ...(readsFinanceBusinessStop(protocolMinor) ? { endedOn: row.endedOn ?? null } : {}),
     vatPeriod: row.vatPeriod,
     ledgerOfRecord: row.ledgerOfRecord,
     officialFiler: row.officialFiler,

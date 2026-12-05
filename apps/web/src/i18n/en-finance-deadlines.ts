@@ -72,6 +72,7 @@ export const EN_FINANCE_DEADLINES = {
   'fin.dl.vatNoneKor': 'No VAT returns under KOR.',
   'fin.dl.vatNoneExempt': 'No VAT returns (exempt).',
   'fin.dl.vatNoneUnity': 'The fiscal unity files VAT; no separate VAT due date for this business.',
+  'fin.dl.vatNoneStopped': 'No new VAT returns: this business stopped on {date}.',
   'fin.dl.vatNoneCurrency': 'Dutch VAT due dates apply only to books kept in euros.',
   'fin.dl.ibNotBv': 'Income tax does not apply to a B.V.',
   'fin.dl.vpbNotEz': 'Corporate tax does not apply to an eenmanszaak.',

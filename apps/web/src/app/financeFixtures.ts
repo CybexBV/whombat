@@ -23,11 +23,17 @@ import type {
   FinanceProposal,
   FinanceSameSupplierBody,
   InvoiceFields,
+  JsonValue,
   OpenItem,
   VatCode,
   VatRubricRow,
 } from '@whombat/core';
-import { api, type FinanceSupplierChoiceBody, matchPath } from '@whombat/core/contracts';
+import {
+  api,
+  type FinanceAdministrationChange,
+  type FinanceSupplierChoiceBody,
+  matchPath,
+} from '@whombat/core/contracts';
 import {
   addDays,
   addMonths,
@@ -181,6 +187,7 @@ export function createFinanceFixtures(
   const deadlines = createFixtureDeadlines(world, startedAt);
   const links = seedBankLinks(world, startedAt, kind === 'seeded');
   const suppliers = seedSupplierCards(world.accounts, kind === 'seeded');
+  const adminChanges = new Map<string, FinanceAdministrationChange[]>();
   const today = () => new Date().toISOString().slice(0, 10);
 
   async function body<T>(req: Request): Promise<T> {
@@ -293,7 +300,7 @@ export function createFinanceFixtures(
         return json({ administrations: world.admins });
       case f.administrationsGet.id: {
         const a = adminOf(params.administrationId);
-        return a ? json({ administration: a, changes: [] }) : notFound();
+        return a ? json({ administration: a, changes: adminChanges.get(a.id) ?? [] }) : notFound();
       }
       case f.addressFind.id: {
         // A made-up address register: one street at each of two postcodes, every number on it.
@@ -337,8 +344,29 @@ export function createFinanceFixtures(
         }>(req);
         if (b.expectedVersion !== a.version) return stale(a);
         const prevFiling = a.vatFiling ?? null;
-        Object.assign(a, b.changes, { version: a.version + 1, updatedAt: new Date().toISOString() });
+        const diff: Record<string, { from: JsonValue; to: JsonValue }> = {};
+        for (const [k, to] of Object.entries(b.changes)) {
+          if (to === undefined) continue;
+          const from = ((a as Record<string, unknown>)[k] ?? null) as JsonValue;
+          if (JSON.stringify(from) !== JSON.stringify(to)) diff[k] = { from, to: to as JsonValue };
+        }
+        const at = new Date().toISOString();
+        Object.assign(a, b.changes, { version: a.version + 1, updatedAt: at });
         syncFixtureAdminVatSchemes(a, b.changes, prevFiling, b.effectiveFrom, today());
+        if (Object.keys(diff).length > 0) {
+          const prev = adminChanges.get(a.id) ?? [];
+          adminChanges.set(a.id, [
+            {
+              id: `fch_fx${world.next++}`,
+              administrationId: a.id,
+              version: a.version,
+              effectiveFrom: b.effectiveFrom ?? null,
+              changed: diff,
+              at,
+            },
+            ...prev,
+          ]);
+        }
         return json({ administration: a });
       }
       case f.accountsList.id: {

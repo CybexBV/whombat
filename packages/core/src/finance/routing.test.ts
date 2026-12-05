@@ -3,6 +3,7 @@ import type { DossierKind, InvoiceFields, InvoiceParty } from '../domain/finance
 import { emptyInvoiceFields } from './fields.js';
 import {
   addressMatches,
+  administrationActiveOn,
   ourParty,
   type RoutingAdministration,
   routeDossier,
@@ -615,5 +616,96 @@ describe('addresses', () => {
     expect(ourParty('receipt')).toBe('buyer');
     expect(ourParty('sales_invoice')).toBe('supplier');
     expect(ourParty('other')).toBeNull();
+  });
+});
+
+describe('stopped businesses (endedOn)', () => {
+  const STOPPED: RoutingAdministration = {
+    ...HOLDING,
+    vatTaxNumber: 'NL000099998B01',
+    matchByAddress: true,
+    endedOn: '2025-12-31',
+  };
+
+  it('considers a stopped business on or before endedOn, and ignores it after or without a date', () => {
+    expect(administrationActiveOn(HOLDING, null)).toBe(true);
+    expect(administrationActiveOn(STOPPED, '2025-12-31')).toBe(true);
+    expect(administrationActiveOn(STOPPED, '2026-01-01')).toBe(false);
+    expect(administrationActiveOn(STOPPED, null)).toBe(false);
+
+    // On endedOn: still routes by VAT id, KvK, legal name and address.
+    expect(
+      route({ vatId: STOPPED.vatId }, { date: '2025-12-31', administrations: [STOPPED, TRADING] }),
+    ).toMatchObject({ decision: 'assigned', rule: 'buyer_vat_id', candidates: [STOPPED.id] });
+    expect(
+      route({ address: HOLDING_ADDRESS }, { date: '2025-12-15', administrations: [STOPPED, TRADING] }),
+    ).toMatchObject({ decision: 'assigned', rule: 'buyer_address', candidates: [STOPPED.id] });
+
+    // Strictly after endedOn: ignored by VAT id, VAT tax number, KvK, name and address.
+    expect(
+      route({ vatId: STOPPED.vatId }, { date: '2026-01-01', administrations: [STOPPED, TRADING] }),
+    ).toMatchObject({ decision: 'ask', reason: 'not_ours', candidates: [TRADING.id] });
+    expect(
+      route({ vatId: STOPPED.vatTaxNumber }, { date: '2026-01-01', administrations: [STOPPED, TRADING] }),
+    ).toMatchObject({ decision: 'ask', reason: 'not_ours', candidates: [TRADING.id] });
+    expect(
+      route(
+        { registrationId: STOPPED.registrationId },
+        { date: '2026-01-01', administrations: [STOPPED, TRADING] },
+      ),
+    ).toMatchObject({ decision: 'ask', reason: 'not_ours', candidates: [TRADING.id] });
+    expect(
+      route(
+        { name: STOPPED.legalName, address: HOLDING_ADDRESS },
+        { date: '2026-01-01', administrations: [STOPPED, TRADING] },
+      ),
+    ).toMatchObject({ decision: 'ask', reason: 'no_evidence', candidates: [TRADING.id] });
+
+    // Undated document: stopped business is not considered.
+    const undated = routeDossier({
+      kind: 'purchase_invoice',
+      fields: {
+        ...emptyInvoiceFields(),
+        documentType: 'invoice',
+        issueDate: null,
+        supplier: SUPPLIER,
+        buyer: party({ vatId: STOPPED.vatId, name: STOPPED.legalName, address: HOLDING_ADDRESS }),
+      },
+      administrations: [STOPPED, TRADING],
+    });
+    expect(undated).toMatchObject({ decision: 'ask', reason: 'not_ours', candidates: [TRADING.id] });
+  });
+
+  it('lets an active business’s full legal name decide when an invoice after endedOn carries the stopped business’s VAT id', () => {
+    // After endedOn: the stopped business's VAT id is no longer a known active business, so TRADING's legal name wins.
+    expect(
+      route(
+        { name: TRADING.legalName, vatId: STOPPED.vatId },
+        { date: '2026-03-15', administrations: [STOPPED, TRADING] },
+      ),
+    ).toMatchObject({
+      decision: 'assigned',
+      rule: 'buyer_legal_name',
+      candidates: [TRADING.id],
+    });
+
+    // On endedOn: both businesses are still in play, so the mismatched VAT id still asks.
+    expect(
+      route(
+        { name: TRADING.legalName, vatId: STOPPED.vatId },
+        { date: '2025-12-31', administrations: [STOPPED, TRADING] },
+      ),
+    ).toMatchObject({
+      decision: 'ask',
+      reason: 'conflict',
+      candidates: [STOPPED.id, TRADING.id],
+    });
+  });
+
+  it('asks with no candidates when every business has stopped before the invoice date', () => {
+    const bothStopped = [STOPPED, { ...TRADING, endedOn: '2025-12-31' }];
+    expect(
+      route({ vatId: STOPPED.vatId }, { date: '2026-01-01', administrations: bothStopped }),
+    ).toMatchObject({ decision: 'ask', reason: 'no_evidence', candidates: [] });
   });
 });

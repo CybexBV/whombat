@@ -170,6 +170,8 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * `supplierCards`, whose drafts To do then leaves out of its list.
  * Minor 89 (`FINANCE_BUSINESS_GROUPS_MINOR`) is “Which business?” in bulk: To do's `businessGroups`,
  * `finance.dossiersAnswerGroup` and `paidFrom` on a document's page.
+ * Minor 90 (`FINANCE_BUSINESS_STOP_MINOR`) is stopping a Finance business from a day (`endedOn` on a business,
+ * omitted below this minor).
  * Minor 93 (`FINANCE_AI_SHARED_MAIL_MINOR`) is AI reading on shared mail folders and reading waiting documents on
  * tap: `finance.aiReadingReadWaiting`, `waiting` and `sharedBlocked` on `finance.aiReadingModels`, `waiting` on
  * `finance.aiReadingSet`, and `aiConsent` on `finance.dossiersGet`.
@@ -440,6 +442,12 @@ export const FINANCE_SUPPLIER_CHOICE_MINOR = 88;
  * web offers neither the groups nor *Private* on an invoice in a business or with Whombat's own draft.
  */
 export const FINANCE_BUSINESS_GROUPS_MINOR = 89;
+
+/**
+ * Session protocol minor (major 5) for stopping a Finance business from a day: `endedOn` on a business and its summary
+ * (the last day the business trades in Whombat). Below it the field is omitted and the web hides and never sends it.
+ */
+export const FINANCE_BUSINESS_STOP_MINOR = 90;
 
 /**
  * Session protocol minor (major 5) for Finance AI reading on shared mail folders and reading waiting documents on tap:
