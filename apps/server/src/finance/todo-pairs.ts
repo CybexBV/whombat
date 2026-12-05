@@ -167,6 +167,8 @@ export function waitingPayments(
   });
 }
 
+const moneyKey = (amount: number, currency: string) => `${Math.abs(amount)}|${currency.toUpperCase()}`;
+
 const itemKey = (i: Pick<PairItem, 'administrationId' | 'side' | 'itemRef'>) =>
   `item\u0000${itemReservationKey(i.administrationId, i.side, i.itemRef)}`;
 
@@ -175,6 +177,12 @@ function byAdmin<T extends { administrationId: string }>(list: readonly T[]): Ma
   const out = new Map<string, T[]>();
   for (const x of list) out.set(x.administrationId, [...(out.get(x.administrationId) ?? []), x]);
   return out;
+}
+
+/** Whether two lines are the same sender's: by account when both carry one (a returned debit often has none), else name. */
+function sameSender(iban: string | null, a: BankLineRow, b: BankLineRow): boolean {
+  const other = normalizeIban(b.counterpartyIban);
+  return iban && other ? iban === other : counterpartyNamesMatch(a.counterpartyName, b.counterpartyName);
 }
 
 /** Of `waiting`, the lines another line of the opposite amount from the same account undoes within two weeks. Pure. */
@@ -195,9 +203,7 @@ function undoneLineIds(waiting: readonly BankLineRow[], others: readonly BankLin
         b.id !== a.id &&
         b.bookingDate >= addDays(a.bookingDate, -UNDO_DAYS) &&
         b.bookingDate <= addDays(a.bookingDate, UNDO_DAYS) &&
-        (iban
-          ? normalizeIban(b.counterpartyIban) === iban
-          : counterpartyNamesMatch(a.counterpartyName, b.counterpartyName)),
+        sameSender(iban, a, b),
     );
     if (undone) out.add(a.id);
   }
@@ -253,7 +259,7 @@ export function findTodoPairs(world: PairWorld): TodoPairs {
     return settledItemHit({ ...l, amount: -l.amount }, settled) === null;
   });
   if (lines.length === 0) return NO_PAIRS;
-  const payments = lines.map((l): PairPaymentFacts => {
+  const payments = lines.map((l): PairPaymentFacts & { nameMatchIds?: string[] } => {
     const iban = normalizeIban(l.counterpartyIban);
     const name = l.counterpartyName ? normalizeCounterpartyName(l.counterpartyName) : '';
     return {
@@ -360,6 +366,16 @@ export function findTodoPairs(world: PairWorld): TodoPairs {
     });
   }
 
+  // The parties whose names match each line's as bank lines compare them, for the lines whose amount some invoice has.
+  const amounts = new Set(
+    invoices.flatMap((i) => (!i.paid && i.amount && i.currency ? [moneyKey(i.amount, i.currency)] : [])),
+  );
+  for (const p of payments) {
+    if (!p.counterpartyName || !amounts.has(moneyKey(p.amount, p.currency))) continue;
+    p.nameMatchIds = world.counterparties.flatMap((c) =>
+      counterpartyNamesMatch(p.counterpartyName, c.name) ? [c.id] : [],
+    );
+  }
   const pairs = paymentPairs(payments, invoices);
   const ofLine = new Map<string, LinePair>();
   const paymentOfDossier = new Map<string, DossierPayment>();

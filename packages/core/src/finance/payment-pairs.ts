@@ -12,18 +12,18 @@
  *
  * A payment *names an invoice apart* when it names the invoice's number or payment reference in full (as `pairParties`
  * reads them) and every other invoice weighed with it has its own value in that field, which the payment doesn't name: a
- * customer number on one bill only, or on all of them, sets none apart. Among the invoices a payment fits it takes the
+ * customer number on one bill only, or on all of them, sets none apart; nor does a value that names nothing (“nvt”). Among the invoices a payment fits it takes the
  * one it names apart, and an invoice several payments fit takes the one payment that names it.
  *
  * One supplier's bills of the same amount (a subscription, a monthly fee) recur: when its party has another bill of
- * that amount (as billed, before part payments), open or paid, at any date, a payment pairs with it only when it names
- * it apart from those. Without such a name they stay unpaired: a bill skipped, missing or paid twice would shift every
+ * that amount in the payment's business (as billed, before part payments), open or paid, at any date, a payment pairs
+ * with it only when it names it apart from those. Without such a name they stay unpaired: a bill skipped, missing or paid twice would shift every
  * guess by one. A bill whose party isn't known, in the same business, could be any party's and counts for each.
  *
  * A payment that names another of its party's invoices (a part payment of a bigger one, a bill of another month, one
  * paid already) pays that one, whatever else fits: it pairs with nothing; so does one that names two of the invoices it
- * fits. One whose name is another known party's, or the name of several, never fits on a number or a name alone, only
- * on the account: invoice numbers repeat between suppliers, names contain each other (“Voorbeeld Print Holding” and
+ * fits. One whose name is another known party's (as bank lines compare names), or the name of several, never fits on a
+ * number or a name alone, only on the account: invoice numbers repeat between suppliers, names contain each other (“Voorbeeld Print Holding” and
  * “Voorbeeld Print”), and two firms can share a name.
  *
  * Receipts never pair: one may have been paid in cash or privately, and a receipt finds its payment its own way. Pure.
@@ -58,8 +58,13 @@ export function isPaymentPairKind(kind: DossierKind | string): kind is PaymentPa
 export interface PairPaymentFacts extends PairLineFacts {
   id: string;
   administrationId: string;
-  /** The counterparties whose name is the line's, as their rows compare names (none when nobody has it). */
+  /** The counterparties whose name is exactly the line's, as their rows keep names (none when nobody has it). */
   nameHolderIds?: readonly string[];
+  /**
+   * The counterparties whose name matches the line's as bank lines compare names (the same name, or one containing the
+   * other: `counterpartyNamesMatch`); `nameHolderIds` when not given.
+   */
+  nameMatchIds?: readonly string[];
 }
 
 /** An invoice a payment may be for: a document not booked yet, or what is open on one once it is. */
@@ -115,8 +120,10 @@ export function paymentFits(line: PairPaymentFacts, invoice: PairInvoiceFacts): 
   });
   if (party !== 'same') return false;
   // Another known party's name, or a name several parties have: only the invoice party's own account says it paid this one.
-  const holders = line.nameHolderIds ?? [];
-  if (holders.length === 0 || (holders.length === 1 && holders[0] === invoice.counterpartyId)) return true;
+  const matches = line.nameMatchIds ?? line.nameHolderIds ?? [];
+  const another =
+    matches.length > 0 && (invoice.counterpartyId === null || !matches.includes(invoice.counterpartyId));
+  if (!another && (line.nameHolderIds ?? []).length <= 1) return true;
   const iban = normalizeIban(line.counterpartyIban);
   return iban !== null && invoice.counterpartyIbans.some((i) => normalizeIban(i) === iban);
 }
@@ -144,6 +151,14 @@ function names(line: PairPaymentFacts, ref: string | null, minLength: number): b
   );
 }
 
+/** Whether `ref` is a reference a payment could name, as `names` reads one: not a word like “nvt” or a blank. */
+function nameable(ref: string | null, minLength: number): boolean {
+  const key = normalizeInvoiceNumber(ref);
+  return (
+    key !== null && key.length >= minLength && isStrongReference(ref, { iban: false, exactAmount: true })
+  );
+}
+
 /** Whether `line` names `invoice` apart from `others` (see the header). */
 function namesApart(
   line: PairPaymentFacts,
@@ -153,7 +168,7 @@ function namesApart(
   return REFERENCE_FIELDS.some(
     ([field, min]) =>
       names(line, invoice[field], min) &&
-      others.every((o) => o === invoice || (Boolean(o[field]) && !names(line, o[field], min))),
+      others.every((o) => o === invoice || (nameable(o[field], min) && !names(line, o[field], min))),
   );
 }
 
@@ -223,7 +238,11 @@ export function paymentPairs(
     // Bills nobody is known to have sent, in the payment's business or in none yet, could be this party's too.
     const unknown = [...(ofNobody.get(line.administrationId) ?? []), ...(ofNobody.get(null) ?? [])];
     const sizes = new Set([amountKey(invoice.amount, invoice.currency), billedKey(invoice)]);
-    const recurs = [...party, ...unknown].filter(
+    // Another business's bills are no doubt here: a payment of this business pays this business's bills.
+    const ours = party.filter(
+      (o) => o.administrationId === null || o.administrationId === line.administrationId,
+    );
+    const recurs = [...ours, ...unknown].filter(
       (other) =>
         other !== invoice &&
         other.currency !== null &&

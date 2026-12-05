@@ -142,6 +142,13 @@ describe('paymentPairs', () => {
     expect(paymentFits({ ...cleaner, nameHolderIds: ['fcp_1'] }, invoice())).toBe(true);
     // Two firms of that name: only the invoice party's own account says which one paid.
     expect(paymentFits({ ...cleaner, nameHolderIds: ['fcp_1', 'fcp_2'] }, invoice())).toBe(false);
+    // A name that contains another party's, as bank lines compare names, is that party's too.
+    expect(paymentFits({ ...cleaner, nameHolderIds: [], nameMatchIds: ['fcp_clean'] }, invoice())).toBe(
+      false,
+    );
+    expect(
+      paymentFits({ ...cleaner, nameHolderIds: [], nameMatchIds: ['fcp_clean', 'fcp_1'] }, invoice()),
+    ).toBe(true);
   });
 
   it('pairs nothing with a payment that names two of the invoices it fits', () => {
@@ -255,6 +262,19 @@ describe('paymentPairs', () => {
         paymentPairs([debit('fbl_sep', '2027-09-15')], [{ ...receipt, administrationId: 'fad_b' }, august])
           .invoiceOf.size,
       ).toBe(1);
+    });
+
+    it('sets no bill apart from one whose reference names nothing', () => {
+      const august = { ...fee('fds_aug', '2027-08-12'), paymentReference: 'KLANT12345' };
+      const september = { ...fee('fds_sep', '2027-09-11'), paymentReference: 'nvt' };
+      const payment = { ...debit('fbl_sep', '2027-09-15'), description: 'KLANT12345 termijn sep' };
+      expect(paymentPairs([payment], [august, september]).invoiceOf.size).toBe(0);
+    });
+
+    it('weighs only the payment’s own business’s bills for what recurs', () => {
+      const paidElsewhere = { ...fee('fds_jul', '2027-07-12'), administrationId: 'fad_b', paid: true };
+      const august = fee('fds_aug', '2027-08-12');
+      expect(paymentPairs([debit('fbl_sep', '2027-09-15')], [paidElsewhere, august]).invoiceOf.size).toBe(1);
     });
 
     it('pairs nothing when a payment names two of the bills', () => {

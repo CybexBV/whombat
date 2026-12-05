@@ -51,7 +51,7 @@ export interface SettledItemFacts {
    * notes, or opening import lines), used by the short-reference rule's exact-amount leg.
    */
   original: number;
-  /** What the bill came to, a credit note's too (whose `original` the short-reference rule reads as nothing). */
+  /** What the bill came to before part payments, when `original` is what pending drafts take of it. */
   billed?: number;
   /**
    * Day of the item's last active journal line (`YYYY-MM-DD`), for the two-year window.
@@ -238,8 +238,8 @@ async function readSettledItems(
       invoiceNumber: f?.invoiceNumber ?? invoiceNumberOfRef(s.itemRef),
       paymentReference: f?.paymentReference ?? null,
       currency: currencyOf.get(s.adminId) ?? 'EUR',
-      original: Math.max(0, rawOriginal),
-      billed: Math.abs(rawOriginal),
+      // A credit note's own amount runs the other way: what it came to is the same money.
+      original: Math.abs(rawOriginal),
       lastDate: s.lastDate,
     };
   });
