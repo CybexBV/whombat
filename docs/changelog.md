@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 5 December 2026
 
+- House's own widgets also show on the screen plugged into your Whombat, not only on tablets and other screens.
 - Whombat House can run your home without Home Assistant: it shows what still needs Home Assistant, lets you pause it
   to try life without it, and removes it once nothing needs it, keeping the devices that never moved.
 - A new house starts on Whombat's own integrations, and House offers to take over what Home Assistant still runs.

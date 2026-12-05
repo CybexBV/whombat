@@ -1,1 +1,0 @@
-- House's own widgets also show on the screen plugged into your Whombat, not only on tablets and other screens.
