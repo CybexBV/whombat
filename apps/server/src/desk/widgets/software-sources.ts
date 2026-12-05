@@ -204,6 +204,7 @@ export function estimateJobEta(job: DeskFlowJob, now: Date): DeskFlowJob {
 export function withShipEtas(ship: DeskFlowShip, now: Date): DeskFlowShip {
   const j = (job: DeskFlowJob) => estimateJobEta(job, now);
   return {
+    ...ship,
     tests: ship.tests.map(j),
     land: { ...(ship.land.now ? { now: j(ship.land.now) } : {}), queue: ship.land.queue },
     ci: ship.ci.map(j),

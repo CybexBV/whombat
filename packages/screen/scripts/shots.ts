@@ -21,6 +21,11 @@ const work = join(out, '.page');
  * Each shot: its screen's size, what to touch before the picture, whether the screen asks for reduced motion, and for
  * moving pictures how many frames, 300 ms apart, with the animations running (`name-1.png`, `name-2.png`, …).
  */
+async function howItWorks(page: Page) {
+  await page.getByRole('button', { name: 'Software' }).click();
+  await page.locator('[data-how]').last().click();
+}
+
 const SHOTS: Record<
   string,
   { width: number; height: number; act?: (page: Page) => Promise<void>; reduced?: boolean; frames?: number }
@@ -73,6 +78,12 @@ const SHOTS: Record<
   'f-software': { width: 1440, height: 900 },
   'f-software-light': { width: 1440, height: 900 },
   'f-software-quiet': { width: 1440, height: 900 },
+  'f-software-pipeline': { width: 1440, height: 900 },
+  // On the box the page opens big at the first touch; “How it works” answers there.
+  'f-software-how': { width: 1440, height: 900, act: (p) => howItWorks(p) },
+  'f-software-how-light': { width: 1440, height: 900, act: (p) => p.locator('[data-how]').click() },
+  'f-software-way-quiet': { width: 1440, height: 900 },
+  'f-software-way-stopped': { width: 1440, height: 900 },
   'f-software-idle': { width: 1440, height: 900 },
   'f-software-locked': { width: 1440, height: 900 },
   'f-software-down': { width: 1440, height: 900 },

@@ -289,7 +289,10 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   ledger's collected records (Antigravity, Claude Code and Codex transcripts, read a few pages at a time and said a
   minute late), counted per minute in the runtime's memory; T3 Code's threads at work and one council (Whombat's own, or
   a T3 lead thread whose helpers name their round, or say “council”); and a build feed (`DeskBuildFeed`) read through an API connection
-  the widget names. Each maker's subscriptions' week is added up into what is left of them all (`week`, 300 % for three
+  the widget names. The feed says where each change is on its way (`changes`: checked, joining main, in a release, out),
+  the day's numbers (`today`) and last night's full check (`night`); the runtime names each change after the T3 Code
+  thread on its branch, reading the branch of each listed thread and keeping it half an hour, and calls the tests, the
+  land and the newest event by those names (`software-changes.ts`). Each maker's subscriptions' week is added up into what is left of them all (`week`, 300 % for three
   untouched): Claude's and ChatGPT's from the gateway poller's accounts, Gemini's from the Antigravity accounts in
   Fusebox's list (read once a minute). The runtime shares each maker's coding tokens equally among the work that moved in the last minute
   (threads, their helpers into the lead's card, the council's thinking seats) and puts the rest in two sinks, Whombat
@@ -299,10 +302,11 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   (the widget's choice, else those the build feed's jobs name and the one T3 Code runs on; `software-machines.ts`)
   with their processor, memory, disk and 1-hour history, and compares each read with the one before for the newest
   event (`software-news.ts`). The screen (`@whombat/screen` `FlowsView`, with `FlowsCanvas`, `FlowsCouncil`,
-  `FlowsShip` and `FlowsMachines`) renders a 1240 × 724 GPU-native stage with a top live pulse strip, three AI model
+  `FlowsWay`, `FlowsShip` and `FlowsMachines`) renders a 1240 × 724 GPU-native stage with a top live pulse strip, three AI model
   cards with smooth sparklines and combined weekly bars on the left, a 60 fps HiDPI `<canvas>` token river streaming
   left-to-right into T3 Code threads, a dedicated Whombat card and a split Council Chamber in the middle, builds with
-  ETAs and release/app tiles on the right, and two full-width server cards with radial gauges, 1-hour oscilloscopes
+  each change on its way on three stops, the next release, the apps and the day's safety net on the right (with a
+  “How it works” panel over the page; a feed without `changes` gets the tests, land and CI cards), and two full-width server cards with radial gauges, 1-hour oscilloscopes
   and 3-column workloads across the bottom, falling back to static paths under reduced motion or while editing.
 
 The web and phone share recovery orchestration in `packages/client/src/managed/recovery-ceremony.ts`: identity
