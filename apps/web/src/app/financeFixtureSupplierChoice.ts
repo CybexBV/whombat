@@ -2,7 +2,7 @@
  * The fixture world's supplier cards (Whombat finance.md, To do): suppliers whose invoices wait on the suspense account
  * for one plain choice, and the choice that teaches them. The fixture world keeps no drafts behind a card: a choice
  * marks the card chosen, as the box's card shows after one, and says every invoice is ready, or none drafted again when
- * the account stays the same.
+ * the account stays the same. A card counts the payments that wait under it as a fixed number, as the box counts them.
  */
 import type {
   FinanceAccount,
@@ -55,11 +55,13 @@ export function seedSupplierCards(
     name: string,
     documents: number,
     suggested: SupplierChoiceKey | null,
+    payments = 0,
   ): FinanceSupplierCard => ({
     administrationId,
     counterpartyId,
     name,
     documents,
+    ...(payments > 0 ? { payments } : {}),
     firstDay: '2026-07-01',
     lastDay: '2026-09-15',
     chosen: null,
@@ -69,7 +71,8 @@ export function seedSupplierCards(
   });
   return {
     cards: [
-      card(TRADE, 'fcp_fxcloud', 'Example Cloud Ltd', 24, null),
+      // Three of its invoices were paid already: their payments wait under the card.
+      card(TRADE, 'fcp_fxcloud', 'Example Cloud Ltd', 24, null, 3),
       card(TRADE, 'fcp_fxtelecom', 'Voorbeeld Telecom B.V.', 3, 'phone_internet'),
       card(HOLD, 'fcp_fxcloud', 'Example Cloud Ltd', 2, null),
     ],
