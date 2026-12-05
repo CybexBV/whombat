@@ -119,15 +119,17 @@ describe('where code work goes (t3code.md)', () => {
       'Whombat adds how to land',
       'REPLIES: Go ahead | Change something',
       'never send it on in that turn',
+      'asked for a council',
     ])
       expect(chat).toContain(fact);
-    // Automation and outside turns still know finishLine, but don't get the plan-wait wake rule.
+    // Automation and outside turns still know finishLine, but don't get the plan-wait or council rule.
     for (const ctx of [
       { connections: [t3], dispatch: { trigger: 'automation' as const } },
       { connections: [t3], outside: true },
     ]) {
       expect(codeLines(ctx)[0]).toContain('finishLine');
       expect(codeLines(ctx)[0]).not.toContain('REPLIES: Go ahead | Change something');
+      expect(codeLines(ctx)[0]).not.toContain('asked for a council');
     }
   });
 

@@ -122,6 +122,7 @@ import {
 } from './session';
 import { type ConnectionViewer, connectionRow, requireRoom, visibleConnection } from './store';
 import { syncTools } from './sync';
+import { revokeT3CodeSignIn } from './t3code-revoke';
 import { type CatalogConnectionRow, ConnectionAuthError } from './types';
 import { removeUptimeCheck, syncUptimeCheck, withUptimeCheck } from './uptime';
 
@@ -386,8 +387,8 @@ export interface NewConnectionInput {
   /** A session's trusted-device token from its sign-in with a code (SG-09); null for every other connection. */
   remembered?: string | null;
   /**
-   * When a token itself ends, for a service that gives one Whombat can't renew (T3 Code's sign-in, 30 days,
-   * docs/decisions/t3code.md T3-05): kept as `accessExpiresAt`, with no access token beside it. Null for every other.
+   * When a token itself ends, for a service that gives one Whombat can't renew (T3 Code's sign-in, 30 days, moved
+   * out by T3 Code itself when it is a link's, docs/decisions/t3code.md): kept as `accessExpiresAt`, with no access token beside it. Null for every other.
    */
   expiresAt?: Date | null;
   /** Lock matching open `add_connection` cards and wake the assistant (default true; false when caller locks the card). */
@@ -1525,8 +1526,7 @@ function signInAgainOf(
  * Sign in again with a new secret for the sign-in that made the connection (T3 Code's new pairing code, T3-05): the
  * provisioner runs at the connection's own level, address and fields, the new token is checked, then it replaces the
  * old one with its end and the name the service gave; the connection, its tools' tiers and its page stay. The old
- * sign-in isn't ended in the service: T3 Code ends an outside agent's sign-in only for a sign-in that may manage access,
- * which an outside agent never gets, so it runs out by itself (30 days) or the person removes it in T3 Code.
+ * sign-in is then ended in T3 Code with its own token (`/oauth/mcp/revoke`), best effort.
  */
 async function signInAgain(
   services: Services,
@@ -1583,6 +1583,7 @@ async function signInAgain(
     ['secret'],
   );
   await emitConnectionLifecycle(services, { type: 'credential', connectionId: row.id });
+  services.guides.track('connection revoke', () => revokeConnectionTokens(services, row));
   return { row: await syncAndRecord(services, res.row, checks), eventId: res.eventId };
 }
 
@@ -1720,6 +1721,7 @@ export async function recheckConnection(
     return { row: fresh, checks: fresh.checks };
   }
   // A failed or unseen probe is a check result. The saved connection stays active so its health poll keeps running.
+  if (outcome.stillSignedIn) return { row, checks: outcome.checks };
   if (outcome.uptime !== undefined) {
     const recorded = await recordChecks(services, row, outcome.checks);
     return { row: recorded, checks: recorded.checks };
@@ -1727,6 +1729,7 @@ export async function recheckConnection(
   if (outcome.refused) {
     await markNeedsReauth(services, row, oauth ? 'revoked' : 'token_invalid', {
       message: outcome.message,
+      credentialVersion: row.credentialVersion,
       ...(oauth ? { refreshTokenEnc: row.refreshTokenEnc } : {}),
     });
     const fresh = (await connectionRow(services.db, row.id)) ?? row;
@@ -1811,8 +1814,9 @@ export async function disconnectConnection(
   return { eventId, notice };
 }
 
-/** Revokes a removed connection's OAuth tokens where the service has a way to (best effort, never throws). */
+/** Revokes a removed connection's tokens where the service has a way to (best effort, never throws). */
 export async function revokeConnectionTokens(services: Services, row: CatalogConnectionRow): Promise<void> {
+  if (row.catalogId === 't3code' && row.secretEnc) return revokeT3CodeSignIn(services, row);
   if (!row.refreshTokenEnc && !row.accessTokenEnc) return;
   // A session is signed out (CM-11): Pi-hole keeps a few seats.
   if (sessionAuthOf(row.auth)) return endConnectionSession(services, row);

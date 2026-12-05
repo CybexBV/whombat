@@ -366,7 +366,11 @@ export async function checkConnectionHealth(
       glance = {
         ...(how === 'offline'
           ? failed('offline', own ?? 'Couldn’t reach it', previous)
-          : failed('warn', own ?? 'It answered with an error', previous)),
+          : failed(
+              'warn',
+              own ?? ((outcome.stillSignedIn && outcome.message) || 'It answered with an error'),
+              previous,
+            )),
         outcome: how,
       };
       lines = answered(how);

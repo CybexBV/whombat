@@ -10,6 +10,11 @@
  * business?”) fits a line of any business, which then tells whose it is. A *pair* is a line and an invoice that each
  * fit only the other: two invoices of the same price, or two payments that could be the one, pair with nothing.
  *
+ * One supplier's bills of the same amount (a subscription, a monthly fee) fit each other's payments too. When such a
+ * group of lines and invoices fit only among themselves, hold as many payments as invoices, all of one supplier and one
+ * business, and the oldest payment fits the oldest invoice, the next the next, and so on, they pair in that order: bills
+ * are paid in the order they come.
+ *
  * Receipts never pair: one may have been paid in cash or privately, and a receipt finds its payment its own way. Pure.
  */
 import type { DossierKind, FinanceDate } from '../domain/finance.js';
@@ -130,7 +135,82 @@ export function paymentPairs(
     invoiceOf.set(lineId, invoiceId);
     paymentOf.set(invoiceId, lineId);
   }
+  const lineById = new Map(payments.map((p) => [p.id, p]));
+  const invoiceById = new Map(invoices.map((i) => [i.id, i]));
+  for (const group of fitGroups(fitsOf, paymentsOf, invoiceOf)) {
+    const order = inDateOrder(group, lineById, invoiceById, fitsOf);
+    for (const [lineId, invoiceId] of order) {
+      invoiceOf.set(lineId, invoiceId);
+      paymentOf.set(invoiceId, lineId);
+    }
+  }
   return { invoiceOf, paymentOf };
+}
+
+/** The lines and invoices that fit one another, directly or through others: each group once, without the pairs made. */
+function fitGroups(
+  fitsOf: ReadonlyMap<string, readonly string[]>,
+  paymentsOf: ReadonlyMap<string, readonly string[]>,
+  paired: ReadonlyMap<string, string>,
+): { lines: string[]; invoices: string[] }[] {
+  const seenLines = new Set<string>(paired.keys());
+  const seenInvoices = new Set<string>();
+  const groups: { lines: string[]; invoices: string[] }[] = [];
+  for (const [start, fits] of fitsOf) {
+    if (seenLines.has(start) || fits.length === 0) continue;
+    const group = { lines: [] as string[], invoices: [] as string[] };
+    const lines = [start];
+    seenLines.add(start);
+    for (let lineId = lines.pop(); lineId !== undefined; lineId = lines.pop()) {
+      group.lines.push(lineId);
+      for (const invoiceId of fitsOf.get(lineId) ?? []) {
+        if (seenInvoices.has(invoiceId)) continue;
+        seenInvoices.add(invoiceId);
+        group.invoices.push(invoiceId);
+        for (const other of paymentsOf.get(invoiceId) ?? []) {
+          if (seenLines.has(other)) continue;
+          seenLines.add(other);
+          lines.push(other);
+        }
+      }
+    }
+    if (group.lines.length > 1) groups.push(group);
+  }
+  return groups;
+}
+
+/**
+ * A group's pairs in date order (see the header): none unless it holds as many payments as invoices, of one supplier
+ * and one business, and each payment fits the invoice at its place.
+ */
+function inDateOrder(
+  group: { lines: string[]; invoices: string[] },
+  lineById: ReadonlyMap<string, PairPaymentFacts>,
+  invoiceById: ReadonlyMap<string, PairInvoiceFacts>,
+  fitsOf: ReadonlyMap<string, readonly string[]>,
+): [string, string][] {
+  if (group.lines.length !== group.invoices.length) return [];
+  const lines = group.lines.flatMap((id) => lineById.get(id) ?? []);
+  const invoices = group.invoices.flatMap((id) => invoiceById.get(id) ?? []);
+  if (lines.length !== group.lines.length || invoices.length !== group.invoices.length) return [];
+  const [first] = invoices;
+  if (!first?.counterpartyId) return [];
+  if (
+    invoices.some(
+      (i) => i.counterpartyId !== first.counterpartyId || i.administrationId !== first.administrationId,
+    )
+  )
+    return [];
+  if (lines.some((l) => l.administrationId !== lines[0]?.administrationId)) return [];
+  lines.sort((a, b) => a.bookingDate.localeCompare(b.bookingDate) || a.id.localeCompare(b.id));
+  invoices.sort((a, b) => (a.date ?? '').localeCompare(b.date ?? '') || a.id.localeCompare(b.id));
+  const order: [string, string][] = [];
+  for (const [k, line] of lines.entries()) {
+    const invoice = invoices[k];
+    if (!invoice || !(fitsOf.get(line.id) ?? []).includes(invoice.id)) return [];
+    order.push([line.id, invoice.id]);
+  }
+  return order;
 }
 
 /**

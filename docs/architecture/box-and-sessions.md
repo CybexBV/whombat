@@ -240,7 +240,8 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   in the apps, the dialog where none of theirs works (`stepUpPasskeysHere`). On Look and fix support also reaches the
   runtime's root socket (`managed/root-socket.ts`, `root.sock` beside the admin socket, 0600: only root and the
   runtime's user), to try a change the person's way and read what came of it: Finance's mailbox test runs, listed with
-  their settings, started again and one file of a run read again, and a setting the person asked support to change
+  their settings, started again and one file of a run read again, Finance's To do as the person's newest app reads it
+  (`finance/todo-root.ts`, reads only), and a setting the person asked support to change
   (a new Finance business, a business's addresses and whether its address decides, the mail folders Finance reads),
   saved as the person through the commit pipeline; and the screens' Software page, put on the box's screen and given
   its build feed through the desk's own operations as the person (`desk/software-root.ts`).

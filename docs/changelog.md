@@ -5,6 +5,13 @@ them once they have been tried on Beta.
 
 ## 5 December 2026
 
+- Finance's To do also pairs bills of the same amount that come every month, such as a subscription, with their
+  payments in date order, so each can be booked in one tap.
+- Suppliers in Finance now show the name their invoices give, so an invoice no longer shows its supplier's bank or
+  another business's name after the first reading got it wrong.
+- Work Whombat hands to T3 Code asks the council only when you ask for one, not by itself for bigger changes.
+- From your next sign-in, Whombat stays signed in to T3 Code while it uses it, instead of asking for a new pairing
+  code every 30 days, when Linked environments is on in T3 Code. You can still end its sign-in there at any time.
 - Finance's To do pairs a bank payment with the one invoice it pays (same amount, same supplier or customer): one tap
   books both. “Which business?” also says whose bank account paid an invoice and suggests that business.
 - After you book a payment, Finance remembers the supplier's account number, so their next payment is matched by it.

@@ -410,6 +410,7 @@ export const markConnectionNeedsReauth = defineCommand({
     reason: z.enum(['token_invalid', 'revoked', 'app_removed', 'expired']),
     refreshTokenEnc: z.string().nullable().optional(),
     message: z.string().nullable().optional(),
+    credentialVersion: z.number().int().nullable().optional(),
   }),
   async apply(tx, ctx, input) {
     const row = await markInTx(tx, input.connectionId, input.reason, ctx.now, input);
@@ -536,13 +537,20 @@ export async function updateToolLimits(
   return true;
 }
 
-/** The conditional `needs_reauth` write (IN-22): only an active connection, and only the grant that died. */
+/**
+ * The conditional `needs_reauth` write (IN-22): only an active connection, only the grant that died, and only the
+ * credential that was refused (a sign-in that replaced it meanwhile stays).
+ */
 async function markInTx(
   tx: Tx,
   id: string,
   reason: 'token_invalid' | 'revoked' | 'app_removed' | 'expired',
   now: Date,
-  cond: { refreshTokenEnc?: string | null | undefined; message?: string | null | undefined },
+  cond: {
+    refreshTokenEnc?: string | null | undefined;
+    message?: string | null | undefined;
+    credentialVersion?: number | null | undefined;
+  },
 ): Promise<CatalogConnectionRow | null> {
   const [row] = await tx
     .update(catalogConnections)
@@ -566,6 +574,9 @@ async function markInTx(
         eq(catalogConnections.id, id),
         eq(catalogConnections.status, 'active'),
         cond.refreshTokenEnc ? eq(catalogConnections.refreshTokenEnc, cond.refreshTokenEnc) : undefined,
+        typeof cond.credentialVersion === 'number'
+          ? eq(catalogConnections.credentialVersion, cond.credentialVersion)
+          : undefined,
       ),
     )
     .returning();
@@ -589,7 +600,7 @@ export async function markNeedsReauth(
   services: Services,
   row: Pick<CatalogConnectionRow, 'id' | 'burrowId'>,
   reason: 'token_invalid' | 'revoked' | 'app_removed' | 'expired',
-  cond: { refreshTokenEnc?: string | null; message?: string | null } = {},
+  cond: { refreshTokenEnc?: string | null; message?: string | null; credentialVersion?: number } = {},
 ): Promise<boolean> {
   let marked = false;
   const signer = await signerFor(services.db, row);
@@ -601,6 +612,7 @@ export async function markNeedsReauth(
         reason,
         refreshTokenEnc: cond.refreshTokenEnc ?? null,
         message: cond.message ?? null,
+        credentialVersion: cond.credentialVersion ?? null,
       },
       { burrowId: row.burrowId, actorId: signer.id },
     );

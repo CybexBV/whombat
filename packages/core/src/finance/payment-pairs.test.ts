@@ -121,6 +121,54 @@ describe('paymentPairs', () => {
     );
     expect(pairs.paymentOf.size).toBe(0);
   });
+
+  describe('one supplier’s bills of the same amount', () => {
+    const fee = (id: string, date: string) =>
+      invoice({ id, date, amount: 605, invoiceNumber: id, counterpartyName: 'Payroll Example B.V.' });
+    const debit = (id: string, bookingDate: string) =>
+      payment({
+        id,
+        bookingDate,
+        amount: -605,
+        counterpartyName: 'Payroll Example B.V.',
+        counterpartyIban: null,
+        description: 'Incasso',
+      });
+    const bills = [fee('fds_aug', '2027-08-12'), fee('fds_sep', '2027-09-11'), fee('fds_oct', '2027-10-13')];
+
+    it('pairs as many payments as bills in date order', () => {
+      const pairs = paymentPairs(
+        [debit('fbl_oct', '2027-11-09'), debit('fbl_aug', '2027-09-15'), debit('fbl_sep', '2027-10-13')],
+        bills,
+      );
+      expect(Object.fromEntries(pairs.invoiceOf)).toEqual({
+        fbl_aug: 'fds_aug',
+        fbl_sep: 'fds_sep',
+        fbl_oct: 'fds_oct',
+      });
+    });
+
+    it('pairs none of them when a payment or a bill is missing', () => {
+      expect(
+        paymentPairs([debit('fbl_aug', '2027-09-15'), debit('fbl_sep', '2027-10-13')], bills).invoiceOf.size,
+      ).toBe(0);
+    });
+
+    it('pairs none of them across suppliers or businesses', () => {
+      const other = { ...fee('fds_sep', '2027-09-11'), counterpartyId: 'fcp_2' };
+      const twoParties = paymentPairs(
+        [debit('fbl_aug', '2027-09-15'), debit('fbl_sep', '2027-10-13')],
+        [fee('fds_aug', '2027-08-12'), other],
+      );
+      expect(twoParties.invoiceOf.size).toBe(0);
+      const staged = { ...fee('fds_sep', '2027-09-11'), administrationId: null };
+      const twoPlaces = paymentPairs(
+        [debit('fbl_aug', '2027-09-15'), debit('fbl_sep', '2027-10-13')],
+        [fee('fds_aug', '2027-08-12'), staged],
+      );
+      expect(twoPlaces.invoiceOf.size).toBe(0);
+    });
+  });
 });
 
 describe('collectedByProvider', () => {

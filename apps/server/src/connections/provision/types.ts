@@ -85,8 +85,8 @@ export interface Provisioned {
   /** A line the person should read after connecting (“The token has your account’s own rights …”), or null. */
   note?: string | null;
   /**
-   * When the key itself ends, where the service gives it one Whombat can't renew (T3 Code's sign-in, 30 days,
-   * docs/decisions/t3code.md T3-05); null or absent: it lasts until someone removes it.
+   * When the key itself ends, where the service gives it one Whombat can't renew (T3 Code's sign-in, 30 days, moved
+   * out by T3 Code itself when it is a link's, docs/decisions/t3code.md); null or absent: it lasts until someone removes it.
    */
   expiresAt?: Date | null;
 }

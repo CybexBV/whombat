@@ -94,6 +94,7 @@ import {
 } from './request';
 import { runSocketCall, SocketCallError } from './socket/call';
 import { askForScopes } from './step-up';
+import { LinksOffError } from './t3code-links';
 import { type CatalogConnectionRow, ConnectionAuthError, type ConnectionToolRow } from './types';
 
 /** A call's words within the action's bound (a long command is cut with “…”). */
@@ -474,6 +475,8 @@ export function failureOf(err: unknown): { reason: CallFailure; message: string;
     };
   if (err instanceof VaultEchoError)
     return { reason: 'service_error', message: CONNECTION_WITHHELD_TEXT, outcome: 'refused' };
+  if (err instanceof LinksOffError)
+    return { reason: 'service_error', message: err.message, outcome: 'refused' };
   // A socket's failure in our own words (CM-14): the service's own never.
   if (err instanceof SocketCallError)
     return {

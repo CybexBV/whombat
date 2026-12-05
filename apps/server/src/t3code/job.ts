@@ -20,6 +20,7 @@ import {
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { type ApplyContext, defineCommand } from '../commit/types';
+import { LinksOffError } from '../connections/t3code-links';
 import type { CatalogConnectionRow } from '../connections/types';
 import { catalogConnections, messages, type T3WatchRow, t3WatchColumns, t3Watches } from '../db/schema/index';
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors';
@@ -74,6 +75,7 @@ async function jobOf(
 /** T3 Code's refusal in words the person can act on. */
 function refused(err: unknown): Error {
   if (err instanceof T3Failure) return conflict('T3 Code didn’t take it. Look at the job in T3 Code.');
+  if (err instanceof LinksOffError) return conflict(err.message);
   return err instanceof Error ? err : new Error(String(err));
 }
 

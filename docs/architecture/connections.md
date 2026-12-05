@@ -64,8 +64,10 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
 - **Sign in once** (`connections/provision/`): for a service that can make Whombat a key of its own, the person signs in
   once and a provisioner makes the key, which is kept as one of the entry's token sign-ins. T3 Code's is a pairing code
   with no account: Whombat's server signs in to T3 Code's MCP server for outside agents as T3 Code links two of its own
-  computers (register, approve with the code, exchange it for a token), keeps when the 30-day sign-in ends, and signs in
-  again with a new code through `connections.setSecret` ([t3code.md](../decisions/t3code.md)). A T3 Code thread the
+  computers (register as a link, approve with the code, exchange it for a token). A link's sign-in moves 30 days out
+  each time it is used; the pool keeps the end T3 Code answers (`T3-Link-Expires-At`) as the connection's
+  `access_expires_at`. Where T3 Code makes no link the sign-in ends after 30 days. Signing in again with a new code
+  goes through `connections.setSecret` ([t3code.md](../decisions/t3code.md)). A T3 Code thread the
   agent starts, messages or answers is watched (`apps/server/src/t3code/`, `t3_watches`): between passes the running
   server keeps a `t3_thread_wait` open at T3 Code for up to six threads at work that wake the agent, and reads such a
   thread at once when the wait comes back with its end (`#holdEnds`); every 15

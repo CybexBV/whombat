@@ -19,6 +19,7 @@ import {
   financeProposals,
   financeQuestions,
 } from '../db/schema/index';
+import { rootAnswer } from '../managed/root-socket';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { financeVatKit } from '../test/finance-vat';
 import { useTestServer } from '../test/harness';
@@ -110,6 +111,14 @@ describe('payment pairs in To do', () => {
     };
     expect(onDraft?.pair).toMatchObject(expected);
     expect(onLine?.pair).toMatchObject(expected);
+    // Support reads the same through the box's root socket.
+    const root = await rootAnswer(
+      t.services,
+      'GET',
+      `/finance/todo?administrationId=${adminId}&limit=100&burrowId=${TEST_BURROW_ID}`,
+      undefined,
+    );
+    expect(row((root.body as { items: Item[] }).items, `b:${lineId}`)?.pair).toMatchObject(expected);
     // An app from before the pairs gets neither.
     const older = await todo({ administrationId: adminId }, MINOR - 1);
     expect(older.some((i) => i.pair !== undefined || i.paidFrom !== undefined)).toBe(false);
