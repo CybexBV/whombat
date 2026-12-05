@@ -308,6 +308,17 @@ export interface GitHubAdapter {
   mergeBase(repo: string, base: string, head: string): Promise<string | null>;
   /** A commit's first parent; null for a root commit or a commit GitHub doesn't have. */
   commitParent(repo: string, sha: string): Promise<string | null>;
+  /** A commit's parents, first parent first (two or more: a merge); null for a commit GitHub doesn't have. */
+  commitParents(repo: string, sha: string): Promise<string[] | null>;
+  /**
+   * The files `head` changed since it left `base` (GitHub's three-dot compare: from their merge base), up to 300;
+   * `truncated` when GitHub stopped listing. Null when GitHub doesn't know one of them.
+   */
+  compareFiles(
+    repo: string,
+    base: string,
+    head: string,
+  ): Promise<{ files: string[]; truncated: boolean } | null>;
   /**
    * The names of the files at the top of a branch (no folders), with the commit it is at; null when the branch doesn't
    * exist. For a fix's screenshots branch (`pr-shots/…`), which holds only them.

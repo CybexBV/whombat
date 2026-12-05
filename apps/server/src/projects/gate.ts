@@ -1,0 +1,178 @@
+/**
+ * The brakes on a milestone's landing (docs/decisions/projects.md), read on GitHub. Before landing: the whole branch
+ * against the default branch, for sensitive files. After: whether what landed is the approved commit with only the
+ * default branch merged in, the What's new lines and the translations on top.
+ */
+import { and, eq } from 'drizzle-orm';
+import type { CatalogConnectionRow } from '../connections/types';
+import { type ProjectMilestone, type ProjectRow, projectLaunches } from '../db/schema/index';
+import type { GitHubAdapter } from '../github/adapter';
+import { githubScope } from '../managed/providers/github-adapter';
+import type { Services } from '../services';
+import { isOwnRepository } from '../t3code/finish';
+import { callT3 } from '../things/kinds/business/t3code';
+import { gateDecided, landedChecked, landingNoted } from './commands';
+import { projectCommit } from './launch';
+import { isSensitivePath, LANDED_MARK, onlyLandingFiles, sensitiveOf } from './record';
+
+const contains = (status: string) => status === 'ahead' || status === 'identical';
+const sameSha = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+/** How far below what landed the approved commit may be: a merge and a What's new commit, with room to spare. */
+const LANDING_DEPTH = 20;
+
+/** What the lead is told once its commit passed the gate. */
+export function landNow(commit: string): string {
+  return [
+    `Whombat checked commit ${commit}. Land exactly that commit now with the repository's landing command.`,
+    'Change nothing else: no new commits besides what the landing adds by itself (the default branch merged in, What’s new, translations).',
+    `When it landed, end with a line of its own: ${LANDED_MARK} <the commit the landing pushed>]`,
+  ].join('\n');
+}
+
+/** The lead thread of a milestone at work, if one is started. */
+async function leadThread(services: Services, project: ProjectRow, stepId: string): Promise<string | null> {
+  const [row] = await services.db
+    .select({ threadId: projectLaunches.threadId })
+    .from(projectLaunches)
+    .where(
+      and(
+        eq(projectLaunches.projectId, project.id),
+        eq(projectLaunches.milestoneId, stepId),
+        eq(projectLaunches.kind, 'lead'),
+        eq(projectLaunches.state, 'started'),
+      ),
+    )
+    .limit(1);
+  return row?.threadId ?? null;
+}
+
+function github(services: Services, project: ProjectRow): { adapter: GitHubAdapter; repo: string } | null {
+  const adapter = services.github.adapter;
+  return adapter && project.repo ? { adapter, repo: project.repo } : null;
+}
+
+/** The gate: reads the branch's files and lets the record decide; tells the lead to land when it may. */
+export async function runGate(
+  services: Services,
+  connection: CatalogConnectionRow,
+  project: ProjectRow,
+  m: ProjectMilestone,
+): Promise<void> {
+  const gh = github(services, project);
+  const commit = m.handoffs.ready;
+  if (!gh || typeof commit !== 'string') return;
+  const decided = await githubScope.run({ burrowId: project.burrowId }, async () => {
+    const [head] = await gh.adapter.listCommits(gh.repo, { limit: 1 });
+    const found = head ? await gh.adapter.compareFiles(gh.repo, head.sha, commit) : null;
+    const list = sensitiveOf(project, m, isOwnRepository(gh.repo));
+    const sensitive = !!found && (found.truncated || found.files.some((f) => isSensitivePath(f, list)));
+    return services.pipeline.commit(
+      gateDecided,
+      { projectId: project.id, stepId: m.stepId, commit, unknown: !found, sensitive },
+      projectCommit(project),
+    );
+  });
+  if (decided.status === 'ok' && decided.result.next === 'land')
+    await tellLand(services, connection, project, m.stepId, commit.toLowerCase());
+}
+
+/** Tells the lead to land the approved commit; a send that fails is tried again next pass. */
+export async function tellLand(
+  services: Services,
+  connection: CatalogConnectionRow,
+  project: ProjectRow,
+  stepId: string,
+  commit: string,
+): Promise<void> {
+  const threadId = await leadThread(services, project, stepId);
+  if (!threadId) return;
+  await callT3(
+    services,
+    connection,
+    't3_thread_send',
+    { threadId, message: landNow(commit) },
+    'things.action',
+  );
+  await services.pipeline.commit(
+    landingNoted,
+    { projectId: project.id, stepId, commit, told: true },
+    projectCommit(project),
+  );
+}
+
+/**
+ * While a milestone lands: the lead told (once), the default branch's newest commit noted while it doesn't hold the
+ * approved one yet, and, once the lead said what it landed, the check.
+ */
+export async function followLanding(
+  services: Services,
+  connection: CatalogConnectionRow,
+  project: ProjectRow,
+  m: ProjectMilestone,
+): Promise<void> {
+  const approved = m.approvedCommit;
+  const gh = github(services, project);
+  if (!approved || !gh) return;
+  if (m.handoffs.landTold !== approved) {
+    await tellLand(services, connection, project, m.stepId, approved);
+    return;
+  }
+  await githubScope.run({ burrowId: project.burrowId }, async () => {
+    const [head] = await gh.adapter.listCommits(gh.repo, { limit: 1 });
+    if (!head) return;
+    const landed = m.handoffs.landedReport;
+    if (typeof landed !== 'string') {
+      // Not landed yet: the newest commit without it is what the landing may merge in.
+      if (
+        m.handoffs.mainSeen !== head.sha.toLowerCase() &&
+        !contains(await gh.adapter.compareStatus(gh.repo, approved, head.sha))
+      )
+        await services.pipeline.commit(
+          landingNoted,
+          { projectId: project.id, stepId: m.stepId, commit: approved, mainSeen: head.sha },
+          projectCommit(project),
+        );
+      return;
+    }
+    const onMain =
+      sameSha(landed, head.sha) || contains(await gh.adapter.compareStatus(gh.repo, landed, head.sha));
+    const mainSeen = typeof m.handoffs.mainSeen === 'string' ? m.handoffs.mainSeen : null;
+    const ok = onMain && (await landedAsApproved(gh.adapter, gh.repo, landed, approved, mainSeen));
+    await services.pipeline.commit(
+      landedChecked,
+      { projectId: project.id, stepId: m.stepId, landed, ok },
+      projectCommit(project),
+    );
+  });
+}
+
+/**
+ * Whether `landed` is `approved` with only a landing's own additions on top: walking first parents down to it, each
+ * merge brings in only commits the default branch had before the landing (`mainSeen`), and every other commit touches
+ * only What's new and translations.
+ */
+export async function landedAsApproved(
+  adapter: GitHubAdapter,
+  repo: string,
+  landed: string,
+  approved: string,
+  mainSeen: string | null,
+): Promise<boolean> {
+  let sha = landed;
+  for (let depth = 0; depth < LANDING_DEPTH; depth++) {
+    if (sameSha(sha, approved)) return true;
+    const parents = await adapter.commitParents(repo, sha);
+    const [first, ...others] = parents ?? [];
+    if (!first) return false;
+    if (others.length) {
+      if (!mainSeen) return false;
+      for (const p of others) if (!contains(await adapter.compareStatus(repo, p, mainSeen))) return false;
+    } else {
+      const files = await adapter.commitFiles(repo, sha);
+      if (!files || files.truncated || !onlyLandingFiles(files.files)) return false;
+    }
+    sha = first;
+  }
+  return false;
+}

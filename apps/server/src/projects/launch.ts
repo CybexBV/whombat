@@ -27,7 +27,7 @@ export type LaunchOutcome =
   | { status: 'started'; requestId: string; threadId: string }
   /** The call may or may not have reached T3 Code: the next pass asks again with the same id. */
   | { status: 'unanswered'; requestId: string }
-  | { status: 'lost' | 'refused' | 'ended' | 'paused'; requestId: string }
+  | { status: 'lost' | 'refused' | 'ended' | 'paused' | 'capped'; requestId: string }
   | { status: 'second_lead' };
 
 export interface ProjectLaunch {
@@ -137,14 +137,14 @@ export async function launchProjectThread(
  * same sign-in its call goes out again with the same id (T3 Code gives back the thread it started for it, or starts it
  * once); on another, it is lost and the project pauses.
  */
-export async function reconcileLaunches(services: Services): Promise<void> {
+export async function reconcileLaunches(services: Services, on: ReadonlySet<string>): Promise<void> {
   const rows = await services.db
     .select({ launch: projectLaunches, project: projects })
     .from(projectLaunches)
     .innerJoin(projects, eq(projects.id, projectLaunches.projectId))
     .where(inArray(projectLaunches.state, ['sent']));
   for (const { launch, project } of rows) {
-    if (project.state === 'paused' || project.endedAt) continue;
+    if (project.state === 'paused' || project.endedAt || !on.has(project.burrowId)) continue;
     try {
       await launchProjectThread(services, project, {
         milestoneId: launch.milestoneId,

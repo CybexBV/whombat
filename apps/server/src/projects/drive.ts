@@ -1,0 +1,214 @@
+/**
+ * Running an approved project, each watcher pass (docs/decisions/projects.md): the end of each lead's run is read once
+ * (its report decides: the gate, the landing check, or a failed try), a milestone at the gate or landing moves on, the
+ * next milestone starts when the one before it landed, and the milestone at work gets its lead. Only while projects
+ * are on and the project runs; the daily cap, the tries and the person's yes are the record's to enforce.
+ */
+import { and, eq, inArray } from 'drizzle-orm';
+import type { CatalogConnectionRow } from '../connections/types';
+import { leadName, placeArgs } from '../council/run';
+import {
+  catalogConnections,
+  type ProjectLaunchRow,
+  type ProjectMilestone,
+  type ProjectRow,
+  plans,
+  projectLaunches,
+} from '../db/schema/index';
+import type { Services } from '../services';
+import { readLastAnswer } from '../t3code/answer';
+import { isOwnRepository } from '../t3code/finish';
+import { launchTitle, needsOf, stateArgs, threadStateOf } from '../t3code/threads';
+import { callT3 } from '../things/kinds/business/t3code';
+import { signedOut } from '../things/kinds/business/t3code-signin';
+import { leadReported, nextMilestone, pauseProject, startMilestone } from './commands';
+import { followLanding, runGate } from './gate';
+import { launchProjectThread, projectCommit } from './launch';
+import { leadReportOf, loadProject, milestoneOf, READY_MARK, sensitiveOf } from './record';
+import { stepNumber } from './tell';
+
+async function connectionOf(services: Services, id: string | null): Promise<CatalogConnectionRow | null> {
+  if (!id) return null;
+  const [row] = await services.db.select().from(catalogConnections).where(eq(catalogConnections.id, id));
+  return (row as CatalogConnectionRow | undefined) ?? null;
+}
+
+const BRIEF_LINES: [keyof ProjectRow['brief'], string][] = [
+  ['goal', 'Goal'],
+  ['audience', 'For'],
+  ['outOfScope', 'Out of scope'],
+  ['constraints', 'Constraints'],
+  ['design', 'Design'],
+  ['success', 'Success'],
+];
+
+/** The lead's brief for a milestone: the step, the project's brief and the rules of landing. Pure. */
+export function leadBrief(
+  project: Pick<ProjectRow, 'title' | 'brief' | 'milestones' | 'sensitive' | 'repo'>,
+  m: ProjectMilestone,
+  stepTitle: string,
+  attempt: number,
+): string {
+  const sensitive = sensitiveOf(project, m, isOwnRepository(project.repo));
+  return [
+    `You lead step ${stepNumber(project, m.stepId)} of “${project.title}”, a project Whombat runs for its person: ${stepTitle}.`,
+    `Done when: ${m.doneCheck}`,
+    ...(m.uses ? [`Build on: ${m.uses}`] : []),
+    ...(m.stages.length ? [`Stages, in this order: ${m.stages.join(', ')}.`] : []),
+    ...(attempt > 1 ? [`This is try ${attempt}: an earlier try didn't finish.`] : []),
+    '',
+    'The project:',
+    ...BRIEF_LINES.flatMap(([k, name]) => (project.brief[k] ? [`${name}: ${project.brief[k]}`] : [])),
+    '',
+    'Rules:',
+    '- Work in this worktree on its own branch. Commit, and push the branch to GitHub.',
+    '- Never land, merge or push to the default branch yourself: Whombat reads the whole branch first and tells you when to land.',
+    ...(sensitive.length
+      ? [
+          `- Changing these needs the person's yes, which Whombat asks for: ${sensitive.join(', ')}. Say what you changed there and why.`,
+        ]
+      : []),
+    `- When the work is pushed and done, stop and end with a line of its own: ${READY_MARK} <the commit you pushed>]`,
+    "- If you can't finish, say why in a few lines and end without that line.",
+  ].join('\n');
+}
+
+/** Reads a lead's thread; once a run ended, its report goes to the record (each run once). */
+async function readLead(
+  services: Services,
+  connection: CatalogConnectionRow,
+  project: ProjectRow,
+  launch: ProjectLaunchRow,
+): Promise<void> {
+  const m = milestoneOf(project, launch.milestoneId);
+  if (!m || !launch.threadId) return;
+  const state = threadStateOf(
+    await callT3(services, connection, 't3_thread_read', stateArgs(launch.threadId, 0), 'things.read'),
+  );
+  if (!state) return;
+  const needs = needsOf(state);
+  if (needs.kind !== 'ended') return;
+  const runId = needs.runId ?? '-';
+  if (m.handoffs.leadRun === runId) return;
+  const answer = await readLastAnswer(services, connection, launch.threadId, state.items);
+  await services.pipeline.commit(
+    leadReported,
+    { projectId: project.id, stepId: m.stepId, runId, report: leadReportOf(answer) },
+    projectCommit(project),
+  );
+}
+
+async function stepTitles(services: Services, project: ProjectRow): Promise<Map<string, string>> {
+  const titles = new Map<string, string>();
+  if (!project.planId) return titles;
+  const [plan] = await services.db
+    .select({ steps: plans.steps })
+    .from(plans)
+    .where(eq(plans.id, project.planId));
+  for (const s of plan?.steps ?? []) titles.set(s.id, s.title);
+  return titles;
+}
+
+/** Starts the lead of the milestone at work when it has none. */
+async function lead(services: Services, project: ProjectRow, m: ProjectMilestone): Promise<void> {
+  if (!project.t3ProjectId) return;
+  const [live] = await services.db
+    .select({ requestId: projectLaunches.requestId })
+    .from(projectLaunches)
+    .where(
+      and(
+        eq(projectLaunches.projectId, project.id),
+        eq(projectLaunches.kind, 'lead'),
+        inArray(projectLaunches.state, ['sent', 'started']),
+      ),
+    )
+    .limit(1);
+  if (live) return;
+  const attempt = typeof m.handoffs.attempt === 'number' ? m.handoffs.attempt : 1;
+  const title = (await stepTitles(services, project)).get(m.stepId) ?? project.title;
+  await launchProjectThread(services, project, {
+    milestoneId: m.stepId,
+    stage: m.stage ?? m.stages[0] ?? 'backend',
+    attempt,
+    kind: 'lead',
+    call: {
+      ...placeArgs({ kind: 'worktree', projectId: project.t3ProjectId, baseRef: 'origin/HEAD' }),
+      title: launchTitle(await leadName(services.db, project.agentId), title),
+      message: leadBrief(project, m, title, attempt),
+      // Nobody is there to approve its commands: a narrower mode stalls on the first one.
+      runtimeMode: 'full-access',
+    },
+  });
+}
+
+/** One pass over one running project. */
+async function driveOne(services: Services, start: ProjectRow): Promise<void> {
+  const connection = await connectionOf(services, start.connectionId);
+  if (!connection) return;
+  if (connection.status !== 'active') {
+    await services.pipeline.commit(
+      pauseProject,
+      { projectId: start.id, why: 'signin' },
+      projectCommit(start),
+    );
+    return;
+  }
+  const reload = () => loadProject(services.db, start.burrowId, start.id);
+  try {
+    const leads = await services.db
+      .select()
+      .from(projectLaunches)
+      .where(
+        and(
+          eq(projectLaunches.projectId, start.id),
+          eq(projectLaunches.kind, 'lead'),
+          eq(projectLaunches.state, 'started'),
+        ),
+      );
+    for (const l of leads) await readLead(services, connection, start, l);
+    let project = await reload();
+    if (project?.state !== 'running') return;
+    for (const m of project.milestones) {
+      if (m.state === 'gate' && typeof m.handoffs.ready === 'string' && project.ask?.stepId !== m.stepId)
+        await runGate(services, connection, project, m);
+      else if (m.state === 'landing') await followLanding(services, connection, project, m);
+    }
+    project = await reload();
+    if (project?.state !== 'running') return;
+    const next = nextMilestone(project);
+    if (next) {
+      await services.pipeline.commit(
+        startMilestone,
+        { projectId: project.id, stepId: next.stepId },
+        projectCommit(project),
+      );
+      project = await reload();
+      if (project?.state !== 'running') return;
+    }
+    const atWork = project.milestones.find((m) => m.state === 'running');
+    if (atWork) await lead(services, project, atWork);
+  } catch (err) {
+    if (signedOut(err)) {
+      await services.pipeline.commit(
+        pauseProject,
+        { projectId: start.id, why: 'signin' },
+        projectCommit(start),
+      );
+      return;
+    }
+    throw err;
+  }
+}
+
+/** Each watcher pass: every running project of a Whombat with projects on. */
+export async function driveProjects(services: Services, open: readonly ProjectRow[]): Promise<void> {
+  for (const project of open) {
+    if (project.state !== 'running') continue;
+    await driveOne(services, project).catch((err: unknown) =>
+      services.log.warn(
+        { projectId: project.id, err: err instanceof Error ? err.name : 'error' },
+        'project: a pass could not run',
+      ),
+    );
+  }
+}
