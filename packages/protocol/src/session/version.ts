@@ -191,12 +191,12 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * Minor 97 (`FINANCE_SETUP_LATER_MINOR`) is *Later* on To do's setup list: `later` on `finance.setupDismiss` and the
  * day it asks again (`until`) in its answer, and `periodEnded` on a `statements_stop` fact; such a box also asks for a
  * year-end checklist in To do only once its year is over.
+ * Minor 98 (`FINANCE_SUPPLIER_HINT_MINOR`) is who a purchase is from when its text doesn't say: `payment` and `mail` on
+ * `FieldEvidence.source`, To do's `whoFrom` and `supplierHint` on `finance.dossiersGet`.
  * Minor 99 (`FINANCE_ONE_PAYMENT_ROW_MINOR`) is one payment in one row of To do: the payment a booked invoice or receipt
  * points to waits under that item's row (`paymentsHere`, and `pair` there when one press books it), the payments of
  * invoices a supplier's card stands for wait under the card (`payments`), and a group of “Which business?” stands for its
  * rows, which leave the list and the counts.
- * Minor 98 (`FINANCE_SUPPLIER_HINT_MINOR`) is who a purchase is from when its text doesn't say: `payment` and `mail` on
- * `FieldEvidence.source`, To do's `whoFrom` and `supplierHint` on `finance.dossiersGet`.
  *
  * Retired: minors 42, 46 to 51, 53, 55 to 60, 63, 64, 69 and 76 to 85 were Whombat House's, whose Beta trial ended. Its
  * ops, events and fields are gone and an app that asks for one gets `unknown_op`; the numbers stay used, so the major
@@ -532,6 +532,16 @@ export const FINANCE_ARRIVAL_LOOKUP_MINOR = 96;
  * which the web's checklist says while the year runs.
  */
 export const FINANCE_SETUP_LATER_MINOR = 97;
+
+/**
+ * Session protocol minor (major 5) for who a purchase is from when its text doesn't say: a supplier's name Finance
+ * filled in from the business's bank payment or the mail (`payment` and `mail` on `FieldEvidence.source`), To do's
+ * `whoFrom` on a `check_fields` row and `supplierHint` on `finance.dossiersGet`. Below it that evidence is left out (the
+ * name stays) and the new fields are omitted.
+ */
+export const FINANCE_SUPPLIER_HINT_MINOR = 98;
+
+/**
  * Session protocol minor (major 5) for one payment in one row of To do: the payment a booked invoice or receipt points to
  * waits under that item's row (`paymentsHere` on kind `item`, and `pair` there when the payment and the invoice fit each
  * other only), the payments of invoices a supplier's card stands for wait under the card (`payments` on a supplier
@@ -540,12 +550,6 @@ export const FINANCE_SETUP_LATER_MINOR = 97;
  * grouped questions stay rows.
  */
 export const FINANCE_ONE_PAYMENT_ROW_MINOR = 99;
- * Session protocol minor (major 5) for who a purchase is from when its text doesn't say: a supplier's name Finance
- * filled in from the business's bank payment or the mail (`payment` and `mail` on `FieldEvidence.source`), To do's
- * `whoFrom` on a `check_fields` row and `supplierHint` on `finance.dossiersGet`. Below it that evidence is left out (the
- * name stays) and the new fields are omitted.
- */
-export const FINANCE_SUPPLIER_HINT_MINOR = 98;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what
