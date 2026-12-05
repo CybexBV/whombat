@@ -22,6 +22,7 @@ import type {
   DossierKind,
   FinanceAdministration,
   FinanceDossier,
+  FinancePaidFrom,
   FinanceProposal,
   InvoiceFields,
 } from '@whombat/core';
@@ -46,6 +47,8 @@ import {
   receiptAiWaits,
   withAiShown,
 } from './aiReadingModel';
+import { useBusinessGroupsOn } from './BusinessGroups';
+import groups from './BusinessGroups.module.css';
 import { copyFactsOf, copyQuestion, offersKeepBoth } from './copyModel';
 import { DossierArrival } from './DossierArrival';
 import { DossierCrumb, useEnterApproves, useOpenFromTodo, useTodoSteps } from './DossierSteps';
@@ -88,6 +91,7 @@ import {
 import type { FinanceSearch } from './search';
 import { useSettled } from './settled';
 import { WhatGetsBooked } from './WhatGetsBooked';
+import { buyerPointers } from './whichBusinessModel';
 
 const f = api.finance;
 
@@ -138,6 +142,9 @@ export function DossierScreen({
   // After the owner answered “Which business?” here: the offer to do the same for the supplier's other invoices.
   const sameOn = useSameSupplierOn();
   const [same, setSame] = useState<SameSupplierAsk | null>(null);
+  // A newer box lets Whombat's own untouched draft go with *Private*, takes *Private* for an invoice already in a
+  // business (it leaves it), and tells the payment of an invoice that waits for “Which business?”.
+  const groupsOn = useBusinessGroupsOn();
   // The day a purchase invoice arrived decides its VAT return: a newer box's (`finance.dossierArrival`).
   const arrivalOn = protocolAtLeast(protocol, FINANCE_VAT_FILED_MINOR);
   const error = act.error ?? route.error ?? readAi.error ?? approve.error ?? keepVat.error;
@@ -248,8 +255,13 @@ export function DossierScreen({
           },
         )
       }
+      paidFrom={groupsOn ? (query.data?.paidFrom ?? null) : null}
+      privateLeaves={groupsOn}
       onPrivate={
-        privateOn && dossier.status !== 'booked' && dossier.status !== 'proposed'
+        privateOn &&
+        dossier.status !== 'booked' &&
+        (dossier.status !== 'proposed' ||
+          (groupsOn && proposal?.status === 'draft' && proposal.madeBy === 'rule'))
           ? () =>
               act.mutate(
                 { params: { dossierId }, body: { action: 'private', expectedVersion: dossier.version } },
@@ -763,7 +775,9 @@ const PRIVATE = 'private';
 
 /**
  * The business and why, or the question which one with the businesses as choices, and Private after them when the box
- * takes it (`onPrivate`).
+ * takes it (`onPrivate`). While it asks, the payment the box knows (`paidFrom`) is said and its business offered first,
+ * as evidence only; a conflict shows which business each of the buyer's details points to beside it. With
+ * `privateLeaves`, choosing another for an invoice in a business offers Private too: it leaves that business.
  */
 function BusinessCard({
   dossier,
@@ -771,6 +785,8 @@ function BusinessCard({
   assistant,
   fmt,
   pending,
+  paidFrom,
+  privateLeaves,
   onChoose,
   onPrivate,
 }: {
@@ -779,6 +795,8 @@ function BusinessCard({
   assistant: string;
   fmt: FinanceFormat;
   pending: boolean;
+  paidFrom: FinancePaidFrom | null;
+  privateLeaves: boolean;
   onChoose: (administrationId: string) => void;
   onPrivate: (() => void) | null;
 }) {
@@ -822,11 +840,24 @@ function BusinessCard({
       </section>
     );
   }
-  const candidates =
+  // The business whose account paid it says the most while it asks: said, and offered first where the routing lets it
+  // be one of the choices. Evidence only: nothing is chosen for the owner.
+  const payer = !choosing && paidFrom ? admins.find((a) => a.id === paidFrom.administrationId) : undefined;
+  const listed =
     routing?.candidates.length && !choosing
       ? admins.filter((a) => routing.candidates.includes(a.id))
       : admins.filter((a) => a.id !== dossier.administrationId);
+  const candidates = [...listed].sort((a, b) => Number(b.id === payer?.id) - Number(a.id === payer?.id));
   const ask = routing?.reason ?? 'no_evidence';
+  const pointers = !choosing && ask === 'conflict' ? buyerPointers(dossier.fields.buyer, admins) : [];
+  const paidLine =
+    payer && paidFrom
+      ? t(paidFrom.bankLine.amount < 0 ? 'fin.todo.paidFrom' : 'fin.todo.paidInto', {
+          business: payer.name,
+          day: fmt.dayShort(paidFrom.bankLine.bookingDate),
+        })
+      : null;
+  const privateOffered = !!onPrivate && (!choosing || (privateLeaves && !!admin));
   return (
     <section className={cx(fin.card, fin.qcard)} data-finance-ask="">
       <div className={fin.ch}>
@@ -836,6 +867,31 @@ function BusinessCard({
         <p className={cx(fin.txt, fin.pad)}>
           {t(`fin.dos.ask.${ask}`, { name: dossier.fields.buyer.name ?? '' })}
         </p>
+      ) : null}
+      {pointers.length > 0 || paidLine ? (
+        <div className={fin.why} data-finance-evidence="">
+          {pointers.length > 0 ? (
+            <>
+              <b>{t('fin.dos.billedTo')}</b>
+              <ul className={groups.pointers}>
+                {pointers.map((p) => (
+                  <li key={p.field} data-buyer-field={p.field} data-points-to={p.administrationId ?? ''}>
+                    {t(`fin.dos.buyer.${p.field}`, {
+                      value: p.value,
+                      business:
+                        admins.find((a) => a.id === p.administrationId)?.name ?? t('fin.dos.buyer.none'),
+                    })}
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : null}
+          {paidLine ? (
+            <p className={groups.paid} data-paid-from={payer?.id}>
+              {paidLine}
+            </p>
+          ) : null}
+        </div>
       ) : null}
       <ChoiceList label={t('fin.dos.business')}>
         {candidates.map((a) => (
@@ -849,15 +905,19 @@ function BusinessCard({
             {a.registrationId ? <small>{t('fin.kvk', { number: a.registrationId })}</small> : null}
           </ChoiceOption>
         ))}
-        {onPrivate && !choosing ? (
+        {privateOffered ? (
           <ChoiceOption
             name={`business-${dossier.id}`}
             checked={choice === PRIVATE}
             onChoose={() => setChoice(PRIVATE)}
           >
             {t('fin.dos.private')}
-            {/* Only a supplier Whombat could tell is remembered. */}
-            {dossier.counterpartyId ? <small>{t('fin.dos.privateLine')}</small> : null}
+            {choosing && admin ? (
+              <small>{t('fin.dos.privateLeaves', { business: admin.name })}</small>
+            ) : dossier.counterpartyId ? (
+              // Only a supplier Whombat could tell is remembered.
+              <small>{t('fin.dos.privateLine')}</small>
+            ) : null}
           </ChoiceOption>
         ) : null}
       </ChoiceList>

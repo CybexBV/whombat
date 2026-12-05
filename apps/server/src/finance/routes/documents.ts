@@ -6,14 +6,20 @@
  */
 import { type AnyEndpoint, api, type FinanceDossier, type JsonValue } from '@whombat/core';
 import { FINANCE_ICP_MINOR } from '@whombat/protocol/session';
-import { asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq } from 'drizzle-orm';
 import type { z } from 'zod';
 import type { CommandDef } from '../../commit/types';
-import { financeDocumentSources, financeDossierDocuments, sessionUploads } from '../../db/schema/index';
+import {
+  financeBankLines,
+  financeDocumentSources,
+  financeDossierDocuments,
+  sessionUploads,
+} from '../../db/schema/index';
 import { ApiError } from '../../lib/errors';
 import { commitAs } from '../../routes/burrows';
 import type { HandlerContext, RouteDef } from '../../routes/define';
 import { toFinanceDocument } from '../archive';
+import { toFinanceBankLine } from '../bank/views';
 import { dossierPayment } from '../booking/payment';
 import { financeReserveUpload } from '../commands/documents';
 import { financeActOnDossier, financeRouteDossier, financeUpdateDossierFields } from '../documents/commands';
@@ -25,10 +31,12 @@ import {
   readsSameSupplier,
 } from '../documents/same-supplier';
 import { dossierForMinor, dossierWithoutSupplyDate, toFinanceDossier } from '../documents/views';
+import { financeAnswerGroup, readsBusinessGroups } from '../documents/which-business';
 import { dossierRates } from '../fx/page-rates';
 import { financeRoute, staleError } from '../module';
 import { documentContent, documentOf, dossierCounts, dossierOf, listDossiers, listQuestions } from '../reads';
 import { archiveList, archiveTree } from '../shelf';
+import { paymentOfDossier } from '../todo-pairs';
 import { readsEcbRates, readsFinanceAiReading, routingFor } from '../views';
 
 const F = api.finance;
@@ -75,6 +83,27 @@ async function answerForBusiness<S extends z.ZodType>(
     return answered.dossier;
   });
   return made.sameSupplier ? { ...answer, sameSupplier: made.sameSupplier } : answer;
+}
+
+/**
+ * The one waiting payment of an invoice that waits for “Which business?”, as To do pairs them: the business whose account
+ * paid it, as evidence on its page. Null for any other document, or when no payment fits it alone.
+ */
+async function waitingPayment(
+  db: Parameters<typeof paymentOfDossier>[0],
+  burrowId: string,
+  dossier: FinanceDossier,
+  minor: number | undefined,
+) {
+  if (!dossier.questions.some((q) => q.status === 'open' && q.reason === 'choose_administration'))
+    return null;
+  const pay = await paymentOfDossier(db, burrowId, dossier.id);
+  if (!pay) return null;
+  const [line] = await db
+    .select()
+    .from(financeBankLines)
+    .where(and(eq(financeBankLines.burrowId, burrowId), eq(financeBankLines.id, pay.bankLineId)));
+  return line ? { administrationId: pay.administrationId, bankLine: toFinanceBankLine(line, minor) } : null;
 }
 
 /** The most text one `documentsContent` answer carries; the rest is cut and the answer says so. */
@@ -152,10 +181,15 @@ export const financeDocumentRoutes: RouteDef[] = [
 
   financeRoute(F.dossiersGet, async ({ access, services, params, protocolMinor }) => {
     const row = await dossierOf(services.db, access.burrow.id, params.dossierId);
+    const dossier = await toFinanceDossier(services.db, row);
+    const paidFrom = readsBusinessGroups(protocolMinor)
+      ? await waitingPayment(services.db, access.burrow.id, dossier, protocolMinor)
+      : null;
     return {
-      dossier: dossierFor(await toFinanceDossier(services.db, row), protocolMinor),
+      dossier: dossierFor(dossier, protocolMinor),
       payment: await dossierPayment(services.db, row, protocolMinor),
       ...(readsEcbRates(protocolMinor) ? await dossierRates(services.db, row) : {}),
+      ...(paidFrom ? { paidFrom } : {}),
     };
   }),
 
@@ -187,6 +221,8 @@ export const financeDocumentRoutes: RouteDef[] = [
   financeRoute(F.dossiersSameSupplier, (ctx) =>
     commitAs(ctx, financeSameSupplier, { dossierId: ctx.params.dossierId, ...ctx.body }),
   ),
+
+  financeRoute(F.dossiersAnswerGroup, (ctx) => commitAs(ctx, financeAnswerGroup, ctx.body)),
 
   financeRoute(F.questionsList, async ({ access, services, query, protocolMinor }) =>
     listQuestions(services.db, access.burrow.id, query, protocolMinor),

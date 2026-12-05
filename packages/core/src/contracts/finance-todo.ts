@@ -19,6 +19,7 @@ import {
 import { FINANCE_BANK_LINKS_MAX, FinanceTodoBankLink } from '../domain/finance-bank-link.js';
 import { FinanceTodoYearEnd, YEAR_END_OPEN_MAX } from '../domain/finance-year-end.js';
 import { BurrowParam, endpoint, limitQuery, QueryBool } from './endpoint.js';
+import { FINANCE_BUSINESS_GROUPS_MAX, FinanceBusinessGroup } from './finance-which-business.js';
 
 // The same paging and path as the rest of Finance's contract.
 const B = z.object({ burrow: BurrowParam });
@@ -56,6 +57,11 @@ export const FinanceTodoList = z.object({
     .optional(),
   /** Bank links that need the owner: consent ending or ended, can't read, an account behind (from session minor 65). */
   bankLinks: z.array(FinanceTodoBankLink).max(FINANCE_BANK_LINKS_MAX).optional(),
+  /**
+   * “Which business?” questions one answer can settle together, by the person they are addressed to or by supplier
+   * (from session minor 89): on the first page of everything or of the `choice` group, for all businesses or staging.
+   */
+  businessGroups: z.array(FinanceBusinessGroup).max(FINANCE_BUSINESS_GROUPS_MAX).optional(),
 });
 export type FinanceTodoList = z.infer<typeof FinanceTodoList>;
 

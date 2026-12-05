@@ -35,11 +35,11 @@ type Reader = Pick<Db | Tx, 'select'>;
  * its sender's, as *Private* reads it). Only these offer the same answer and take it: the ask is about a supplier's
  * bills, and a sale's answer says nothing about a purchase from that party.
  */
-const BOUGHT = ['purchase_invoice', 'purchase_credit_note', 'receipt', 'other'];
+export const BOUGHT = ['purchase_invoice', 'purchase_credit_note', 'receipt', 'other'];
 const bought = (kind: string) => BOUGHT.includes(kind);
 
 /** Statuses that never wait for a business: booked, a copy of another, or no invoice. */
-const SETTLED = ['booked', 'duplicate', 'not_invoice'];
+export const SETTLED = ['booked', 'duplicate', 'not_invoice'];
 
 /** Routing reasons where nothing on the invoice points to any business, as on a private supplier's bills. */
 const NAMES_NONE = ['no_evidence', 'not_ours'];
@@ -57,7 +57,7 @@ export const readsSameSupplier = (minor: number | undefined) =>
   minor === undefined || minor >= FINANCE_SAME_SUPPLIER_MINOR;
 
 /** A dossier whose “Which business?” question is open, or answered: someone already chose for it. */
-const businessQuestion = (status: 'open' | 'answered') =>
+export const businessQuestion = (status: 'open' | 'answered') =>
   sql`exists (select 1 from ${financeQuestions} q where q.dossier_id = ${financeDossiers.id}
     and q.reason = 'choose_administration' and q.status = ${status})`;
 

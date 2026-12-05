@@ -1,0 +1,165 @@
+/*
+ * To do's “Which business?” groups: one question card per group above the sections, with a short list of the invoices
+ * it answers, opened to tick some out. Uses Finance's card, list and button tokens. Tokens only.
+ */
+
+.groups {
+  display: grid;
+  gap: 14px;
+}
+
+.list {
+  margin: 0;
+  padding: 0 20px 12px;
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 36px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+
+.item:first-child {
+  border-top: 0;
+}
+
+.itemText {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+a.itemText {
+  text-decoration: none;
+}
+
+a.itemText:hover {
+  text-decoration: underline;
+}
+
+a.itemText:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.itemText small {
+  margin-left: 6px;
+  color: var(--mut);
+  font-size: 13px;
+}
+
+.tick {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 36px;
+  cursor: pointer;
+}
+
+.tick input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--brand);
+}
+
+.tick input:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.amt {
+  flex: none;
+  font: 400 13.5px var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 0 20px 14px;
+  color: var(--mut);
+  font-size: 13px;
+}
+
+.notes {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0 20px 14px;
+  color: var(--ink2);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.notes p {
+  margin: 0;
+}
+
+.ticked {
+  margin-left: auto;
+  color: var(--mut);
+  font-size: 13px;
+}
+
+.error {
+  margin: 0;
+  padding: 0 20px 14px;
+  color: var(--warn-text);
+  font-size: 13px;
+}
+
+@media (max-width: 720px) {
+  .list,
+  .foot,
+  .notes,
+  .error {
+    padding-right: 16px;
+    padding-left: 16px;
+  }
+
+  .item,
+  .tick,
+  .foot > button {
+    min-height: 44px;
+  }
+
+  /* On a phone the invoice's words wrap rather than being cut. */
+  .itemText {
+    padding: 6px 0;
+    white-space: normal;
+  }
+
+  .tick input {
+    width: 20px;
+    height: 20px;
+  }
+
+  .ticked {
+    flex-basis: 100%;
+    margin-left: 0;
+  }
+}
+
+/* The document's business card: which business each of the buyer's details points to, beside the payment. */
+.pointers {
+  margin: 4px 0 6px;
+  padding-left: 18px;
+}
+
+.paid {
+  margin: 0;
+}

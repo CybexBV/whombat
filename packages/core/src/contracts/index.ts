@@ -114,6 +114,7 @@ export * from './finance-same-supplier.js';
 export * from './finance-todo.js';
 export * from './finance-uploads.js';
 export * from './finance-vat-filing.js';
+export * from './finance-which-business.js';
 export * from './finance-year-end.js';
 export * from './findmy-timeline.js';
 export * from './findmy-watch.js';

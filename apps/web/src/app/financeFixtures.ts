@@ -9,6 +9,7 @@ import type {
   DossierKind,
   FinanceAccount,
   FinanceAdministration,
+  FinanceAnswerGroupBody,
   FinanceArchiveFolder,
   FinanceBankAccount,
   FinanceBankPayItemBody,
@@ -67,8 +68,9 @@ import {
   fixtureSameSupplier,
   fixtureWaitsForBusiness,
 } from './financeFixtureSameSupplier';
-import { businessFigures, fixtureCanPaysItem, todoAnswer } from './financeFixtureTodo';
+import { businessFigures, fixtureCanPaysItem, todoAnswer, todoItems } from './financeFixtureTodo';
 import { createVatFilingFixture } from './financeFixtureVatFiling';
+import { fixtureAnswerGroup, fixtureBusinessGroups, seedWhichBusiness } from './financeFixtureWhichBusiness';
 import {
   addDocument,
   addDossier,
@@ -116,6 +118,20 @@ export function financeFixtureKind(option: FinanceFixtureKind | undefined): Fina
   return 'off';
 }
 
+/** The switch for “Which business?”'s groups in the seeded world: `localStorage['whombat:fixture-finance-groups']`. */
+export const FINANCE_GROUPS_FIXTURE_KEY = 'whombat:fixture-finance-groups';
+
+/** `VITE_FIXTURE_FINANCE_GROUPS`, else the switch in localStorage, else off. */
+function financeGroupsSeeded(): boolean {
+  if (import.meta.env.VITE_FIXTURE_FINANCE_GROUPS) return import.meta.env.VITE_FIXTURE_FINANCE_GROUPS === '1';
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(FINANCE_GROUPS_FIXTURE_KEY) === '1';
+  } catch {
+    // Storage may be shut: off.
+    return false;
+  }
+}
+
 const API = `/api/v1`;
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -140,10 +156,13 @@ const FIXTURE_REGISTER: Record<string, { street: string; city: string }> = {
   '1011AA': { street: 'Voorbeeldlaan', city: 'Amsterdam' },
 };
 
-export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?: number } = {}) {
+export function createFinanceFixtures(
+  options: { kind?: FinanceFixtureKind; now?: number; groups?: boolean } = {},
+) {
   const kind = financeFixtureKind(options.kind);
   const startedAt = options.now ?? Date.now();
   const world = seedWorld(startedAt, kind);
+  if (kind === 'seeded' && (options.groups ?? financeGroupsSeeded())) seedWhichBusiness(world, startedAt);
   const deadlines = createFixtureDeadlines(world, startedAt);
   const links = seedBankLinks(world, startedAt, kind === 'seeded');
   const today = () => new Date().toISOString().slice(0, 10);
@@ -206,13 +225,23 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
     }
     bump(d);
   };
+  // Private leaves the business it was in, if any.
   const putPrivate = (d: FinanceDossier) => {
+    d.administrationId = null;
     d.status = 'not_invoice';
     d.setAside = true;
     d.private = true;
     answerQuestions(d);
     bump(d);
   };
+
+  /** The payment To do knows for each invoice, as its items carry it. */
+  const paidFromOf = () =>
+    new Map(
+      todoItems(world, today(), deadlines).flatMap((i) =>
+        i.dossier && i.paidFrom ? [[i.dossier.id, i.paidFrom] as const] : [],
+      ),
+    );
 
   function post(p: FinanceProposal) {
     const entry = addEntry(world, p.administrationId, p.entryDate, p.kind, p.description, p.lines);
@@ -519,10 +548,14 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
       case f.dossiersGet.id: {
         const d = dossierOf(params.dossierId);
         if (!d) return notFound();
+        // The payment To do knows of an invoice that waits for “Which business?”.
+        const asks = d.questions.some((x) => x.reason === 'choose_administration' && x.status === 'open');
+        const paidFrom = asks ? paidFromOf().get(d.id) : undefined;
         return json({
           dossier: d,
           payment: paymentOf(d),
           ecbRate: fixtureEcbRate(d, adminOf(d.administrationId ?? undefined)),
+          ...(paidFrom ? { paidFrom } : {}),
         });
       }
       case f.dossiersUpdateFields.id: {
@@ -557,6 +590,13 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
           answer.to === 'business' ? routeTo(one, answer.administrationId) : putPrivate(one),
         );
         return done ? json(done) : refuse(409, 'conflict', 'not_ready', { reason: 'same_supplier_changed' });
+      }
+      case f.dossiersAnswerGroup.id: {
+        const b = await body<FinanceAnswerGroupBody>(req);
+        const done = fixtureAnswerGroup(world, b, (one, answer) =>
+          answer.to === 'business' ? routeTo(one, answer.administrationId) : putPrivate(one),
+        );
+        return done ? json(done) : notFound();
       }
       case f.dossiersAct.id: {
         const d = dossierOf(params.dossierId);
@@ -620,8 +660,22 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
         });
       }
       // To do and the overview's figures, from the stand-in in financeFixtureTodo.ts.
-      case f.todo.id:
-        return json(todoAnswer(world, query, today(), deadlines, links));
+      case f.todo.id: {
+        const page = todoAnswer(world, query, today(), deadlines, links);
+        // “Which business?” in groups, on the first page of everything or of that question's own list.
+        const groupsShown =
+          !q('cursor') &&
+          !q('administrationId') &&
+          !q('only') &&
+          (!q('group') || q('group') === 'choice') &&
+          (!q('reason') || q('reason') === 'choose_administration');
+        if (!groupsShown) return json(page);
+        const paid = paidFromOf();
+        return json({
+          ...page,
+          businessGroups: fixtureBusinessGroups(world, (d) => paid.get(d.id)?.administrationId ?? null),
+        });
+      }
       case f.overview.id: {
         const only = q('administrationId');
         const day = today();

@@ -33,4 +33,5 @@ export * from './vat-id-format.js';
 export * from './vat-nl.js';
 export * from './vat-scheme.js';
 export * from './vat-thresholds.js';
+export * from './which-business.js';
 export * from './year-end.js';

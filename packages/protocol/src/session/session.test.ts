@@ -35,6 +35,7 @@ import {
   FINANCE_ANSWERS_MINOR,
   FINANCE_ARRIVAL_LOOKUP_MINOR,
   FINANCE_BANK_LINK_MINOR,
+  FINANCE_BUSINESS_GROUPS_MINOR,
   FINANCE_COST_ANSWERS_MINOR,
   FINANCE_DEADLINES_MINOR,
   FINANCE_ECB_RATES_MINOR,
@@ -145,6 +146,7 @@ describe('version negotiation', () => {
   it('speaks one major: the box’s, at the lower minor, or nothing (CT-1260, CT-1432, CT-1540, report trackers)', () => {
     expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: FINANCE_ARRIVAL_LOOKUP_MINOR });
     expect(FINANCE_ARRIVAL_LOOKUP_MINOR).toBe(94);
+    expect(FINANCE_BUSINESS_GROUPS_MINOR).toBe(89);
     expect(SCREENS_IN_APP_MINOR).toBe(87);
     // 76 to 85 were Whombat House's, retired with it.
     expect(FINANCE_PAYMENT_PAIRS_MINOR).toBe(86);

@@ -362,6 +362,12 @@ export interface WebFixtureOptions {
    */
   finance?: FinanceFixtureKind;
   /**
+   * Finance's “Which business?” groups (`financeFixtureWhichBusiness.ts`): household bills addressed to one person and a
+   * webshop's invoices waiting beside the mock's documents. Default: `VITE_FIXTURE_FINANCE_GROUPS`, else the switch
+   * `whombat:fixture-finance-groups`, else off, so the mock's own counts stay as drawn.
+   */
+  financeGroups?: boolean;
+  /**
    * What's protected (`protectedFixtures.ts`, Whombat backup-trust.md): `tested` starts with pve-02's restore tests on
    * and their results on the machines' pages. Default: `VITE_FIXTURE_PROTECTED` or `whombat:fixture-protected`, else
    * calm (tests off, the machines' pages as drawn).
@@ -1033,7 +1039,10 @@ export function createWebFixtureFetch(options: WebFixtureOptions = {}): typeof f
   {
     // Finance (Whombat finance.md): the owner's books, off unless asked for.
     const inner = out;
-    const finance = createFinanceFixtures(options.finance === undefined ? {} : { kind: options.finance });
+    const finance = createFinanceFixtures({
+      ...(options.finance === undefined ? {} : { kind: options.finance }),
+      ...(options.financeGroups === undefined ? {} : { groups: options.financeGroups }),
+    });
     out = async (input, init) => {
       const req = input instanceof Request ? input : new Request(input, init);
       if (signedIn) {
