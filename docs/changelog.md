@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 5 December 2026
 
+- A chat no longer stays marked as waiting for you because of an open setup card: it clears once you reply in that
+  chat, and connecting Google closes the Google setup cards it finished, also when you connect from Settings.
 - With several Whombats, click the name at the top of the sidebar to switch between them. All Whombats looks just
   like one Whombat, with the Chat and Inbox of every Whombat in it and each row saying which Whombat it is from.
 - Beside a Whombat's name, a red count shows what waits for you in your other Whombats.
