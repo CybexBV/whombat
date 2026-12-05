@@ -110,7 +110,9 @@ the web app.
   (the period a settlement by hand was counted for), a nullable `finance_dossiers.arrived_on` (the day the owner says a
   purchase document arrived) and a nullable `finance_proposals.rule_day` (the day the rule gave a draft), expand-only at
   baseline floors.
-  `0110_finance_setup_dismissals` adds `finance_setup_dismissals` (a fact of To do's setup list the owner left out for
+  `0107_finance_home_setup` adds a nullable `finance_administrations.ended_on` (the day a business stops) and the
+  `default_vat_rate` and `supplier_choice` maps on `finance_counterparties`, expand-only.
+  `0108_finance_setup_dismissals` adds `finance_setup_dismissals` (a fact of To do's setup list the owner left out for
   good, by business and key), expand-only.
 - The Inbox words: `apps/server/src/i18n/messages/finance.ts`, in English and Dutch.
 - The client: `packages/client/src/finance/` (`@whombat/client/finance`): who sees Finance, a hook for every read and
@@ -2532,7 +2534,9 @@ in scope:
   no filing, done mark or accountant's figures (`finance_reference_vat`) settle, as one fact from the first to the last
   (`earlier_returns:<last period>`). The owner leaves a fact out for good with `finance.setupDismiss` (owner only, no
   assistant form; `finance_setup_dismissals`, an event `finance.setup_dismissed` naming the business and the kind of
-  fact): it isn't shown again, and leaving out `earlier_returns` covers every period up to the one it names.
+  fact): it isn't shown again, and leaving out `earlier_returns` covers every period up to the one it names. A business
+  that stops within the next return's period needs its statements only up to its stop day, and one that stopped with
+  no return left to file shows only its unsettled earlier returns.
 
 `period` (from minor 91) narrows the page to the items that book in that period as the VAT return dates them
 (`booksInPeriod`): a document by its draft's day unless that draft waits on the day it arrived, else by the return's

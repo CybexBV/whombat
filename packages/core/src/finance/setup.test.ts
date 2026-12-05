@@ -146,6 +146,33 @@ describe('setupFacts', () => {
     expect(facts[1]).toMatchObject({ first: '2026-Q1', last: '2026-Q3', count: 2 });
   });
 
+  it('asks a stopped business only about its earlier returns once nothing is left to file', () => {
+    const b = business({
+      endedOn: '2026-06-30',
+      returnPeriod: null,
+      hasOpening: false,
+      accounts: [{ id: 'fbk_none', name: 'Zakelijk', linked: false, hasStatements: false, stopsOn: null }],
+      earlierReturns: [{ period: '2026-Q1', settled: false }],
+    });
+    expect(keys(b)).toEqual(['earlier_returns:2026-Q1']);
+    // While its last return is still to come, it needs the books up to its last day.
+    expect(keys({ ...b, returnPeriod: '2026-Q2', earlierReturns: [] })).toEqual([
+      'no_statements:fbk_none',
+      'opening_balance',
+    ]);
+  });
+
+  it('wants statements of a business that stops within the period only up to its last day', () => {
+    const b = business({
+      endedOn: '2026-11-15',
+      accounts: [{ id: 'fbk_ing', name: 'ING', linked: false, hasStatements: true, stopsOn: '2026-11-15' }],
+    });
+    expect(keys(b)).toEqual([]);
+    expect(
+      keys({ ...b, accounts: [{ ...b.accounts[0], stopsOn: '2026-10-31' }] as SetupBusiness['accounts'] }),
+    ).toEqual(['statements_stop:fbk_ing:2026-Q4']);
+  });
+
   it('leaves out what the owner dismissed, and asks only about returns after those', () => {
     const b = business({
       hasOpening: false,

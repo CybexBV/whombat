@@ -11,3 +11,8 @@
   books and last returns stay.
 - AI reading works on documents from a mail folder that several businesses share, once each of them has it on with
   the same model, and turning it on offers to read the documents that already wait.
+- To do starts with what your next VAT return needs: what is missing from the books, such as bank statements or an
+  opening balance, and each business's next return with how much of To do comes before it. “Only what Q4 needs”
+  shows just that.
+- A payment that waits for its invoice now waits under that invoice in To do instead of on a row of its own.
+- The overview says “No statements yet” for a business whose bank account has no statements, instead of an amount.

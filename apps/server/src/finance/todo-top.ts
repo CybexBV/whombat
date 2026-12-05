@@ -280,6 +280,7 @@ export async function setupList(
       {
         administrationId: admin.id,
         startDate: admin.startDate,
+        endedOn: admin.endedOn ?? null,
         returnPeriod: period,
         accounts: own,
         hasOpening: hasOpening.has(admin.id),

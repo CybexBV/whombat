@@ -125,6 +125,8 @@ export interface SetupBusiness {
   administrationId: string;
   /** The books' first day. */
   startDate: FinanceDate;
+  /** The last day it trades in Whombat, when it stopped. */
+  endedOn?: FinanceDate | null;
   /** The next return's period (`nextVatReturn`), when the business files returns. */
   returnPeriod: PeriodKey | null;
   accounts: readonly SetupAccount[];
@@ -157,6 +159,8 @@ function lastDismissedReturn(dismissed: ReadonlySet<string>): FinanceDate | null
  * - each account whose statements stop before the next return's period ends and before today: import newer ones;
  * - no opening balance: did the business exist before the books' first day? Then import the accountant's file;
  * - earlier returns not settled, after the last ones the owner left out: did the accountant file them?
+ * A business that stopped with no return left to file is only asked about those earlier returns: its books need
+ * nothing more.
  */
 export function setupFacts(business: SetupBusiness, today: FinanceDate): FinanceSetupFact[] {
   const { administrationId, dismissed } = business;
@@ -164,9 +168,11 @@ export function setupFacts(business: SetupBusiness, today: FinanceDate): Finance
   const keep = (fact: FinanceSetupFact) => {
     if (!dismissed.has(fact.key)) out.push(fact);
   };
+  const endedOn = business.endedOn ?? null;
+  const done = endedOn !== null && endedOn < today && business.returnPeriod === null;
   const name = (account: SetupAccount) => account.name.trim().slice(0, 80) || account.id;
   for (const account of business.accounts) {
-    if (account.linked || account.hasStatements) continue;
+    if (done || account.linked || account.hasStatements) continue;
     keep({
       kind: 'no_statements',
       administrationId,
@@ -177,7 +183,9 @@ export function setupFacts(business: SetupBusiness, today: FinanceDate): Finance
   }
   const period = business.returnPeriod;
   if (period) {
-    const periodEnd = periodRange(period).to;
+    // A business that stops within the period needs its statements only up to its last day.
+    const end = periodRange(period).to;
+    const periodEnd = endedOn !== null && endedOn < end ? endedOn : end;
     for (const account of business.accounts) {
       const last = account.stopsOn;
       if (account.linked || !account.hasStatements || last === null) continue;
@@ -194,7 +202,7 @@ export function setupFacts(business: SetupBusiness, today: FinanceDate): Finance
       });
     }
   }
-  if (!business.hasOpening)
+  if (!done && !business.hasOpening)
     keep({
       kind: 'opening_balance',
       administrationId,
