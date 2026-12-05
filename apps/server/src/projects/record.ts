@@ -60,6 +60,14 @@ export function projectRequestId(input: {
   return `wbp-${hash.slice(0, 40)}`;
 }
 
+/**
+ * The `clientRequestId` of one message Whombat sends a project's thread, from what it says and where: sent again after
+ * a restart, T3 Code knows it already and doesn't deliver it twice. Pure.
+ */
+export function sendRequestId(...parts: string[]): string {
+  return `wbs-${createHash('sha256').update(parts.join('\n')).digest('hex').slice(0, 40)}`;
+}
+
 /** Whether `path` is under one of the sensitive prefixes (a prefix ending in `/` is a folder, else one file). Pure. */
 export function isSensitivePath(path: string, sensitive: readonly string[]): boolean {
   return sensitive.some((p) => (p.endsWith('/') ? path.startsWith(p) : path === p));
@@ -290,15 +298,15 @@ export const targetMet = (check: Pick<MilestoneCheck, 'target' | 'better'>, afte
   check.better === 'lower' ? after <= check.target : after >= check.target;
 
 /**
- * What a landing may add on top of the approved commit besides merging the default branch in: the What's new lines
- * and the translations' bookkeeping. Anything else means what landed isn't what was checked.
+ * What a landing may add on top of the approved commit besides merging the default branch in: the What's new lines,
+ * the translations' bookkeeping and the lockfile the landing step settles. Anything else means what landed isn't what was checked.
  */
 const AFTER_LANDING: readonly RegExp[] = [
   /^docs\/changelog\.md$/,
   /^docs\/changelog\.d\//,
   /^CHANGELOG\.md$/i,
   /^scripts\/i18n\/source-hashes\.json$/,
-  /(^|\/)i18n\//,
+  /^pnpm-lock\.yaml$/,
 ];
 
 /** Whether a commit's files are only what a landing adds by itself. Pure. */

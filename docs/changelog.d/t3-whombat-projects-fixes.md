@@ -1,0 +1,1 @@
+- Projects (Beta) stop when work reaches the main branch before Whombat checked it, ask for your Go ahead again when the brief changes, finish by themselves, and pause or go on when you tell Dusty.

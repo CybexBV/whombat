@@ -2,6 +2,7 @@
  * Whether a project waits for its person, and the nudges they had to give it (docs/decisions/projects.md): a message of
  * theirs in a running project's thread that Whombat didn't wait for. Its own module: the message commands use it.
  */
+import { projectsOn } from '@whombat/core';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../commit/types';
 import type { Tx } from '../db/client';
@@ -22,7 +23,8 @@ export async function countNudge(
   conversationId: string,
   threadRootId: string,
 ): Promise<void> {
-  if (ctx.actor.kind !== 'person') return;
+  // Switched off, projects are paused all together: nothing of them counts.
+  if (ctx.actor.kind !== 'person' || !projectsOn(ctx.burrow)) return;
   const [project] = await tx
     .select()
     .from(projects)

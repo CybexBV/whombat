@@ -165,6 +165,17 @@ export const ProjectAnswerOutput = z.discriminatedUnion('status', [
 ]);
 export type ProjectAnswerOutput = z.infer<typeof ProjectAnswerOutput>;
 
+export const ProjectPauseInput = z.object({
+  projectId: ProjectId,
+  /** true: pause it, keeping everything; false: let it go on from where it was. */
+  pause: z.boolean(),
+});
+export const ProjectPauseOutput = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('ok'), state: z.string(), message: z.string() }),
+  Refused,
+]);
+export type ProjectPauseOutput = z.infer<typeof ProjectPauseOutput>;
+
 export const PROJECT_MCP_TOOLS = {
   project_start: {
     name: 'project_start',
@@ -232,6 +243,17 @@ export const PROJECT_MCP_TOOLS = {
     readOnly: false,
     personal: true,
   } satisfies McpTool<typeof ProjectAnswerInput, typeof ProjectAnswerOutput> & { personal: true },
+  project_pause: {
+    name: 'project_pause',
+    title: 'Pause a project or let it go on',
+    description:
+      'Pauses a project when the person asks (everything is kept, nothing starts), or lets a paused one go on from where it was once they say so, also after Whombat paused it and told them why. Only in their own turn.',
+    input: ProjectPauseInput,
+    output: ProjectPauseOutput,
+    requiredKey: null,
+    readOnly: false,
+    personal: true,
+  } satisfies McpTool<typeof ProjectPauseInput, typeof ProjectPauseOutput> & { personal: true },
   project_read: {
     name: 'project_read',
     title: 'Read a project',

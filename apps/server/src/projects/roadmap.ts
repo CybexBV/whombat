@@ -6,8 +6,10 @@
 import { createHash } from 'node:crypto';
 import { PROJECT_BRIEF_FIELDS, type ProjectMilestoneInput } from '@whombat/core';
 import type { ApplyContext } from '../commit/types';
-import type { MilestoneState, ProjectMilestone, ProjectRow } from '../db/schema/index';
+import type { MilestoneState, ProjectMilestone, ProjectRow, ProjectStage } from '../db/schema/index';
 import { commandWriter, newStep, type PlanRow, type StoredStep, savePlan } from '../domain/plans';
+import { type ServerMessageKey, tServer } from '../i18n/catalog';
+import { burrowLocale } from '../i18n/locale';
 
 /** What the interview hasn't filled yet: brief fields, and the T3 Code project the work happens in. Pure. */
 export function missingOf(project: Pick<ProjectRow, 'brief' | 't3ProjectId' | 'repo'>): string[] {
@@ -16,7 +18,7 @@ export function missingOf(project: Pick<ProjectRow, 'brief' | 't3ProjectId' | 'r
   return missing;
 }
 
-/** What the person approves: the milestones as drafted and the sensitive list. Pure and stable. */
+/** What the person approves: the milestones, the sensitive list, the brief and the repository. Pure, stable. */
 export function roadmapFingerprint(
   milestones: readonly Pick<
     ProjectMilestone,
@@ -24,8 +26,11 @@ export function roadmapFingerprint(
   >[],
   titles: ReadonlyMap<string, string>,
   sensitive: readonly string[],
+  place: Pick<ProjectRow, 'brief' | 'repo'>,
 ): string {
   const body = JSON.stringify({
+    repo: place.repo,
+    brief: PROJECT_BRIEF_FIELDS.map((f) => place.brief[f] ?? ''),
     milestones: milestones.map((m) => ({
       title: titles.get(m.stepId) ?? '',
       stages: m.stages,
@@ -51,44 +56,59 @@ export function orderedStages(stages: readonly ProjectMilestoneInput['stages'][n
   return STAGE_ORDER.filter((s) => stages.includes(s));
 }
 
-const STATE_STEP: Record<MilestoneState, { state: StoredStep['state']; label: string }> = {
-  queued: { state: 'queued', label: 'Queued' },
-  running: { state: 'active', label: 'In progress' },
-  gate: { state: 'active', label: 'Checking' },
-  landing: { state: 'active', label: 'Landing' },
-  landed: { state: 'active', label: 'Landed' },
-  in_beta: { state: 'done', label: 'In Beta' },
-  done: { state: 'done', label: 'Done' },
-  failed: { state: 'blocked', label: 'Stopped' },
-  stopped: { state: 'blocked', label: 'Stopped' },
+/** What the plan card shows for each milestone state: its step state and the catalog key of its label. */
+const STATE_STEP: Record<MilestoneState, { state: StoredStep['state']; label: ServerMessageKey }> = {
+  queued: { state: 'queued', label: 'project.step.queued' },
+  running: { state: 'active', label: 'project.step.running' },
+  gate: { state: 'active', label: 'project.step.gate' },
+  landing: { state: 'active', label: 'project.step.landing' },
+  landed: { state: 'active', label: 'project.step.landed' },
+  in_beta: { state: 'done', label: 'project.step.inBeta' },
+  done: { state: 'done', label: 'project.step.done' },
+  failed: { state: 'blocked', label: 'project.step.stopped' },
+  stopped: { state: 'blocked', label: 'project.step.stopped' },
 };
 
-const ASK_LABEL: Record<NonNullable<ProjectRow['ask']>['kind'], { label: string; note: string }> = {
-  roadmap: { label: 'Needs your go-ahead', note: 'Go ahead approves the whole roadmap.' },
-  design: { label: 'Approve the design', note: 'Go ahead approves the design as committed.' },
-  contract: { label: 'Approve the contract', note: 'Go ahead approves the contract as committed.' },
-  sensitive: { label: 'Needs your yes', note: 'It changes sensitive files. Go ahead lets it land.' },
+const STAGE_LABEL: Record<ProjectStage, ServerMessageKey> = {
+  design: 'project.stage.design',
+  contract: 'project.stage.contract',
+  backend: 'project.stage.backend',
+  frontend: 'project.stage.frontend',
+  optimisation: 'project.stage.optimisation',
 };
 
-/** The plan's steps as the record says: each milestone's state, and the one step that waits for the person. Pure. */
+const ASK_LABEL: Record<
+  NonNullable<ProjectRow['ask']>['kind'],
+  { label: ServerMessageKey; note: ServerMessageKey }
+> = {
+  roadmap: { label: 'project.ask.roadmap.label', note: 'project.ask.roadmap.note' },
+  design: { label: 'project.ask.design.label', note: 'project.ask.design.note' },
+  contract: { label: 'project.ask.contract.label', note: 'project.ask.contract.note' },
+  sensitive: { label: 'project.ask.sensitive.label', note: 'project.ask.sensitive.note' },
+};
+
+/**
+ * The plan's steps as the record says, in the Whombat's language: each milestone's state, and the one step that waits
+ * for the person. Pure.
+ */
 export function stepsFromRecord(
   project: Pick<ProjectRow, 'milestones' | 'ask'>,
   steps: readonly StoredStep[],
+  locale: string | null = null,
 ): StoredStep[] {
+  const t = (key: ServerMessageKey) => tServer(locale, key);
   return steps.map((step) => {
     const m = project.milestones.find((x) => x.stepId === step.id);
-    if (!m) return step;
+    if (!m) return step.state === 'cancelled' ? { ...step, stateLabel: t('project.step.cancelled') } : step;
     if (project.ask?.stepId === step.id) {
       const ask = ASK_LABEL[project.ask.kind];
-      return { ...step, state: 'gate', stateLabel: ask.label, note: ask.note };
+      return { ...step, state: 'gate', stateLabel: t(ask.label), note: t(ask.note) };
     }
     const shown = STATE_STEP[m.state];
-    const label = m.state === 'running' && m.stage ? stageLabel(m.stage) : shown.label;
-    return { ...step, state: shown.state, stateLabel: label, note: null };
+    const label = m.state === 'running' && m.stage ? STAGE_LABEL[m.stage] : shown.label;
+    return { ...step, state: shown.state, stateLabel: t(label), note: null };
   });
 }
-
-const stageLabel = (stage: string) => `${stage[0]?.toUpperCase() ?? ''}${stage.slice(1)}`;
 
 /** Writes the plan's steps from the record (and new titles or steps when given), as the project. */
 export async function syncPlan(
@@ -97,8 +117,9 @@ export async function syncPlan(
   project: Pick<ProjectRow, 'milestones' | 'ask'>,
   steps: readonly StoredStep[] = plan.steps,
 ): Promise<void> {
+  const locale = await burrowLocale(ctx.services, ctx.burrow.id);
   await savePlan(commandWriter(ctx), plan, {
-    steps: stepsFromRecord(project, steps),
+    steps: stepsFromRecord(project, steps, locale),
     text: null,
     roadmap: 'project',
   });

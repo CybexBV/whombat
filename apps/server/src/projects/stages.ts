@@ -19,9 +19,17 @@ import type { Services } from '../services';
 import { readLastAnswer } from '../t3code/answer';
 import { launchTitle, needsOf, stateArgs, threadStateOf } from '../t3code/threads';
 import { callT3 } from '../things/kinds/business/t3code';
-import { leadTold, reviewReported, type StageFail, stageAdvance, stageChecked } from './commands';
+import {
+  launchRefused,
+  leadTold,
+  pauseProject,
+  reviewReported,
+  type StageFail,
+  stageAdvance,
+  stageChecked,
+} from './commands';
 import { leadThread } from './gate';
-import { launchProjectThread, projectCommit } from './launch';
+import { launchProjectThread, projectCommit, stillWorking } from './launch';
 import {
   checkNumber,
   loadProject,
@@ -32,6 +40,7 @@ import {
   REVIEW_PASSED,
   reviewOf,
   STAGE_MARK,
+  sendRequestId,
   stageDone,
   stageKey,
   stageWaits,
@@ -80,6 +89,7 @@ const FAIL_WORDS: Record<StageFail, string> = {
   no_number: 'the check printed no number',
   no_check: 'the named check never ran on your commit',
   unknown: 'GitHub doesn’t have that commit: push it',
+  base: 'your commit doesn’t build on the stage that passed before it: start from that commit',
 };
 
 /** What the lead is sent for the record's `tell`: the next stage, or what to fix. Pure. */
@@ -165,6 +175,53 @@ async function known(services: Services, project: ProjectRow, commit: string): P
   );
 }
 
+/** The commit the stage before this one handed on, if any. Pure. */
+export function previousDone(
+  m: Pick<ProjectMilestone, 'stages' | 'handoffs'>,
+  s: ProjectStage,
+): string | null {
+  return (
+    m.stages
+      .slice(0, m.stages.indexOf(s))
+      .reverse()
+      .map((e) => stageDone(m, e))
+      .find((c): c is string => !!c) ?? null
+  );
+}
+
+/** Whether `commit` holds `base`; true when there is no GitHub to ask (the review and checks still look). */
+async function holds(
+  services: Services,
+  project: ProjectRow,
+  base: string,
+  commit: string,
+): Promise<boolean> {
+  const adapter = services.github.adapter;
+  if (!adapter || !project.repo) return true;
+  const repo = project.repo;
+  return githubScope.run({ burrowId: project.burrowId }, async () => {
+    const status = await adapter.compareStatus(repo, base, commit);
+    return status === 'ahead' || status === 'identical';
+  });
+}
+
+/** Whether the default branch holds the commit already; null when there is no GitHub to ask. */
+async function onDefaultBranch(
+  services: Services,
+  project: ProjectRow,
+  commit: string,
+): Promise<boolean | null> {
+  const adapter = services.github.adapter;
+  if (!adapter || !project.repo) return null;
+  const repo = project.repo;
+  return githubScope.run({ burrowId: project.burrowId }, async () => {
+    const [head] = await adapter.listCommits(repo, { limit: 1 });
+    if (!head) return null;
+    const status = await adapter.compareStatus(repo, commit, head.sha);
+    return status === 'ahead' || status === 'identical';
+  });
+}
+
 /** Starts the stage's review once (a thread per handed-on commit), then reads its verdict when its run ended. */
 async function review(
   services: Services,
@@ -182,8 +239,23 @@ async function review(
       await fail(services, project, m, s, commit, 'unknown');
       return;
     }
+    // Each stage builds on what passed before it: a commit without it would drop approved work.
+    const before = previousDone(m, s);
+    if (before && !(await holds(services, project, before, commit))) {
+      await fail(services, project, m, s, commit, 'base', { detail: before });
+      return;
+    }
+    // A lead lands only on Whombat's word, after the gate: work on the default branch already got there without it.
+    if (m.handoffs.earlyOk !== true && (await onDefaultBranch(services, project, commit))) {
+      await services.pipeline.commit(
+        pauseProject,
+        { projectId: project.id, why: 'landed_early', stepId: m.stepId },
+        projectCommit(project),
+      );
+      return;
+    }
     if (!project.t3ProjectId) return;
-    await launchProjectThread(services, project, {
+    const out = await launchProjectThread(services, project, {
       milestoneId: m.stepId,
       stage: s,
       attempt: round,
@@ -195,6 +267,12 @@ async function review(
         runtimeMode: 'full-access',
       },
     });
+    if (out.status === 'refused')
+      await services.pipeline.commit(
+        launchRefused,
+        { projectId: project.id, stepId: m.stepId, kind: 'review' },
+        projectCommit(project),
+      );
     return;
   }
   if (existing.state !== 'started' || !existing.threadId) return;
@@ -202,6 +280,7 @@ async function review(
     await callT3(services, connection, 't3_thread_read', stateArgs(existing.threadId, 0), 'things.read'),
   );
   if (!state || needsOf(state).kind !== 'ended') return;
+  if (await stillWorking(services, connection, existing.threadId)) return;
   const answer = await readLastAnswer(services, connection, existing.threadId, state.items);
   const { passed, findings } = reviewOf(answer);
   await services.pipeline.commit(
@@ -245,11 +324,13 @@ async function checks(
   const repo = project.repo;
   await githubScope.run({ burrowId: project.burrowId }, async () => {
     if (!(await adapter.commitParents(repo, commit))) return fail(services, project, m, s, commit, 'unknown');
+    // A read GitHub didn't answer is no answer: the stage waits for the next pass, never passes on an empty list.
     const runsOf = async (sha: string) => {
       const res = await adapter.checkRuns(repo, sha, null).catch(() => null);
-      return res?.modified ? res.data : [];
+      return res?.modified ? res.data : null;
     };
     const runs = await runsOf(commit);
+    if (!runs) return;
     const handedAt = Date.parse(String(m.handoffs[stageKey(s, 'At')] ?? '')) || 0;
     const late = services.clock().getTime() - handedAt >= NO_CHECKS_MS;
     const ok = (more: { before?: number | null; after?: number | null } = {}) =>
@@ -258,6 +339,8 @@ async function checks(
         { projectId: project.id, stepId: m.stepId, stage: s, commit, ok: true, ...more },
         projectCommit(project),
       );
+    if (s === 'optimisation' && !m.check)
+      return fail(services, project, m, s, commit, 'no_check', { detail: 'no named check' });
     if (s === 'optimisation' && m.check) {
       const named = m.check.name;
       const run = runs.find((r) => r.name === named);
@@ -267,15 +350,20 @@ async function checks(
       const after = checkNumber(run.outputSummary) ?? checkNumber(run.outputTitle);
       if (isRed(run)) return fail(services, project, m, s, commit, 'ci', { detail: named, after });
       if (after === null) return fail(services, project, m, s, commit, 'no_number', { detail: named });
-      // Before: the version the stage started from, the stage before it or the default branch as it is.
-      const base =
-        [...m.stages.slice(0, m.stages.indexOf(s))]
-          .reverse()
-          .map((e) => stageDone(m, e))
-          .find(Boolean) ??
-        (await adapter.listCommits(repo, { limit: 1 }))[0]?.sha ??
-        null;
-      const beforeRun = base ? (await runsOf(base)).find((r) => r.name === named) : undefined;
+      // Faster but broken isn't better: the other checks on the commit must pass too.
+      const rest = runs.filter((r) => r !== run);
+      if (rest.some((r) => r.status !== 'completed')) return;
+      const broken = rest.filter(isRed);
+      if (broken.length)
+        return fail(services, project, m, s, commit, 'ci', {
+          detail: broken.map((r) => r.name).join(', '),
+          after,
+        });
+      // Before: the version the stage started from, which doesn't move: the stage before it, or where the branch left
+      // the default branch.
+      const head = (await adapter.listCommits(repo, { limit: 1 }))[0]?.sha;
+      const base = previousDone(m, s) ?? (head ? await adapter.mergeBase(repo, head, commit) : null);
+      const beforeRun = base ? (await runsOf(base))?.find((r) => r.name === named) : undefined;
       const before = beforeRun
         ? (checkNumber(beforeRun.outputSummary) ?? checkNumber(beforeRun.outputTitle))
         : null;
@@ -308,7 +396,14 @@ async function tellLead(
   const message = tellMessage(m, tell);
   const threadId = await leadThread(services, project, m.stepId);
   if (!message || !threadId) return;
-  await callT3(services, connection, 't3_thread_send', { threadId, message }, 'things.action');
+  const clientRequestId = sendRequestId(project.id, m.stepId, threadId, tell);
+  await callT3(
+    services,
+    connection,
+    't3_thread_send',
+    { threadId, message, clientRequestId },
+    'things.action',
+  );
   await services.pipeline.commit(
     leadTold,
     { projectId: project.id, stepId: m.stepId, tell },
