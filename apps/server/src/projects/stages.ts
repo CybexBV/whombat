@@ -1,0 +1,348 @@
+/**
+ * A milestone's stages, each watcher pass (docs/decisions/projects.md): one lead works through them in order and stops
+ * after each with the commit it pushed. Whombat has a second T3 Code thread review that commit, reads the repository's
+ * checks on it (for the optimisation stage, the named check's number before and after), asks the person for a
+ * design's or contract's Go ahead on exactly that commit, and then tells the same lead to go on, or what to fix.
+ */
+import { eq } from 'drizzle-orm';
+import type { CatalogConnectionRow } from '../connections/types';
+import { placeArgs } from '../council/run';
+import {
+  type ProjectMilestone,
+  type ProjectRow,
+  type ProjectStage,
+  projectLaunches,
+} from '../db/schema/index';
+import type { GhCheckRun } from '../github/adapter';
+import { githubScope } from '../managed/providers/github-adapter';
+import type { Services } from '../services';
+import { readLastAnswer } from '../t3code/answer';
+import { launchTitle, needsOf, stateArgs, threadStateOf } from '../t3code/threads';
+import { callT3 } from '../things/kinds/business/t3code';
+import { leadTold, reviewReported, type StageFail, stageAdvance, stageChecked } from './commands';
+import { leadThread } from './gate';
+import { launchProjectThread, projectCommit } from './launch';
+import {
+  checkNumber,
+  loadProject,
+  milestoneOf,
+  needsChecks,
+  projectRequestId,
+  REVIEW_FAILED,
+  REVIEW_PASSED,
+  reviewOf,
+  STAGE_MARK,
+  stageDone,
+  stageKey,
+  stageWaits,
+  targetMet,
+} from './record';
+import { stepNumber } from './tell';
+
+/** A commit with no checks on it this long after the lead handed it on: the repository has none to wait for. */
+export const NO_CHECKS_MS = 30 * 60_000;
+
+/** Conclusions that mean a check didn't pass. */
+const RED = ['failure', 'cancelled', 'timed_out', 'action_required', 'stale', 'startup_failure'];
+
+/** The line a lead ends a stage with. Pure. */
+export const stageLine = (s: ProjectStage) => `${STAGE_MARK} ${s} done <the commit you pushed>]`;
+
+/** What each stage is for, as the lead and the reviewer read it. Pure. */
+export function stageWork(m: ProjectMilestone, s: ProjectStage): string {
+  const fixed = (e: ProjectStage, what: string) => {
+    const c = stageDone(m, e);
+    return c ? ` against the approved ${what} (commit ${c})` : '';
+  };
+  switch (s) {
+    case 'design':
+      return 'Design: commit the mockups to the repository (HTML or pictures, where the repository keeps its designs). The person approves exactly that commit before the frontend is built.';
+    case 'contract':
+      return 'Contract: commit the contract (the schemas, types or API the parts share) with its tests. The person approves exactly that commit before the backend is built.';
+    case 'backend':
+      return `Backend: build it${fixed('contract', 'contract')}, with tests. The repository’s checks must pass on your commit.`;
+    case 'frontend':
+      return `Frontend: build it${fixed('design', 'design')}${fixed('contract', 'contract')}, with tests. The repository’s checks must pass on your commit.`;
+    case 'optimisation': {
+      const c = m.check;
+      return c
+        ? `Optimisation: improve what the check “${c.name}” measures. Its summary prints a number, which must reach ${c.target} (${c.better} is better); Whombat reads it before and after your commit.`
+        : 'Optimisation: make it measurably faster or smaller, with tests. The repository’s checks must pass on your commit.';
+    }
+  }
+}
+
+const FAIL_WORDS: Record<StageFail, string> = {
+  order: 'you reported a stage that isn’t at work now; do only the stage Whombat names',
+  review: 'the second reviewer found problems',
+  ci: 'the repository’s checks failed on your commit',
+  target: 'the check didn’t reach its target',
+  no_number: 'the check printed no number',
+  no_check: 'the named check never ran on your commit',
+  unknown: 'GitHub doesn’t have that commit: push it',
+};
+
+/** What the lead is sent for the record's `tell`: the next stage, or what to fix. Pure. */
+export function tellMessage(m: ProjectMilestone, tell: string): string | null {
+  const [what, stage] = tell.split(':') as [string, ProjectStage | undefined];
+  if (!stage) return null;
+  if (what === 'go')
+    return [
+      `The stage before passed. Go on with the next stage now, on the same branch.`,
+      stageWork(m, stage),
+      `When it is pushed, stop and end with a line of its own: ${stageLine(stage)}`,
+    ].join('\n');
+  if (what === 'fix') {
+    const why = FAIL_WORDS[(m.handoffs.fixWhy as StageFail) ?? 'review'] ?? FAIL_WORDS.review;
+    const detail = typeof m.handoffs.fixDetail === 'string' ? m.handoffs.fixDetail : '';
+    return [
+      `The ${stage} stage didn’t pass: ${why}.`,
+      ...(detail ? ['', detail, ''] : []),
+      'Fix it on the same branch and push.',
+      `Then stop and end with a line of its own: ${stageLine(stage)}`,
+    ].join('\n');
+  }
+  return null;
+}
+
+/** The second reviewer's brief for a stage's commit: read only, with the discipline checklist. Pure. */
+export function reviewBrief(
+  project: Pick<ProjectRow, 'title' | 'repo' | 'milestones'>,
+  m: ProjectMilestone,
+  s: ProjectStage,
+  commit: string,
+  stepTitle: string,
+): string {
+  return [
+    `You are the second reviewer of the ${s} stage of step ${stepNumber(project, m.stepId)} of “${project.title}”: ${stepTitle}.`,
+    `Your worktree starts at commit ${commit}; if it doesn’t, fetch and check out that commit.`,
+    'Read only: never commit, push, land or change any branch. Whombat reads only your verdict.',
+    '',
+    `What the stage is for: ${stageWork(m, s)}`,
+    `Done when (the whole step): ${m.doneCheck}`,
+    '',
+    'Checklist:',
+    '- The commit does what the stage is for, and only that.',
+    '- It follows the fixed versions named above (the approved design and contract), where there are any.',
+    '- Tests cover what changed, and they pass when you run them.',
+    '- It follows the repository’s own instructions (its CLAUDE.md or AGENTS.md) and decisions.',
+    '- No secrets, debug leftovers, commented-out code or unrelated changes.',
+    '',
+    'List the problems you found, most important first, in a few short lines.',
+    `End with a line of its own: ${REVIEW_PASSED} when it may go on, else ${REVIEW_FAILED}.`,
+  ].join('\n');
+}
+
+async function reviewThread(
+  services: Services,
+  project: ProjectRow,
+  m: ProjectMilestone,
+  s: ProjectStage,
+  round: number,
+): Promise<{ state: string; threadId: string | null } | null> {
+  const requestId = projectRequestId({
+    projectId: project.id,
+    milestoneId: m.stepId,
+    stage: s,
+    attempt: round,
+    kind: 'review',
+  });
+  const [row] = await services.db
+    .select({ state: projectLaunches.state, threadId: projectLaunches.threadId })
+    .from(projectLaunches)
+    .where(eq(projectLaunches.requestId, requestId));
+  return row ?? null;
+}
+
+/** Whether GitHub has the commit; null when there is no GitHub to ask. */
+async function known(services: Services, project: ProjectRow, commit: string): Promise<boolean | null> {
+  const adapter = services.github.adapter;
+  if (!adapter || !project.repo) return null;
+  const repo = project.repo;
+  return githubScope.run(
+    { burrowId: project.burrowId },
+    async () => !!(await adapter.commitParents(repo, commit)),
+  );
+}
+
+/** Starts the stage's review once (a thread per handed-on commit), then reads its verdict when its run ended. */
+async function review(
+  services: Services,
+  connection: CatalogConnectionRow,
+  project: ProjectRow,
+  m: ProjectMilestone,
+  s: ProjectStage,
+  commit: string,
+  stepTitle: string,
+): Promise<void> {
+  const round = Number(m.handoffs[stageKey(s, 'Round')] ?? 1);
+  const existing = await reviewThread(services, project, m, s, round);
+  if (!existing) {
+    if ((await known(services, project, commit)) === false) {
+      await fail(services, project, m, s, commit, 'unknown');
+      return;
+    }
+    if (!project.t3ProjectId) return;
+    await launchProjectThread(services, project, {
+      milestoneId: m.stepId,
+      stage: s,
+      attempt: round,
+      kind: 'review',
+      call: {
+        ...placeArgs({ kind: 'worktree', projectId: project.t3ProjectId, baseRef: commit }),
+        title: launchTitle('Review', stepTitle),
+        message: reviewBrief(project, m, s, commit, stepTitle),
+        runtimeMode: 'full-access',
+      },
+    });
+    return;
+  }
+  if (existing.state !== 'started' || !existing.threadId) return;
+  const state = threadStateOf(
+    await callT3(services, connection, 't3_thread_read', stateArgs(existing.threadId, 0), 'things.read'),
+  );
+  if (!state || needsOf(state).kind !== 'ended') return;
+  const answer = await readLastAnswer(services, connection, existing.threadId, state.items);
+  const { passed, findings } = reviewOf(answer);
+  await services.pipeline.commit(
+    reviewReported,
+    { projectId: project.id, stepId: m.stepId, stage: s, commit, passed, findings },
+    projectCommit(project),
+  );
+}
+
+async function fail(
+  services: Services,
+  project: ProjectRow,
+  m: ProjectMilestone,
+  s: ProjectStage,
+  commit: string,
+  why: Exclude<StageFail, 'order' | 'review'>,
+  more: { detail?: string; before?: number | null; after?: number | null } = {},
+): Promise<void> {
+  await services.pipeline.commit(
+    stageChecked,
+    { projectId: project.id, stepId: m.stepId, stage: s, commit, ok: false, why, ...more },
+    projectCommit(project),
+  );
+}
+
+const isRed = (r: GhCheckRun) => r.status === 'completed' && RED.includes(r.conclusion ?? '');
+
+/**
+ * The repository's checks on a stage's commit: all of them passed (none after a while: the repository has none), or
+ * which failed. The optimisation stage reads its named check's number on the commit and on the version before it.
+ */
+async function checks(
+  services: Services,
+  project: ProjectRow,
+  m: ProjectMilestone,
+  s: ProjectStage,
+  commit: string,
+): Promise<void> {
+  const adapter = services.github.adapter;
+  if (!adapter || !project.repo) return;
+  const repo = project.repo;
+  await githubScope.run({ burrowId: project.burrowId }, async () => {
+    if (!(await adapter.commitParents(repo, commit))) return fail(services, project, m, s, commit, 'unknown');
+    const runsOf = async (sha: string) => {
+      const res = await adapter.checkRuns(repo, sha, null).catch(() => null);
+      return res?.modified ? res.data : [];
+    };
+    const runs = await runsOf(commit);
+    const handedAt = Date.parse(String(m.handoffs[stageKey(s, 'At')] ?? '')) || 0;
+    const late = services.clock().getTime() - handedAt >= NO_CHECKS_MS;
+    const ok = (more: { before?: number | null; after?: number | null } = {}) =>
+      services.pipeline.commit(
+        stageChecked,
+        { projectId: project.id, stepId: m.stepId, stage: s, commit, ok: true, ...more },
+        projectCommit(project),
+      );
+    if (s === 'optimisation' && m.check) {
+      const named = m.check.name;
+      const run = runs.find((r) => r.name === named);
+      if (!run)
+        return late ? fail(services, project, m, s, commit, 'no_check', { detail: named }) : undefined;
+      if (run.status !== 'completed') return;
+      const after = checkNumber(run.outputSummary) ?? checkNumber(run.outputTitle);
+      if (isRed(run)) return fail(services, project, m, s, commit, 'ci', { detail: named, after });
+      if (after === null) return fail(services, project, m, s, commit, 'no_number', { detail: named });
+      // Before: the version the stage started from, the stage before it or the default branch as it is.
+      const base =
+        [...m.stages.slice(0, m.stages.indexOf(s))]
+          .reverse()
+          .map((e) => stageDone(m, e))
+          .find(Boolean) ??
+        (await adapter.listCommits(repo, { limit: 1 }))[0]?.sha ??
+        null;
+      const beforeRun = base ? (await runsOf(base)).find((r) => r.name === named) : undefined;
+      const before = beforeRun
+        ? (checkNumber(beforeRun.outputSummary) ?? checkNumber(beforeRun.outputTitle))
+        : null;
+      if (!targetMet(m.check, after))
+        return fail(services, project, m, s, commit, 'target', {
+          detail: `${named}: ${after}, target ${m.check.target}`,
+          before,
+          after,
+        });
+      return ok({ before, after });
+    }
+    if (!runs.length) return late ? ok() : undefined;
+    if (runs.some((r) => r.status !== 'completed')) return;
+    const red = runs.filter(isRed);
+    if (red.length)
+      return fail(services, project, m, s, commit, 'ci', { detail: red.map((r) => r.name).join(', ') });
+    return ok();
+  });
+}
+
+/** Sends the lead what the record has for it, once. */
+async function tellLead(
+  services: Services,
+  connection: CatalogConnectionRow,
+  project: ProjectRow,
+  m: ProjectMilestone,
+): Promise<void> {
+  const tell = m.handoffs.tell;
+  if (typeof tell !== 'string' || m.handoffs.told === tell) return;
+  const message = tellMessage(m, tell);
+  const threadId = await leadThread(services, project, m.stepId);
+  if (!message || !threadId) return;
+  await callT3(services, connection, 't3_thread_send', { threadId, message }, 'things.action');
+  await services.pipeline.commit(
+    leadTold,
+    { projectId: project.id, stepId: m.stepId, tell },
+    projectCommit(project),
+  );
+}
+
+/** One pass over the stage at work of a running milestone. */
+export async function driveStage(
+  services: Services,
+  connection: CatalogConnectionRow,
+  project: ProjectRow,
+  m: ProjectMilestone,
+  stepTitle: string,
+): Promise<void> {
+  await tellLead(services, connection, project, m);
+  const s = m.stage;
+  const commit = s ? m.handoffs[stageKey(s, 'Commit')] : null;
+  if (!s || typeof commit !== 'string') return;
+  const waits = stageWaits(m);
+  // The review and the checks run side by side; whichever fails first sends the lead back.
+  if (waits === 'review') await review(services, connection, project, m, s, commit, stepTitle);
+  const checked = m.handoffs[stageKey(s, 'Checked')] === commit;
+  if ((waits === 'review' || waits === 'checks') && needsChecks(s) && !checked)
+    await checks(services, project, m, s, commit);
+  const moved = await services.pipeline.commit(
+    stageAdvance,
+    { projectId: project.id, stepId: m.stepId },
+    projectCommit(project),
+  );
+  // The lead hears of its next stage in the same pass.
+  if (moved.status === 'ok' && moved.result.next === 'stage') {
+    const fresh = await loadProject(services.db, project.burrowId, project.id);
+    const now = fresh && milestoneOf(fresh, m.stepId);
+    if (fresh && now) await tellLead(services, connection, fresh, now);
+  }
+}

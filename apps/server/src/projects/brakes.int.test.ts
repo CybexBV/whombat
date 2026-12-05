@@ -27,7 +27,7 @@ import { useVaultNetForTests } from '../vault/net';
 import { createProject, launchSent } from './commands';
 import { landNow } from './gate';
 import { launchProjectThread } from './launch';
-import { DAY_CAPS, LANDED_MARK, newMilestone, READY_MARK } from './record';
+import { DAY_CAPS, LANDED_MARK, newMilestone } from './record';
 import { projectsPass } from './sweep';
 
 const t = useTestServer({ seed: true, listen: true, env: { WHOMBAT_GITHUB: 'fake' } });
@@ -197,6 +197,31 @@ async function mainHead(): Promise<string> {
   return head.sha;
 }
 
+/** The review thread of a project's stage at work. */
+async function reviewThread(projectId: string) {
+  const [l] = await db()
+    .select()
+    .from(projectLaunches)
+    .where(
+      and(
+        eq(projectLaunches.projectId, projectId),
+        eq(projectLaunches.kind, 'review'),
+        eq(projectLaunches.state, 'started'),
+      ),
+    );
+  if (!l?.threadId) throw new Error('no review at work');
+  return l.threadId;
+}
+
+/** The lead hands its backend stage on; its review passes and the checks are green, so it goes to the gate. */
+async function handOn(projectId: string, thread: string, commit: string) {
+  t3.finish(thread, `Done.\n[whombat: stage backend done ${commit}]`);
+  await projectsPass(t.services);
+  t3.finish(await reviewThread(projectId), 'Fine.\n[whombat: review passed]');
+  await fake().simulateCheckRun({ repo: REPO, sha: commit, name: 'ci', conclusion: 'success' });
+  await projectsPass(t.services);
+}
+
 describe('starting nothing', () => {
   it('runs no project while projects are switched off, and refuses its launches', async () => {
     const { projectId, stepIds } = await approvedProject();
@@ -281,7 +306,7 @@ describe('landing', () => {
     await projectsPass(t.services);
     const thread = await liveLead(projectId);
     const launch = t3.calls.find((c) => c.name === 't3_thread_launch' && c.args.clientRequestId);
-    expect(String(launch?.args.message)).toContain(READY_MARK);
+    expect(String(launch?.args.message)).toContain('[whombat: stage backend done');
 
     // The lead pushes a branch that changes a migration, and says it is ready.
     const base = await mainHead();
@@ -293,7 +318,7 @@ describe('landing', () => {
       files: [`${MIGRATIONS}0300_export.sql`, 'apps/server/src/export.ts'],
     });
     const since = t.services.clock();
-    t3.finish(thread, `Done.\n${READY_MARK} ${commit}]`);
+    await handOn(projectId, thread, commit);
     await projectsPass(t.services);
     let r = await row(projectId);
     expect(r.ask).toMatchObject({ kind: 'sensitive', stepId: step, commit });
@@ -359,7 +384,7 @@ describe('landing', () => {
       parent: base,
       files: ['apps/web/src/export.tsx'],
     });
-    t3.finish(thread, `${READY_MARK} ${commit}]`);
+    await handOn(projectId, thread, commit);
     await projectsPass(t.services);
     expect((await row(projectId)).milestones[0]).toMatchObject({ state: 'landing', approvedCommit: commit });
     expect(sends(thread)).toEqual([landNow(commit)]);
@@ -391,14 +416,18 @@ describe('landing', () => {
     expect((await notices(since)).length).toBe(1);
   });
 
-  it('counts a commit GitHub doesn’t have as a failed try', async () => {
+  it('counts a commit GitHub doesn’t have as a failed try, and tells the same lead to push it', async () => {
     const { projectId } = await approvedProject();
     await projectsPass(t.services);
-    t3.finish(await liveLead(projectId), `${READY_MARK} ${'a'.repeat(40)}]`);
+    const thread = await liveLead(projectId);
+    t3.finish(thread, `[whombat: stage backend done ${'a'.repeat(40)}]`);
+    await projectsPass(t.services);
     await projectsPass(t.services);
     const r = await row(projectId);
     expect(r.milestones[0]).toMatchObject({ state: 'running', fails: { backend: 1 } });
-    expect(await leads(projectId)).toHaveLength(2);
+    expect(await leads(projectId)).toHaveLength(1);
+    expect(sends(thread)).toHaveLength(1);
+    expect(sends(thread)[0]).toContain('push it');
   });
 });
 

@@ -29,6 +29,7 @@ export function projectTurnLines(ctx: DispatchContext): string[] {
       ? [
           `Whombat woke you for this project: ${defuseDelimiters(p.event ?? 'it moved on')}`,
           'Do what only you can: log decisions it took, queue product choices for the person, or tell them in a line or two when they should know (a step landed, a stall you can’t explain). Say nothing when there is nothing for them. Never approve anything, and don’t start or steer its T3 Code threads.',
+          'When the step at work names a council that hasn’t started and its question has come up, start it with council_start, its title exactly as the summary shows it: approving the roadmap was the person’s ask. No other council starts here; log its outcome with project_decide at level council.',
         ]
       : []),
   ];

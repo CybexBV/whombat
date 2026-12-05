@@ -1563,6 +1563,8 @@ export class FakeGitHub implements GitHubAdapter {
     status?: 'queued' | 'in_progress' | 'completed';
     conclusion?: 'success' | 'failure' | 'neutral' | 'cancelled' | 'skipped' | 'timed_out' | null;
     title?: string | null;
+    /** What its output's summary says (a check that prints a number there). */
+    summary?: string | null;
     durationMs?: number | null;
     url?: string | null;
     /** A GitHub Actions job's steps and annotations, as `actionsJob` answers them (needs `url`). */
@@ -1593,7 +1595,7 @@ export class FakeGitHub implements GitHubAdapter {
       completedAt: completed?.toISOString() ?? null,
       url: c.url ?? null,
       outputTitle: c.title ?? null,
-      outputSummary: null,
+      outputSummary: c.summary ?? null,
     };
     const at = list.findIndex((x) => x.name === c.name);
     if (at >= 0) list[at] = runEntry;

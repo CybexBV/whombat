@@ -34,4 +34,12 @@ export const PROJECTS = splitPairs({
     'Step {step} of “{title}” changes sensitive files. It lands only after your Go ahead on the plan.',
     'Stap {step} van “{title}” verandert gevoelige bestanden. Het komt pas binnen na jouw Ga je gang op het plan.',
   ],
+  'project.ask.design': [
+    'The design for step {step} of “{title}” is ready: {link}. Go ahead on the plan approves it as it is; the frontend is built against it.',
+    'Het ontwerp voor stap {step} van “{title}” is klaar: {link}. Ga je gang op het plan keurt het goed zoals het is; de frontend wordt erop gebouwd.',
+  ],
+  'project.ask.contract': [
+    'The contract for step {step} of “{title}” is ready: {link}. Go ahead on the plan approves it as it is; the backend is built against it.',
+    'Het contract voor stap {step} van “{title}” is klaar: {link}. Ga je gang op het plan keurt het goed zoals het is; de backend wordt erop gebouwd.',
+  ],
 });

@@ -15,6 +15,8 @@ import { eq } from 'drizzle-orm';
 import { messages } from '../db/schema/index';
 import { ApiError } from '../lib/errors';
 import type { ToolContext, ToolHandler } from '../mcp/tools';
+import { projectOfChatThread } from '../projects/context';
+import { councilLinked, projectCouncilFor } from '../projects/councils';
 import { loadPrincipalRow } from '../read/principals';
 import { turnRuntime } from '../runtime/turn-runtime';
 import { PERSONS_TURN } from '../t3code/brief';
@@ -98,6 +100,24 @@ const councilStart: ToolHandler<'council_start'> = async (ctx, input) => {
       'A council needs T3 Code connected at Manage: its members run as T3 Code threads on the person’s computer.',
     );
   const threadRootId = await threadOf(ctx);
+  // A project's own wake starts only a council its approved roadmap names for the step at work: that was the ask.
+  let forProject: { projectId: string; stepId: string } | null = null;
+  if (ctx.dispatch.trigger === 'project') {
+    const project = await projectOfChatThread(
+      services.db,
+      ctx.burrowId,
+      ctx.dispatch.conversationId,
+      threadRootId,
+    );
+    const found = await projectCouncilFor(services.db, {
+      burrowId: ctx.burrowId,
+      projectId: project?.id ?? null,
+      title: input.title,
+      at: services.clock().toISOString(),
+    });
+    if (!found.ok) return refuse('limit', found.message);
+    forProject = found;
+  }
   const here = await councilOfThread(services.db, ctx.burrowId, ctx.dispatch.conversationId, threadRootId);
   if (here?.state === 'active')
     return refuse('busy', 'A council is already at work in this thread: finish or stop it first.');
@@ -158,6 +178,12 @@ const councilStart: ToolHandler<'council_start'> = async (ctx, input) => {
   );
   if (res.status !== 'ok') return refuse('unavailable', res.message);
   const { council, lead } = res.result;
+  if (forProject)
+    await services.pipeline.commit(
+      councilLinked,
+      { ...forProject, title: input.title, councilId: council.id },
+      { burrowId: ctx.burrowId, actorId: ctx.agentId },
+    );
   // The tool's answer tells the agent how the start went: no wake for a lead that couldn't start.
   const started = await launchLead(services, council, lead, await personWords(ctx));
   const names = council.seats.map((seat) => seat.label);

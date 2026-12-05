@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import {
+  type MilestoneCheck,
   type ProjectDay,
   type ProjectLaunchKind,
   type ProjectMilestone,
@@ -34,6 +35,10 @@ export const WHOMBAT_SENSITIVE: readonly string[] = [
   'packages/core/src/finance/',
   'apps/server/src/commit/',
 ];
+
+/** States in which a milestone is at work (one at a time), and after which the next may start. */
+export const AT_WORK: readonly string[] = ['running', 'gate', 'landing'];
+export const LANDED: readonly string[] = ['landed', 'in_beta', 'done'];
 
 /** States in which a project is over: nothing of it runs or is followed any more. */
 export const PROJECT_ENDED = ['finished', 'withdrawn'] as const;
@@ -174,24 +179,115 @@ export const triesOf = (m: Pick<ProjectMilestone, 'fails'>) =>
   Object.values(m.fails).reduce<number>((n, f) => n + (f ?? 0), 0);
 
 /**
- * What a lead says at the end of a run, on a line of its own: its work is pushed and ready (`ready`, with the commit),
- * or it landed (`landed`, with the commit the landing pushed). The last such line counts.
+ * What a lead says at the end of a run, on a line of its own: a stage is done and pushed (`stage`, with the stage and
+ * the commit), or it landed (`landed`, with the commit the landing pushed). The last such line counts.
  */
-export const READY_MARK = '[whombat: ready to land';
+export const STAGE_MARK = '[whombat: stage';
 export const LANDED_MARK = '[whombat: landed';
-const MARK = /^\s*\[whombat: (ready to land|landed) ([0-9a-f]{7,64})\]\s*$/gim;
+const MARK =
+  /^\s*\[whombat: (?:stage (design|contract|backend|frontend|optimisation) done|(landed)) ([0-9a-f]{7,64})\]\s*$/gim;
 
-export type LeadReport = { kind: 'ready' | 'landed'; commit: string } | { kind: 'none' };
+export type LeadReport =
+  | { kind: 'stage'; stage: ProjectStage; commit: string }
+  | { kind: 'landed'; commit: string }
+  | { kind: 'none' };
 
 /** The lead's report in its answer. Pure. */
 export function leadReportOf(answer: string | null | undefined): LeadReport {
   let last: LeadReport = { kind: 'none' };
   for (const m of (answer ?? '').matchAll(MARK)) {
-    const commit = (m[2] ?? '').toLowerCase();
-    last = { kind: m[1]?.toLowerCase() === 'landed' ? 'landed' : 'ready', commit };
+    const commit = (m[3] ?? '').toLowerCase();
+    last = m[2]
+      ? { kind: 'landed', commit }
+      : { kind: 'stage', stage: (m[1] ?? '').toLowerCase() as ProjectStage, commit };
   }
   return last;
 }
+
+/** How a stage's second reviewer ends its answer. */
+export const REVIEW_PASSED = '[whombat: review passed]';
+export const REVIEW_FAILED = '[whombat: review failed]';
+const REVIEW = /^\s*\[whombat: review (passed|failed)\]\s*$/gim;
+
+/** The reviewer's verdict (the last line counts; none is a failed review) and what it found, short. Pure. */
+export function reviewOf(answer: string | null | undefined): { passed: boolean; findings: string } {
+  let passed = false;
+  for (const m of (answer ?? '').matchAll(REVIEW)) passed = m[1]?.toLowerCase() === 'passed';
+  const findings = (answer ?? '').replace(REVIEW, '').trim();
+  return { passed, findings: findings.length > 1500 ? `${findings.slice(0, 1500)}…` : findings };
+}
+
+/* Stages --------------------------------------------------------------------------------------------- */
+
+/** Stages whose result waits for the person's Go ahead on its commit. */
+const APPROVED_STAGES: readonly ProjectStage[] = ['design', 'contract'];
+/** Stages whose commit must pass the repository's checks (the optimisation stage: its named check). */
+const CHECKED_STAGES: readonly ProjectStage[] = ['backend', 'frontend', 'optimisation'];
+
+export const needsApproval = (s: ProjectStage) => APPROVED_STAGES.includes(s);
+export const needsChecks = (s: ProjectStage) => CHECKED_STAGES.includes(s);
+
+/** A handoff key of one stage: its commit, the review's, the checks', the person's approval, its end. */
+export const stageKey = (
+  s: ProjectStage,
+  what: 'Commit' | 'Reviewed' | 'Checked' | 'Approved' | 'Done' | 'Round' | 'At',
+) => `${s}${what}`;
+
+const handoff = (m: Pick<ProjectMilestone, 'handoffs'>, key: string) => {
+  const v = m.handoffs[key];
+  return typeof v === 'string' ? v : null;
+};
+
+/** The commit a stage handed on, once it passed everything. Pure. */
+export const stageDone = (m: Pick<ProjectMilestone, 'handoffs'>, s: ProjectStage) =>
+  handoff(m, stageKey(s, 'Done'));
+
+/**
+ * Whether a stage may start: every stage before it in the milestone is done, the backend only once the contract is
+ * approved and the frontend only once the design is (when the milestone has them). Pure.
+ */
+export function stageMayStart(m: Pick<ProjectMilestone, 'stages' | 'handoffs'>, s: ProjectStage): boolean {
+  const at = m.stages.indexOf(s);
+  if (at < 0) return false;
+  if (m.stages.slice(0, at).some((e) => !stageDone(m, e))) return false;
+  const approved = (e: ProjectStage) => {
+    const done = stageDone(m, e);
+    return !!done && handoff(m, stageKey(e, 'Approved')) === done;
+  };
+  if (s === 'backend' && m.stages.includes('contract') && !approved('contract')) return false;
+  if (s === 'frontend' && m.stages.includes('design') && !approved('design')) return false;
+  return true;
+}
+
+/**
+ * What the stage at work still waits for, on the commit its lead handed on: nothing yet to look at (`work`), the
+ * second reviewer, the checks, the person's approval, or nothing (`passed`). Pure.
+ */
+export function stageWaits(
+  m: Pick<ProjectMilestone, 'stage' | 'handoffs'>,
+): 'work' | 'review' | 'checks' | 'approval' | 'passed' {
+  const s = m.stage;
+  if (!s) return 'work';
+  const commit = handoff(m, stageKey(s, 'Commit'));
+  if (!commit) return 'work';
+  if (handoff(m, stageKey(s, 'Reviewed')) !== commit) return 'review';
+  if (needsChecks(s) && handoff(m, stageKey(s, 'Checked')) !== commit) return 'checks';
+  if (needsApproval(s) && handoff(m, stageKey(s, 'Approved')) !== commit) return 'approval';
+  return 'passed';
+}
+
+/**
+ * The first number a check's summary (else its title) prints, as the optimisation stage reads it: one standing on its
+ * own, so the 95 of a “p95” label isn't it; a comma may be its decimal point. Pure.
+ */
+export function checkNumber(text: string | null | undefined): number | null {
+  const m = /(?<![\w.,])-?\d+(?:[.,]\d+)?/.exec(text ?? '');
+  return m ? Number(m[0].replace(',', '.')) : null;
+}
+
+/** Whether `after` meets the milestone's target. Pure. */
+export const targetMet = (check: Pick<MilestoneCheck, 'target' | 'better'>, after: number) =>
+  check.better === 'lower' ? after <= check.target : after >= check.target;
 
 /**
  * What a landing may add on top of the approved commit besides merging the default branch in: the What's new lines

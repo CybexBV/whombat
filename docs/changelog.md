@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 5 December 2026
 
+- Projects (Beta, off unless you switch them on) run each step in stages: a second reviewer checks every stage, you
+  approve the design and the contract before they are built on, and an optimisation must reach its target.
 - A project Whombat runs for you keeps its decisions, and sends you the choices only you can make together, at most
   once a day, each with its suggestion.
 - On a Whombat that gets Beta updates, you can let Whombat run a large project for you through T3 Code: it asks what

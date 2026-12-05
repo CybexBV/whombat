@@ -8,7 +8,7 @@
  */
 import { createHash } from 'node:crypto';
 import { COUNCIL_ANSWER_MAX, COUNCIL_ROUNDS_ASKED_MAX, COUNCIL_ROUNDS_MOST, newId } from '@whombat/core';
-import { and, eq, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, lt, lte, ne, notInArray, or, sql } from 'drizzle-orm';
 import { projectRepoOf } from '../chats/thread-repo';
 import type { CommitOptions } from '../commit/types';
 import type { CatalogConnectionRow } from '../connections/types';
@@ -21,6 +21,7 @@ import {
   councils,
 } from '../db/schema/index';
 import { dbWrite } from '../db/writes';
+import { projectCouncilIds } from '../projects/councils';
 import { loadPrincipalRow, shortName } from '../read/principals';
 import type { Services } from '../services';
 import { readLastAnswer } from '../t3code/answer';
@@ -853,6 +854,9 @@ const UNSTARTED_MS = 10 * 60_000;
 export async function sweepCouncils(services: Services): Promise<void> {
   const now = services.clock();
   await retryStops(services);
+  // A council a running project sat by its roadmap runs as long as the project: no quiet end, no lead deadline.
+  const forProjects = await projectCouncilIds(services.db);
+  const notProjects = forProjects.length ? [notInArray(councils.id, forProjects)] : [];
   const quiet = await services.db
     .select({ id: councils.id, burrowId: councils.burrowId, agentId: councils.agentId })
     .from(councils)
@@ -860,6 +864,7 @@ export async function sweepCouncils(services: Services): Promise<void> {
       and(
         eq(councils.state, 'active'),
         lt(councils.updatedAt, new Date(now.getTime() - COUNCIL_QUIET_DAYS * 86_400_000)),
+        ...notProjects,
       ),
     )
     .limit(10);
@@ -918,6 +923,7 @@ export async function sweepCouncils(services: Services): Promise<void> {
         eq(councilMembers.role, 'builder'),
         eq(councils.state, 'active'),
         lt(councilMembers.deadline, now),
+        ...notProjects,
       ),
     )
     .limit(20);
