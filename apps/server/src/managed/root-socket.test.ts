@@ -66,6 +66,8 @@ describe('the root socket', () => {
     expect((await ask(path, 'POST', '/finance/mail-trials', '{not json')).status).toBe(400);
     expect((await ask(path, 'POST', '/finance/mail-trials', '{"connectionId":1}')).status).toBe(400);
     expect((await ask(path, 'DELETE', '/finance/mail-trials')).status).toBe(405);
+    expect((await ask(path, 'POST', '/finance/todo')).status).toBe(405);
+    expect((await ask(path, 'GET', '/finance/todo?group=later')).status).toBe(400);
     expect((await ask(path, 'GET', '/vault/items')).status).toBe(404);
   });
 });
