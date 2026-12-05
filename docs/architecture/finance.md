@@ -1669,9 +1669,10 @@ listeners run as background work, one burrow at a time.
   account for a sale, an expense or asset account for a purchase. One that doesn't (a supplier the business now sells
   to, or an account that took a role) is no default, and neither is the VAT code learned with it;
 - the VAT code is the one the invoice reads, else the code of the Dutch rate it names (or its totals work out to), else
-  the counterparty's default there, else that account's own; a stated rate that differs from the counterparty's
-  default is `review`, and so is a default that doesn't fit the invoice: a code that charges VAT on an invoice without
-  VAT or at another named rate, or a code without VAT on one that names a rate above 0%;
+  the counterparty's default there, else that account's own; a stated rate wins over a default that is itself a Dutch
+  rate (21%, 9%, 0%) and is `review` against a default of another kind (VAT-free, reverse charge), and so is a default
+  that doesn't fit the invoice: a code that charges VAT on an invoice without VAT or at another named rate, or a code
+  without VAT on one that names a rate above 0%;
 - where the other party is from is read from a VAT id first (the invoice's, then the counterparty's as saved), then an
   address's country (the same order; core's `partyCountry`). On a purchase a Dutch code, from the rate or learned,
   needs a supplier read as Dutch: from elsewhere or from nowhere, the line is `review`. A sale stays Dutch unless its

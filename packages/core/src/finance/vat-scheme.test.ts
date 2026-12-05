@@ -297,7 +297,7 @@ describe('standardVatSpans', () => {
 
 describe('gross purchase drafting, credit notes and no-input-VAT reverse charge', () => {
   it('drafts purchases gross in KOR/exempt periods even when rate differs from learned default or supplier is foreign', () => {
-    // 9% invoice from supplier whose learned default is 21% (`resolveCode` would ask for `review`).
+    // 9% invoice from supplier whose learned default is 21%.
     const built = buildInvoiceProposal({
       kind: 'purchase_invoice',
       fields: purchaseFields({

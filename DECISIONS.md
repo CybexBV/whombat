@@ -153,6 +153,7 @@ decision gets a row in the section it belongs to.
 | NM-01…NM-17 | A Whombat moves to Wi-Fi without losing its servers. (`network-move.md`, `network-move-server.md`, `docs/app/decisions/network-move-app.md`) |
 | FIN-* | Finance keeps the owner's books, off until turned on: owner only, the assistant in their own turns and on their card, a journal the database guards, no figures in events. (`finance.md`) |
 | FIN-2200…FIN-2214 | One plain choice per supplier in To do teaches its account and VAT at once and drafts its waiting invoices again. (`finance.md`) |
+| FIN-2215 | An invoice's own Dutch rate beats a learned Dutch rate; against a learned VAT-free or reverse-charge code it still asks. (`finance.md`) |
 | FIN-2290…FIN-2293 | Shared-source AI reading needs every served business on the same model and route; Settings reads waiting documents only on tap; To do hints calmly when off. (`finance.md`) |
 | FIN-2240 | A business stops trading on `endedOn` (never deleted), recorded in settings history and gated at minor 90; clearing it undoes it. (`finance.md`) |
 | FIN-2241 | Routing ignores a stopped business for undated or post-end documents and re-routes untouched rule-routed ones while keeping owner answers. (`finance.md`) |

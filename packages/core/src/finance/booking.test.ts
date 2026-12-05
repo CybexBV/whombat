@@ -255,7 +255,7 @@ describe('a purchase invoice', () => {
     ]);
   });
 
-  it('takes the rate the invoice names over the code the counterparty taught, and asks when they differ', () => {
+  it('takes the rate the invoice names over the code the counterparty taught', () => {
     // A supplier last booked at 21% sends an invoice at 9%: as read, a PDF leaves the code blank.
     const low = fields({
       totalNet: 10000,
@@ -264,20 +264,27 @@ describe('a purchase invoice', () => {
       vat: [{ vatCode: null, rate: '9', base: 10000, vat: 900 }],
     });
     const learned = { ...SUPPLIER, defaultVatCode: 'nl_high' as const };
-    const conflicting = ok(book({ fields: low, counterparty: learned }));
-    expect(brief(conflicting.lines)).toEqual([
-      ['4500', 10000, 0, 'review'],
-      ['1520', 900, 0, 'review'],
+    const own = ok(book({ fields: low, counterparty: learned }));
+    expect(brief(own.lines)).toEqual([
+      ['4500', 10000, 0, 'nl_low'],
+      ['1520', 900, 0, 'nl_low'],
       ['1600', 0, 10900, null],
     ]);
-    expect(conflicting.notes).toContain('vat_review');
-    // The same rate as taught, or nothing taught: the invoice's rate.
-    const lowLearned = { ...SUPPLIER, defaultVatCode: 'nl_low' as const };
-    expect(ok(book({ fields: low, counterparty: lowLearned })).lines[0]?.vatCode).toBe('nl_low');
-    expect(ok(book({ fields: low })).lines[0]?.vatCode).toBe('nl_low');
+    expect(own.notes).not.toContain('vat_review');
+    // The same rate as taught, a learned 0%, or nothing taught: the invoice's rate.
+    for (const defaultVatCode of ['nl_low', 'nl_zero', null] as const)
+      expect(ok(book({ fields: low, counterparty: { ...SUPPLIER, defaultVatCode } })).lines[0]?.vatCode).toBe(
+        'nl_low',
+      );
     // The same for a rate worked out from the totals alone.
     const totals = fields({ vat: [], totalNet: 10000, totalVat: 900, totalGross: 10900 });
-    expect(ok(book({ fields: totals, counterparty: learned })).lines[0]?.vatCode).toBe('review');
+    expect(ok(book({ fields: totals, counterparty: learned })).lines[0]?.vatCode).toBe('nl_low');
+    // A rate named against a learned code that is no rate (VAT-free, reverse charge) is the owner's to decide.
+    for (const defaultVatCode of ['nl_exempt', 'nl_reverse_charge'] as const) {
+      const asked = ok(book({ fields: low, counterparty: { ...SUPPLIER, defaultVatCode } }));
+      expect(asked.lines[0]?.vatCode).toBe('review');
+      expect(asked.notes).toContain('vat_review');
+    }
   });
 
   it('asks when the code a counterparty taught doesn’t fit the invoice: no VAT, or a rate the code isn’t', () => {
