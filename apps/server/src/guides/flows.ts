@@ -641,24 +641,38 @@ export function retrySteps(
   ];
 }
 
+/** The guides whose open cards a Google connection may settle (`doneByGoogle`). */
+export const GOOGLE_SETTLED_GUIDES = [
+  'google_app',
+  'repair',
+  'welcome',
+  'email',
+  'calendar',
+  'files',
+] as const;
+
 /**
  * Whether a working Google connection with `services` leaves nothing for an open guide card to do: the Google app setup
- * (every step, “I’m stuck” and its trouble card) and a repair are done by any connection; a topic's cards, and the
- * welcome's mail card, once the connection has the topic's services.
+ * (every step, “I’m stuck” and its trouble card) is done by any connection; a topic's cards, and the welcome's mail
+ * card, once the connection has the topic's services; a repair once it has the services the repair asked for back, and
+ * only while no other maker's connection needs one (`otherRepairs`): a Microsoft repair card looks the same.
  */
 export function doneByGoogle(
-  card: Pick<GuideCard, 'guide' | 'node' | 'standing'>,
+  card: Pick<GuideCard, 'guide' | 'node' | 'standing' | 'blocks'>,
   services: readonly ConnectorService[],
+  opts: { otherRepairs?: boolean } = {},
 ): boolean {
   if (card.standing) return false;
+  const hasAll = (wanted: readonly ConnectorService[]) => wanted.every((s) => services.includes(s));
   const has = (topic: string) =>
-    ((GUIDE_TOPIC_SERVICES as Partial<Record<string, readonly ConnectorService[]>>)[topic] ?? []).every((s) =>
-      services.includes(s),
-    );
+    hasAll((GUIDE_TOPIC_SERVICES as Partial<Record<string, readonly ConnectorService[]>>)[topic] ?? []);
   switch (card.guide) {
     case 'google_app':
-    case 'repair':
       return true;
+    case 'repair': {
+      const connect = card.blocks.find((b) => b.type === 'connect');
+      return !opts.otherRepairs && connect?.type === 'connect' && hasAll(connect.services);
+    }
     case 'welcome':
       return card.node === 'mail' && has('email');
     case 'email':
