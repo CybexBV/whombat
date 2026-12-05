@@ -3,6 +3,8 @@
  *
  * The person's, on the `app` channel behind feature `desk` (Settings → Screens and the editor):
  * - `desk.screens` → `DeskScreensList`: every screen, the box's own first.
+ * - `desk.screens.update {inApp}` → `DeskScreensList` (minor `SCREENS_IN_APP_MINOR`): *Screens in the app*, the
+ *   Whombat's one switch for the apps' Screens page; off until someone turns it on.
  * - `desk.screen.get {screen}` → `DeskScreenDetail`: one with its layout and choices.
  * - `desk.screen.update {screen, name?, popups?, doorbell?, layout?, show?}` → `DeskScreenDetail`: any of them; a
  *   layout whole (`deskLayoutProblem` must find nothing: `bad_layout`), `show` as `desk.update`'s (`applyDeskShowPatch`).
@@ -70,6 +72,8 @@ import { EnrolledOutput, NewEndpoint, PairingId } from './enrollment.js';
 const Name = displayLine(40);
 
 export const DeskScreensInput = z.strictObject({});
+export const DeskScreensUpdateInput = z.strictObject({ inApp: z.boolean() });
+export type DeskScreensUpdateInput = z.infer<typeof DeskScreensUpdateInput>;
 export const DeskScreenGetInput = z.strictObject({ screen: DeskScreenId });
 export const DeskScreenUpdateInput = z.strictObject({
   screen: DeskScreenId,

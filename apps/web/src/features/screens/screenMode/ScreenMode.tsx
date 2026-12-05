@@ -24,6 +24,7 @@ import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
 import { useWebI18n } from '../../../i18n/provider';
 import { COUNCIL_ART, NO_ATTENTION, useScreenModeImages } from '../drawing';
+import { useWakeLock } from '../wakeLock';
 import {
   assistantOf,
   deviceKind,
@@ -184,36 +185,6 @@ function useWindowSize() {
     return () => window.removeEventListener('resize', on);
   }, []);
   return size;
-}
-
-/** Keeps the screen awake while it shows (the Screen Wake Lock API where the browser has it). */
-function useWakeLock() {
-  useEffect(() => {
-    const nav = navigator as Navigator & {
-      wakeLock?: { request(type: 'screen'): Promise<{ release(): Promise<void> }> };
-    };
-    if (!nav.wakeLock) return;
-    let lock: { release(): Promise<void> } | null = null;
-    let live = true;
-    const take = () => {
-      if (document.visibilityState !== 'visible') return;
-      nav.wakeLock
-        ?.request('screen')
-        .then((l) => {
-          if (live) lock = l;
-          else void l.release();
-        })
-        .catch(() => {});
-    };
-    take();
-    // A wake lock ends when the page is hidden: taken again when it shows.
-    document.addEventListener('visibilitychange', take);
-    return () => {
-      live = false;
-      document.removeEventListener('visibilitychange', take);
-      void lock?.release().catch(() => {});
-    };
-  }, []);
 }
 
 function LiveScreen({ deps, onRemoved }: { deps: ScreenModeDeps; onRemoved: () => void }) {

@@ -268,7 +268,7 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   screen reads it) — Home's widgets, the connections' and devices' through `ThingWidgets`), kept at each widget's pace
   and read again in the background so the glance never
   waits, trimmed by the lock; the console gets them in `DeskGlance.grid` and `outputs`, pictures through the socket's
-  `image`, and Settings edits them with `desk.screens`, `desk.screen.*` and `desk.widgets`.
+  `image`, and Settings edits them with `desk.screens`, `desk.screen.*` and `desk.widgets`. *Screens in the app* (`desk.screens.update`, kept in `burrows.screens_in_app`, told as `desk.screens`' `inApp`) puts Screens in the apps' menu: the web's `/screens` draws a screen as it shows now, its views read with `desk.screen.views` every 10 s ([desk-display.md](../decisions/desk-display.md) DK-217).
   Pairing and discovery read the person's eligible places in one relational query, choosing the claimer's person
   before requiring their account, agent and default Chat.
   *Done today* and *Welcome back* list the tasks the agent finished in its own words (`report_done`, one per thread in

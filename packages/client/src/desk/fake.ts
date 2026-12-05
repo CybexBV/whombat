@@ -43,6 +43,7 @@ import {
   DeskScreenAddInput,
   type DeskScreenDetail,
   type DeskScreenSummary,
+  DeskScreensUpdateInput,
   DeskScreenUpdateInput,
   DeskScreenViewsInput,
   DeskSetNameInput,
@@ -101,6 +102,8 @@ export interface FakeDeskSnapshot {
   /** The screens (3.6) and the choices of each screen besides the box's own (the box's are `settings.show`). */
   screens?: FakeScreen[];
   shows?: Record<string, DeskShow>;
+  /** *Screens in the app* (minor 87): the apps' menu has Screens. Off when absent. */
+  inApp?: boolean;
 }
 
 export interface FakeDeskOptions {
@@ -290,6 +293,7 @@ export function createFakeDesk(options: FakeDeskOptions = {}): FakeDesk {
   const screensOn = options.screens === true && world !== null;
   let screens: FakeScreen[] = screensOn ? (options.initial?.screens ?? fakeScreensSeed(now())) : [];
   const shows = new Map<string, DeskShow>(Object.entries(options.initial?.shows ?? {}));
+  let inApp = options.initial?.inApp === true;
   let displayTurn = 0;
   let added = 0;
   const displays = new Map<
@@ -399,17 +403,31 @@ export function createFakeDesk(options: FakeDeskOptions = {}): FakeDesk {
   const panelViewOf = (w: Pick<DeskWidget, 'id' | 'type' | 'ref' | 'opts'>) =>
     w.type === 'panel' ? fakeViews(world as FakeDeskWorld, [w])[0]?.kind : undefined;
 
+  function screensList() {
+    return {
+      screens: [...screens].sort((a, b) => ORDER[a.kind] - ORDER[b.kind]).map(summaryOf),
+      canAdd: others() < DESK_SCREENS_MAX,
+      // The fake world has a doorbell (Home Assistant's front door).
+      doorbell: true,
+      inApp,
+    };
+  }
+
   function screenOp(op: string, raw: unknown) {
     const w = world as FakeDeskWorld;
     const input = (raw ?? {}) as Record<string, unknown>;
     switch (op) {
       case 'desk.screens':
-        return ok({
-          screens: [...screens].sort((a, b) => ORDER[a.kind] - ORDER[b.kind]).map(summaryOf),
-          canAdd: others() < DESK_SCREENS_MAX,
-          // The fake world has a doorbell (Home Assistant's front door).
-          doorbell: true,
-        });
+        return ok(screensList());
+      case 'desk.screens.update': {
+        const parsed = DeskScreensUpdateInput.safeParse(raw);
+        if (!parsed.success) return invalid();
+        if (parsed.data.inApp !== inApp) {
+          inApp = parsed.data.inApp;
+          changed();
+        }
+        return ok(screensList());
+      }
       case 'desk.screen.get': {
         const x = findScreen(input.screen);
         return x ? ok(detailOf(x)) : refuse('unknown_screen');
@@ -758,6 +776,7 @@ export function createFakeDesk(options: FakeDeskOptions = {}): FakeDesk {
         return ok(screen());
       }
       case 'desk.screens':
+      case 'desk.screens.update':
       case 'desk.screen.get':
       case 'desk.screen.update':
       case 'desk.screen.views':
@@ -799,7 +818,7 @@ export function createFakeDesk(options: FakeDeskOptions = {}): FakeDesk {
       settings,
       ...(display ? { on: chosen } : {}),
       ...(name ? { name } : {}),
-      ...(screensOn ? { screens, shows: Object.fromEntries(shows) } : {}),
+      ...(screensOn ? { screens, shows: Object.fromEntries(shows), ...(inApp ? { inApp } : {}) } : {}),
     }),
     screenCall,
     displayLetters: (endpoint) => {
@@ -845,6 +864,7 @@ export function fakeDeskApi(desk: FakeDesk, viewer: FakeDeskPerson): DeskApi {
     tryOnScreen: (input) => call('desk.tryOnScreen', input),
     setName: (name) => call('desk.setName', { name }),
     screens: () => call('desk.screens'),
+    updateScreens: (input) => call('desk.screens.update', input),
     screen: (id) => call('desk.screen.get', { screen: id }),
     updateScreen: (input) => call('desk.screen.update', input),
     screenViews: (input) => call('desk.screen.views', input),

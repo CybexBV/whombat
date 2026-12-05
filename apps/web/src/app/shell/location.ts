@@ -19,6 +19,8 @@ export type ShellLocation =
   | { kind: 'finance' }
   /** The Vault (`/vault`, AP-671). */
   | { kind: 'vault' }
+  /** Screens in the app (`/screens`, a screen's own `/screens/<id>`; desk-display.md DK-217). */
+  | { kind: 'screens' }
   /** Files (`/files`, `/files/pr/12`, … AP-773, AP-774). */
   | { kind: 'files' }
   /** Deploys (`/deploys`, work-removal.md AP-850). */
@@ -66,6 +68,8 @@ export function parseShellLocation(pathname: string, search?: Record<string, unk
   if (section === 'files') return !id || (extra && !more) ? { kind: 'files' } : { kind: 'other' };
   // A document's dossier (`/finance/documents/<id>`) keeps Finance's row selected.
   if (section === 'finance') return { kind: 'finance' };
+  // A screen's own (`/screens/<id>`) keeps Screens' row selected.
+  if (section === 'screens') return extra ? { kind: 'other' } : { kind: 'screens' };
   if (extra) return { kind: 'other' };
   if (section === 'channels') return { kind: 'channel', id: id || null };
   switch (section) {

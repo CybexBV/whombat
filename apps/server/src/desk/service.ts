@@ -52,7 +52,6 @@ import {
 } from '@whombat/control-contracts/local';
 import {
   applyDeskShowPatch,
-  DESK_LOCK_AGAIN,
   DESK_SCREEN_BOX,
   DESK_SCREEN_VIEWS_MAX,
   DESK_SCREENS_MAX,
@@ -63,10 +62,8 @@ import {
   type DeskCalmView,
   type DeskCatalog,
   type DeskCatalogGroup,
-  type DeskDisplay,
   type DeskGrid,
   type DeskLayout,
-  type DeskLockAgain,
   type DeskPreview,
   type DeskPreviewScenario,
   type DeskScreen,
@@ -166,7 +163,7 @@ import {
   trimGlance,
 } from './glance';
 import { DisplayProbe } from './hardware';
-import { DeskLock, DeskPairing, type UnlockRequest } from './lock';
+import { DeskLock, DeskPairing, lockAgainChoices, screenOn, type UnlockRequest } from './lock';
 import { deskShowOptions } from './options';
 import { atTheDesk } from './origin';
 import { type DeskTarget, deskTarget } from './person';
@@ -193,6 +190,8 @@ import {
   revokeScreenDevice,
   ScreenStore,
   screenOnline,
+  screensInAppFor,
+  setScreensInApp,
   unknownScreen,
   updateScreen,
 } from './screens';
@@ -306,27 +305,11 @@ function voicesMember(voices: readonly string[] | null): { voices?: string[] } {
   return voices ? { voices: [...voices] } : {};
 }
 
-/**
- * `DeskScreen.lockAgain` (DK-74, CT-644): the choices this runtime offers, in `DESK_LOCK_AGAIN`'s order — *After 2
- * minutes* and *When you press Lock* always, *When you leave* where the camera works.
- */
-export function lockAgainChoices(cameraWorks: boolean): DeskLockAgain[] {
-  return DESK_LOCK_AGAIN.filter((choice) => choice !== 'away' || cameraWorks);
-}
-
 /** The camera's checks on real timers (they don't keep the process up). */
 function realAfter(ms: number, fn: () => void): () => void {
   const timer = setTimeout(fn, ms);
   timer.unref?.();
   return () => clearTimeout(timer);
-}
-
-/**
- * *Show Whombat on this screen* now (DK-20, DK-S28): what the person chose, else on exactly when a real screen is
- * connected — or while the screen is paired (it paired itself and the monitor is off or unplugged for now).
- */
-export function screenOn(choice: boolean | null, display: DeskDisplay, paired: boolean): boolean {
-  return choice ?? (paired || display.real);
 }
 
 /** `DeskState.remoteHelp` while remote help is on (RH-S08); nothing otherwise, so older consoles see no change. */
@@ -2319,17 +2302,27 @@ export class DeskService {
   /** `desk.screens` (DK-128): every screen, the box's own first, then monitors, then devices; whether one can be added. */
   async screensList(principal: SessionPrincipal): Promise<DeskScreensList> {
     const target = await this.#screensTarget(principal);
-    const [list, boxOn, doorbell] = await Promise.all([
+    const [list, boxOn, doorbell, inApp] = await Promise.all([
       this.#store.list(target.burrowId),
       this.#boxOn(),
       followsDoorbell(this.services, target.burrowId).catch(() => false),
+      screensInAppFor(this.services.db, target.burrowId, principal.protocolMinor),
     ]);
     const others = list.filter((r) => r.kind !== 'box').length;
     return {
       screens: list.map((r) => this.#summary(r, boxOn)),
       canAdd: others < DESK_SCREENS_MAX,
       ...(doorbell ? { doorbell } : {}),
+      ...inApp,
     };
+  }
+
+  /** `desk.screens.update` (DK-217): *Screens in the app*, one commit; `desk.changed` shows or hides it everywhere. */
+  async screensUpdate(principal: SessionPrincipal, input: { inApp: boolean }): Promise<DeskScreensList> {
+    const target = await this.#screensTarget(principal);
+    await this.#commit(target, setScreensInApp, { on: input.inApp });
+    await this.#screensChanged(target.burrowId);
+    return this.screensList(principal);
   }
 
   /** `desk.screen.get`: one screen with its layout and choices. */

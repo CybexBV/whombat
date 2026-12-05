@@ -34,13 +34,13 @@ import {
   deskLayoutProblem,
   parseDeskShapeKey,
 } from '@whombat/core';
-import { DESK_ERROR_STATUS } from '@whombat/protocol/session';
+import { DESK_ERROR_STATUS, SCREENS_IN_APP_MINOR } from '@whombat/protocol/session';
 import { sizeOf } from '@whombat/screen';
 import { and, asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { defineCommand } from '../commit/types';
 import type { Db, Tx } from '../db/client';
-import { principals, screens } from '../db/schema/index';
+import { burrows, principals, screens } from '../db/schema/index';
 import { SYSTEM_SERVERS, serversPrincipal } from '../hosts/principal';
 import { forbidden } from '../lib/errors';
 import { revokeScreenKey } from '../managed/display';
@@ -402,7 +402,47 @@ export const seeScreen = defineCommand({
   },
 });
 
-export const SCREEN_COMMANDS = [updateScreen, forgetScreen, reportOutputs, seeScreen];
+/**
+ * *Screens in the app* (DK-217): the person turns the apps' Screens page on or off for the Whombat. Signed without
+ * words, as a setting is; nothing changes when it already is so.
+ */
+export const setScreensInApp = defineCommand({
+  name: 'set_screens_in_app',
+  schema: z.object({ on: z.boolean() }),
+  async apply(tx, ctx, input) {
+    await checkWriter(tx, ctx.actor, false);
+    const [row] = await tx
+      .select({ on: burrows.screensInApp })
+      .from(burrows)
+      .where(eq(burrows.id, ctx.burrow.id));
+    if (row?.on === input.on) return { on: input.on, changed: false };
+    await tx.update(burrows).set({ screensInApp: input.on }).where(eq(burrows.id, ctx.burrow.id));
+    await ctx.emit({
+      type: 'desk.screens_in_app_set',
+      kind: 'System',
+      text: null,
+      where: null,
+      payload: { on: input.on },
+    });
+    return { on: input.on, changed: true };
+  },
+});
+
+/**
+ * `desk.screens`' `inApp` (DK-217): whether the apps show the Whombat's screens on a page of their own. An app before
+ * *Screens in the app* can't show the page, so it isn't told about the switch.
+ */
+export async function screensInAppFor(
+  db: Db | Tx,
+  burrowId: string,
+  protocolMinor: number | undefined,
+): Promise<{ inApp?: boolean }> {
+  if (protocolMinor !== undefined && protocolMinor < SCREENS_IN_APP_MINOR) return {};
+  const [row] = await db.select({ on: burrows.screensInApp }).from(burrows).where(eq(burrows.id, burrowId));
+  return { inApp: row?.on ?? false };
+}
+
+export const SCREEN_COMMANDS = [updateScreen, forgetScreen, reportOutputs, seeScreen, setScreensInApp];
 
 /**
  * A device becomes a screen (DK-146), inside its enrolment's commit: its row with its endpoint, who added it, its

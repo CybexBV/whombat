@@ -142,6 +142,8 @@ describe('burrow-less paths (AP-360…)', () => {
       'reports',
       // Whombat Finance (Whombat finance.md).
       'finance',
+      // The screens in the app (Whombat desk-display.md).
+      'screens',
       // Whombat House's old address.
       'house',
     ]);
