@@ -481,7 +481,7 @@ describe('payment pairs in To do', () => {
       adminId,
       counterpartyId: tiles,
       issueDate: '2026-09-01',
-      invoiceNumber: 'VT-3001',
+      invoiceNumber: 'TGL-3001',
       net: 4_000,
       vat: 840,
       vatRate: '21',
@@ -546,7 +546,7 @@ describe('payment pairs in To do', () => {
       adminId,
       counterpartyId: party,
       issueDate: '2026-09-10',
-      invoiceNumber: 'VS-2026-88',
+      invoiceNumber: 'SNP-2026-88',
       net: 2_500,
       vat: 525,
       vatRate: '21',
@@ -560,7 +560,7 @@ describe('payment pairs in To do', () => {
       bookingDate: '2026-09-12',
       counterpartyName: 'Voorbeeld Snoep B.V.',
       counterpartyIban: 'NL31ABNA0123400007',
-      description: 'Factuur VS-2026-88',
+      description: 'Factuur SNP-2026-88',
     });
     expect(row(await todo({ administrationId: adminId }), `b:${lineId}`)?.pair).toBeDefined();
 

@@ -1048,16 +1048,20 @@ describe('Finance period package for the accountant', () => {
     });
 
     // Stream the entire ~40 MiB package directly to disk and sample what stays in memory (the heap and the buffers
-    // outside it) after a collection, so garbage not yet collected doesn't count and a buffered package does.
+    // outside it) after a collection, so garbage not yet collected doesn't count and a buffered package does. V8 frees
+    // the buffers a collection found dead on a background thread, and `arrayBuffers` counts them until it has: a turn
+    // of the event loop and a second collection let that finish, or a slow machine counts megabytes already let go.
     const tempDir = await mkdtemp(join(tmpdir(), 'whombat-pkg-scale-'));
     const zipPath = join(tempDir, 'scale-2027-Q1.zip');
-    const retained = () => {
+    const retained = async () => {
+      collect();
+      await new Promise<void>((resolve) => setImmediate(resolve));
       collect();
       const u = process.memoryUsage();
       return u.heapUsed + u.arrayBuffers;
     };
     try {
-      const baseRetained = retained();
+      const baseRetained = await retained();
       let peakRetainedDelta = 0;
       let totalBytes = 0;
       let chunkCount = 0;
@@ -1079,7 +1083,7 @@ describe('Finance period package for the accountant', () => {
           await new Promise<void>((resolve) => ws.once('drain', resolve));
         }
         if (chunkCount % 64 === 0) {
-          const delta = retained() - baseRetained;
+          const delta = (await retained()) - baseRetained;
           if (delta > peakRetainedDelta) peakRetainedDelta = delta;
         }
       }
