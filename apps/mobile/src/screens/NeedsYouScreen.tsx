@@ -15,8 +15,18 @@ import { needsYouApprovalCard, needsYouWords, teamReportWords } from '@whombat/c
 import { useHomeOverview, useStartChat } from '@whombat/client/react';
 import type { NeedsYouItem } from '@whombat/core';
 import { approvalCardWords } from '@whombat/core/approvals';
-import { type RefObject, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Fragment,
+  type ReactElement,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Platform, RefreshControl, ScrollView, useWindowDimensions, View } from 'react-native';
+import { rowOn } from '../all/model';
 import { useBurrowBase, useNow } from '../data/BurrowProvider';
 import { startedChatRoute } from '../data/chatRoom';
 import { inboxMoreMenu } from '../data/nativeMenu';
@@ -70,6 +80,7 @@ import { useBottomRoom } from '../ui/screenBottom';
 import { closeSwipeRows, type SwipeAction, SwipeRow } from '../ui/swipeRow';
 import { Touchable } from '../ui/Touchable';
 import { TabTop } from '../ui/topRow';
+import type { RowWhombat } from './ChatInbox';
 import { useDecisionFeedback } from './feedback';
 import { Section } from './home/Section';
 import { DayOff } from './inbox/DayOff';
@@ -290,16 +301,19 @@ export function NeedsYouScreen() {
  * screen) and swipe to Bring back and More as the list's rows do. It always opens: with nothing settled into the line
  * that says what it is for, which shows only then.
  */
-function SettledBar({
+export function SettledBar({
   group,
   onPress,
   onAct,
   onMenu,
+  each = null,
 }: {
   group: NeedsYouListGroupView;
   onPress: (row: NeedsYouListRow) => void;
   onAct: (row: NeedsYouListRow, id: string) => Promise<void>;
   onMenu: (row: NeedsYouListRow, buttons: NeedsYouButton[]) => void;
+  /** All Whombats: each row's key, Whombat and what is around it. */
+  each?: InboxRowEach | null;
 }) {
   const { rawLocale } = useI18n();
   const needsYouWordsHere = needsYouWords(rawLocale);
@@ -340,17 +354,21 @@ function SettledBar({
                 backgroundColor: theme.colors.sf,
               }}
             >
-              {group.rows.map((row, i) => (
-                <Row
-                  key={row.id}
-                  row={row}
-                  first={i === 0}
-                  selected={isBeside(beside, 'NeedsYouItem', 'itemId', row.id)}
-                  onPress={() => onPress(row)}
-                  onAct={(id) => onAct(row, id)}
-                  onMenu={(buttons) => onMenu(row, buttons)}
-                />
-              ))}
+              {group.rows.map((row, i) =>
+                eachRow(
+                  each,
+                  row,
+                  <Row
+                    row={row}
+                    first={i === 0}
+                    selected={!each && isBeside(beside, 'NeedsYouItem', 'itemId', row.id)}
+                    onPress={() => onPress(row)}
+                    onAct={(id) => onAct(row, id)}
+                    onMenu={(buttons) => onMenu(row, buttons)}
+                    tag={each?.tag(row) ?? null}
+                  />,
+                ),
+              )}
             </View>
           </ScrollView>
         )
@@ -388,13 +406,29 @@ function SettledBar({
   );
 }
 
+/**
+ * All Whombats' Inbox: for each row of a group made of several Whombats' rows, its key across them, its Whombat (the
+ * name and dot on its meta line) and its Whombat's providers around it, so its buttons act there.
+ */
+export interface InboxRowEach {
+  key(row: NeedsYouListRow): string;
+  tag(row: NeedsYouListRow): RowWhombat | null;
+  wrap(row: NeedsYouListRow, node: ReactNode): ReactNode;
+}
+
+function eachRow(each: InboxRowEach | null, row: NeedsYouListRow, node: ReactElement): ReactNode {
+  if (!each) return <Fragment key={row.id}>{node}</Fragment>;
+  return <Fragment key={each.key(row)}>{each.wrap(row, node)}</Fragment>;
+}
+
 /** A group's label over its card; heads-ups and Settled folded under one row until opened. */
-function Group({
+export function Group({
   group,
   onPress,
   onAct,
   onMenu,
   footer = null,
+  each = null,
 }: {
   group: NeedsYouListGroupView;
   onPress: (row: NeedsYouListRow) => void;
@@ -402,6 +436,8 @@ function Group({
   onMenu: (row: NeedsYouListRow, buttons: NeedsYouButton[]) => void;
   /** A line under the rows: how many more need the person than the list holds. */
   footer?: string | null;
+  /** All Whombats: each row's key, Whombat and what is around it. */
+  each?: InboxRowEach | null;
 }) {
   const theme = useTheme();
   const beside = useBeside();
@@ -438,17 +474,21 @@ function Group({
         ) : null}
         {folded
           ? null
-          : group.rows.map((row, i) => (
-              <Row
-                key={row.id}
-                row={row}
-                first={i === 0 && !fold}
-                selected={isBeside(beside, 'NeedsYouItem', 'itemId', row.id)}
-                onPress={() => onPress(row)}
-                onAct={(id) => onAct(row, id)}
-                onMenu={(buttons) => onMenu(row, buttons)}
-              />
-            ))}
+          : group.rows.map((row, i) =>
+              eachRow(
+                each,
+                row,
+                <Row
+                  row={row}
+                  first={i === 0 && !fold}
+                  selected={!each && isBeside(beside, 'NeedsYouItem', 'itemId', row.id)}
+                  onPress={() => onPress(row)}
+                  onAct={(id) => onAct(row, id)}
+                  onMenu={(buttons) => onMenu(row, buttons)}
+                  tag={each?.tag(row) ?? null}
+                />,
+              ),
+            )}
         {footer && !folded ? (
           <Text
             size={13}
@@ -477,6 +517,7 @@ function Row({
   onPress,
   onAct,
   onMenu,
+  tag = null,
 }: {
   row: NeedsYouListRow;
   first: boolean;
@@ -487,6 +528,8 @@ function Row({
   onAct: (id: string) => Promise<void>;
   /** Opens the More sheet with these buttons, where iOS's own menu isn't. */
   onMenu: (buttons: NeedsYouButton[]) => void;
+  /** All Whombats: the Whombat it is from, its dot and name first on the meta line. */
+  tag?: RowWhombat | null;
 }) {
   const { rawLocale } = useI18n();
   const needsYouWordsHere = needsYouWords(rawLocale);
@@ -544,9 +587,7 @@ function Row({
             {row.body}
           </Text>
         ) : null}
-        <Text size={11.5} mono color={theme.colors.mut} numberOfLines={1} style={{ marginTop: 2 }}>
-          {meta}
-        </Text>
+        <MetaLine tag={tag} text={meta} />
         {says ? (
           <View
             accessibilityElementsHidden
@@ -585,7 +626,7 @@ function Row({
   const held = [...(swipe?.edge ? [swipe.edge] : []), ...(swipe?.more ?? [])];
   const heldMenu = held.length ? inboxMoreMenu(held, row.title) : null;
   const a11y = {
-    accessibilityLabel: row.label,
+    accessibilityLabel: tag ? rowOn(row.label, tag.name, rawLocale) : row.label,
     // Screen readers can't swipe or hold: Settle and More's choices are the row's own actions.
     ...(actions.length
       ? {
@@ -623,6 +664,7 @@ function Row({
     <ApprovalRow
       row={row}
       first={first}
+      tag={tag}
       inline={inline}
       busy={busy}
       focusRef={focusRef}
@@ -790,6 +832,7 @@ function MoreButton({
 function ApprovalRow({
   row,
   first,
+  tag,
   inline,
   busy,
   focusRef,
@@ -798,6 +841,8 @@ function ApprovalRow({
 }: {
   row: NeedsYouListRow;
   first: boolean;
+  /** All Whombats: the Whombat that asks. */
+  tag: RowWhombat | null;
   inline: PhoneRowInline;
   busy: string | null;
   /** Where a screen reader's focus comes back to (the row's own). */
@@ -841,9 +886,18 @@ function ApprovalRow({
             <Text size={12} weight={500} mono color={theme.colors.warnText} style={{ flex: 1 }}>
               {`○ ${card.status}`}
             </Text>
-            <Text size={12} mono color={theme.colors.mut}>
-              {card.asked}
-            </Text>
+            {tag ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <WhombatDot color={tag.color} />
+                <Text size={12} mono color={theme.colors.mut}>
+                  {`${tag.name} · ${card.asked}`}
+                </Text>
+              </View>
+            ) : (
+              <Text size={12} mono color={theme.colors.mut}>
+                {card.asked}
+              </Text>
+            )}
           </View>
           <Text size={21} weight={700} lh={1.2} tracking={-0.02} accessibilityRole="header">
             {card.title}
@@ -924,5 +978,39 @@ function ApprovalRow({
         </View>
       ) : null}
     </View>
+  );
+}
+
+/** A row's grey meta line; in All Whombats its Whombat's dot and name first (“● Support · 14:02”). */
+function MetaLine({ tag, text }: { tag: RowWhombat | null; text: string }) {
+  const theme = useTheme();
+  const words = (
+    <Text
+      size={11.5}
+      mono
+      color={theme.colors.mut}
+      numberOfLines={1}
+      style={tag ? { flexShrink: 1 } : { marginTop: 2 }}
+    >
+      {tag ? (text ? `${tag.name} · ${text}` : tag.name) : text}
+    </Text>
+  );
+  if (!tag) return words;
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
+      <WhombatDot color={tag.color} />
+      {words}
+    </View>
+  );
+}
+
+/** A Whombat's dot in its colour. Decorative: the row's name says which Whombat. */
+function WhombatDot({ color }: { color: string }) {
+  return (
+    <View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: color }}
+    />
   );
 }

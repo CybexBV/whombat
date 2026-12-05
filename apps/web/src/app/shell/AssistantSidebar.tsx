@@ -387,7 +387,13 @@ function settingsShortcut(): string {
  * Report a problem or idea (where the person may send one or has some) and signing out, and last the version with
  * whether an update waits. Their other settings (notifications, devices, shared links, prompts) are in Settings → You.
  */
-function Me({ model, onSignOut }: { model: AssistantSidebarModel; onSignOut: () => void }) {
+export function Me({
+  model,
+  onSignOut,
+}: {
+  model: Pick<AssistantSidebarModel, 'me' | 'member' | 'burrowSlug'>;
+  onSignOut: () => void;
+}) {
   const { t } = useWebI18n();
   const reports = useLocaleWords(teamReportWords);
   const SETTINGS_HOME_TEXT = useSettingsHomeText();

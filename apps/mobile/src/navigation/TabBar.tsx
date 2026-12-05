@@ -23,6 +23,9 @@ import * as Notifications from 'expo-notifications';
 import { useEffect, useMemo } from 'react';
 import { Keyboard, ScrollView, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useAllCounts } from '../all/dataContext';
+import { useAllOn } from '../all/host';
+import { tabsIn } from '../all/model';
 import { useBurrowBase } from '../data/BurrowProvider';
 import { chatTabCount } from '../data/chatRoom';
 import { badgeText, tabBadgeLabel } from '../data/inbox';
@@ -59,10 +62,11 @@ const TAB_SPECS: readonly TabSpec[] = [
 /** The tabs the viewer has, with their icons: a member's Chat and Settings (members-channels.md). */
 function useTabSpecs(): readonly TabSpec[] {
   const { role } = useRole();
+  const all = useAllOn();
   return useMemo(() => {
-    const tabs: readonly string[] = tabsFor(role);
+    const tabs: readonly string[] = tabsIn(all, tabsFor(role));
     return TAB_SPECS.filter((t) => tabs.includes(t.name));
-  }, [role]);
+  }, [role, all]);
 }
 
 /** What the Needs you badge needs of Home's overview: the bar draws again only when it changes. */
@@ -107,15 +111,17 @@ export function useBadges(): Partial<Record<keyof TabParamList, TabBadge>> {
       retry: false,
       select: channelsOf,
     }).data ?? null;
-  const chatCount = chatTabTotal(owner ? 'owner' : 'member', ownChats, channels);
+  // With All Whombats on, the tabs count every Whombat's: what they show.
+  const together = useAllCounts();
+  const chatCount = together ? together.chat : chatTabTotal(owner ? 'owner' : 'member', ownChats, channels);
   // The one count (needs-you-list.md NYL-04): amber, red only when something that needs the person isn't working.
-  const needsYou = needs.count;
+  const needsYou = together ? together.inbox.count : needs.count;
   useEffect(() => {
     Notifications.setBadgeCountAsync(needsYou).catch(() => {});
   }, [needsYou]);
   const settingsDot = useSettingsTabDot();
   const settings = owner ? settingsDot : null;
-  const tone = needs.tone;
+  const tone = together ? together.inbox.tone : needs.tone;
   return useMemo(
     () => ({
       NeedsYou: {

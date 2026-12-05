@@ -69,6 +69,7 @@ import { formatClock } from '@whombat/core/text';
 import { isBackupPasskeyHref } from '@whombat/protocol/session';
 import { useCallback, useRef, useState } from 'react';
 import { Alert, Linking, TextInput, View } from 'react-native';
+import { openHrefOn, useForeignHop } from '../all/scope';
 import { DustyCard } from '../avatars/DustyCard';
 import { useThingCard } from '../avatars/useThingCard';
 import { answerMayHaveGoneThrough } from '../data/approval';
@@ -85,7 +86,7 @@ import { showToast } from '../data/toast';
 import { useAgentWords } from '../data/useAgent';
 import { useI18n, useMobileT } from '../i18n';
 import { useBackupPasskeyTap } from '../managed/backupPasskey';
-import { navigateTo, openHref, useAppNavigation } from '../navigation/hooks';
+import { navigateTo, useAppNavigation } from '../navigation/hooks';
 import type { RootStackParamList, Route } from '../navigation/routes';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
@@ -134,6 +135,8 @@ function useServerAction(): (item: NeedsYouItem, intent: NeedsYouIntent) => Prom
   const leave = useLeaveHome();
   const backupPasskey = useBackupPasskeyTap();
   const navigation = useAppNavigation();
+  // Another Whombat's card (All Whombats): what it opens opens on that Whombat.
+  const hop = useForeignHop();
   const words = useAgentWords();
   const start = useStartChat(slug);
   const answerRemovals = useOnePasswordWrite(api.connections.onePasswordRemovals, slug);
@@ -201,7 +204,7 @@ function useServerAction(): (item: NeedsYouItem, intent: NeedsYouIntent) => Prom
             if (result.note) showNotice(result.note);
             return result.complete;
           }
-          openHref(intent.href);
+          openHrefOn(hop, intent.href);
           return true;
         case 'onePasswordRemovals': {
           // The answer for the set the card showed; the Inbox reads again either way (the hook does).
@@ -292,6 +295,8 @@ export function useNeedsYouPress(
 
   const { slug, timeZone, clock } = useBurrowBase();
   const navigation = useAppNavigation();
+  // Another Whombat's row (All Whombats): what it opens opens on that Whombat.
+  const hop = useForeignHop();
   const feedback = useDecisionFeedback();
   const words = useAgentWords();
   const server = useServerAction();
@@ -389,7 +394,7 @@ export function useNeedsYouPress(
           // A thread (Talk once it looked into it) opens as the others do: in the item's place, after its sheet.
           const thread = threadRoute(intent.href, needsYouTabHere.title);
           if (thread) show(thread);
-          else openHref(intent.href);
+          else openHrefOn(hop, intent.href);
           return true;
         }
         case 'action':
@@ -414,7 +419,11 @@ export function useNeedsYouPress(
           const { href } = intent;
           const thread = threadRoute(href, needsYouTabHere.title);
           // The toast outlives the sheet or page the answer was given from: Open goes there itself.
-          const goTo = thread ? () => navigateTo(navigation, thread) : href ? () => openHref(href) : null;
+          const goTo = thread
+            ? () => navigateTo(navigation, thread)
+            : href
+              ? () => openHrefOn(hop, href)
+              : null;
           showToast(needsYouWordsHere.answered(words), {
             locale: rawLocale,
             action: goTo ? { label: needsYouWordsHere.openThread, onPress: goTo } : null,

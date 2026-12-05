@@ -160,7 +160,10 @@ export function SlideOver({
   return (
     <View style={[styles.fill, { marginTop: -reach }]} onLayout={onLayout}>
       <Animated.View
-        style={[styles.fill, { paddingTop: reach }, shown ? underStyle : null]}
+        // The moving style stays on while nothing is over it (it rests at 0 then): taken off, Reanimated would leave
+        // the last position it handed React on the page, and a screen shown again after being hidden (a page pushed
+        // over the tabs) would come back with the list still a third off to the side.
+        style={[styles.fill, { paddingTop: reach }, underStyle]}
         // Under a page the list isn't there for a screen reader.
         importantForAccessibility={shown ? 'no-hide-descendants' : 'auto'}
         accessibilityElementsHidden={!!shown}

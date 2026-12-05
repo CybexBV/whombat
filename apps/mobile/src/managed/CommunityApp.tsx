@@ -27,6 +27,7 @@ import { DIRECT_PATH, DirectIdentity } from '@whombat/protocol/direct';
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { BackHandler } from 'react-native';
 import { WhombatLive } from '../../modules/whombat-live';
+import { AllWhombatsHost } from '../all/host';
 import { DustyMoment } from '../avatars/DustyMoment';
 import { isInviteLink } from '../data/invite';
 import { useI18n } from '../i18n';
@@ -48,11 +49,9 @@ import {
 } from './community';
 import { APP_BUILD } from './config';
 import type { createLinkBus, createPushTaps } from './context';
-import { sendLink } from './context';
 import { type EndpointKey, type ManagedEnvironment, PHONE_PLATFORM, phoneClient, phoneLabel } from './env';
 import { InviteJoinScreen } from './InviteJoin';
 import { LocalClaim } from './LocalClaim';
-import { MobileUnifiedHost } from './MobileUnifiedHost';
 import { QrScanner } from './QrScanner';
 import { ScreenSignInSteps } from './ScreenSignInScreens';
 import { PairScreen } from './screens';
@@ -86,7 +85,6 @@ export interface CommunityAppProps {
 export function CommunityApp(props: CommunityAppProps) {
   const { env, keyPair, registry, onLeave } = props;
   const [route, setRoute] = useState<CommunityRoute>(props.start);
-  const [unifiedOpen, setUnifiedOpen] = useState(false);
   const [, bump] = useState(0);
   const join = useCallback((note?: string | null) => setRoute({ name: 'join', note: note ?? null }), []);
   // Another Whombat this phone joined, on its own ways only: your passkey links them all with one touch.
@@ -124,10 +122,6 @@ export function CommunityApp(props: CommunityAppProps) {
       live = false;
     };
   }, [opened, registry, connectTo]);
-
-  useEffect(() => {
-    if (route.name !== 'open') setUnifiedOpen(false);
-  }, [route.name]);
 
   // Android back: out of a link to the scanner, out of the scanner to the first screen.
   useEffect(() => {
@@ -204,9 +198,33 @@ export function CommunityApp(props: CommunityAppProps) {
     void clearDepartingStatusWidget(WhombatLive, active.device);
     onLeave();
   };
-  const enrolledBoxes = registry.list().filter((a) => a.enrolled);
   return (
-    <>
+    // All Whombats outlives the Whombat shown: a tap on another Whombat's row opens that one in its place.
+    <AllWhombatsHost
+      registry={registry}
+      mounted={active.device}
+      storeKey="whombat.all-whombats.community"
+      connect={(appliance) =>
+        createSecureSession({
+          connector: env.connector({
+            orgId: COMMUNITY_ORG,
+            device: appliance.device,
+            peerId: appliance.peerId,
+            channel: 'app',
+            key: keyPair,
+            direct: () => registry.get(appliance.device)?.direct ?? appliance.direct,
+            own: () => registry.get(appliance.device)?.ownAddress ?? appliance.ownAddress,
+            directOnly: true,
+          }),
+          client: phoneClient(APP_BUILD),
+          expect: 'app',
+        })
+      }
+      open={(device) => {
+        switchActiveAppliance(registry, WhombatLive, device);
+        bump((n) => n + 1);
+      }}
+    >
       <ApplianceRoot
         key={`${active.device}|${keyPair.peerId}`}
         community
@@ -221,7 +239,6 @@ export function CommunityApp(props: CommunityAppProps) {
         addSignOutTask={props.addSignOutTask}
         onSignOut={leave}
         onSwitch={leave}
-        {...(enrolledBoxes.length > 1 && { onUnified: () => setUnifiedOpen(true) })}
         onPurpose={(u) => {
           const k = registry.get(active.device);
           if (k && (k.purpose !== u.purpose || k.accent !== u.accent)) {
@@ -284,35 +301,7 @@ export function CommunityApp(props: CommunityAppProps) {
           join();
         }}
       />
-      <MobileUnifiedHost
-        visible={unifiedOpen}
-        appliances={enrolledBoxes}
-        registry={registry}
-        createSession={(appliance) =>
-          createSecureSession({
-            connector: env.connector({
-              orgId: COMMUNITY_ORG,
-              device: appliance.device,
-              peerId: appliance.peerId,
-              channel: 'app',
-              key: keyPair,
-              direct: () => registry.get(appliance.device)?.direct ?? appliance.direct,
-              own: () => registry.get(appliance.device)?.ownAddress ?? appliance.ownAddress,
-              directOnly: true,
-            }),
-            client: phoneClient(APP_BUILD),
-            expect: 'app',
-          })
-        }
-        onOpenWhombat={(device, targetPath) => {
-          const showing = registry.lastUsed();
-          switchActiveAppliance(registry, WhombatLive, device);
-          if (targetPath) sendLink(props.links, targetPath, showing, device);
-          bump((n) => n + 1);
-        }}
-        onClose={() => setUnifiedOpen(false)}
-      />
-    </>
+    </AllWhombatsHost>
   );
 }
 
