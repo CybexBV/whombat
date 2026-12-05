@@ -9,7 +9,6 @@ export * from './attention';
 export * from './forms';
 export * from './grid';
 export * from './pager';
-export * from './room-screen';
 export * from './specs';
 export * from './times';
 export * from './types';

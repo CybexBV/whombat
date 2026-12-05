@@ -23,7 +23,6 @@ import {
   planPrompts,
   planSections,
   planTryIt,
-  startedByHouse,
   thingWhenText,
 } from '@whombat/core';
 import { interpolate } from '@whombat/core/i18n';
@@ -166,7 +165,6 @@ export function automationSourceLabels(locale?: string | null): Record<Automatio
     mail: s.mail,
     findmy: s.findmy,
     thing: s.thing,
-    house: s.house,
     schedule: s.schedule,
     message: s.message,
     reaction: s.reaction,
@@ -253,8 +251,6 @@ const SOURCE_OF: Record<AutomationTrigger['kind'], AutomationSource> = {
   // Home Assistant and UniFi Protect show as the things they are.
   home_state: 'thing',
   protect: 'thing',
-  // A device in House (moved off Home Assistant) is the same thing it was.
-  house: 'thing',
   // A help desk is a ticket system: its tile is a tracker's, called by its connection.
   helpdesk: 'tracker',
   schedule: 'schedule',
@@ -292,15 +288,6 @@ function trackerName(a: Automation, names: Pick<PlanNames, 'connectionLabel'> | 
     t.kind === 'tracker' || t.kind === 'helpdesk' ? [t.connectionId] : [],
   )[0];
   return (connectionId && names?.connectionLabel?.(connectionId)?.trim()) || null;
-}
-
-/**
- * Whether an automation runs in the house, or a house device starts it (an older automation whose device moved to
- * House): it has no run by hand and no test run, which would switch real devices, so neither its page nor its plan's
- * card offers one.
- */
-export function automationRunsInHouse(a: Pick<Automation, 'definition' | 'draft'>): boolean {
-  return [a.definition, a.draft].some((v) => !!v && (!!v.house || startedByHouse(v)));
 }
 
 /** The definition the page and the row describe: the live one, else the plan's draft. */
@@ -659,14 +646,12 @@ export function automationPage(
   const { locale } = options;
   const AUTOMATION_ACTION_TEXT = automationActionText(locale);
   const d = definitionOf(a);
-  // The server says whether a sequence it runs turns an alarm off; the screens don't hold the house's sequences.
-  const names = a.house?.canDisarm ? { ...options.names, houseCanDisarm: true } : options.names;
+  const { names } = options;
   const sections = d ? planSections(d, a.grants, names, locale) : [];
   const lines = (id: string) => sections.find((s) => s.id === id)?.lines ?? [];
   const startsByHand = a.status === 'published' && !!a.definition?.triggers.some((t) => t.kind === 'manual');
-  // Try it runs what waits for a yes, else the live version; a house automation has neither.
+  // Try it runs what waits for a yes, else the live version.
   const tried = a.draft ?? a.definition;
-  const house = automationRunsInHouse(a);
   return {
     id: a.id,
     name: a.name,
@@ -674,23 +659,21 @@ export function automationPage(
     description: a.description.trim() || null,
     state: automationState(a, options.now, options.timeZone, locale),
     switch: a.currentVersion === null ? null : { on: a.status === 'published' },
-    run: house
-      ? null
-      : startsByHand
+    run: startsByHand
+      ? {
+          kind: 'run',
+          label: AUTOMATION_ACTION_TEXT.run,
+          hint: AUTOMATION_ACTION_TEXT.runHint(a.name),
+          tryIt: 'now',
+        }
+      : tried
         ? {
-            kind: 'run',
-            label: AUTOMATION_ACTION_TEXT.run,
-            hint: AUTOMATION_ACTION_TEXT.runHint(a.name),
-            tryIt: 'now',
+            kind: 'try',
+            label: AUTOMATION_ACTION_TEXT.try,
+            hint: AUTOMATION_ACTION_TEXT.tryHint(a.name),
+            tryIt: planTryIt(tried),
           }
-        : tried
-          ? {
-              kind: 'try',
-              label: AUTOMATION_ACTION_TEXT.try,
-              hint: AUTOMATION_ACTION_TEXT.tryHint(a.name),
-              tryIt: planTryIt(tried),
-            }
-          : null,
+        : null,
     talkHint: a.talk ? AUTOMATION_ACTION_TEXT.talkHint(a.name) : AUTOMATION_ACTION_TEXT.talkNewHint(a.name),
     flow: d ? automationFlow(d, a.grants, names, locale) : null,
     summary: a.summary || a.triggerSummary || automationPageText(locale).unknownWhen,

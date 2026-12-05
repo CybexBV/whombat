@@ -36,7 +36,6 @@ export type SettingsPageId =
   | 'screens'
   | 'hardware'
   | 'news'
-  | 'house'
   | 'finance'
   | 'help';
 
@@ -60,7 +59,6 @@ export const SETTINGS_PAGE_LIST: readonly { id: SettingsPageId; heading: Setting
   { id: 'screens', heading: 'whombat' },
   { id: 'hardware', heading: 'whombat' },
   { id: 'news', heading: 'whombat' },
-  { id: 'house', heading: 'whombat' },
   { id: 'finance', heading: 'whombat' },
   { id: 'help', heading: 'whombat' },
 ];
@@ -197,8 +195,6 @@ export interface SettingsPagesHere {
    * as on an older Whombat.
    */
   people?: boolean;
-  /** House: the owner of a box that speaks House (`houseAvailable`), where House can be set up or opened. */
-  house?: boolean;
   /**
    * Finance (Whombat finance.md): the owner of a box that speaks Finance, on or off, since this page is where it is
    * turned on (`financeSettingsShown`). Absent: not shown, as on the phone, which has only Finance's Inbox item.
@@ -233,7 +229,6 @@ export function settingsPagesHere(here: SettingsPagesHere): SettingsPageId[] {
     if (here.member)
       return MEMBER_SETTINGS_PAGES.includes(id) || (id === 'people' && !!here.admin && !!here.people);
     if (id === 'people') return here.people === true;
-    if (id === 'house') return here.house === true;
     if (id === 'finance') return here.finance === true;
     if (id === 'links') return here.managed;
     if (id === 'news') return here.news;

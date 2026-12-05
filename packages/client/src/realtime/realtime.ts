@@ -61,8 +61,6 @@ export interface Realtime {
   onEvent(listener: (event: RealtimeEvent, frame: EventFrame) => void): () => void;
   onStatus(listener: (status: RealtimeStatus) => void): () => void;
   onResync(listener: (signal: ResyncSignal) => void): () => void;
-  /** Fires when topics are newly granted on a subscription (first subscribe, added topic, or reconnect). */
-  onTopicsGranted?(listener: (topics: readonly string[]) => void): () => void;
   onError(listener: (error: RealtimeError) => void): () => void;
 }
 

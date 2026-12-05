@@ -141,7 +141,7 @@ describe('burrow-less paths (AP-360…)', () => {
       'reports',
       // Whombat Finance (Whombat finance.md).
       'finance',
-      // Whombat House.
+      // Whombat House's old address.
       'house',
     ]);
   });

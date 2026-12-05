@@ -235,38 +235,16 @@ export const makerColors: Record<ThemeName, MakerColors> = {
 };
 
 /**
- * Whombat House warm lit-state accents and sheet scrim (docs/design-handoff/house/house.html): lit tiles, active
- * light icon fills, lit count text and sheet scrim. Kept outside `ThemeColors` so the feedback widget's bundle
- * doesn't carry them.
+ * The soft shadow under the screens' cards (`--shade`: the Software page's and the council's). Apart from
+ * `ThemeColors` like the charts', so the feedback widget's bundle doesn't carry it.
  */
-export interface HouseColors {
-  /** Lit wash (warm tile tint / lit pill background). */
-  lit: string;
-  /** Text on `lit` and lit-count text on `bg`/`sf`. */
-  litInk: string;
-  /** Lit room/device icon tile fill. */
-  litDot: string;
-  /** Icon stroke on `litDot`. */
-  litDotInk: string;
-  /** Scrim behind House sheets and confirm dialogs. */
+export interface ShadeColors {
   shade: string;
 }
 
-export const houseColors: Record<ThemeName, HouseColors> = {
-  light: {
-    lit: '#f6e7c4',
-    litInk: '#6b4f16',
-    litDot: '#d9a43a',
-    litDotInk: '#2b2008',
-    shade: 'rgba(20,16,12,.38)',
-  },
-  dark: {
-    lit: 'rgba(224,183,94,.16)',
-    litInk: '#f0cf86',
-    litDot: '#e8b850',
-    litDotInk: '#221a08',
-    shade: 'rgba(0,0,0,.55)',
-  },
+export const shadeColors: Record<ThemeName, ShadeColors> = {
+  light: { shade: 'rgba(20,16,12,.38)' },
+  dark: { shade: 'rgba(0,0,0,.55)' },
 };
 
 /** Text colors inside code/log blocks (always on the dark `code` surface, same in both themes). */

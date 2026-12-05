@@ -8,7 +8,6 @@
  * change them.
  */
 import { z } from 'zod';
-import { HouseAutomationProgram } from '../house/automations/model.js';
 import { coreWords, tCore } from '../i18n/catalog.js';
 import {
   ApprovalId,
@@ -23,7 +22,6 @@ import {
 } from '../ids.js';
 import { MergeMethod } from './approval.js';
 import { AutomationId, AutomationRunId, AutomationStepId, DstPolicy, StepBase } from './automation-common.js';
-import { AutomationHouseState, HouseStep, HouseTrigger } from './automation-house.js';
 import { HelpdeskTrigger, HomeStateTrigger, ProtectTrigger } from './automation-triggers.js';
 import { JsonObject, Timestamp } from './common.js';
 import { FIND_MY_PLACE_MAX, FindMyPersonId } from './hosts-findmy.js';
@@ -31,7 +29,6 @@ import { ThingIncidentTarget } from './incidents.js';
 import { TRACKER_CUSTOMER_REPLY_MAX, TrackerItemKind, TrackerRecipeWords } from './tracker.js';
 
 export { AutomationId, AutomationRunId, AutomationStepId, DstPolicy } from './automation-common.js';
-export * from './automation-house.js';
 export * from './automation-triggers.js';
 
 /** The longest `AutomationAssessment.valueWhy` (3.12). */
@@ -308,7 +305,6 @@ export const AutomationTrigger = z.discriminatedUnion('kind', [
   HomeStateTrigger,
   ProtectTrigger,
   HelpdeskTrigger,
-  HouseTrigger,
 ]);
 export type AutomationTrigger = z.infer<typeof AutomationTrigger>;
 export type AutomationTriggerInput = z.input<typeof AutomationTrigger>;
@@ -829,7 +825,6 @@ export const AutomationStep = z.discriminatedUnion('kind', [
   TrackerDecisionStep,
   ConnectionActionsStep,
   RunActionStep,
-  HouseStep,
 ]);
 export type AutomationStep = z.infer<typeof AutomationStep>;
 export type AutomationStepKind = AutomationStep['kind'];
@@ -847,7 +842,6 @@ export const EXTERNAL_STEP_KINDS: readonly AutomationStepKind[] = [
   'tracker_reply',
   'connection_actions',
   'run_action',
-  'house',
 ];
 
 /**
@@ -1106,11 +1100,6 @@ export const AutomationDefinition = z
      * strict schema must still accept them. Every run tells as it posts.
      */
     tell: z.enum(['brief', 'each_run']).optional(),
-    /**
-     * House automation program when this automation acts on Whombat House. The list row owns `id`, `name`,
-     * `enabled`, and the outer version; `house.revision` rises on edits, toggles, and moves.
-     */
-    house: HouseAutomationProgram.optional(),
   })
   .strict();
 export type AutomationDefinition = z.infer<typeof AutomationDefinition>;
@@ -1208,7 +1197,6 @@ export const AutomationSource = z.enum([
   'mail',
   'findmy',
   'thing',
-  'house',
   'schedule',
   'message',
   'reaction',
@@ -1345,8 +1333,6 @@ export const Automation = z.object({
   waitingPlanId: AutomationPlanId.nullable().default(null),
   /** The thread of its latest plan, where “Talk about it” goes (3.9). Null when it has no plan. */
   talk: AutomationTalk.nullable().default(null),
-  /** House automation ownership and transition state (absent for non-house automations and older apps). */
-  house: AutomationHouseState.optional(),
 });
 export type Automation = z.infer<typeof Automation>;
 
@@ -1390,7 +1376,6 @@ export const AutomationTriggerInfo = z.object({
     'home_state',
     'protect',
     'helpdesk',
-    'house',
   ]),
   /** “Mara in #bugs”, “Every day at 09:00”, “Webhook delivery 7f3c…”. */
   summary: z.string().max(200),
@@ -1422,7 +1407,6 @@ export const AutomationRunStep = z.object({
       'tracker_decision',
       'connection_actions',
       'run_action',
-      'house',
       // A kind this version doesn't know (a finished run of an older version's step): shown as an earlier step.
       'unknown',
     ])
@@ -1512,7 +1496,6 @@ const STEP_KINDS = [
   'tracker_decision',
   'connection_actions',
   'run_action',
-  'house',
 ] as const satisfies readonly AutomationStepKind[];
 
 /** Human-readable labels of the step kinds, in a locale (the plan's own words for them). */
@@ -1525,7 +1508,6 @@ export const STEP_KIND_LABELS: Record<AutomationStepKind, string> = stepKindLabe
 
 /** What a step kind is called; a kind this version doesn't know (an older version's) is “An earlier step”. */
 export function stepKindLabel(kind: string, locale?: string | null): string {
-  if (kind === 'house') return tCore(locale, 'plan.stepKind.house');
   const labels: Record<string, string> = stepKindLabels(locale);
   return Object.hasOwn(labels, kind) ? (labels[kind] as string) : tCore(locale, 'stepKind.earlier');
 }
@@ -1544,5 +1526,4 @@ export const TRIGGER_KIND_LABELS: Record<AutomationTriggerKind, string> = {
   home_state: 'Something in Home Assistant changes',
   protect: 'UniFi Protect sees something',
   helpdesk: 'A help desk ticket comes in or a customer answers',
-  house: 'Something in the house changes',
 };
