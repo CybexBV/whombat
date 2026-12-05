@@ -114,7 +114,7 @@ describe('To do’s “Which business?” groups', () => {
 
   it('shows no card on an older box', async () => {
     open('/finance/todo', { minor: FINANCE_BUSINESS_GROUPS_MINOR - 1 });
-    await screen.findByRole('region', { name: /Your choice/ });
+    await screen.findByRole('region', { name: /Questions for you/ });
     expect(document.querySelector('[data-business-groups]')).toBeNull();
   });
 });

@@ -580,7 +580,7 @@ describe('Pays an invoice (To do & Bank tab)', () => {
     expect(overRow.textContent).toContain('suspense');
     expect(overRow.querySelector('[data-todo-action="book"]')).toBeNull();
 
-    // Step 2: deposit bank line waits in Your choice; opening Pays an invoice before the invoice is booked shows empty state.
+    // Step 2: deposit bank line waits in Questions for you; opening Pays an invoice before the invoice is booked shows empty state.
     const depRow = await waitFor(() => {
       const el = document.querySelector('[data-todo-row="bank_line:fbn_deposit_1"]');
       expect(el).toBeTruthy();

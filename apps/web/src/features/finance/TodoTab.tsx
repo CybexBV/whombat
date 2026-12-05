@@ -1,9 +1,9 @@
 /**
  * Finance → To do (`/finance/todo?admin=<id|staging>&reason=<reason>&needs=<period>`; Whombat finance.md,
  * docs/design-handoff/finance): everything that waits for the owner in one list, one row per subject, in three
- * sections by the effort it asks. Ready to book (checked and balanced: Book, or Book all), Your choice (one button in
- * the row answers it) and Needs a look (Open). Each section comes a page at a time from the box (`finance.todo` with
- * its group) with Show more, and hides when empty. Above them, in this order: a bank link that needs the owner, what is
+ * sections by the effort it asks. Ready to book (checked and balanced: Book, or Book all), Questions for you (one
+ * button in the row answers it) and Needs a look (Open). Each section comes a page at a time from the box
+ * (`finance.todo` with its group) with Show more, and hides when empty. Above them, in this order: a bank link that needs the owner, what is
  * missing from the books, each business's next VAT return (with its filter to only what that return needs), the
  * other parts' cards (`TodoCards`) and the year end. An Inbox item's reason in the address shows only that reason's
  * questions. After an answer the row leaves as the list is read again; a refusal says why in the row.
@@ -889,6 +889,7 @@ function useTodoAnswer(burrow: string, guardsOn: boolean, onSame: (ask: SameSupp
       case 'duplicate':
       case 'not_duplicate':
       case 'private':
+      case 'not_invoice':
       case 'ready':
       case 'propose_dossier': {
         const expectedVersion = await version(a.dossierId);
@@ -1066,6 +1067,8 @@ function TodoRowView({
         return a.label;
       case 'private':
         return t('fin.todo.private');
+      case 'not_invoice':
+        return t('fin.dos.notInvoice');
       case 'duplicate':
         return t('fin.todo.dupYes');
       case 'not_duplicate':
@@ -1125,8 +1128,8 @@ function TodoRowView({
           // A foreign receipt's suggested rate is the one-tap answer and wraps cleanly inside the action column.
           a.kind === 'use_rate' && fin.suggested,
           a.kind === 'use_rate' && fin.todoBtnWrap,
-          // Private is the quiet answer beside the businesses, like Not an invoice beside Approve.
-          a.kind === 'private' && pg.ghost,
+          // Private and Not an invoice are the quiet answers beside the businesses, as Not an invoice is beside Approve.
+          (a.kind === 'private' || a.kind === 'not_invoice') && pg.ghost,
         )}
         disabled={pending}
         data-todo-action={a.kind}

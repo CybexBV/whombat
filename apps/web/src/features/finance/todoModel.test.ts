@@ -105,10 +105,7 @@ describe('a To do row', () => {
     expect(row.chip).toBe('invoice');
     expect(row.target).toEqual({ dossierId: 'fds_1' });
     expect(row.actions.map((a) => (a.kind === 'route' ? [a.administrationId, a.suggested] : a.kind))).toEqual(
-      [
-        ['fad_trade', true],
-        ['fad_hold', false],
-      ],
+      [['fad_trade', true], ['fad_hold', false], 'not_invoice'],
     );
   });
 
@@ -128,8 +125,29 @@ describe('a To do row', () => {
     const ask = item({ group: 'choice', question: question('choose_administration'), dossier });
     expect(todoRow(ask, ctx).actions.some((a) => a.kind === 'private')).toBe(false);
     const row = todoRow(ask, { ...ctx, privateOn: true });
-    expect(row.actions.map((a) => a.kind)).toEqual(['route', 'route', 'private']);
-    expect(row.actions.at(-1)).toEqual({ kind: 'private', dossierId: 'fds_1' });
+    expect(row.actions.map((a) => a.kind)).toEqual(['route', 'route', 'private', 'not_invoice']);
+    expect(row.actions.at(-2)).toEqual({ kind: 'private', dossierId: 'fds_1' });
+  });
+
+  it('puts a waiting document aside as no invoice from its row, where it may be none', () => {
+    const staged = { ...dossier, administrationId: null, counterpartyName: null, invoiceNumber: null };
+    for (const reason of ['check_fields', 'unreadable'] as const) {
+      const row = todoRow(
+        item({
+          administrationId: null,
+          question: { ...question('amounts_mismatch'), reason },
+          dossier: staged,
+        }),
+        ctx,
+      );
+      expect(row.actions, reason).toEqual([
+        { kind: 'not_invoice', dossierId: 'fds_1' },
+        { kind: 'open', target: { dossierId: 'fds_1' } },
+      ]);
+    }
+    // A question about an invoice's own amounts doesn't ask whether it is one.
+    const sums = todoRow(item({ question: question('amounts_mismatch'), dossier }), ctx);
+    expect(sums.actions.map((a) => a.kind)).toEqual(['open']);
   });
 
   it('answers a possible copy with the dossier it may copy, or opens it when none is named', () => {

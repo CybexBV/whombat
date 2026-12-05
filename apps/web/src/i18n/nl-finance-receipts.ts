@@ -87,7 +87,7 @@ export const NL_FINANCE_RECEIPTS = {
   'fin.rc.typeFirst': 'Vul dit bonnetje eerst in: wat erop staat, bepaalt de btw.',
   'fin.rc.typedAmounts': 'Dit bonnetje is ingevuld: de bedragen verander je met Bonnetje invullen.',
   'fin.rc.paymentFollows':
-    'Bonnetje opgeslagen. De betaling op deze bankregel wordt klaargezet zodra het bonnetje klaar is om te boeken.',
+    'Bonnetje opgeslagen. Whombat zet deze betaling klaar zodra het bonnetje klaar is om te boeken.',
 
   // Hoe een open bonnetje of factuur betaald is (Te doen)
   'fin.item.receiptLine': '{date} · De bank laat geen betaling zien. Hoe heb je betaald?',
@@ -125,11 +125,12 @@ export const NL_FINANCE_RECEIPTS = {
   'fin.err.untyped_receipt': 'Vul dit bonnetje eerst in: wat erop staat, bepaalt de btw.',
   'fin.rc.openHolder': 'Open het bonnetje van {shop}',
   'fin.rc.openHolderOn': 'Open het bonnetje van {shop} ({date})',
-  'fin.err.line_has_receipt': 'Er staat al een ander bonnetje op deze bankregel. Open dat eerst.',
-  'fin.err.receipt_on_other_line': 'Dit bonnetje staat al op een andere bankregel. Open het vanaf die regel.',
-  'fin.err.line_other_business': 'Die bankregel hoort bij een ander bedrijf.',
+  'fin.err.line_has_receipt': 'Er staat al een ander bonnetje op deze betaling. Open dat eerst.',
+  'fin.err.receipt_on_other_line':
+    'Dit bonnetje staat al op een andere betaling. Open het vanaf die betaling.',
+  'fin.err.line_other_business': 'Die betaling hoort bij een ander bedrijf.',
   'fin.err.line_money_in': 'Alleen geld dat eruit gaat, betaalt een bonnetje.',
-  'fin.err.no_payment': 'Whombat kan van deze regel niet zelf een boeking maken.',
+  'fin.err.no_payment': 'Whombat kan van deze betaling niet zelf een boeking maken.',
   'fin.err.vat_over_total': 'De btw is hoger dan het totaal toelaat. Kijk de bedragen op het bonnetje na.',
   'fin.err.food_over_total':
     'Het eten en drinken is meer dan de hele rekening. Kijk de bedragen op de rekening na.',

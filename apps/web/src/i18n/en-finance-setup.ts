@@ -29,7 +29,7 @@ export const EN_FINANCE_SETUP = {
   'fin.vatLine.title': '{period} return · due {day}',
   'fin.vatLine.titleOf': '{business} · {period} return · due {day}',
   'fin.vatLine.documents': { one: '1 document', other: '{n} documents' },
-  'fin.vatLine.bankLines': { one: '1 bank line', other: '{n} bank lines' },
+  'fin.vatLine.bankLines': { one: '1 payment', other: '{n} payments' },
   'fin.vatLine.others': { one: '1 other item', other: '{n} other items' },
   'fin.vatLine.before': '{what} to do before it',
   'fin.vatLine.clear': 'Nothing left to do before it',
