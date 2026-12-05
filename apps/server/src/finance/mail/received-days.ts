@@ -8,7 +8,8 @@
  *
  * Every copy stored under the same Message-ID takes the same day, from a copy that has one already without asking. A
  * message that went, left its folder or has no date is marked as asked, so nobody asks again and the owner is asked
- * instead. A source whose mail source or connection went, is paused or signed out, or that reads another
+ * instead; that takes an answer from every place it was stored from, so one a mailbox couldn't be asked about this round
+ * waits for the next. A source whose mail source or connection went, is paused or signed out, or that reads another
  * folder now, is left as it is (`mailDayToLookUp`): each place is checked again right before its mailbox is asked, as
  * the owner may change the source while a round goes, and the command keeps no answer for a row that stopped passing.
  * The mailbox is asked one message at a time, waiting while it says it is busy as the intake does; one that keeps
@@ -234,9 +235,9 @@ async function messagesOf(
 }
 
 /**
- * Asks the mailbox for a message's date, each place it was stored from in turn: the date (ISO), null when none could
- * say (gone, out of its folder, no date), or undefined when the mailbox couldn't be asked this round. A place whose
- * folder Finance no longer reads isn't asked.
+ * Asks the mailbox for a message's date, each place it was stored from in turn: the date (ISO), null when every place
+ * was asked and none could say (gone, out of its folder, no date), or undefined when a place couldn't be asked this
+ * round (its mailbox busy or signed out, or its folder no longer one Finance reads): only every place's answer marks it.
  */
 async function askMailbox(
   services: Services,
@@ -248,11 +249,18 @@ async function askMailbox(
   // A row that names no message can't be asked: nothing will say its day.
   if (message.asks.length === 0) return null;
   let asked = false;
+  let skipped = false;
   for (const at of message.asks) {
     // The owner may have taken this folder out of Finance, paused its source or signed out since the round began.
-    if (!(await stillLookedUp(services, at.rows))) continue;
+    if (!(await stillLookedUp(services, at.rows))) {
+      skipped = true;
+      continue;
+    }
     const mailbox = await mailboxFor(services, at.connectionId, mailboxes);
-    if (!mailbox || mailbox.done) continue;
+    if (!mailbox || mailbox.done) {
+      skipped = true;
+      continue;
+    }
     try {
       const header = await ask(services, mailbox, options, () =>
         mailbox.reader.folderMessage(mailbox.token, at.folderId, at.messageId),
@@ -277,7 +285,7 @@ async function askMailbox(
       return undefined;
     }
   }
-  return asked ? null : undefined;
+  return asked && !skipped ? null : undefined;
 }
 
 /** Whether Finance still looks up the day of any of these source rows: their folder still read, on, signed in. */

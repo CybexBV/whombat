@@ -974,7 +974,9 @@ It never sends, marks, moves or labels anything.
   only). The owner may change a source while a round goes: each place is checked against `mailDayToLookUp` again right
   before its mailbox is asked, and the command dates only rows that still pass it. Copies under one Message-ID take
   one day, from a copy that has one already without asking. A message that went, left its folder or has no date is
-  marked `receivedAtMissing` and isn't asked again. The mailbox is waited for as the intake does; a rate limit, a sign-in that went or three failures in a row end the
+  marked `receivedAtMissing` and isn't asked again, once every place it was stored from answered; one with a place
+  that couldn't be asked this round (its mailbox busy or signed out, its folder no longer read) waits for the next.
+  The mailbox is waited for as the intake does; a rate limit, a sign-in that went or three failures in a row end the
   round for that mailbox, and the next round goes on. The same command dates Whombat's own drafts of those documents
   again, as the owner's answer does (`draftFollowsArrival`).
 

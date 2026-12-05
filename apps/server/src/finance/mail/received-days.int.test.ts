@@ -3,7 +3,8 @@
  * Finance stored before it kept each message's date waits for the round, which asks the fake Gmail, stores the day
  * through the commit pipeline and dates Whombat's own drafts again; until then nothing asks the owner or suggests the
  * day it was stored. A message gone from its folder falls back to asking, copies under one Message-ID take one day, a
- * paused source or a folder the owner took out of Finance is left alone, and a busy mailbox waits for the next round. Needs Postgres: the round reads source rows by their mail source and connection, and every answer is a
+ * paused source or a folder the owner took out of Finance is left alone, and a busy or signed-out mailbox waits for the
+ * next round. Needs Postgres: the round reads source rows by their mail source and connection, and every answer is a
  * commit.
  */
 import { googleScopesFor, newId } from '@whombat/core';
@@ -14,6 +15,7 @@ import { storeGoogleConnection } from '../../connectors/store';
 import { GoogleApiError } from '../../connectors/types';
 import type { FakeGoogleWorkspace } from '../../connectors/workspace-fake';
 import {
+  accounts,
   events,
   financeDocumentSources,
   financeDocuments,
@@ -225,6 +227,24 @@ async function moveSource(id: string, admin: string, folderId: string) {
     provider: 'google',
   });
   if (out.status !== 'ok') throw new Error(JSON.stringify(out));
+}
+
+/** A second Gmail connection of the box, on another account, reading `folderId` of the same fake mailbox. */
+async function secondMailbox(folderId: string) {
+  const accountId = newId('account');
+  await db().insert(accounts).values({ id: accountId, email: 'second@example.com' });
+  const conn = await storeGoogleConnection(t.services, {
+    accountId,
+    requested: ['mail'],
+    tokens: {
+      accessToken: FAKE_ACCESS_TOKEN,
+      refreshToken: FAKE_REFRESH_TOKEN,
+      expiresAt: new Date(Date.now() + 3_600_000),
+      scopes: googleScopesFor(['mail']),
+    },
+    user: { sub: 'sub-second', email: 'second@example.com', name: 'Second' },
+  });
+  return { accountId, connectionId: conn.id, sourceId: await mailSource(folderId, true, conn.id) };
 }
 
 describe('the day stored mail came in', () => {
@@ -457,5 +477,37 @@ describe('the day stored mail came in', () => {
     expect(await refOf(one.documentId)).not.toHaveProperty('receivedAt');
     expect(await refOf(two.documentId)).not.toHaveProperty('receivedAt');
     expect(await refOf(two.documentId)).not.toHaveProperty('receivedAtMissing');
+  });
+
+  it('marks a message stored through two mailboxes missing only once both were asked', async () => {
+    const { admin } = await covered('Mailbox twice BV');
+    const theirs = fake.addUserLabel(FAKE_ACCESS_TOKEN, 'Shared bills');
+    const second = await secondMailbox(theirs);
+    // Only the second mailbox's folder has it: the first answers that it isn't there.
+    deliver('twice', '2025-09-02T09:00:00Z', [theirs]);
+    const mine = await storedMail(admin, '2025-09-01', 'twice', { rfc: '<twice@example.com>' });
+    const shared = await storedMail(admin, '2025-09-01', 'twice', {
+      rfc: '<twice@example.com>',
+      source: second.sourceId,
+      connection: second.connectionId,
+      folder: theirs,
+    });
+
+    // The second mailbox can't be signed in to this round: nothing is marked, and it is still looked up.
+    const tokens = t.services.google.tokens;
+    const signIn = tokens.accessFor.bind(tokens);
+    vi.spyOn(tokens, 'accessFor').mockImplementation((accountId, ...rest) =>
+      accountId === second.accountId ? Promise.reject(new Error('signed out')) : signIn(accountId, ...rest),
+    );
+    expect(await round()).toMatchObject({ dated: 0, missing: 0 });
+    expect(await refOf(mine.documentId)).not.toHaveProperty('receivedAtMissing');
+    expect(await refOf(shared.documentId)).not.toHaveProperty('receivedAtMissing');
+    expect(await arrival(mine.dossierId)).toMatchObject({ state: 'looking_up' });
+    vi.restoreAllMocks();
+
+    // Signed in again, it gives the day both copies take.
+    expect(await round()).toMatchObject({ dated: 2, missing: 0 });
+    expect(await refOf(mine.documentId)).toMatchObject({ receivedAt: '2025-09-02T09:00:00.000Z' });
+    expect(await refOf(shared.documentId)).toMatchObject({ receivedAt: '2025-09-02T09:00:00.000Z' });
   });
 });
