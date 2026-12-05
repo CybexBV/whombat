@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 5 December 2026
 
+- Sign in on `app.whombat.com` with one passkey touch to open all your Whombats at once, and link newly added Whombats to your passkey from Settings in one click.
+- Browser notifications on `app.whombat.com` now work across all your Whombats even when you sign in with a passkey or an invite link, without a billing login.
+- Search across all your Whombats with ⌘K / Ctrl K, check all your automations and schedules in one place on the web and phone, and spot warnings or problems from the coloured dot on each Whombat in the sidebar.
 - Finance asks once per supplier what its invoices are for, and drafts all of them again, ready to book. A Dutch
   invoice keeps its VAT while you choose, and a supplier charged under reverse charge remembers its rate.
 - Finance answers “Which business?” for many invoices at once: invoices addressed to the same person, or from the
