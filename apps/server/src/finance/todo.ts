@@ -100,6 +100,7 @@ import { loadSupplierCards, type SupplierCards } from './booking/supplier-choice
 import { dayIn } from './dates';
 import { loadBusinessDeadlines, loadOverdueSales } from './deadlines';
 import { isDateBeforeStart, isUntouchedRuleDraft } from './documents/before-start';
+import { whoFromFor } from './documents/supplier-hint';
 import { toFinanceQuestion } from './documents/views';
 import { businessGroupsOf, readsBusinessGroups, toBusinessGroups } from './documents/which-business';
 import { inSnapshot } from './ledger/snapshot';
@@ -136,6 +137,7 @@ import {
   readsFinanceReceipts,
   readsFinanceSetupLater,
   readsFinanceSupplierChoice,
+  readsFinanceSupplierHint,
   readsFinanceTodoSetup,
   readsFinanceVatFiled,
   readsFinanceVatScheme,
@@ -1321,7 +1323,15 @@ async function fill(
   const ownRead = pageLineRows.every((l) => ctx.allAdminIds.includes(l.adminId))
     ? ctx.ownAccounts
     : undefined;
-  const [summariesList, notesByLine, canPaysByLine, answerFlagsByLine, accountRows, readyDetails] =
+  // Who a purchase asking for its fields may be from, when its text doesn't say: read live for the page's rows.
+  const whoFromIds = readsFinanceSupplierHint(protocolMinor)
+    ? places.flatMap((place) =>
+        place.dossierId && place.questionId && questionOf.get(place.questionId)?.reason === 'check_fields'
+          ? [place.dossierId]
+          : [],
+      )
+    : [];
+  const [summariesList, notesByLine, canPaysByLine, answerFlagsByLine, accountRows, readyDetails, whoFrom] =
     await Promise.all([
       dossierSummaries(db, burrowId, [...dossierIds], {
         receipts: readsFinanceReceipts(protocolMinor),
@@ -1368,6 +1378,7 @@ async function fill(
             suggestReceiptRates: readsFinanceRatesBeforeStart(protocolMinor),
           })
         : { reasons: new Map(), suggestedRates: new Map() },
+      whoFromFor(db, burrowId, whoFromIds),
     ]);
   const noDraftByDossier = readyDetails.reasons;
   const suggestedRateByDossier = readyDetails.suggestedRates;
@@ -1466,6 +1477,9 @@ async function fill(
         ? { suggestedRate: suggestedRateByDossier.get(place.dossierId) }
         : {}),
       ...(pair ? { pair } : {}),
+      ...(place.questionId && place.dossierId && whoFrom.has(place.dossierId)
+        ? { whoFrom: whoFrom.get(place.dossierId) }
+        : {}),
       ...(place.paymentsHere ? { paymentsHere: place.paymentsHere } : {}),
       ...(payer && payerLine
         ? { paidFrom: { administrationId: payer.administrationId, bankLine: payerLine } }

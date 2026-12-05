@@ -349,7 +349,8 @@ export type FinanceAssistant<I> = 'direct' | FinanceAsk<I>;
  * drafts an older release made before dated VAT schemes and waiting suspense drafts for learned accounts, reads the
  * bank link (where its accounts stand, and the days it settled), routes waiting dossiers again when what routing reads
  * changed, once puts aside the mail stored before an update that no longer reads like an invoice, plans its own copies
- * again and gives suppliers the name their documents give; the mail reader's
+ * again, gives suppliers the name their documents give and fills in who a purchase is from when its payment or its mail
+ * says so; the mail reader's
  * (`finance-mail`) keeps its place in a folder and stores what it found. Re-matching after a booking (`finance_rematch_items`) and the
  * payments the owner's *Same purchase* waits for (`finance_pair_payments`) are Finance's too. No other system signer
  * acts on the owner's books, and neither runs anything else (approving, reversing, closing a month, the switch).
@@ -370,6 +371,7 @@ const SIGNER_COMMANDS: Readonly<Record<string, ReadonlySet<string>>> = {
     'finance_put_aside_after_update',
     'finance_plan_copy_again',
     'finance_name_counterparty_again',
+    'finance_fill_supplier',
     'finance_rematch_items',
     'finance_pair_payments',
     'finance_start_ai_read',

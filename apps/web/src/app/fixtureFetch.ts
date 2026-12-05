@@ -365,6 +365,12 @@ export interface WebFixtureOptions {
   /** Seed extra waiting documents for shared-source AI reading tests and review shots. */
   financeAiShared?: boolean;
   /**
+   * Purchases without a supplier's name (`financeFixtureSupplierHint.ts`): the box's suggestion from a payment and from
+   * a mail, the plain question, and a name filled in from a payment. Default: the switch
+   * `whombat:fixture-finance-supplier-hint`, else off.
+   */
+  financeSupplierHint?: boolean;
+  /**
    * Finance's “Which business?” groups (`financeFixtureWhichBusiness.ts`): household bills addressed to one person and a
    * webshop's invoices waiting beside the mock's documents. Default: `VITE_FIXTURE_FINANCE_GROUPS`, else the switch
    * `whombat:fixture-finance-groups`, else off, so the mock's own counts stay as drawn.
@@ -1065,6 +1071,7 @@ export function createWebFixtureFetch(options: WebFixtureOptions = {}): typeof f
       ...(options.financeGroups === undefined ? {} : { groups: options.financeGroups }),
       ...(options.financeAiShared === undefined ? {} : { aiShared: options.financeAiShared }),
       ...(options.financeItemPayment === undefined ? {} : { itemPayment: options.financeItemPayment }),
+      ...(options.financeSupplierHint === undefined ? {} : { supplierHint: options.financeSupplierHint }),
     });
     out = async (input, init) => {
       const req = input instanceof Request ? input : new Request(input, init);

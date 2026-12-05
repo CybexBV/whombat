@@ -16,6 +16,7 @@ import { KorEndedNoVatReason, KorThresholdCrossedReason, RevenueKind } from './f
 import { FinanceNoDraftReason } from './finance-no-draft.js';
 import { SamePurchaseReason } from './finance-pairs.js';
 import { FinanceItemAsk, FinanceReceiptFacts } from './finance-receipt-types.js';
+import { FinanceWhoFrom } from './finance-supplier-hint.js';
 import {
   CountryCode,
   CurrencyCode,
@@ -63,6 +64,7 @@ export * from './finance-no-draft.js';
 export * from './finance-pairs.js';
 export * from './finance-receipt-types.js';
 export * from './finance-set-aside.js';
+export * from './finance-supplier-hint.js';
 export * from './finance-types.js';
 
 const Name = z.string().trim().min(1).max(200);
@@ -417,9 +419,13 @@ export const InvoiceFields = z.object({
 });
 export type InvoiceFields = z.infer<typeof InvoiceFields>;
 
-/** Where a field's value came from: a place in a document, or who set it. */
+/**
+ * Where a field's value came from: a place in a document, or who set it. `payment` and `mail` are a supplier's name
+ * Finance filled in by itself from the business's bank payment of the invoice or from the mail it came in, `text`
+ * saying what it rests on (omitted below FINANCE_SUPPLIER_HINT_MINOR).
+ */
 export const FieldEvidence = z.object({
-  source: z.enum(['ubl', 'pdf_text', 'person', 'assistant', 'import', 'ai']),
+  source: z.enum(['ubl', 'pdf_text', 'person', 'assistant', 'import', 'ai', 'payment', 'mail']),
   documentId: FinanceDocumentId.nullable(),
   page: z.number().int().min(1).nullable(),
   /** The element in a UBL file. */
@@ -1388,6 +1394,11 @@ export const FinanceTodoItem = z.object({
   paymentsHere: z.number().int().min(1).optional(),
   /** One-tap rate suggestion on a waiting foreign receipt: linked bank line first, else stored ECB rate (minor 94). */
   suggestedRate: FinanceSuggestedRate.optional(),
+  /**
+   * `check_fields` on a purchase without a supplier name: Finance's suggestion of who it is from, and whether that is
+   * all it waits for (from FINANCE_SUPPLIER_HINT_MINOR).
+   */
+  whoFrom: FinanceWhoFrom.optional(),
 });
 export type FinanceTodoItem = z.infer<typeof FinanceTodoItem>;
 

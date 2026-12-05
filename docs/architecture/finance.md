@@ -608,7 +608,8 @@ the pages' text and works out the dossier:
    minor 66 gets that rule as none. A VAT id or KvK number of one business beside another business's full legal name
    with its legal form asks (`conflict`): a supplier may keep one business's VAT id under another's name, after a
    merger say.
-3. Its **supplier or customer**, from the other side, through `findOrCreateCounterparty` (see The ledger).
+3. Its **supplier or customer**, from the other side, through `findOrCreateCounterparty` (see The ledger). A purchase
+   whose text names no supplier may get its name from its payment or its mail first (“Who it is from”, below).
 4. The **same invoice in the other format**: a UBL file and a PDF that came with the same mail, or have the same
    supplier, kind, number and total, make one dossier (document roles `ubl` and `pdf`). Nothing the two say may
    differ: the party, the currency, the kind, the number and the total. Only the same number makes them one invoice;
@@ -637,10 +638,14 @@ Each save goes through `documents/save.ts`, which plans the dossier first (`docu
   mail (the same `messageId` and `connectionId` among their sources) holds both, with the same business (or the copy
   still waits for one), supplier, kind group, number, currency and total, and the same issue date, or exactly one of
   them reads as a payment receipt dated on the invoice's day or up to 45 days after it; or another mail sent the same
-  invoice again, with the same business, supplier, kind, number, currency, total and issue date and the same whole text
-  (each document's page count known, text on every page, nothing cut at the reader's limit, the same page for page,
-  whitespace made even). Two documents without a number never settle by themselves, and everything else that is a twin
-  asks. A payment receipt is told by page 1's stored text: the first title near the top decides (Receipt,
+  invoice again, with the same business (or both still wait for one), supplier (or neither has one yet), kind, number,
+  currency, total and issue date and the same whole text (each document's page count known, text on every page,
+  nothing cut at the reader's limit, the same page for page, whitespace made even). Twins need a business and a
+  supplier, so where one of them is missing the same whole text is looked for on its own (`sameTextAgain`): the oldest
+  earlier live document in the same place, with the same supplier or neither one, makes it its quiet copy, so an invoice
+  mailed twice asks “Which business?” once (its copy follows it there) or waits for its supplier once. A copy without
+  a supplier stays quiet when its original is named later (`stillCopyOf` takes its supplier as none or the
+  original's). Two documents without a number never settle by themselves, and everything else that is a twin asks. A payment receipt is told by page 1's stored text: the first title near the top decides (Receipt,
   Betaalbewijs, Kwitantie, Ontvangstbewijs and the like make it one; Invoice, Factuur and the like at the start of a
   line, alone, with the invoice's own number or with other words after it, make it none, also when a paid invoice
   prints “Date paid” and “Amount paid”; a label such as “Invoice number”, “Invoice date” or “Invoice: 12” is no title);
@@ -880,6 +885,47 @@ document still at that version and still under that group's key (core's `waiting
 the others were answered elsewhere, but not one a new bill put in a person's group since) is answered as alone: `finance_route_dossier`, or `putAsidePrivate` without marking its supplier. *Private* for
 a supplier's group then marks the supplier (`markPrivate`) when none of its documents waits for the question any more;
 a person's group never marks one. The answer says `{ done, changed, supplierPrivate }`.
+
+**Who it is from** (`documents/supplier-hint.ts`, `documents/supplier-fill.ts`, core's `finance/supplier-hint.ts`). A
+purchase invoice, credit note or receipt whose text names no supplier (its name only in the logo) can't be ready.
+Core's `supplierHint` weighs two clues and gives nothing, a sure name or a suggestion, with what it rests on:
+
+- **The payment.** One bank line of the same business pays exactly this invoice: money out for a purchase (in for a
+  credit note), the exact total and currency, its text naming the full invoice number as a whole word of at least five
+  characters, dated from 14 days before the invoice to 60 after, and no other line like it. A line that could pay
+  another document leaves it unsure, unless that is the same invoice again (the same number, total, currency and day,
+  as two copies of one invoice without a supplier are). Never named: a payee a payment provider collected for, a
+  factoring firm or collector, one of the owner's businesses or accounts, the tax office. A document still in staging
+  has no payment clue: these hints never choose a business.
+- **The mail.** The sender's domain label (`fibrelink` from `x@fibrelink.example`, at least three letters; never a
+  free-mail, internet provider's, invoicing or payment platform's or the owner's own domain), the whole words of its
+  file name (not invoice words, months, numbers or the owner's business names), and the suppliers of the sender's
+  earlier purchases that were booked or whose name the owner set.
+
+It is **sure** from the payment when the line's account belongs to exactly one known supplier (learned from a booked
+payment) or its payee agrees with the domain label or a file-name word (the payee's name), and from the mail when the
+sender's history is exactly one supplier and the domain agrees with it. The payment alone, or the domain or a file-name
+word naming one known supplier (or both, agreeing), is a **suggestion**. The amount alone never counts, and clues that
+disagree give nothing.
+
+A sure name is written when the dossier is saved (`saveDossier`, before it is planned): only `supplier.name`, with
+evidence `payment` or `mail` whose text says what it rests on (`payee · day · line text`, or `sender · file name`, never
+an account number). The usual path then finds or makes the supplier and plans twins and copies with it. Nothing a
+person, the assistant or AI reading set is overwritten (an empty name of theirs too), and a person's or the assistant's
+own change of the supplier's block takes no hint. The supplier's account is learned only when the payment is booked.
+Statements often come after their invoices, so `listenForSupplierPayments` looks at the waiting documents of the
+businesses whose bank lines were stored, and the hourly round `finance suppliers from payments and mail` (first soon
+after a start) at every box's: oldest first, each one a sure hint now names, or that is the same whole text as an
+earlier one in staging or without a supplier, is saved again by its own `finance_fill_supplier` command signed by
+Finance's signer. The oldest of one invoice is named first and the later ones meet it as twins (the same text a quiet
+copy, else the copy question). A round where nothing changes only reads, and what waited before an update is named
+this way without the owner doing anything.
+
+A suggestion is read live, never stored. From session minor 98 the document's page gets `supplierHint` from
+`dossiersGet` (the sentence and *Use {name}*), and To do's `check_fields` rows get `whoFrom` (`{ hint, onlySupplier }`:
+“{name}? · invoice {number}”, what it rests on, *Yes, {name}* and Open; with no suggestion and only the supplier
+missing, “Who is it from?”). A yes saves the name through the field save, as the owner's (`person`). An app below minor
+98 gets neither, and the dossier without its `payment` and `mail` evidence (the name stays).
 
 `dossiersList` lists dossiers newest first, staging included (`staging=true`). It takes *To do* (`todo`: not booked,
 not “not an invoice”, not a duplicate) and what the owner typed (`q`: the name the list shows, the invoice number, or

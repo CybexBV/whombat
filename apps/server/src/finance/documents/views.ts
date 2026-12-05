@@ -28,6 +28,7 @@ import {
   readsFinanceAiSharedMail,
   readsFinanceRatesBeforeStart,
   readsFinanceReceipts,
+  readsFinanceSupplierHint,
 } from '../views';
 
 export type DossierRow = typeof financeDossiers.$inferSelect;
@@ -227,8 +228,21 @@ export function dossierForMinor(dossier: FinanceDossier, protocolMinor: number |
   const keepsAi = readsFinanceAiReading(protocolMinor);
   const keepsBeforeStart = readsFinanceRatesBeforeStart(protocolMinor);
   const keepsSharedMail = readsFinanceAiSharedMail(protocolMinor);
-  if (keepsReceipts && keepsAi && keepsBeforeStart && keepsSharedMail) return dossier;
+  const keepsHints = readsFinanceSupplierHint(protocolMinor);
+  if (keepsReceipts && keepsAi && keepsBeforeStart && keepsSharedMail && keepsHints) return dossier;
   let next: FinanceDossier = dossier;
+  // An app from before names from the payment or the mail gets the name without its evidence: it knows no such source.
+  if (
+    !keepsHints &&
+    Object.values(next.evidence).some((e) => e.source === 'payment' || e.source === 'mail')
+  ) {
+    next = {
+      ...next,
+      evidence: Object.fromEntries(
+        Object.entries(next.evidence).filter(([, e]) => e.source !== 'payment' && e.source !== 'mail'),
+      ),
+    };
+  }
   if (!keepsSharedMail && next.aiRead?.askedByOwner !== undefined) {
     const { askedByOwner: _, ...aiRead } = next.aiRead;
     next = { ...next, aiRead };

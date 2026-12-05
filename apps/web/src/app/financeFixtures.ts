@@ -78,6 +78,11 @@ import {
 } from './financeFixtureSameSupplier';
 import { fixtureSupplierChoice, seedSupplierCards } from './financeFixtureSupplierChoice';
 import {
+  financeSupplierHintOn,
+  fixtureSupplierHint,
+  seedSupplierHintExtras,
+} from './financeFixtureSupplierHint';
+import {
   businessFigures,
   fixtureBeforeStartDossiers,
   fixtureCanPaysItem,
@@ -208,6 +213,7 @@ export function createFinanceFixtures(
     groups?: boolean;
     aiShared?: boolean;
     itemPayment?: boolean;
+    supplierHint?: boolean;
   } = {},
 ) {
   const kind = financeFixtureKind(options.kind);
@@ -216,6 +222,8 @@ export function createFinanceFixtures(
   if (kind === 'seeded' && (options.groups ?? financeGroupsSeeded())) seedWhichBusiness(world, startedAt);
   if (kind === 'seeded' && financeAiSharedOn(options.aiShared)) seedAiSharedExtras(world, startedAt);
   if (kind === 'seeded' && financeItemPaymentOn(options.itemPayment)) seedItemPayment(world, startedAt);
+  if (kind === 'seeded' && financeSupplierHintOn(options.supplierHint))
+    seedSupplierHintExtras(world, startedAt);
   const deadlines = createFixtureDeadlines(world, startedAt);
   const links = seedBankLinks(world, startedAt, kind === 'seeded');
   const suppliers = seedSupplierCards(world.accounts, kind === 'seeded');
@@ -632,6 +640,7 @@ export function createFinanceFixtures(
         const paidFrom = asks ? paidFromOf().get(d.id) : undefined;
         const aiConsent = fixtureDossierAiConsent(d, world.admins, world.mail);
         const admin = adminOf(d.administrationId ?? undefined);
+        const supplierHint = fixtureSupplierHint(world, d);
         return json({
           dossier: d,
           payment: paymentOf(d),
@@ -639,6 +648,7 @@ export function createFinanceFixtures(
           suggestedRate: fixtureSuggestedRate(d, admin, world.lines),
           ...(paidFrom ? { paidFrom } : {}),
           ...(aiConsent ? { aiConsent } : {}),
+          ...(supplierHint ? { supplierHint } : {}),
         });
       }
       case f.dossiersUpdateFields.id: {

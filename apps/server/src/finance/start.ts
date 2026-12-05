@@ -4,8 +4,9 @@
  * - the listener that reads each stored document into a dossier, the round that reads what a restart left unread, the
  *   round that reads again what an older PDF reader read and nobody touched, the one that routes again the
  *   documents that wait for a business (after an update, routing may place more), the one that plans Finance's own
- *   copies again (an update may tell more of them apart), and the one that gives suppliers and customers the name their
- *   documents give;
+ *   copies again (an update may tell more of them apart), the one that gives suppliers and customers the name their
+ *   documents give, and the one (with a listener for stored bank lines) that fills in who a purchase is from when its
+ *   payment or its mail says so;
  * - once after an update that changed what reads like an invoice, putting aside the mail stored before it that doesn't
  *   any more and that nobody touched;
  * - the cleanup of files abandoned uploads leave beside the archive;
@@ -40,6 +41,7 @@ import { readStoredDocument, readWaitingDocuments } from './documents/process';
 import type { ReadDeps } from './documents/read';
 import { readStoredAgain } from './documents/read-again';
 import { routeWaitingAgainEverywhere } from './documents/route-again';
+import { fillSuppliersEverywhere, listenForSupplierPayments } from './documents/supplier-fill';
 import { listenForRatesWanted, refreshAllFxRates } from './fx/refresh';
 import { resumeFinanceImports } from './imports/runner';
 import { createWaitingReminderRefresher, registerFinanceInboxSource } from './inbox';
@@ -81,6 +83,12 @@ export function startFinance(services: Services, deps: ReadDeps = {}): () => voi
       { first: 'tick' },
     ),
     services.housekeeping.add(
+      'finance suppliers from payments and mail',
+      FINANCE_ROUND_MS,
+      (signal) => fillSuppliersEverywhere(services, signal),
+      { first: 'tick' },
+    ),
+    services.housekeeping.add(
       'finance names from documents',
       FINANCE_ROUND_MS,
       (signal) => nameCounterpartiesAgain(services, signal),
@@ -107,6 +115,7 @@ export function startFinance(services: Services, deps: ReadDeps = {}): () => voi
     services.housekeeping.add('finance ai reading tidy', 60_000, () => tidyFinanceAiReads(services)),
     listenForReadyDossiers(),
     listenForBankLines(),
+    listenForSupplierPayments(),
     listenForRatesWanted(),
     financeBankLinkReaderFor(services).start(),
     listenForBookedItems(),

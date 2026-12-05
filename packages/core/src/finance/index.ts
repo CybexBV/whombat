@@ -29,6 +29,7 @@ export * from './revenue-accounts.js';
 export * from './routing.js';
 export * from './setup.js';
 export * from './supplier-choice.js';
+export * from './supplier-hint.js';
 export * from './threshold-notes.js';
 export * from './todo.js';
 export * from './vat-filing.js';
