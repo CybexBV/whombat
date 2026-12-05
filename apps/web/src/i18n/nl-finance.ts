@@ -414,7 +414,7 @@ export const NL_FINANCE = {
   'fin.problem.inactive_account': 'Een rekening is op die dag gesloten.',
   'fin.problem.choose_account': 'Whombat wist niet waar een regel hoort. Kies de rekening.',
   'fin.problem.closed_period': 'Die maand is afgesloten.',
-  'fin.problem.before_start': 'Die dag ligt voor het begin van de boekhouding.',
+  'fin.problem.before_start': 'Het is van voor het begin van de boekhouding.',
   'fin.problem.vat_review': 'Bij een regel moet de btw nog gekozen worden, of past hij niet bij het tarief.',
   'fin.problem.both_sides': 'Een regel heeft zowel debet als credit.',
   'fin.problem.zero_line': 'Een regel heeft geen bedrag.',

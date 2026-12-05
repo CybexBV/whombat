@@ -410,7 +410,7 @@ export const EN_FINANCE = {
   'fin.problem.inactive_account': 'An account is closed on that day.',
   'fin.problem.choose_account': 'Whombat didn’t know where a line goes. Choose its account.',
   'fin.problem.closed_period': 'That month is closed.',
-  'fin.problem.before_start': 'That day is before the books start.',
+  'fin.problem.before_start': 'It’s from before the books start.',
   'fin.problem.vat_review': 'A line’s VAT still needs a choice, or doesn’t match its rate.',
   'fin.problem.both_sides': 'A line has both a debit and a credit.',
   'fin.problem.zero_line': 'A line has no amount.',
