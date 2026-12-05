@@ -188,6 +188,8 @@ export interface FakeRepo extends GhRepo {
   changedFiles: Map<string, string[]>;
   /** In-memory repos: commit sha → its first parent (`simulateFiles`). */
   parents: Map<string, string>;
+  /** In-memory repos: a merge commit's other parents (`simulateCommitOn`'s `merge`). */
+  mergeParents: Map<string, string[]>;
   /** In-memory repos: a seeded PR's head → the made-up commit its files are compared with (`mergeBase`). */
   bases: Map<string, string>;
 }
@@ -476,6 +478,7 @@ export class FakeGitHub implements GitHubAdapter {
       files: new Map(),
       changedFiles: new Map(),
       parents: new Map(),
+      mergeParents: new Map(),
       bases: new Map(),
     };
     if (this.options.gitRoot) {
@@ -1087,6 +1090,56 @@ export class FakeGitHub implements GitHubAdapter {
     return bytes.byteLength > maxBytes
       ? { kind: 'too_large', size: bytes.byteLength }
       : { kind: 'file', bytes };
+  }
+
+  async commitParents(repo: string, sha: string): Promise<string[] | null> {
+    this.connected();
+    await this.ready();
+    const r = this.repo(repo);
+    if (r.git) {
+      const out = await git(r.git, ['rev-list', '--parents', '-n1', sha, '--']).catch(() => null);
+      return out === null ? null : out.trim().split(/\s+/).slice(1);
+    }
+    if (![...r.shas].some((s) => sameSha(s, sha))) return null;
+    const first = r.parents.get(sha);
+    return first ? [first, ...(r.mergeParents.get(sha) ?? [])] : [];
+  }
+
+  async compareFiles(
+    repo: string,
+    base: string,
+    head: string,
+  ): Promise<{ files: string[]; truncated: boolean } | null> {
+    this.connected();
+    await this.ready();
+    const r = this.repo(repo);
+    if (r.git) {
+      const out = await git(r.git, ['diff', '--name-only', `${base}...${head}`, '--']).catch(() => null);
+      return out === null ? null : { files: out.split('\n').filter(Boolean), truncated: false };
+    }
+    const knows = (sha: string) => [...r.shas].some((s) => sameSha(s, sha));
+    const resolve = (ref: string) => r.branches.get(ref) ?? ref;
+    const [from, to] = [resolve(base), resolve(head)];
+    if (!knows(from) || !knows(to)) return null;
+    // Every commit `head` reaches that `base` doesn't, and the files each says it changed.
+    const reach = (start: string) => {
+      const seen = new Set<string>();
+      const todo = [start];
+      while (todo.length) {
+        const sha = todo.pop() as string;
+        if (seen.has(sha)) continue;
+        seen.add(sha);
+        const first = r.parents.get(sha);
+        if (first) todo.push(first);
+        todo.push(...(r.mergeParents.get(sha) ?? []));
+      }
+      return seen;
+    };
+    const left = reach(from);
+    const files = new Set<string>();
+    for (const sha of reach(to))
+      if (!left.has(sha)) for (const f of r.changedFiles.get(sha) ?? []) files.add(f);
+    return { files: [...files], truncated: false };
   }
 
   async commitParent(repo: string, sha: string): Promise<string | null> {
@@ -1760,12 +1813,17 @@ export class FakeGitHub implements GitHubAdapter {
     message?: string;
     at?: string;
     files?: string[];
+    /** A merge: the commit's other parent (the branch merged in). */
+    merge?: string;
+    /** The commit's first parent when not the branch's head (a branch that starts from another one's commit). */
+    parent?: string;
   }): Promise<string> {
     await this.ready();
     const r = this.repo(c.repo);
     const sha = sha40();
-    const before = r.branches.get(c.branch);
+    const before = c.parent ?? r.branches.get(c.branch);
     if (before) r.parents.set(sha, before);
+    if (c.merge) r.mergeParents.set(sha, [c.merge]);
     r.branches.set(c.branch, sha);
     r.shas.add(sha);
     const at = c.at ?? new Date().toISOString();

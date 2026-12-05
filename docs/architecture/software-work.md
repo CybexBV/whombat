@@ -68,8 +68,7 @@ lead while one works; `project.launch_answered` keeps the thread. Every watcher 
 launch still without an answer again with the same call, unless its sign-in was renewed since: then the launch is lost
 and the project pauses (`project.pause`). The threads have no `t3_watches` row, so no ordinary wake, settle or time
 limit touches them, and the agent's own sends to them are refused (`projects/guards.ts`). Once Whombat let a milestone
-land, the pass follows it (`projects/follow.ts`) until the approved commit is on the default branch and then in this
-box's build, with no time limit.
+land, the pass follows it (`projects/follow.ts`) until this box's build has it, with no time limit.
 
 Projects are switched on per Whombat (`burrows.projects`, Beta only); off, nothing below runs. The interview happens in
 the person's own turns through the agent's project tools (`projects/tools.ts`): `project_start` opens the record in the
@@ -80,6 +79,16 @@ thread, `project_brief` fills the brief and picks the T3 Code project and its re
 the approval, ends launches not started and tells a lead at work to stop. Every turn in the project's thread carries a
 short summary of the record (`projects/context.ts`, `DispatchContext.project`), which the persona turns into its
 project lines.
+
+Once approved, the watcher pass runs the project (`projects/drive.ts`, only with the switch on and the project
+running): it reads the end of each lead's run once and passes its report line to `project.lead_report`, starts the next
+milestone when the one before it landed (`project.milestone_start`) and launches its lead with a brief made from the
+record. A lead's “ready” commit goes through the gate (`projects/gate.ts`): GitHub's compare of the whole branch with
+the default branch, sensitive files waiting for the person's Go ahead on that commit (`project.gate`), then the lead is
+told to land exactly it. Its “landed” commit is checked by walking first parents down to the approved one
+(`landedAsApproved`): merges of what the default branch held before, and What's new and translations, are all that may
+come along (`project.landed_check`). Failed tries, the day's caps (`ProjectDay`) and an ended sign-in pause the project,
+and `projects/tell.ts` says why in its thread.
 
 ## GitHub (`apps/server/src/github/`)
 

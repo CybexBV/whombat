@@ -1,0 +1,425 @@
+/**
+ * A project's brakes (docs/decisions/projects.md), against a real Postgres, a stand-in T3 Code and the in-memory
+ * FakeGitHub: the switch off and a paused project start nothing, a day's launches are capped, three failed tries stop
+ * the milestone and ask the person, a sensitive change never lands without the person's yes on that exact commit, what
+ * landed must be the approved commit with only a landing's own additions, and a sign-in that ended pauses the project
+ * and says so. Postgres because each step is a commit.
+ */
+import { api, buildPath } from '@whombat/core';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { createPlan, startPlanStep } from '../commands/plans';
+import { startT3Code, type T3CodeStub } from '../connections/testing/t3code-stub';
+import {
+  burrows,
+  catalogConnections,
+  messages,
+  plans,
+  projectLaunches,
+  projects,
+  vaultNetworks,
+} from '../db/schema/index';
+import { IDS } from '../seed/test-world';
+import { setConnectionKeys } from '../test/connections';
+import { useTestServer } from '../test/harness';
+import { sessionFor } from '../test/tokens';
+import { useVaultNetForTests } from '../vault/net';
+import { createProject, launchSent } from './commands';
+import { landNow } from './gate';
+import { launchProjectThread } from './launch';
+import { DAY_CAPS, LANDED_MARK, newMilestone, READY_MARK } from './record';
+import { projectsPass } from './sweep';
+
+const t = useTestServer({ seed: true, listen: true, env: { WHOMBAT_GITHUB: 'fake' } });
+
+const HOSTS: Record<string, string> = { 't3.brakes.test': '192.168.96.10' };
+const REPO = 'CybexBV/whombat';
+const MIGRATIONS = 'apps/server/src/db/migrations/';
+
+let t3: T3CodeStub;
+let connectionId = '';
+const db = () => t.services.db;
+
+function fake() {
+  const f = t.services.github.fake;
+  if (!f) throw new Error('no FakeGitHub');
+  return f;
+}
+
+beforeAll(async () => {
+  t3 = await startT3Code();
+  useVaultNetForTests(t.services, {
+    resolve: async (host) => {
+      const address = HOSTS[host];
+      if (!address) throw Object.assign(new Error(`getaddrinfo ENOTFOUND ${host}`), { code: 'ENOTFOUND' });
+      return [{ address, family: 4 }];
+    },
+    dialAddress: (address) => (address.startsWith('192.168.96.') ? '127.0.0.1' : address),
+    deadlineMs: 5000,
+  });
+  await db()
+    .insert(vaultNetworks)
+    .values({
+      id: 'vnw_brakes_test',
+      cidr: '192.168.96.0/24',
+      ports: [t3.port],
+      note: 'T3',
+      addedAt: t.services.clock(),
+    });
+  const { cookie } = await sessionFor(t.services, IDS.mara);
+  await setConnectionKeys(t.services, IDS.dusty, { read: 'can', write: 'can' });
+  const ep = api.connections.create;
+  const res = await t.api.inject({
+    method: ep.method,
+    url: `${ep.base}${buildPath(ep.path, { burrow: 'burrow-hq' })}`,
+    headers: { cookie },
+    payload: {
+      catalogId: 't3code',
+      signIn: 'password',
+      fields: { url: `http://t3.brakes.test:${t3.port}` },
+      login: { password: t3.pairingCode() },
+      access: 'manage',
+    },
+  });
+  expect(res.statusCode).toBe(201);
+  const [row] = await db()
+    .select()
+    .from(catalogConnections)
+    .where(eq(catalogConnections.catalogId, 't3code'));
+  connectionId = row?.id ?? '';
+  await db().update(burrows).set({ projects: true }).where(eq(burrows.id, t.burrowId));
+  await fake().addRepo({ fullName: REPO, defaultBranch: 'main' });
+  await fake().simulateCommitOn({ repo: REPO, branch: 'main', message: 'Start', files: ['README.md'] });
+});
+
+afterEach(async () => {
+  // Each test's project ends with it: the pass drives every running project.
+  await db()
+    .update(projects)
+    .set({ state: 'withdrawn', endedAt: t.services.clock() })
+    .where(isNull(projects.endedAt));
+});
+
+afterAll(async () => {
+  await t3?.close();
+});
+
+/** A running project whose roadmap the person approved, its milestones queued. */
+async function approvedProject(steps = 1) {
+  const made = await t.commit(IDS.dusty, createProject, {
+    title: 'Invoice export',
+    conversationId: IDS.dmDusty,
+    threadRootId: null,
+  });
+  if (made.status !== 'ok') throw new Error('no project');
+  const plan = await t.commit(IDS.dusty, createPlan, {
+    conversationId: IDS.dmDusty,
+    title: 'Roadmap',
+    steps: Array.from({ length: steps }, (_, i) => ({ title: `Milestone ${i + 1}` })),
+  });
+  if (plan.status !== 'ok') throw new Error('no plan');
+  const [planRow] = await db().select().from(plans).where(eq(plans.id, plan.result.planId));
+  const milestones = (planRow?.steps ?? []).map((s, i, all) =>
+    newMilestone({
+      stepId: s.id,
+      stages: ['backend'],
+      doneCheck: 'It works',
+      dependsOn: i > 0 ? (all[i - 1]?.id ?? null) : null,
+    }),
+  );
+  await db()
+    .update(projects)
+    .set({
+      planId: plan.result.planId,
+      connectionId,
+      t3ProjectId: 'mcp:project-1',
+      repo: REPO,
+      state: 'running',
+      brief: { goal: 'Export invoices' },
+      milestones,
+      fingerprint: 'fp',
+      approval: { fingerprint: 'fp', at: t.services.clock().toISOString(), by: IDS.mara },
+    })
+    .where(eq(projects.id, made.result.projectId));
+  return {
+    projectId: made.result.projectId,
+    planId: plan.result.planId,
+    stepIds: milestones.map((m) => m.stepId),
+  };
+}
+
+async function row(id: string) {
+  const [r] = await db().select().from(projects).where(eq(projects.id, id));
+  if (!r) throw new Error('no project');
+  return r;
+}
+
+async function leads(projectId: string) {
+  return db()
+    .select()
+    .from(projectLaunches)
+    .where(and(eq(projectLaunches.projectId, projectId), eq(projectLaunches.kind, 'lead')));
+}
+
+async function liveLead(projectId: string) {
+  const [l] = await db()
+    .select()
+    .from(projectLaunches)
+    .where(
+      and(
+        eq(projectLaunches.projectId, projectId),
+        eq(projectLaunches.kind, 'lead'),
+        inArray(projectLaunches.state, ['sent', 'started']),
+      ),
+    );
+  if (!l?.threadId) throw new Error('no lead at work');
+  return l.threadId;
+}
+
+/** What Whombat posted in the person's Chat since `since` (its notices to the person). */
+async function notices(since: Date) {
+  const rows = await db()
+    .select({ text: messages.text, authorId: messages.authorId, createdAt: messages.createdAt })
+    .from(messages)
+    .where(eq(messages.conversationId, IDS.dmDusty));
+  return rows.filter((m) => m.authorId === IDS.dusty && m.createdAt >= since);
+}
+
+const sends = (threadId: string) =>
+  t3.calls
+    .filter((c) => c.name === 't3_thread_send' && c.args.threadId === threadId)
+    .map((c) => String(c.args.message));
+
+/** The default branch's newest commit. */
+async function mainHead(): Promise<string> {
+  const [head] = await fake().listCommits(REPO, { limit: 1 });
+  if (!head) throw new Error('no main');
+  return head.sha;
+}
+
+describe('starting nothing', () => {
+  it('runs no project while projects are switched off, and refuses its launches', async () => {
+    const { projectId, stepIds } = await approvedProject();
+    await db().update(burrows).set({ projects: false }).where(eq(burrows.id, t.burrowId));
+    try {
+      await projectsPass(t.services);
+      expect(await leads(projectId)).toHaveLength(0);
+      const sent = await t.commit(IDS.dusty, launchSent, {
+        projectId,
+        milestoneId: stepIds[0] as string,
+        stage: 'backend',
+        attempt: 1,
+        kind: 'lead',
+        call: { title: 'x', message: 'y' },
+      });
+      expect(sent).toMatchObject({ status: 'ok', result: { status: 'paused' } });
+    } finally {
+      await db().update(burrows).set({ projects: true }).where(eq(burrows.id, t.burrowId));
+    }
+  });
+
+  it('runs no paused project', async () => {
+    const { projectId } = await approvedProject();
+    await db()
+      .update(projects)
+      .set({ state: 'paused', pausedWhy: 'person' })
+      .where(eq(projects.id, projectId));
+    await projectsPass(t.services);
+    expect(await leads(projectId)).toHaveLength(0);
+  });
+
+  it('caps a project’s launches in a day, and counts again the next', async () => {
+    const { projectId, stepIds } = await approvedProject();
+    const launch = (attempt: number) =>
+      t.commit(IDS.dusty, launchSent, {
+        projectId,
+        milestoneId: stepIds[0] as string,
+        stage: 'backend',
+        attempt,
+        kind: 'review',
+        call: { title: 'x', message: 'y' },
+      });
+    for (let n = 1; n <= DAY_CAPS.launches; n++)
+      expect(await launch(n)).toMatchObject({ result: { status: 'send' } });
+    expect(await launch(DAY_CAPS.launches + 1)).toMatchObject({ result: { status: 'capped' } });
+    // The same launch again isn't a new one: it still goes out.
+    expect(await launch(1)).toMatchObject({ result: { status: 'send' } });
+    const yesterday = new Date(t.services.clock().getTime() - 86_400_000).toISOString().slice(0, 10);
+    await db()
+      .update(projects)
+      .set({ day: { day: yesterday, launches: DAY_CAPS.launches, councils: 0, wakes: 0 } })
+      .where(eq(projects.id, projectId));
+    expect(await launch(DAY_CAPS.launches + 1)).toMatchObject({ result: { status: 'send' } });
+  });
+});
+
+describe('tries', () => {
+  it('stops a milestone after three failed tries and asks the person', async () => {
+    const { projectId, stepIds } = await approvedProject();
+    const since = t.services.clock();
+    for (let n = 1; n <= 3; n++) {
+      await projectsPass(t.services);
+      expect(await leads(projectId)).toHaveLength(n);
+      t3.finish(await liveLead(projectId), 'I could not get the tests to pass.');
+    }
+    await projectsPass(t.services);
+    const r = await row(projectId);
+    expect(r).toMatchObject({ state: 'paused', pausedWhy: 'tries' });
+    expect(r.milestones[0]).toMatchObject({ stepId: stepIds[0], state: 'failed', fails: { backend: 3 } });
+    expect(await leads(projectId)).toHaveLength(3);
+    expect((await notices(since)).length).toBe(1);
+    // Paused: the next pass starts nothing.
+    await projectsPass(t.services);
+    expect(await leads(projectId)).toHaveLength(3);
+  });
+});
+
+describe('landing', () => {
+  it('never lands a sensitive change without the person’s yes, then lands exactly what passed', async () => {
+    const { projectId, planId, stepIds } = await approvedProject();
+    const step = stepIds[0] as string;
+    await projectsPass(t.services);
+    const thread = await liveLead(projectId);
+    const launch = t3.calls.find((c) => c.name === 't3_thread_launch' && c.args.clientRequestId);
+    expect(String(launch?.args.message)).toContain(READY_MARK);
+
+    // The lead pushes a branch that changes a migration, and says it is ready.
+    const base = await mainHead();
+    const commit = await fake().simulateCommitOn({
+      repo: REPO,
+      branch: 'project-branch',
+      parent: base,
+      message: 'Add the export',
+      files: [`${MIGRATIONS}0300_export.sql`, 'apps/server/src/export.ts'],
+    });
+    const since = t.services.clock();
+    t3.finish(thread, `Done.\n${READY_MARK} ${commit}]`);
+    await projectsPass(t.services);
+    let r = await row(projectId);
+    expect(r.ask).toMatchObject({ kind: 'sensitive', stepId: step, commit });
+    expect(r.milestones[0]).toMatchObject({ state: 'gate', approvedCommit: null });
+    expect((await notices(since)).length).toBe(1);
+    await projectsPass(t.services);
+    expect(sends(thread)).toEqual([]);
+
+    // Only the person's Go ahead lets it land, and only that commit.
+    expect(
+      String(await t.commit(IDS.dusty, startPlanStep, { planId, stepId: step }).catch((e) => e)),
+    ).toMatch(/person|forbidden/i);
+    expect((await t.commit(IDS.mara, startPlanStep, { planId, stepId: step })).status).toBe('ok');
+    await projectsPass(t.services);
+    r = await row(projectId);
+    expect(r.milestones[0]).toMatchObject({ state: 'landing', approvedCommit: commit });
+    expect(sends(thread)).toEqual([landNow(commit)]);
+
+    // The default branch moves on meanwhile; Whombat notes it before the landing.
+    const moved = await fake().simulateCommitOn({
+      repo: REPO,
+      branch: 'main',
+      message: 'Someone else',
+      files: ['x.ts'],
+    });
+    await projectsPass(t.services);
+    expect((await row(projectId)).milestones[0]?.handoffs.mainSeen).toBe(moved);
+    expect(sends(thread)).toHaveLength(1);
+
+    // The landing: that branch merged in, What's new on top, pushed.
+    const merge = await fake().simulateCommitOn({
+      repo: REPO,
+      branch: 'main',
+      parent: commit,
+      merge: moved,
+      message: 'Merge main',
+      files: ['x.ts'],
+    });
+    const landed = await fake().simulateCommitOn({
+      repo: REPO,
+      branch: 'main',
+      parent: merge,
+      message: 'What’s new',
+      files: ['docs/changelog.md'],
+    });
+    t3.finish(thread, `Landed.\n${LANDED_MARK} ${landed}]`);
+    await projectsPass(t.services);
+    r = await row(projectId);
+    expect(r.state).toBe('running');
+    expect(r.milestones[0]).toMatchObject({ state: 'landed', landedCommit: landed });
+    expect((await leads(projectId)).map((l) => l.state)).toEqual(['ended']);
+  });
+
+  it('pauses when what landed isn’t what was checked', async () => {
+    const { projectId, stepIds } = await approvedProject();
+    const step = stepIds[0] as string;
+    await projectsPass(t.services);
+    const thread = await liveLead(projectId);
+    const base = await mainHead();
+    const commit = await fake().simulateCommitOn({
+      repo: REPO,
+      branch: 'project-branch-2',
+      parent: base,
+      files: ['apps/web/src/export.tsx'],
+    });
+    t3.finish(thread, `${READY_MARK} ${commit}]`);
+    await projectsPass(t.services);
+    expect((await row(projectId)).milestones[0]).toMatchObject({ state: 'landing', approvedCommit: commit });
+    expect(sends(thread)).toEqual([landNow(commit)]);
+    await projectsPass(t.services);
+
+    // The landing carries a commit nobody checked.
+    const extra = await fake().simulateCommitOn({
+      repo: REPO,
+      branch: 'main',
+      parent: commit,
+      message: 'One more thing',
+      files: ['apps/server/src/keys/extra.ts'],
+    });
+    const landed = await fake().simulateCommitOn({
+      repo: REPO,
+      branch: 'main',
+      parent: extra,
+      files: ['docs/changelog.md'],
+    });
+    const since = t.services.clock();
+    t3.finish(thread, `${LANDED_MARK} ${landed}]`);
+    await projectsPass(t.services);
+    const r = await row(projectId);
+    expect(r).toMatchObject({ state: 'paused', pausedWhy: 'landed_differs' });
+    expect(r.milestones.find((m) => m.stepId === step)).toMatchObject({
+      state: 'landing',
+      landedCommit: null,
+    });
+    expect((await notices(since)).length).toBe(1);
+  });
+
+  it('counts a commit GitHub doesn’t have as a failed try', async () => {
+    const { projectId } = await approvedProject();
+    await projectsPass(t.services);
+    t3.finish(await liveLead(projectId), `${READY_MARK} ${'a'.repeat(40)}]`);
+    await projectsPass(t.services);
+    const r = await row(projectId);
+    expect(r.milestones[0]).toMatchObject({ state: 'running', fails: { backend: 1 } });
+    expect(await leads(projectId)).toHaveLength(2);
+  });
+});
+
+describe('sign-in', () => {
+  it('pauses the project and tells the person when T3 Code’s sign-in ended', async () => {
+    const { projectId, stepIds } = await approvedProject();
+    const [project] = await db().select().from(projects).where(eq(projects.id, projectId));
+    if (!project) throw new Error('no project');
+    const started = await launchProjectThread(t.services, project, {
+      milestoneId: stepIds[0] as string,
+      stage: 'backend',
+      attempt: 9,
+      kind: 'review',
+      call: { projectId: 'mcp:project-1', title: 'review', message: 'Review' },
+    });
+    expect(started.status).toBe('started');
+    const token = t3.calls.at(-1)?.token as string;
+    t3.end(token);
+    const since = t.services.clock();
+    await projectsPass(t.services);
+    expect(await row(projectId)).toMatchObject({ state: 'paused', pausedWhy: 'signin' });
+    expect((await notices(since)).length).toBe(1);
+  });
+});

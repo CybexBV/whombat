@@ -96,8 +96,11 @@ export async function projectWithdraw(ctx: ApplyContext, plan: PlanRow, project:
         ),
       );
   const stopped = new Set(live.filter((l) => l.state === 'started').map((l) => l.milestoneId));
+  // A milestone at work stops; one the gate let land is stopped too: its lead is told not to land.
   const milestones = project.milestones.map((m) =>
-    m.state === 'running' || stopped.has(m.stepId) ? { ...m, state: 'stopped' as const } : m,
+    ['running', 'gate', 'landing'].includes(m.state) || stopped.has(m.stepId)
+      ? { ...m, state: 'stopped' as const }
+      : m,
   );
   const first = milestones.find((m) => !['done', 'in_beta', 'landed'].includes(m.state));
   const ask =
