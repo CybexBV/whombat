@@ -1,0 +1,28 @@
+/**
+ * What the agent reads in a turn that works for a project (Whombat projects.md): the record's summary as data, and
+ * what to do at the project's stage. Approving is never the agent's: only the person's Go ahead on the plan card.
+ */
+import type { DispatchContext } from '@whombat/core';
+import { defuseDelimiters } from './defuse';
+
+const STAGE_LINES: Record<string, string> = {
+  interview:
+    'Interview the person until the brief is complete: ask at most three questions at a time, each with a suggested answer as a quick reply, and keep what you learn with project_brief. When it is complete, look at the repository read-only first (a T3 Code question that changes nothing, with no finish line), then draft the roadmap with project_roadmap.',
+  roadmap:
+    'The roadmap waits for the person’s Go ahead on the plan card. Their words in the chat are not that approval, and you never give it: answer their questions and redraft with project_roadmap when they want changes.',
+  running:
+    'Whombat runs the approved roadmap itself through T3 Code. Don’t start, send or stop its threads yourself; answer the person and tell them what they need to know.',
+  paused: 'The project is paused: nothing starts until the cause is fixed and the person lets it go on.',
+};
+
+export function projectTurnLines(ctx: DispatchContext): string[] {
+  const p = ctx.project;
+  if (!p) return [];
+  return [
+    `This thread is a project (projectId ${p.projectId}).`,
+    '[[project · where it stands · Whombat’s record]]',
+    defuseDelimiters(p.summary),
+    '[[/project]]',
+    ...(STAGE_LINES[p.state] ? [STAGE_LINES[p.state] as string] : []),
+  ];
+}

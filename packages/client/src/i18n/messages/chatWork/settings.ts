@@ -182,6 +182,10 @@ export const SETTINGS_AREA_WORDS = treeCatalogs(
       label: 'Use Digger',
       hint: 'Digger is Whombat’s own, quicker way to run {assistant}. It’s new, so it’s only on Beta. Chats you already have stay as they are.',
     },
+    projects: {
+      label: 'Let {assistant} run projects',
+      hint: 'For large pieces of work: {assistant} asks you about it, you approve a roadmap, and it builds it in T3 Code milestone by milestone, up to Beta. It’s new, so it’s only on Beta. Off pauses every project.',
+    },
     imap: {
       name: 'Email (IMAP)',
       description: 'Mail from any other provider, like Fastmail, iCloud or your own server, for your agent.',
@@ -608,6 +612,10 @@ export const SETTINGS_AREA_WORDS = treeCatalogs(
     digger: {
       label: 'Digger gebruiken',
       hint: 'Digger is Whombats eigen, snellere manier om {assistant} te laten werken. Het is nieuw, dus alleen op Beta. Chats die je al hebt blijven zoals ze zijn.',
+    },
+    projects: {
+      label: '{assistant} projecten laten uitvoeren',
+      hint: 'Voor grote klussen: {assistant} stelt je er vragen over, jij keurt een roadmap goed, en het bouwt die mijlpaal voor mijlpaal in T3 Code, tot en met Beta. Het is nieuw, dus alleen op Beta. Uit zet elk project op pauze.',
     },
     imap: {
       name: 'E-mail (IMAP)',

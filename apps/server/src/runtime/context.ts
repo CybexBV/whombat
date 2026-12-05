@@ -72,6 +72,7 @@ import {
   turnReadsAsMember,
 } from '../members/approval-view';
 import { agentNotesText } from '../memory/notes';
+import { projectOfTurn } from '../projects/context';
 import { loadConversationRow } from '../read/conversations';
 import { hydrateMessageCandidates, loadMessage, type MessageCandidate } from '../read/messages';
 import {
@@ -543,6 +544,7 @@ export async function buildDispatchContext(
     t3Threads,
     t3Handoffs,
     council,
+    project,
     delegation,
     undoRequest,
     look,
@@ -591,6 +593,7 @@ export async function buildDispatchContext(
     // The T3 Code threads this thread already handed work to: where a follow-up goes.
     t3HandoffsPart,
     outside ? null : side(async () => councilOfTurn(db, row)),
+    outside ? null : side(async () => projectOfTurn(db, row)),
     // Tasks it handed to T3 Code that ended, or the delegation card of the thread the person writes in (delegate.md).
     outside ? null : side(async () => delegationOfTurn(db, row, now)),
     // A person's Undo of a change this agent reported, with its own note.
@@ -772,6 +775,7 @@ export async function buildDispatchContext(
     ...(t3Handoffs ? { t3Handoffs } : {}),
     ...(t3PersonWords ? { t3PersonWords } : {}),
     ...(council ? { council } : {}),
+    ...(project ? { project } : {}),
     ...(delegation ? { delegation } : {}),
     ...(undoRequest ? { undoRequest } : {}),
     ...(look ? { look } : {}),

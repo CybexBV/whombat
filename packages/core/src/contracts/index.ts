@@ -144,6 +144,7 @@ export * from './mcp-news.js';
 export * from './mcp-one.js';
 export * from './mcp-pages.js';
 export * from './mcp-preview.js';
+export * from './mcp-project.js';
 export * from './mcp-schedules.js';
 export * from './mcp-settings.js';
 export * from './mcp-setup.js';

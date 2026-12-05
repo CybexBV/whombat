@@ -71,6 +71,16 @@ limit touches them, and the agent's own sends to them are refused (`projects/gua
 land, the pass follows it (`projects/follow.ts`) until the approved commit is on the default branch and then in this
 box's build, with no time limit.
 
+Projects are switched on per Whombat (`burrows.projects`, Beta only); off, nothing below runs. The interview happens in
+the person's own turns through the agent's project tools (`projects/tools.ts`): `project_start` opens the record in the
+thread, `project_brief` fills the brief and picks the T3 Code project and its repository, and `project_roadmap`
+(refused while anything is missing) drafts the plan, one step per milestone, and fingerprints it
+(`projects/roadmap.ts`). The one step waiting for the person shows as a gate; Go ahead on it (`plan.start_step`) goes to
+`projects/approvals.ts`, which stores the approval in the record and posts nothing, and Cancel on any step withdraws
+the approval, ends launches not started and tells a lead at work to stop. Every turn in the project's thread carries a
+short summary of the record (`projects/context.ts`, `DispatchContext.project`), which the persona turns into its
+project lines.
+
 ## GitHub (`apps/server/src/github/`)
 
 GitHub is the person's own GitHub sign-in: `ManagedGitHub` calls REST as the person with their token (read through
