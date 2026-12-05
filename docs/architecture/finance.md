@@ -239,7 +239,9 @@ A stale `expectedVersion` gets the object as it is now in `details.current`.
   (`reopenBankLinesForMatching`), re-queues eligible `ready` dossiers in the newly open range for drafting
   (`reopenDossiersForDrafting`), and brings back the documents set aside as before the books that are dated on or after
   the new first day (`reopenBeforeStartDossiers`): the mark goes and each is planned again as on arrival, so one with
-  nothing missing is `ready` and drafted like the others, and one that needs the owner waits in *Needs a look*. The start date also stays while an opening import (`xaf` or `opening_csv`) hasn't
+  nothing missing is `ready` and drafted like the others, and one that needs the owner waits in *Needs a look*. In a
+  stopped business the open range ends at `endedOn`, and a document dated after it comes back without becoming `ready`
+  and is routed again after the change commits (`routeWaitingAgainAfter`), so it never drafts there. The start date also stays while an opening import (`xaf` or `opening_csv`) hasn't
   finished: one running, or a part of the opening (its balances or its open items) an import posted only partly
   (`import_unfinished`, with the `part`; see Imports). A base currency, like a bank account's, must be one whose
   decimals core knows (`KnownCurrencyCode`).
@@ -300,8 +302,9 @@ A stale `expectedVersion` gets the object as it is now in `details.current`.
 - **Months.** Months open by default. Closing one writes a `finance_periods` row; closing it again changes nothing.
   No month closes while an opening import is unfinished (`import_unfinished`), since that would make half an opening
   count as final. Reopening needs a reason. Approved proposals dated in a reopened month that weren't posted yet go
-  back to draft, and eligible `new` bank lines in that month (those with no rejected, posted or live draft) have their
-  looked-at mark cleared and are handed to matching (`reopenBankLinesForMatching`).
+  back to draft, and eligible `new` bank lines in that month (those with no rejected, posted or live draft, and none
+  after a stopped business's `endedOn`) have their looked-at mark cleared and are handed to matching
+  (`reopenBankLinesForMatching`).
 - **Tax and filing dates.** `deadlines.ts`, `commands/deadlines.ts` and `routes/deadlines.ts` (`finance.deadlinesList`,
   `finance.deadlinesSet`, `finance.deadlineFilerSet`, owner-only with no assistant tool) track what applies to each
   business, who files it (`finance_deadline_filers` overriding the business's `officialFiler`, including on Reports →
@@ -2640,7 +2643,8 @@ doesn't read the other's lines); a difference at its period's end. Overdue invoi
 deadlines and receipts asking how they were paid book in no period. Beside it a payment waits under its invoice only
 when the period holds the invoice (core's `placeTodo` with `shows`), else it has a row of its own there;
 `supplierCards` keeps only the cards with an invoice that books in the period (one the card covers while it waits for
-the first choice, or, once chosen, one of that supplier's waiting drafts Whombat made); and neither `beforeStart` nor
+the first choice, or, once chosen, one of that supplier's waiting drafts Whombat made, in a stopped business only one
+dated on or before its `endedOn`, as the cards count them); and neither `beforeStart` nor
 `businessGroups` is sent.
 The counts stay those of the scope. An older app sends no `period` and gets none of the top.
 
@@ -2767,7 +2771,9 @@ tax returns can still settle.
   in force for the period decide whether it has one), how many lines wait
   to be placed, and (from minor 40) `incomingWaiting` and `incomingOtherAnswers` counts (excluding own-IBAN transfers) —
   omitted (`vat: null`) for `kor` and `exempt` businesses, once stopped past the final period with no open VAT return
-  (a return is done when its deadline is marked done or the return is marked filed, a live `finance_vat_filings` row),
+  (a return is done when its deadline is marked done or the return is marked filed, a live `finance_vat_filings` row;
+  the final return, of the period holding `endedOn` by the cadence in force that day, is read as `finalVat` by
+  `loadBusinessDeadlines` and keeps the tile, however long past its due day, until then),
   and for `unity` businesses sent without `due` at
   `FINANCE_FORMS_MINOR` (39) and `vat: null` below minor 39;
 - the bank: the last statement's closing balance of each bank account in the books' currency, plus the ledger's balance
@@ -3899,7 +3905,9 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   a changed legal form, currency or year, never the list from before a save); at
   phone width a
   select. The periods
-  to choose are every VAT period and fiscal year from the business's first day to today; the VAT return offers the
+  to choose are every VAT period and fiscal year from the business's first day to today, or to its stop day once
+  stopped (`reportsLastDay`; one that stopped before its books began has no period and only the books' first fiscal
+  year), and the Opgaaf ICP opens on the newest filing over that began by that day; the VAT return offers the
   business's periods begun by the box's day as the box lists them (`reportPeriods`, each by the cadence in force for
   it, whatever the filing; today's cadence on an older box or without any) and reads or exports nothing until they
   arrive. Profit and loss starts on the fiscal year, the others on the last VAT period that is over, a period carried

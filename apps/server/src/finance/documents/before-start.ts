@@ -224,7 +224,9 @@ export const financeSetAsideBeforeStart = financeCommand({
  * When a business's first day moves earlier, the documents set aside as before the books that are dated on or after the
  * new first day come back: the mark goes and each is planned again as on arrival, so one with nothing missing is ready
  * and booking drafts it as it drafts the others, and one that needs the owner waits in *Needs a look*. Those still
- * before the new first day stay set aside. Says how many came back.
+ * before the new first day stay set aside. In a business that stopped (`endedOn`), one dated after its stop day isn't
+ * that business's to draft: it comes back without becoming ready, for routing to place again. Says how many came back,
+ * and how many of them after the stop day.
  */
 export async function reopenBeforeStartDossiers(
   tx: Tx,
@@ -232,7 +234,8 @@ export async function reopenBeforeStartDossiers(
   ownerId: string,
   adminId: string,
   startDate: string,
-): Promise<number> {
+  endedOn: string | null = null,
+): Promise<{ back: number; afterStop: number }> {
   const rows = await tx
     .select()
     .from(financeDossiers)
@@ -253,17 +256,21 @@ export async function reopenBeforeStartDossiers(
     )
     .for('update');
   const today = dayIn(ctx.now, ctx.burrow.timeZone);
-  for (const row of rows)
+  let afterStop = 0;
+  for (const row of rows) {
+    const pastStop = endedOn !== null && (row.fields.issueDate as string) > endedOn;
+    if (pastStop) afterStop++;
     await saveDossier(
       tx,
       ctx,
       { ...row, version: row.version + 1, status: 'new', duplicateOf: null, beforeStartAt: null },
       {
         ownerId,
-        plan: { today, promote: true, duplicates: 'keep' },
+        plan: { today, promote: !pastStop, duplicates: 'keep' },
         settled: { by: null },
         from: row.adminId,
       },
     );
-  return rows.length;
+  }
+  return { back: rows.length, afterStop };
 }

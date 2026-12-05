@@ -646,12 +646,26 @@ export const financeUpdateAdministration = financeCommand({
     await recordChange(tx, ctx, row, updated.version, changed, from);
     // Moving the books' first day earlier opens `new` bank lines and `ready` dossiers in the newly open span, and brings
     // back what was set aside as before the books and is inside them now. That goes last: each that comes back ready is
-    // handed to booking as it is saved, so the step before mustn't hand it over a second time.
+    // handed to booking as it is saved, so the step before mustn't hand it over a second time. A stopped business opens
+    // only up to its stop day; a document after it that comes back is routed again rather than drafted there.
+    let routeAgain = Object.keys(changed).some((f) => ROUTING_FIELDS.has(f));
     if (changed.startDate && updated.startDate < row.startDate) {
-      const openedRange = { from: updated.startDate, to: addDays(row.startDate, -1) };
+      const dayBefore = addDays(row.startDate, -1);
+      const openedRange = {
+        from: updated.startDate,
+        to: updated.endedOn && updated.endedOn < dayBefore ? updated.endedOn : dayBefore,
+      };
       await reopenBankLinesForMatching(tx, ctx, row.id, openedRange);
       await reopenDossiersForDrafting(tx, ctx, row.id, openedRange);
-      await reopenBeforeStartDossiers(tx, ctx, ownerId, row.id, updated.startDate);
+      const back = await reopenBeforeStartDossiers(
+        tx,
+        ctx,
+        ownerId,
+        row.id,
+        updated.startDate,
+        updated.endedOn,
+      );
+      if (back.afterStop > 0) routeAgain = true;
     }
     // Clearing or moving `endedOn` later opens `new` bank lines in the newly open span for matching.
     if (
@@ -700,7 +714,7 @@ export const financeUpdateAdministration = financeCommand({
       row.id,
       changed.endedOn ? ['administrations', 'bank', 'reports'] : ['administrations'],
     );
-    if (Object.keys(changed).some((f) => ROUTING_FIELDS.has(f))) routeWaitingAgainAfter(ctx);
+    if (routeAgain) routeWaitingAgainAfter(ctx);
     if (Object.keys(changed).some((f) => HOME_REFRESH_ADMIN_FIELDS.has(f))) {
       publishHomeChanged(ctx, [ownerId], ['needsYou']);
     }

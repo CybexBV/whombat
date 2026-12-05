@@ -33,6 +33,7 @@ import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { financeVatKit } from '../test/finance-vat';
 import { useTestServer } from '../test/harness';
 import { financeMatchBankLines } from './booking/bank-lines';
+import { listenForReadyDossiers } from './booking/dossiers';
 import { type OpenItemRow, openItems } from './booking/facts';
 import { itemReservationKey, loadItemReservations } from './booking/reservations';
 import { financeApproveProposal } from './commands/booking';
@@ -889,11 +890,12 @@ describe('stopping a business from a date', () => {
       }),
     ).rejects.toThrow(/stopped/);
 
-    // Overview on 2026-12-05: result is capped at 2025-12-31, VAT tile is hidden (past final period), no thresholds.
+    // Overview on 2026-12-05: result is capped at 2025-12-31, no thresholds, and the final return, never filed, is
+    // still the VAT tile's.
     const overview = await financeOverview(db(), TEST_BURROW_ID, '2026-12-05', oldCoId, MINOR);
     const figs = overview.businesses[0];
     expect(figs?.result.to).toBe('2025-12-31');
-    expect(figs?.vat).toBeNull();
+    expect(figs?.vat?.period).toBe('2025-Q4');
     expect(figs?.thresholds).toBeUndefined();
 
     // Stopped before books started (startDate 2026-01-01, endedOn 2025-12-31): no open year-end and calm Overview.
@@ -1188,5 +1190,174 @@ describe('stopping a business from a date', () => {
       .set({ withdrawnAt: new Date('2026-01-16T10:00:00Z') })
       .where(eq(financeVatFilings.id, filingId));
     expect((await vatTile())?.period).toBe('2025-Q4');
+  });
+
+  it('keeps a stopped business’s final VAT return on Overview, however late, by the cadence of its stop day', async () => {
+    const biz = await newBusiness('FinalCo', 'NL000055533B57');
+    // Quarterly until the end of 2025, monthly from 2026; stopped in November 2025, so its final return is 2025-Q4.
+    const { administration } = await getAdmin(biz.id);
+    await apiCall('finance.administrationsUpdate', {
+      params: { administrationId: biz.id },
+      body: {
+        expectedVersion: administration.version,
+        changes: { vatPeriod: 'month' },
+        effectiveFrom: '2026-01-01',
+      },
+    });
+    await biz.stopOn('2025-11-15');
+    const vatTile = async () =>
+      (await financeOverview(db(), TEST_BURROW_ID, '2026-03-20', biz.id, MINOR)).businesses[0]?.vat ?? null;
+    // Seven weeks past its due day, out of the reminder window, the return is still to file.
+    const tile = await vatTile();
+    expect(tile?.period).toBe('2025-Q4');
+    expect(tile?.due).toBe('2026-01-31');
+
+    // Marked done: the tile goes calmly.
+    await apiCall('finance.deadlinesSet', {
+      params: { administrationId: biz.id },
+      body: { kind: 'vat', period: '2025-Q4', done: true },
+    });
+    expect(await vatTile()).toBeNull();
+  });
+
+  it('opens a stopped business only up to its stop day when its first day moves earlier or a month reopens', async () => {
+    // Books from 2026, stopped on 15 June 2025: before them.
+    const vatId = 'NL000044433B57';
+    const id = (
+      await apiCall('finance.administrationsCreate', {
+        body: adminBody('EarlyStopCo', {
+          legalName: 'Vroeg Gestopt Voorbeeld B.V.',
+          vatId,
+          startDate: '2026-01-01',
+          endedOn: '2025-06-15',
+          formKind: 'bv',
+          vatFiling: 'returns',
+          vatPeriod: 'quarter',
+        }),
+      })
+    ).administration.id as string;
+    const party = await seedParty(id, 'Voorbeeld Leverancier B.V.', {
+      accountCode: '4220',
+      vatCode: 'nl_high',
+    });
+    const bankId = (
+      await apiCall('finance.bankAccountsUpsert', {
+        params: { administrationId: id },
+        body: {
+          iban: 'NL44RABO0123456789',
+          name: 'EarlyStopCo Checking',
+          currency: 'EUR',
+          accountCode: '1100',
+        },
+      })
+    ).bankAccount.id as string;
+
+    // Bank lines before and after the stop day, each looked at already.
+    const looked = new Date('2026-02-01T00:00:00Z');
+    const line = async (bookingDate: string) => {
+      const lineId = await seedBankLine({ adminId: id, bankAccountId: bankId, bookingDate, amount: -121_00 });
+      await db().update(financeBankLines).set({ updatedAt: looked }).where(eq(financeBankLines.id, lineId));
+      return lineId;
+    };
+    const lines = {
+      march: await line('2025-03-10'),
+      juneBefore: await line('2025-06-10'),
+      juneAfter: await line('2025-06-20'),
+      september: await line('2025-09-10'),
+    };
+    const reopened = async () => {
+      const rows = await db()
+        .select({
+          id: financeBankLines.id,
+          createdAt: financeBankLines.createdAt,
+          updatedAt: financeBankLines.updatedAt,
+        })
+        .from(financeBankLines)
+        .where(inArray(financeBankLines.id, Object.values(lines)));
+      return Object.entries(lines)
+        .filter(([, lineId]) => {
+          const row = rows.find((r) => r.id === lineId);
+          return row?.updatedAt.getTime() === row?.createdAt.getTime();
+        })
+        .map(([name]) => name)
+        .sort();
+    };
+
+    // Documents set aside as before the books: one dated before the stop day, one after it.
+    const setAside = async (issueDate: string) => {
+      const dossierId = await seedDossier({
+        adminId: id,
+        counterpartyId: party,
+        issueDate,
+        invoiceNumber: `ES-${issueDate}`,
+        net: 10000,
+        vat: 2100,
+        vatRate: '21',
+      });
+      await db()
+        .update(financeDossiers)
+        .set({
+          fields: purchaseFields(issueDate, { vatId, name: 'Vroeg Gestopt Voorbeeld B.V.' }),
+          routing: {
+            decision: 'assigned',
+            rule: 'buyer_vat_id',
+            evidence: [{ field: 'buyer.vatId', value: vatId }],
+            candidates: [id],
+            reason: null,
+          },
+          status: 'not_invoice',
+          beforeStartAt: looked,
+        })
+        .where(eq(financeDossiers.id, dossierId));
+      return dossierId;
+    };
+    const before = await setAside('2025-03-01');
+    const after = await setAside('2025-09-01');
+
+    // The books now start on 1 January 2025.
+    const stopReady = listenForReadyDossiers();
+    try {
+      const { administration } = await getAdmin(id);
+      await apiCall('finance.administrationsUpdate', {
+        params: { administrationId: id },
+        body: { expectedVersion: administration.version, changes: { startDate: '2025-01-01' } },
+      });
+      await t.services.background.settle();
+    } finally {
+      stopReady();
+    }
+    expect(await reopened()).toEqual(['juneBefore', 'march']);
+    const dossier = async (dossierId: string) =>
+      (await db().select().from(financeDossiers).where(eq(financeDossiers.id, dossierId)))[0];
+    const draftsIn = async (dossierId: string) =>
+      db()
+        .select({ adminId: financeProposals.adminId })
+        .from(financeProposals)
+        .where(
+          and(
+            eq(financeProposals.dossierId, dossierId),
+            inArray(financeProposals.status, ['draft', 'approved']),
+          ),
+        );
+    // Before the stop day: back in the business and drafted there.
+    expect((await dossier(before))?.adminId).toBe(id);
+    expect((await draftsIn(before)).map((d) => d.adminId)).toEqual([id]);
+    // After it: back, never drafted in the stopped business, and routed again out of it.
+    const moved = await dossier(after);
+    expect(moved?.beforeStartAt).toBeNull();
+    expect(moved?.adminId).not.toBe(id);
+    expect((await draftsIn(after)).filter((d) => d.adminId === id)).toEqual([]);
+
+    // June reopened: only its days up to the stop go back to matching.
+    await db()
+      .update(financeBankLines)
+      .set({ updatedAt: looked })
+      .where(inArray(financeBankLines.id, Object.values(lines)));
+    await apiCall('finance.periodsClose', { params: { administrationId: id, period: '2025-06' } });
+    await apiCall('finance.periodsReopen', {
+      params: { administrationId: id, period: '2025-06' },
+      body: { reason: 'A late invoice' },
+    });
+    expect(await reopened()).toEqual(['juneBefore']);
   });
 });

@@ -12,6 +12,7 @@ import type {
   DossierStatus,
   FieldEvidence,
   FinanceAccount,
+  FinanceAdministration,
   FinanceComparison,
   FinanceCounts,
   FinanceDossier,
@@ -187,6 +188,18 @@ export function fxRateOf(text: string): string | null {
 const PERIOD_CHOICES_MAX = 400;
 
 /**
+ * The last day Reports offers periods up to: `day`, or the stop day once the business stopped (`endedOn`). Null when it
+ * stopped before its books began, so no period falls inside them.
+ */
+export function reportsLastDay(
+  admin: Pick<FinanceAdministration, 'startDate' | 'endedOn'>,
+  day: string,
+): string | null {
+  if (admin.endedOn && admin.endedOn < admin.startDate) return null;
+  return admin.endedOn && admin.endedOn < day ? admin.endedOn : day;
+}
+
+/**
  * The periods of `kind` to choose from, newest first: the one `day` is in back to the one the business's first day
  * (`since`) is in, so an older VAT quarter or month opens from the picker, not only by editing the address.
  */
@@ -237,15 +250,18 @@ export function withPeriods(periods: readonly string[], more: readonly string[] 
 }
 
 /**
- * The period of the newest ICP filing over by `day` since the books' first day (two months filed together open their
- * quarter), or null when none of `filings` is.
+ * The period of the newest ICP filing over by `day` since the books' first day and begun by a stopped business's last
+ * day (`until`), or null when none of `filings` is (two months filed together open their quarter).
  */
 export function latestFinishedFiling(
   filings: readonly { kind: string; from: string; to: string }[],
   day: string,
   since: string,
+  until?: string | null,
 ): string | null {
-  const over = filings.filter((f) => f.to < day && f.to >= since).sort((a, b) => b.to.localeCompare(a.to))[0];
+  const over = filings
+    .filter((f) => f.to < day && f.to >= since && (!until || f.from <= until))
+    .sort((a, b) => b.to.localeCompare(a.to))[0];
   if (!over) return null;
   if (over.kind === 'month') return over.from.slice(0, 7);
   if (over.kind === 'year') return over.from.slice(0, 4);

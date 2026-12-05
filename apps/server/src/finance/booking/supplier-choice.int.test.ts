@@ -16,7 +16,8 @@
  * - a choice that learned EU reverse charge from most invoices leaves a Swiss one's VAT to the owner;
  * - a choice that taught no VAT leaves each invoice asking about it, whatever the account's own default says, until a
  *   booking teaches a code; a supplier without a choice still takes the account's default;
- * - a stopped business's card leaves out what it holds after its stop day (routing moves it), and the choice too.
+ * - a stopped business's card leaves out what it holds after its stop day (routing moves it), and the choice too, and
+ *   once chosen shows beside no period after the stop.
  * Needs Postgres: the choice runs `learnDefaults`'s store, the redraft and To do's snapshot together in one
  * transaction, and the card reads what was booked since through the journal.
  */
@@ -720,5 +721,17 @@ describe('a stopped business’s supplier card', () => {
     for (const d of kept) expect((await pendingDraftOf(d))?.id).not.toBe(drafts.get(d));
     // Those routing moves to another business keep Whombat's first draft.
     for (const d of [after, undated]) expect((await pendingDraftOf(d))?.id).toBe(drafts.get(d));
+
+    // Filtered to a quarter, the chosen card shows beside the one its drafts book in, never one after the stop.
+    const cardIn = async (period: string) =>
+      (
+        await apiCall<FinanceTodoList>(
+          'finance.todo',
+          { query: { administrationId: admin, limit: 100, period } },
+          SESSION_PROTOCOL.minor,
+        )
+      ).supplierCards?.some((c) => c.counterpartyId === cloud);
+    expect(await cardIn('2026-Q2')).toBe(true);
+    expect(await cardIn('2026-Q3')).toBe(false);
   });
 });
