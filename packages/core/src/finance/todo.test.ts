@@ -271,9 +271,21 @@ describe('placeTodo', () => {
       ],
       drafts: [draft('pFee', { bankLineId: 'drafted', entryDate: '2026-11-05' })],
       itemAsks: [
-        { key: 'i:dBooked', administrationId: A, dossierId: 'dBooked', date: '2026-11-03', paymentLineId: 'paid' },
+        {
+          key: 'i:dBooked',
+          administrationId: A,
+          dossierId: 'dBooked',
+          date: '2026-11-03',
+          paymentLineId: 'paid',
+        },
         // A line shown as its draft keeps that row: the item only points to it.
-        { key: 'i:dOther', administrationId: A, dossierId: 'dOther', date: '2026-11-01', paymentLineId: 'drafted' },
+        {
+          key: 'i:dOther',
+          administrationId: A,
+          dossierId: 'dOther',
+          date: '2026-11-01',
+          paymentLineId: 'drafted',
+        },
       ],
       paymentsUnderInvoice: true,
     });
@@ -295,7 +307,9 @@ describe('placeTodo', () => {
         dossiers: [dossier('dNamed')],
         bankLines: [line('paid')],
         relatedDossierOf: new Map([['paid', 'dNamed']]),
-        itemAsks: [{ key: 'i:dBooked', administrationId: A, dossierId: 'dBooked', date: null, paymentLineId: 'paid' }],
+        itemAsks: [
+          { key: 'i:dBooked', administrationId: A, dossierId: 'dBooked', date: null, paymentLineId: 'paid' },
+        ],
         paymentsUnderInvoice: true,
       }),
     ).items;

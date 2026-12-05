@@ -8,8 +8,8 @@ import {
   itemAskDay,
   itemAsksNow,
   itemLaterUntil,
-  itemPaymentWindow,
   itemPayments,
+  itemPaymentWindow,
   openReceiptDay,
   receiptAccount,
   receiptDecision,
@@ -442,7 +442,12 @@ describe('itemPayments', () => {
     // Two invoices of one amount, two payments: each takes the one nearest its day.
     expect(
       Object.fromEntries(
-        itemPayments([fit('march', 'l1', 1), fit('march', 'l2', 30), fit('april', 'l1', 29), fit('april', 'l2', 2)]),
+        itemPayments([
+          fit('march', 'l1', 1),
+          fit('march', 'l2', 30),
+          fit('april', 'l1', 29),
+          fit('april', 'l2', 2),
+        ]),
       ),
     ).toEqual({ march: 'l1', april: 'l2' });
   });

@@ -34,11 +34,14 @@ describe('readCardPayment', () => {
       ),
     ).toEqual({ merchant: 'VOORBEELD WINKEL ROTTERDAM', day: '2027-11-01' });
     expect(
-      readCardPayment(card('[EXAMPLE CLOUD SAN FRANCISCO USA', '02-11-2027 05:50', ' CURRENCY: USD 6.44 RATE: 0.9'))
-        ?.merchant,
+      readCardPayment(
+        card('[EXAMPLE CLOUD SAN FRANCISCO USA', '02-11-2027 05:50', ' CURRENCY: USD 6.44 RATE: 0.9'),
+      )?.merchant,
     ).toBe('EXAMPLE CLOUD SAN FRANCISCO');
     expect(
-      readCardPayment('EXAMPLEPAY*AB12CD Dublin IRL 03-11-2027 19:43 CARD NO: 4000 12** **** 0001 TRANSACTION NO.: I1'),
+      readCardPayment(
+        'EXAMPLEPAY*AB12CD Dublin IRL 03-11-2027 19:43 CARD NO: 4000 12** **** 0001 TRANSACTION NO.: I1',
+      ),
     ).toEqual({ merchant: 'EXAMPLEPAY', day: '2027-11-03' });
   });
 
@@ -66,13 +69,13 @@ describe('bankLineName', () => {
 
 describe('bankLinePaidOn', () => {
   it('dates a card payment by the card’s day, anything else by the booking', () => {
-    expect(bankLinePaidOn({ bookingDate: '2027-03-15', description: card('VOORBEELD PRINT UTRECHT NLD') })).toBe(
-      '2027-03-14',
-    );
+    expect(
+      bankLinePaidOn({ bookingDate: '2027-03-15', description: card('VOORBEELD PRINT UTRECHT NLD') }),
+    ).toBe('2027-03-14');
     expect(bankLinePaidOn({ bookingDate: '2027-03-15', description: 'Overboeking' })).toBe('2027-03-15');
     // A day after the booking isn't this payment's.
-    expect(bankLinePaidOn({ bookingDate: '2027-03-10', description: card('VOORBEELD PRINT UTRECHT NLD') })).toBe(
-      '2027-03-10',
-    );
+    expect(
+      bankLinePaidOn({ bookingDate: '2027-03-10', description: card('VOORBEELD PRINT UTRECHT NLD') }),
+    ).toBe('2027-03-10');
   });
 });

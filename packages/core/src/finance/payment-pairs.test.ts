@@ -60,7 +60,9 @@ describe('paymentFits', () => {
       ),
     ).toBe(false);
     // A shop that isn't the invoice's tells nothing: no pair on the amount alone.
-    expect(paymentFits(card, invoice({ date: '2027-07-17', counterpartyName: 'Another Shop BV' }))).toBe(false);
+    expect(paymentFits(card, invoice({ date: '2027-07-17', counterpartyName: 'Another Shop BV' }))).toBe(
+      false,
+    );
   });
 
   it('needs the exact amount, the right way and in the same currency', () => {

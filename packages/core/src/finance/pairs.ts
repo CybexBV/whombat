@@ -153,7 +153,8 @@ export function pairParties(line: PairLineFacts, doc: PairDocumentFacts): PairPa
   // A card payment has no name, but its words name the shop: one that matches tells; a shop's card name often isn't its
   // legal one, so one that doesn't says nothing.
   const shop = line.counterpartyName?.trim() ? null : readCardPayment(line.description)?.merchant;
-  if (shop && doc.counterpartyName?.trim() && counterpartyNamesMatch(shop, doc.counterpartyName)) return 'same';
+  if (shop && doc.counterpartyName?.trim() && counterpartyNamesMatch(shop, doc.counterpartyName))
+    return 'same';
   return 'unknown';
 }
 
