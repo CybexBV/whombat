@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 5 December 2026
 
+- Whombat's operating system moves to NixOS 26.11, with a newer Linux kernel, newer graphics drivers and a newer browser
+  for the screen. This update is a bigger download than usual.
 - Backups made since 4 December can be restored again.
 - House's own widgets also show on the screen plugged into your Whombat, not only on tablets and other screens.
 - Whombat House can run your home without Home Assistant: it shows what still needs Home Assistant, lets you pause it
