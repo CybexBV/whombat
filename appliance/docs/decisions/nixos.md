@@ -6945,3 +6945,18 @@ options, so no half of it evaluates alone.
 - **VM tests** drop `virtualisation.useSecureBoot`: 26.11's OVMF always has Secure Boot.
 - **Every store path changes**, so a box downloads the whole system once (about 5 GB), and the servers' agents are
   signed again because Go moved.
+
+## NX-533 Whombat House's service is gone (2026-12-05; Whombat house-removed.md; John: remove House fully)
+
+Whombat House, the Home Assistant replacement, only reached Beta boxes. Its house service goes in one host release (a
+reboot): `nix/modules/house.nix` (its account, key, marker, units, readiness check, firewall and egress chains, serial
+bridges, reserved ports and USB serial drivers), `nix/packages/house`, the flake check `house-config`, the runtime's
+`house/` link, the helper's following of the house unit, the manager's `/v1/house/native` route and the backup's
+`house` source. Uid/gid 974 is retired, not reused. The critical slice's sum is 816M again. `network.nix`'s
+`loopbackRules` goes: only the house used it.
+
+- **Kept until a later release deletes them:** `/persist/house` and `/persist/house-backup` stay hidden from the
+  backup's units, the runner, the containers' engine and the hosts service, as plain paths. A box keeps the folders,
+  `/persist/secrets/house.key` and `/var/lib/whombat/house-native` until then.
+- **Kept for good:** the backup's `house` source name and the manifest's `house` record, so the checkpoints of the
+  Beta trial still verify. Restored now, they bring back everything else, and the marker says `no-house-service`.
