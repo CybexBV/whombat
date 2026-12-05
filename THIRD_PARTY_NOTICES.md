@@ -203,7 +203,7 @@ The mobile app loads its fonts from the `@expo-google-fonts` packages listed und
 ### Service and system marks (`packages/brand`)
 
 The marks of the services people connect and the systems their servers run, listed one by one with their sources in
-`packages/brand/assets/marks/SOURCES.md`. 89 of them are path data from Simple Icons (<https://simpleicons.org>), released under
+`packages/brand/assets/marks/SOURCES.md`. 85 of them are path data from Simple Icons (<https://simpleicons.org>), released under
 CC0 1.0 Universal. The others:
 
 | Mark | From | Licence |
@@ -214,7 +214,6 @@ CC0 1.0 Universal. The others:
 | API | Lucide `braces` | ISC (Lucide Icons and Contributors; the text comes with lucide-react, under Dependencies) |
 | Debian | Simple Icons `debian` (<https://www.debian.org/logos>) | the Debian Open Use Logo, Copyright (c) 1999 Software in the Public Interest, Inc., and others: LGPL-3.0-or-later or, at your option, CC BY-SA 3.0 (<https://www.debian.org/logos/>) |
 | Devin | LobeHub Icons `devin` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>) | MIT, Copyright (c) 2023 LobeHub (the MIT License text under T3 Code above) |
-| DoorBird | DoorBird's WebAdmin icon (`webadmin.doorbird.com/favicon.svg`): the two-tone origami bird emblem, its dark slate wing in the text colour so it shows on dark tiles | DoorBird’s brand, drawn as published |
 | Website feedback | Lucide `message-square-text` | ISC (Lucide Icons and Contributors; the text comes with lucide-react, under Dependencies) |
 | Fedora | Simple Icons `fedora` (<https://docs.fedoraproject.org/en-US/project/brand/>) | its owner’s brand terms |
 | Find My | drawn for Whombat in Lucide's stroke: a location pin over two people (never Apple's Find My icon) | Cybex BV’s own |
@@ -225,19 +224,14 @@ CC0 1.0 Universal. The others:
 | Gemini | LobeHub Icons `gemini` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>), its colour gradients left out | MIT, Copyright (c) 2023 LobeHub (the MIT License text under T3 Code above) |
 | Gentoo | Simple Icons `gentoo` (<https://wiki.gentoo.org/wiki/Project:Artwork/Artwork#Variations_of_the_.22g.22_logo>) | CC BY-SA 2.5 |
 | Google | Google's Sign-In branding “G” | Google’s brand terms |
-| HomeWizard | HomeWizard's lightning bolt mark on homewizard.com (`blackhwlogo.svg`), its gradient drawn as its blue `#00B9FF` | HomeWizard’s brand, drawn as published |
 | Email | Lucide `mail` | ISC (Lucide Icons and Contributors; the text comes with lucide-react, under Dependencies) |
 | iPhone | Lucide `smartphone` (Apple’s logo is a trademark and isn’t drawn) | ISC (Lucide Icons and Contributors; the text comes with lucide-react, under Dependencies) |
 | Kimi | LobeHub Icons `kimi` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>), its white letter in `currentColor` | MIT, Copyright (c) 2023 LobeHub (the MIT License text under T3 Code above) |
-| KNX | KNX Association's logo (<https://commons.wikimedia.org/wiki/File:KNX_logo.svg>), centred on a square box | KNX Association’s brand, drawn as published |
 | Mac | Lucide `monitor` (Apple’s logo is a trademark and isn’t drawn) | ISC (Lucide Icons and Contributors; the text comes with lucide-react, under Dependencies) |
-| Matter | Matter's three-spoke symbol from the Connectivity Standards Alliance logo (<https://commons.wikimedia.org/wiki/File:Logo_of_Matter_connectivity_standard.svg>), in `currentColor` | the Connectivity Standards Alliance’s brand (Matter), drawn as published |
 | Meta | LobeHub Icons `meta` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>), its blue gradients drawn as flat blues | MIT, Copyright (c) 2023 LobeHub (the MIT License text under T3 Code above) |
 | Microsoft | Microsoft's logo (four squares) | Microsoft’s brand terms |
 | Mollie | the “m” of docs.mollie.com `Mollie-Logo-Black-2023-Clearspace.svg`, on its app icon’s tile | Mollie’s brand, drawn as published |
 | Moneybird | moneybird.nl `/assets/images/moneybird-logo-mark-blue.svg` | Moneybird’s brand, drawn as published |
-| Motion Blinds | MotionBlinds' geometric M icon (`motionblinds.com/resources/general/dist/images/favicon/safari-pinned-tab.svg`), in `currentColor` | Coulisse’s brand (Motion Blinds), drawn as published |
-| Nibe | Nibe's red serif wordmark (<https://commons.wikimedia.org/wiki/File:Nibe_Industrier_logo.svg>), centred on a square box | NIBE’s brand, drawn as published |
 | NixOS | Simple Icons `nixos` (<https://brand.nixos.org/logos/nixos-logomark-black-flat-minimal.svg>) | CC BY 4.0 |
 | NZBHydra2 | NZBHydra2's `core/src/main/resources/static/img/favicon.svg` (<https://github.com/theotherp/nzbhydra2>, commit 4f8685dd2429), its green gradient drawn as its green and its clipped highlights as drawn | GPL-3.0, by theotherp (NZBHydra2), carried under Whombat’s AGPL-3.0-only |
 | Overseerr | Overseerr's `public/os_icon.svg` (<https://github.com/sct/overseerr>), its gradient drawn as one colour | MIT, Copyright (c) 2020 sct (the MIT License text under T3 Code above) |
@@ -255,7 +249,6 @@ CC0 1.0 Universal. The others:
 | Victron Energy | the coil of Victron Energy's logo on victronenergy.com (its header logo and app icon), in Victron's blue `#005FBE`, centred on a square box | Victron Energy’s brand, drawn as published |
 | Victron EV Charging Station | Victron Energy's coil, as `victron.svg` (a Victron product) | Victron Energy’s brand, drawn as published |
 | Grok | LobeHub Icons `grok` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>) | MIT, Copyright (c) 2023 LobeHub (the MIT License text under T3 Code above) |
-| Z-Wave | Z-Wave Alliance's Z-disc and radio arcs mark (<https://commons.wikimedia.org/wiki/File:Z-Wave_logo.svg>), in `currentColor` | the Z-Wave Alliance’s brand, drawn as published |
 
 The marks and the names are trademarks of their owners; showing them names the service or system and implies no
 endorsement.
@@ -453,7 +446,7 @@ Every licence below allows distributing Whombat under AGPL-3.0-only (`pnpm notic
 
 | Licence | Packages | Next to the AGPL |
 |---|---|---|
-| MIT | 762 | permissive |
+| MIT | 758 | permissive |
 | ISC | 64 | permissive |
 | Apache-2.0 | 26 | compatible with GPL-3.0 and the AGPL; attribution and NOTICE files required |
 | BSD-3-Clause | 25 | permissive |
@@ -575,7 +568,7 @@ Corrected from the package's own files:
 | @expo/env | 2.4.3 | MIT | <https://github.com/expo/expo/tree/main/packages/@expo/env#readme> |
 | @expo/expo-modules-macros-plugin | 0.6.1 | MIT | <https://github.com/expo/expo-modules-macros-plugin> |
 | @expo/fingerprint | 0.20.13 | MIT | <https://github.com/expo/expo/tree/main/packages/@expo/fingerprint#readme> |
-| @expo/image-utils | 0.11.5, 0.11.7 | MIT | <https://github.com/expo/expo/tree/main/packages/%40expo/image-utils#readme> |
+| @expo/image-utils | 0.11.5 | MIT | <https://github.com/expo/expo/tree/main/packages/%40expo/image-utils#readme> |
 | @expo/inline-modules | 0.1.7 | MIT | <https://github.com/expo/expo#readme> |
 | @expo/json-file | 11.0.1 | MIT | <https://github.com/expo/expo/tree/main/packages/@expo/json-file#readme> |
 | @expo/local-build-cache-provider | 57.0.8 | MIT | <https://github.com/expo/expo/tree/main/packages/@expo/local-build-cache-provider#readme> |
@@ -587,7 +580,7 @@ Corrected from the package's own files:
 | @expo/package-manager | 1.13.1 | MIT | <https://github.com/expo/expo/tree/main/packages/@expo/package-manager#readme> |
 | @expo/plist | 0.8.1 | MIT | <https://github.com/expo/expo/tree/main/packages/@expo/plist#readme> |
 | @expo/prebuild-config | 57.0.16 | MIT | <https://github.com/expo/expo/tree/main/packages/@expo/prebuild-config#readme> |
-| @expo/require-utils | 57.0.5, 57.0.7 | MIT | <https://github.com/expo/expo/tree/main/packages/@expo/require-utils#readme> |
+| @expo/require-utils | 57.0.5 | MIT | <https://github.com/expo/expo/tree/main/packages/@expo/require-utils#readme> |
 | @expo/router-server | 57.0.10 | MIT | <https://docs.expo.dev/routing/introduction/> |
 | @expo/schema-utils | 57.0.2 | MIT | <https://github.com/expo/expo/tree/main/packages/@expo/schema-utils#readme> |
 | @expo/sdk-runtime-versions | 1.0.0 | MIT |  |
@@ -938,7 +931,6 @@ Corrected from the package's own files:
 | expo | 57.0.24 | MIT | <https://github.com/expo/expo/tree/main/packages/expo> |
 | expo-application | 57.0.3 | MIT | <https://docs.expo.dev/versions/latest/sdk/application/> |
 | expo-asset | 57.0.18 | MIT | <https://docs.expo.dev/versions/latest/sdk/asset/> |
-| expo-background-task | 57.0.24 | MIT | <https://docs.expo.dev/versions/latest/sdk/background-task/> |
 | expo-build-properties | 57.0.21 | MIT | <https://docs.expo.dev/versions/latest/sdk/build-properties> |
 | expo-camera | 57.0.5 | MIT | <https://docs.expo.dev/versions/latest/sdk/camera/> |
 | expo-clipboard | 57.0.2 | MIT | <https://docs.expo.dev/versions/latest/sdk/clipboard> |
@@ -955,7 +947,6 @@ Corrected from the package's own files:
 | expo-image-picker | 57.0.19 | MIT | <https://docs.expo.dev/versions/latest/sdk/imagepicker/> |
 | expo-keep-awake | 57.0.2 | MIT | <https://docs.expo.dev/versions/latest/sdk/keep-awake/> |
 | expo-linking | 57.0.10 | MIT | <https://docs.expo.dev/versions/latest/sdk/linking> |
-| expo-location | 57.0.24 | MIT | <https://docs.expo.dev/versions/latest/sdk/location/> |
 | expo-modules-autolinking | 57.0.13 | MIT | <https://github.com/expo/expo/tree/main/packages/expo-modules-autolinking#readme> |
 | expo-modules-core | 57.0.18 | MIT | <https://github.com/expo/expo/tree/main/packages/expo-modules-core> |
 | expo-modules-jsi | 57.1.0 | MIT | <https://github.com/expo/expo/tree/main/packages/expo-modules-jsi> |
@@ -967,7 +958,6 @@ Corrected from the package's own files:
 | expo-splash-screen | 57.0.9 | MIT | <https://docs.expo.dev/versions/latest/sdk/splash-screen/> |
 | expo-status-bar | 57.0.1 | MIT | <https://docs.expo.dev/versions/latest/sdk/status-bar/> |
 | expo-system-ui | 57.0.4 | MIT | <https://docs.expo.dev/versions/latest/sdk/system-ui> |
-| expo-task-manager | 57.0.24 | MIT | <https://docs.expo.dev/versions/latest/sdk/task-manager/> |
 | expo-web-browser | 57.0.3 | MIT | <https://docs.expo.dev/versions/latest/sdk/webbrowser/> |
 | exponential-backoff | 3.1.3 | Apache-2.0 | <https://github.com/coveooss/exponential-backoff#readme> |
 | express | 5.2.1 | MIT | <https://expressjs.com/> |
@@ -1267,7 +1257,7 @@ Corrected from the package's own files:
 | scheduler | 0.27.0, 0.28.0 | MIT | <https://react.dev/> |
 | secure-json-parse | 4.1.0 | BSD-3-Clause | <https://github.com/fastify/secure-json-parse#readme> |
 | selderee | 0.12.0 | MIT | <https://github.com/mxxii/selderee> |
-| semver | 6.3.1, 7.8.5, 7.8.6 | ISC | <https://github.com/npm/node-semver#readme> |
+| semver | 6.3.1, 7.8.5 | ISC | <https://github.com/npm/node-semver#readme> |
 | send | 0.19.2, 1.2.1 | MIT | <https://github.com/pillarjs/send#readme> |
 | serialize-error | 2.1.0 | MIT | <https://github.com/sindresorhus/serialize-error#readme> |
 | seroval | 1.6.7 | MIT | <https://github.com/lxsmnsyc/seroval/tree/main/packages/seroval> |
@@ -1344,7 +1334,6 @@ Corrected from the package's own files:
 | unicode-match-property-ecmascript | 2.0.0 | MIT | <https://github.com/mathiasbynens/unicode-match-property-ecmascript> |
 | unicode-match-property-value-ecmascript | 2.2.1 | MIT | <https://github.com/mathiasbynens/unicode-match-property-value-ecmascript> |
 | unicode-property-aliases-ecmascript | 2.2.0 | MIT | <https://github.com/mathiasbynens/unicode-property-aliases-ecmascript> |
-| unimodules-app-loader | 57.0.2 | MIT | <https://github.com/expo/expo/tree/main/packages/unimodules-app-loader> |
 | unlimited-timeout | 0.1.0 | MIT | <https://github.com/sindresorhus/unlimited-timeout#readme> |
 | unpipe | 1.0.0 | MIT | <https://github.com/stream-utils/unpipe#readme> |
 | update-browserslist-db | 1.3.3 | MIT | <https://github.com/browserslist/update-db#readme> |
