@@ -6,6 +6,7 @@
  * - a payment waits under its invoice only when the period holds the invoice, else it has a row of its own there, and
  *   the next return's line counts it so;
  * - an invoice a card covers counts once on that line, also when a question about it is a row of the list;
+ * - a question about one business's payment of another's invoice is dated by the payment;
  * - a payment of an invoice from before the books never waits for that invoice.
  * Needs Postgres: the cards, the drafts the commit pipeline made, the documents' booking days and the payments' pairs
  * are read together in To do's one snapshot.
@@ -197,6 +198,53 @@ async function bankAccount(adminId: string, iban: string) {
   });
   return made.bankAccount.id as string;
 }
+
+describe('a question about one business’s payment of another’s invoice', () => {
+  it('books in the payment’s period, not the invoice’s', async () => {
+    const billed = await business('PaidForBilled');
+    const payer = await business('PaidForPayer');
+    const party = await seedParty(billed, 'Voorbeeld Leverancier B.V.');
+    // A March invoice, booked; the other business paid it in April.
+    const invoice = await seedDossier({
+      adminId: billed,
+      counterpartyId: party,
+      issueDate: '2026-03-10',
+      invoiceNumber: 'MAR-1',
+      net: 10_000,
+      vat: 2_100,
+      vatRate: '21',
+    });
+    await db().update(financeDossiers).set({ status: 'booked' }).where(eq(financeDossiers.id, invoice));
+    const payment = await seedBankLine({
+      adminId: payer,
+      bankAccountId: await bankAccount(payer, 'NL20INGB0001234567'),
+      amount: -12_100,
+      bookingDate: '2026-04-08',
+      counterpartyName: 'Voorbeeld Leverancier B.V.',
+      description: 'Factuur MAR-1',
+    });
+    const question = newId('financeQuestion');
+    await db().insert(financeQuestions).values({
+      id: question,
+      burrowId: TEST_BURROW_ID,
+      dossierId: invoice,
+      adminId: billed,
+      reason: 'paid_by_other',
+      status: 'open',
+      dossierVersion: 1,
+      bankLineId: payment,
+      createdAt: new Date(),
+    });
+    const key = `q:${question}`;
+
+    // The invoice's business's To do, where the other's line isn't read, and all businesses' date it by the payment.
+    expect((await todo(billed)).items.find((i) => i.key === key)?.date).toBe('2026-04-08');
+    for (const query of [{ administrationId: billed }, { administrationId: undefined }]) {
+      expect(keys(await todo(billed, { ...query, period: '2026-Q2' }))).toContain(key);
+      expect(keys(await todo(billed, { ...query, period: '2026-Q1' }))).not.toContain(key);
+    }
+  });
+});
 
 describe('a payment of an invoice from before the books', () => {
   it('is a choice of its own, not waiting for an invoice Whombat never books', async () => {

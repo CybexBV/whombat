@@ -51,7 +51,21 @@ import {
   todoCounts,
   todoPage,
 } from '@whombat/core/finance';
-import { and, asc, eq, gte, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  eq,
+  getTableColumns,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  lte,
+  ne,
+  or,
+  sql,
+} from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import {
   burrows,
@@ -170,7 +184,13 @@ async function gather(db: Reader, burrowId: string, query: TodoQuery) {
   const [questions, dossierRows, draftRows, currentLineRows, preStartLineRows, differenceRows] =
     await Promise.all([
       db
-        .select()
+        .select({
+          ...getTableColumns(financeQuestions),
+          // The day of the bank line a question is about, which dates it: another business's line isn't read below.
+          bankLineDate: sql<
+            string | null
+          >`(select bl.booking_date::text from ${financeBankLines} bl where bl.id = ${financeQuestions.bankLineId})`,
+        })
         .from(financeQuestions)
         .where(
           and(
@@ -919,7 +939,7 @@ export async function financeTodo(
     const placeFacts: TodoFacts = {
       questions: gathered.questions
         .filter((q) => !q.dossierId || q.reason === 'paid_by_other' || !beforeStartIds.has(q.dossierId))
-        .map(toFinanceQuestion),
+        .map((q) => ({ ...toFinanceQuestion(q), bankLineDate: q.bankLineDate })),
       dossiers: gathered.dossiers.filter(
         (d) => !beforeStartIds.has(d.id) && !suppliers?.coveredDossiers.has(d.id),
       ),

@@ -37,6 +37,11 @@ export interface TodoQuestionFacts {
   administrationId: string | null;
   dossierId: string | null;
   bankLineId?: string | null | undefined;
+  /**
+   * The day of the bank line it is about, for a line not among `bankLines` (another business's, outside the list's
+   * scope): a question about a payment is dated by the payment, not by the invoice it names.
+   */
+  bankLineDate?: string | null | undefined;
   status?: string | undefined;
   createdAt: string;
 }
@@ -199,6 +204,8 @@ export function placeTodo(facts: TodoFacts): { items: TodoPlace[]; reading: numb
   for (const q of questions) {
     const dossier = q.dossierId ? dossierOf.get(q.dossierId) : undefined;
     const line = q.bankLineId ? lineOf.get(q.bankLineId) : undefined;
+    // A question about a payment books on the payment's day, as the line itself does, whatever invoice it names.
+    const paymentDay = q.bankLineId ? (line?.bookingDate ?? q.bankLineDate ?? null) : null;
     const candidateDraft =
       q.reason === 'paid_by_other' && q.bankLineId ? (draftByBankLine.get(q.bankLineId) ?? null) : null;
     const paidByOtherDraft =
@@ -224,7 +231,7 @@ export function placeTodo(facts: TodoFacts): { items: TodoPlace[]; reading: numb
           : 'look',
       kind: 'question',
       administrationId: q.administrationId,
-      date: paidByOtherDraft?.entryDate ?? dossier?.issueDate ?? line?.bookingDate ?? day(q.createdAt),
+      date: paidByOtherDraft?.entryDate ?? paymentDay ?? dossier?.issueDate ?? day(q.createdAt),
       questionId: q.id,
       dossierId: q.dossierId,
       bankLineId: q.bankLineId ?? null,
