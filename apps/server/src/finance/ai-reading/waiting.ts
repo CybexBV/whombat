@@ -3,8 +3,8 @@
  * `finance.aiReadingReadWaiting`, `finance.dossiersGet`).
  *
  * Counts only documents that qualify under `dossierNeedsWaitingAiRead`, have a readable image or PDF (no UBL), have
- * full consent (either their routed business or every business their shared source serves with the same model and
- * place), and whose chosen model is ready at the consented route. Switching AI reading on never starts these reads by
+ * full consent (either their routed business or every business their shared source serves on the document's day with the
+ * same model and place, `governingAdminIdsOn`), and whose chosen model is ready at the consented route. Switching AI reading on never starts these reads by
  * itself; only the owner's tap on `finance.aiReadingReadWaiting` queues them through `financeStartAiRead`.
  */
 import {
@@ -32,7 +32,7 @@ import type { DossierRow } from '../documents/views';
 import {
   dossierNeedsWaitingAiRead,
   evaluateAiConsent,
-  governingAdminIdsFromSources,
+  governingAdminIdsOn,
   pickReadableDocument,
   resolveDossierAiConsent,
   SKIP_STATUSES,
@@ -46,6 +46,8 @@ const WAITING_SCAN = 5_000;
 /** One waiting dossier ready to be handed to `financeStartAiRead` when the owner taps *Read waiting documents*. */
 export interface WaitingAiCandidate {
   dossierId: string;
+  /** The version the scan found the dossier at: changed by the time its read starts, it isn't read. */
+  version: number;
   documentId: string;
   administrationId: string;
   provider: AgentProvider;
@@ -139,7 +141,11 @@ export async function collectWaitingAiReads(
       .where(inArray(financeDossierDocuments.dossierId, dossierIds))
       .orderBy(asc(financeDossierDocuments.createdAt), asc(financeDocuments.id)),
     services.db
-      .select({ id: financeAdministrations.id, aiReading: financeAdministrations.aiReading })
+      .select({
+        id: financeAdministrations.id,
+        aiReading: financeAdministrations.aiReading,
+        endedOn: financeAdministrations.endedOn,
+      })
       .from(financeAdministrations)
       .where(eq(financeAdministrations.burrowId, burrowId)),
   ]);
@@ -189,7 +195,9 @@ export async function collectWaitingAiReads(
       row.adminId === null
         ? (docsByDossier.get(row.id) ?? []).flatMap((d) => sourcesByDoc.get(d.id) ?? [])
         : [];
-    const governing = governingAdminIdsFromSources(row.adminId, sources);
+    // The same dated rule as the document's page and the read itself: a business stopped before the document's day
+    // doesn't hold it back.
+    const governing = governingAdminIdsOn(row, sources, adminsById);
     const consent = evaluateAiConsent(governing, adminsById);
     return { row, documentId, consent };
   });
@@ -233,6 +241,7 @@ export async function collectWaitingAiReads(
       waiting[waitingCategoryOf(row)] += 1;
       candidates.push({
         dossierId: row.id,
+        version: row.version,
         documentId,
         administrationId: consent.anchorAdminId,
         provider: consent.provider,

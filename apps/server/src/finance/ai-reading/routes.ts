@@ -84,6 +84,7 @@ export const financeAiReadingRoutes = [
     for (const c of batch) {
       const result = await commitAs(ctx, financeStartAiRead, {
         dossierId: c.dossierId,
+        waitingVersion: c.version,
         administrationId: c.administrationId,
         documentId: c.documentId,
         provider: c.provider,

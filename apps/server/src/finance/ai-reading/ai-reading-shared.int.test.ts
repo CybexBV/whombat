@@ -51,8 +51,10 @@ import { financeArchive, storeDocument } from '../archive';
 import { financeCommand } from '../module';
 import { startFinance } from '../start';
 import { financeUploadTarget } from '../uploads';
+import { financeStartAiRead } from './commands';
 import { governingAdminIdsOf } from './consent';
 import { financeReadAttachment, financeReadOriginalAttId } from './turn';
+import { collectWaitingAiReads } from './waiting';
 
 const t = useTestServer({ seed: true, app: true, listen: true });
 const BASE = '/api/v1/burrows/burrow-hq/finance';
@@ -851,6 +853,112 @@ describe('Finance shared-source AI reading and waiting tap', () => {
         .update(financeAdministrations)
         .set({ endedOn: null })
         .where(eq(financeAdministrations.id, adminCId));
+      await db()
+        .update(financeDossiers)
+        .set({ setAsideAt: new Date() })
+        .where(eq(financeDossiers.id, scan.id));
+    }
+  });
+
+  it('counts and reads a shared document in Settings as its page does once a business stopped before it', async () => {
+    await setAiReading(adminAId, { enabled: true, ...LOCAL });
+    await setAiReading(adminBId, { enabled: true, ...LOCAL });
+    await setAiReading(adminCId, { enabled: false, ...LOCAL });
+    const allThree = [adminAId, adminBId, adminCId].sort();
+    const active = [adminAId, adminBId].sort();
+    const scan = await mailed('shared-holding.pdf', scannedPdf('shared-holding'), allThree);
+    try {
+      // While the holding still trades, it holds the shared scan back everywhere.
+      expect(scan.aiRead ?? null).toBeNull();
+      const blocked = (await call('GET', '/ai-reading/models')).json() as {
+        sharedBlocked: FinanceAiSharedBlocked[];
+      };
+      expect(blocked.sharedBlocked.find((g) => g.administrationIds.join() === allThree.join())).toMatchObject(
+        {
+          reason: 'off',
+          offAdministrationIds: [adminCId],
+        },
+      );
+
+      // The holding stopped before the (undated) scan: the page, Settings and the tap all leave it out.
+      await db()
+        .update(financeAdministrations)
+        .set({ endedOn: '2025-12-31' })
+        .where(eq(financeAdministrations.id, adminCId));
+      const page = await apiAt<{ aiConsent?: FinanceDossierAiConsent }>(
+        'finance.dossiersGet',
+        FINANCE_AI_SHARED_MAIL_MINOR,
+        { params: { dossierId: scan.id } },
+      );
+      expect(page.body.aiConsent).toEqual({ status: 'consented', administrationIds: active });
+      const models = (await call('GET', '/ai-reading/models')).json() as {
+        waiting: FinanceAiWaitingCounts;
+        sharedBlocked: FinanceAiSharedBlocked[];
+      };
+      expect(models.sharedBlocked.some((g) => g.administrationIds.includes(adminCId))).toBe(false);
+      expect(models.waiting.unreadable).toBeGreaterThanOrEqual(1);
+
+      const tap = await call('POST', '/ai-reading/read-waiting', {});
+      expect(tap.statusCode, tap.body).toBe(200);
+      expect((tap.json() as { dossierIds: string[] }).dossierIds).toContain(scan.id);
+      const { read } = await readOf(scan.id);
+      expect(read).toMatchObject({ state: 'reading', adminId: active[0] });
+    } finally {
+      await db()
+        .update(financeAdministrations)
+        .set({ endedOn: null })
+        .where(eq(financeAdministrations.id, adminCId));
+      for (const id of [adminAId, adminBId]) await setAiReading(id, { enabled: false, ...LOCAL });
+      await db()
+        .update(financeDossiers)
+        .set({ setAsideAt: new Date() })
+        .where(eq(financeDossiers.id, scan.id));
+    }
+  });
+
+  it('starts no read of a waiting document the owner filled in after Read waiting documents found it', async () => {
+    await setAiReading(adminAId, { enabled: false, ...LOCAL });
+    const scan = await uploadDossier('found-then-filled.pdf', scannedPdf('found-then-filled'), adminAId);
+    try {
+      await setAiReading(adminAId, { enabled: true, ...LOCAL });
+      const { candidates } = await collectWaitingAiReads(
+        t.services,
+        TEST_BURROW_ID,
+        (await access()).principal,
+      );
+      const found = must(
+        candidates.find((c) => c.dossierId === scan.id),
+        'waiting candidate',
+      );
+      expect(found.version).toBe(scan.version);
+
+      // The owner fills in the supplier before the batch gets to this document.
+      const edited = await call('PATCH', `/dossiers/${scan.id}/fields`, {
+        expectedVersion: scan.version,
+        fields: { ...scan.fields, supplier: { ...scan.fields.supplier, name: 'Drukkerij Voorbeeld' } },
+      });
+      expect(edited.statusCode, edited.body).toBe(200);
+      const start = {
+        dossierId: found.dossierId,
+        administrationId: found.administrationId,
+        documentId: found.documentId,
+        provider: found.provider,
+        model: found.model,
+        modelLabel: found.modelLabel,
+        route: found.route,
+        ready: true,
+        waitsForUpdate: false,
+        manual: false,
+      };
+      for (const input of [{ ...start, waitingVersion: found.version }, start]) {
+        const res = await t.commit(IDS.mara, financeStartAiRead, input);
+        expect(res.status === 'ok' && res.result.started).toBe(false);
+      }
+      expect(await db().select().from(financeAiReads).where(eq(financeAiReads.dossierId, scan.id))).toEqual(
+        [],
+      );
+    } finally {
+      await setAiReading(adminAId, { enabled: false, ...LOCAL });
       await db()
         .update(financeDossiers)
         .set({ setAsideAt: new Date() })

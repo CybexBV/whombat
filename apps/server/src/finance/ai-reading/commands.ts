@@ -48,6 +48,8 @@ import { toFinanceAdministration } from '../views';
 import {
   aiReadRefusal,
   baseCurrencyOfAdmins,
+  dossierNeedsAutoAiRead,
+  dossierNeedsWaitingAiRead,
   endAiReads,
   type FinanceAiReadRow,
   governingAdminIdOf,
@@ -213,6 +215,11 @@ export const financeStartAiRead = financeCommand({
     model: z.string().min(1).max(160),
     /** True when initiated manually by the owner (*Read with AI*), false when automatic after intake. */
     manual: z.boolean().default(false),
+    /**
+     * For *Read waiting documents*: the version its scan found the dossier at. Changed since (the owner filled something
+     * in), it isn't read.
+     */
+    waitingVersion: z.number().int().min(1).optional(),
   }),
   async apply(
     tx,
@@ -232,6 +239,15 @@ export const financeStartAiRead = financeCommand({
     if (row.receipt) {
       if (input.manual) throw financeError('not_ready', 'This receipt is typed already.');
       return { dossier: row, started: false, dispatchId: null };
+    }
+    // A read the owner didn't ask for one by one (on arrival, or one of the waiting documents they had read) goes only
+    // while the document still waits as it did when Finance found it: one they filled in or changed since is theirs.
+    if (!input.manual) {
+      const waits =
+        input.waitingVersion === undefined
+          ? dossierNeedsAutoAiRead(row)
+          : row.version === input.waitingVersion && dossierNeedsWaitingAiRead(row);
+      if (!waits) return { dossier: row, started: false, dispatchId: null };
     }
 
     const consent = await resolveDossierAiConsent(tx, ctx.burrow.id, row);
@@ -546,20 +562,24 @@ export const financeTidyAiReads = financeCommand({
     const dispatchIds = active.map((r) => r.dispatchId).filter((id): id is string => !!id);
     const dispatchRows = dispatchIds.length
       ? await tx
-          .select({ id: dispatches.id, state: dispatches.state })
+          .select({ id: dispatches.id, state: dispatches.state, claimedAt: dispatches.claimedAt })
           .from(dispatches)
           .where(inArray(dispatches.id, dispatchIds))
       : [];
-    const byDispatch = new Map(dispatchRows.map((d) => [d.id, d.state]));
+    const byDispatch = new Map(dispatchRows.map((d) => [d.id, d]));
 
     // A turn that ended without a report, or one still going past the time a read may take: ended, its turn stopped
-    // wherever it is (`endAiReads`). Queued turns waiting behind earlier reads of a batch get a wider window.
+    // wherever it is (`endAiReads`). Queued turns waiting behind earlier reads of a batch get a wider window, counted
+    // from when the read was asked for; a turn a runner took has its own time from when it took it, however long it
+    // waited in the queue before.
     const ends: { read: FinanceAiReadRow; problem: FinanceAiReadProblem }[] = [];
     for (const r of active) {
-      const dState = r.dispatchId ? byDispatch.get(r.dispatchId) : undefined;
+      const turn = r.dispatchId ? byDispatch.get(r.dispatchId) : undefined;
+      const dState = turn?.state;
       const ended = dState === 'done' || dState === 'failed' || dState === 'cancelled';
+      const since = dState === 'queued' ? r.startedAt : (turn?.claimedAt ?? r.startedAt);
       const limit = dState === 'queued' ? queuedCutoff : cutoff;
-      if (!ended && r.startedAt > limit) continue;
+      if (!ended && since > limit) continue;
       const problem: FinanceAiReadProblem =
         dState === 'failed' || dState === 'cancelled'
           ? 'model_failed'

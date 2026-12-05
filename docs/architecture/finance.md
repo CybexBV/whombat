@@ -2391,7 +2391,8 @@ answer, a receipt's `aiPrefilled` and a 409's dossier).
 checked by `dossierNeedsAutoAiRead`) arrives in, is routed to, or is changed by read-again in a business with AI
 reading on — or arrives from a shared mail folder whose every served business (`finance_document_sources.source_ref.adminIds`)
 has AI reading on with the exact same provider, model and consented route (`sameAiRoute`; a business stopped before
-the document's day, or stopped at all for an undated one, isn't counted) — or the owner clicks
+the document's day, or stopped at all for an undated one, isn't counted, by the one rule `governingAdminIdsOn` that the
+document's page, Settings' waiting count and every read share) — or the owner clicks
 *Read with AI* (`finance.dossiersReadWithAi`, not offered on a typed receipt), `finance_start_ai_read` records a
 `finance_ai_reads` row (using the routed business, or the canonical first sorted governing business for an unrouted
 shared-source document) with the route it may go to and queues a private quiet turn (`trigger: 'finance_read'`) pinned
@@ -2403,7 +2404,9 @@ and settled dossiers), `finance.aiReadingModels` lists shared-source waiting gro
 business is off or uses another model or place (`sharedBlocked`), and `finance.dossiersGet` includes `aiConsent` for
 unrouted documents so the document page can name which business is off or differs. Pressing *Read the N waiting
 documents now* in Settings calls `finance.aiReadingReadWaiting` (owner-only), which queues up to 50 eligible documents
-per tap (`FINANCE_AI_READ_WAITING_MAX`) through `finance_start_ai_read`. A model that isn't ready
+per tap (`FINANCE_AI_READ_WAITING_MAX`) through `finance_start_ai_read`, which checks each again under the dossier's
+lock: one changed since the scan found it (the owner filled something in) isn't read. A read Finance starts on arrival
+is checked the same way (`dossierNeedsAutoAiRead`); the owner's own *Read with AI* isn't. A model that isn't ready
 fails the read (`provider_not_ready`), also a turn the gateway's route refuses at its claim; no other model is tried, by
 the runner (no fallback for `finance_read`) or the gateway (never the vendor directly). While the release gate says the rollback target doesn't know these reads yet
 (`financeAiReadingReady`), a read Finance asks for waits (`aiRead.problem: not_yet`) and `resumeWaitingAiReads` starts
@@ -2415,8 +2418,10 @@ ask (including `finance.aiReadingReadWaiting`) is refused (`ai_not_yet`), and Se
 **Consent at every step** (`consent.ts`, `aiReadRefusal`). The turn's context, each file it fetches
 (`financeReadAttachment`) and its report each check that every governing business (`governingAdminIdsOf`: the routed
 business, or every business the unrouted document's sources serve) still has the read's choice (on, same model, same
-route) and that the document is not private, not put aside and not a typed receipt; a refusal
-at the start ends the read (`finance_stop_ai_read`), and a refused file stops the turn in the runner, which removes the
+route) and that the document is not private, not put aside and not a typed receipt. When the turn is handed to a
+runner and for each file it fetches, the read also goes on only while the dossier is unchanged since the read was asked
+for or still waits for reading (`readStillWanted`), so a read that waited in the queue never takes a document the owner
+filled in meanwhile. A refusal at the start ends the read (`finance_stop_ai_read`), and a refused file stops the turn in the runner, which removes the
 files it already fetched, so a document is never read in part. The AI gateway's relay (`gateway/relay.ts`) forwards a
 `finance_read` turn only through the connection and address the read agreed to, and only while the read passes the same
 consent check against that connection, asked right before it forwards (`financeReadRelayAllowed`), else 403.
@@ -2426,7 +2431,8 @@ copy that takes over also clears `aiRead`. Every read that ends without a report
 live turn is cancelled (a model still working is stopped), the read fails with its reason, its dossier says so, its
 pictures are forgotten and `finance.ai_read_failed` is sent with ids and counts only. A tidy pass each minute
 (`finance_tidy_ai_reads`) ends reads whose turn ended without a report, stayed queued over 60 minutes
-(`FINANCE_AI_READ_QUEUED_MAX_MS`), or ran over 10 minutes once claimed (`FINANCE_AI_READ_MAX_MS`).
+(`FINANCE_AI_READ_QUEUED_MAX_MS`), or ran over 10 minutes since a runner claimed its turn (`FINANCE_AI_READ_MAX_MS`,
+however long it waited in the queue before).
 
 **What the model sees.** The turn's context carries only that one document and an empty window. The runner runs it apart
 (`runsApart`) in an empty scratch folder removed after the turn, without the shared files cache, on the provider's own
@@ -3670,7 +3676,8 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   `beforeStart` groups with *Set aside*; the tab and the overview's bar count each group as one thing to look at
   (`withBeforeStart`), as the box leaves its documents out of its counts.
   From minor 93 (`FINANCE_AI_SHARED_MAIL_MINOR`), To do shows a calm dismissable hint once per business (and once for
-  unrouted staging while any business has AI reading off) under the first `unreadable` (`needs_review`) or
+  unrouted staging while any business the document can be for has AI reading off: one stopped before its day, or any
+  stopped one when undated, doesn't count) under the first `unreadable` (`needs_review`) or
   `check_fields` row whose business has AI reading off, linking to Settings → Finance and keeping dismissals in
   `localStorage`.
 - **Documents**: the list with a filter and search, and uploads by drag and drop, for the business the header picks.
