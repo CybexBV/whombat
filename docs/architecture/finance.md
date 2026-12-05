@@ -2454,7 +2454,9 @@ ask (including `finance.aiReadingReadWaiting`) is refused (`ai_not_yet`), and Se
 (`financeReadAttachment`) and its report each check that every governing business (`governingAdminIdsOf`: the routed
 business, or every business the unrouted document's sources serve, a mail folder's as it has them today while its
 source still reads that folder) still has
-the read's choice (on, same model, same route) and that the document is not private, not put aside and not a typed receipt. When the turn is handed to a
+the read's choice (on, same model, same route) and that the document is not private, not put aside and not a typed receipt. Loading a
+file takes a moment, so a fetched file is checked again once it is loaded, right before it goes out, and the context
+once its pictures are made, before the turn starts. When the turn is handed to a
 runner and for each file it fetches, the read also goes on only while the dossier is unchanged since the read was asked
 for or still waits for reading (`readStillWanted`), so a read Finance asked for that waited in the queue never takes a
 document the owner filled in meanwhile; a read the owner asked for (`aiRead.askedByOwner`, matched to the read by its

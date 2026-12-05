@@ -13,7 +13,8 @@
  *   on the network is reached at the addresses checked then, and no others.
  * - Every step checks the owner's consent as it is then (`aiReadRefusal`): the context isn't built and no file is
  *   served once the business's choice, the place the model runs, the dossier's business or privacy changed, nor once
- *   the owner filled in a document whose read Finance asked for waited in the queue (`readStillWanted`).
+ *   the owner filled in a document whose read Finance asked for waited in the queue (`readStillWanted`). Loading a file
+ *   takes a moment, so consent is asked again once it is loaded, right before anything of it goes out.
  */
 import { createHash } from 'node:crypto';
 import { ATTACHMENT_LIMITS } from '@whombat/agent-runtime';
@@ -472,6 +473,10 @@ export async function financeReadContextOf(
     throw new FinanceReadRefused('unsupported_file');
   }
 
+  // Making the pictures took a while: the owner may have switched reading off meanwhile, and then the turn doesn't start.
+  const still = await consentedRead(services, db, row, binding);
+  if ('refused' in still) throw new FinanceReadRefused(still.refused);
+
   return {
     financeRead: {
       runId: readRow.id,
@@ -490,18 +495,35 @@ export async function financeReadContextOf(
   };
 }
 
+/** One file of a read's document, as the runner fetches it. */
+type ReadFile = { bytes: Buffer; contentType: string; filename: string };
+
 /**
  * Serves one attachment for an active `finance_read` dispatch (`runnerFetch` in `files/routes.ts`). Checks the owner's
- * consent on every fetch and never serves anything outside that one document.
+ * consent on every fetch, before the file is loaded and again once it is, right before it goes out, and never serves
+ * anything outside that one document.
  */
 export async function financeReadAttachment(
   services: Services,
   dispatch: Pick<DispatchRow, 'id' | 'burrowId' | 'trigger' | 'engine'>,
   attachmentId: string,
-): Promise<{ bytes: Buffer; contentType: string; filename: string } | null> {
+): Promise<ReadFile | null> {
   const consent = await consentedRead(services, services.db, dispatch);
   if ('refused' in consent) return null;
-  const readRow = consent.read;
+  const file = await loadReadFile(services, dispatch, consent.read, attachmentId);
+  if (!file) return null;
+  // Loading took a moment: a business switched off meanwhile (or anything else that ends the read) sends nothing.
+  const still = await consentedRead(services, services.db, dispatch);
+  return 'refused' in still ? null : file;
+}
+
+/** Loads one attachment of a read's document by its id, or null when the id names nothing of it. */
+async function loadReadFile(
+  services: Services,
+  dispatch: Pick<DispatchRow, 'burrowId' | 'engine'>,
+  readRow: FinanceAiReadRow,
+  attachmentId: string,
+): Promise<ReadFile | null> {
   const [doc] = await services.db
     .select()
     .from(financeDocuments)

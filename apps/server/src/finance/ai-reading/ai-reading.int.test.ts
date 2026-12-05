@@ -27,7 +27,7 @@ import {
 import { FINANCE_AI_READING_MINOR } from '@whombat/protocol/session';
 import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 import { PNG } from 'pngjs';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { issueDispatchToken } from '../../auth/agent-tokens';
 import { addTestMember } from '../../channels/testing';
@@ -2087,5 +2087,60 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
     const afterOff = await getDossier(dossierOff.id);
     expect(afterOff.fields.totalGross).toBe(24200);
     expect(afterOff.aiRead ?? null).toBeNull();
+  });
+
+  it('sends nothing of a file when the owner switches reading off while it loads', async () => {
+    const scanOf = async (tag: string) => {
+      const docId = await uploadFile({
+        name: `${tag}.pdf`,
+        bytes: scannedPdf(tag, 1),
+        purpose: 'dossier',
+        administrationId: adminAId,
+      });
+      const dossier = await dossierForDocument(docId);
+      expect(dossier.aiRead?.status).toBe('reading');
+      const [doc] = await db().select().from(financeDocuments).where(eq(financeDocuments.id, docId));
+      return { ...(await readOf(dossier.id)), path: must(doc, 'document').path };
+    };
+    // The owner switches the business off while the archive is still handing over the file's bytes.
+    const offWhileLoading = (path: string) => {
+      const archive = financeArchive(t.services);
+      const open = archive.open.bind(archive);
+      let switched = false;
+      return vi.spyOn(archive, 'open').mockImplementation(async (at, range) => {
+        const stream = await open(at, range);
+        if (at === path && !switched) {
+          switched = true;
+          await setAiReading(adminAId, { enabled: false, ...LOCAL });
+        }
+        return stream;
+      });
+    };
+
+    // A file the runner fetches.
+    const fetched = await scanOf('off-while-fetching');
+    const loading = offWhileLoading(fetched.path);
+    try {
+      const original = financeReadOriginalAttId(fetched.read.id);
+      expect(await financeReadAttachment(t.services, fetched.dispatch, original)).toBeNull();
+      expect(loading).toHaveBeenCalled();
+    } finally {
+      loading.mockRestore();
+      await setAiReading(adminAId, { enabled: true, ...LOCAL });
+    }
+
+    // The pictures made for the turn's start: the turn doesn't start.
+    const started = await scanOf('off-while-starting');
+    disposeReadScan(started.read.id);
+    const making = offWhileLoading(started.path);
+    try {
+      await expect(buildDispatchContext(t.services, started.dispatch)).rejects.toBeInstanceOf(
+        FinanceReadRefused,
+      );
+      expect(making).toHaveBeenCalled();
+    } finally {
+      making.mockRestore();
+      await setAiReading(adminAId, { enabled: true, ...LOCAL });
+    }
   });
 });
