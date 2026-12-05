@@ -4,15 +4,16 @@
  * - a supplier's card shows only when an invoice it stands for books in that period;
  * - documents from before the books (their own group) never show beside it;
  * - a payment waits under its invoice only when the period holds the invoice, else it has a row of its own there, and
- *   the next return's line counts it so.
+ *   the next return's line counts it so;
+ * - an invoice a card covers counts once on that line, also when a question about it is a row of the list.
  * Needs Postgres: the cards, the drafts the commit pipeline made, the documents' booking days and the payments' pairs
  * are read together in To do's one snapshot.
  */
-import type { FinanceTodoList, SupplierChoiceRecord } from '@whombat/core';
+import { type FinanceTodoList, newId, type SupplierChoiceRecord } from '@whombat/core';
 import { SESSION_PROTOCOL } from '@whombat/protocol/session';
 import { eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { financeCounterparties, financeDossiers } from '../db/schema/index';
+import { financeCounterparties, financeDossiers, financeQuestions } from '../db/schema/index';
 import { TEST_BURROW_ID } from '../seed/test-world';
 import { financeVatKit } from '../test/finance-vat';
 import { useTestServer } from '../test/harness';
@@ -161,5 +162,29 @@ describe('a payment in another period than its invoice', () => {
     const q3 = await todo(admin, { period: '2026-Q3' });
     expect(keys(q3)).toEqual([`d:${invoice}`]);
     expect(q3.items[0]?.paymentsHere).toBe(1);
+  });
+});
+
+describe('the next return’s line', () => {
+  it('counts an invoice a card covers once, also when a question about it is a row', async () => {
+    const admin = await business('PeriodOnce');
+    const cloud = await seedParty(admin, 'Example Cloud Ltd', { country: 'IE', vatId: 'IE0000000AB' });
+    const asked = await draftedInvoice(admin, cloud, '2026-11-03', 'O1');
+    await db()
+      .insert(financeQuestions)
+      .values({
+        id: newId('financeQuestion'),
+        burrowId: TEST_BURROW_ID,
+        dossierId: asked,
+        adminId: admin,
+        reason: 'amounts_mismatch',
+        status: 'open',
+        dossierVersion: 1,
+        createdAt: new Date(),
+      });
+    const list = await todo(admin);
+    expect(list.supplierCards?.find((c) => c.counterpartyId === cloud)?.documents).toBe(1);
+    expect(list.items.filter((i) => i.dossier?.id === asked)).toHaveLength(1);
+    expect(list.vatLines?.find((l) => l.administrationId === admin)?.documents).toBe(1);
   });
 });

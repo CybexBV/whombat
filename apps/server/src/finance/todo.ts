@@ -1006,11 +1006,15 @@ export async function financeTodo(
     );
     const returns =
       topWanted && loadedDeadlines ? await nextReturns(snapshot, loadedDeadlines, todayDay) : null;
-    // The invoices a supplier's card stands for still book in their return: its line counts them as documents.
+    // The invoices a supplier's card stands for still book in their return: its line counts them as documents, once
+    // (a question about one is a row of the list already).
+    const listedDossiers = new Set(scoped.flatMap((i) => (i.dossierId ? [i.dossierId] : [])));
     const coveredPlaces: TodoDatedPlace[] =
       returns && suppliers
         ? gathered.dossiers.flatMap((d) =>
-            suppliers.coveredDossiers.has(d.id) && inScope(d.administrationId) ? [documentPlace(d)] : [],
+            suppliers.coveredDossiers.has(d.id) && inScope(d.administrationId) && !listedDossiers.has(d.id)
+              ? [documentPlace(d)]
+              : [],
           )
         : [];
     let cards = suppliers?.cards;
