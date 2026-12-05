@@ -11,6 +11,7 @@ import { sendMessage } from '../commands/messages';
 import { messages } from '../db/schema/index';
 import { IDS } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
+import { waitFor } from '../test/runner';
 import { sessionFor } from '../test/tokens';
 
 const t = useTestServer({ seed: true, app: true });
@@ -41,6 +42,22 @@ async function lastMessageBy(authorId: string) {
   return row;
 }
 
+/**
+ * Dusty's next message after `before` (the id of the last one Dusty had). The server looks for turns it can't run by
+ * itself too, so its own check may answer a turn just before the test's does, and posts the reply right after: what
+ * counts is that the turn was answered, not which check did it.
+ */
+async function replyAfter(before: string | undefined) {
+  return waitFor(
+    async () => {
+      const last = await lastMessageBy(IDS.dusty);
+      return last && last.id !== before ? last : null;
+    },
+    10_000,
+    'Dusty’s reply',
+  );
+}
+
 describe('dispatches no runner can run', () => {
   async function mention(text: string) {
     const res = await t.commit(IDS.mara, sendMessage, { conversationId: IDS.billing, text });
@@ -55,9 +72,10 @@ describe('dispatches no runner can run', () => {
     try {
       await new Promise((r) => setTimeout(r, 10));
       expect((await setup()).runner.connected).toBe(false);
+      const before = (await lastMessageBy(IDS.dusty))?.id;
       await mention('@Dusty anyone home?');
       await t.services.runtime.sweepUnrunnable();
-      expect((await lastMessageBy(IDS.dusty))?.text).toBe(unrunnableReply({ kind: 'no_runner' }));
+      expect((await replyAfter(before)).text).toBe(unrunnableReply({ kind: 'no_runner' }));
     } finally {
       Object.assign(options, { leaseMs: lease });
     }
@@ -70,19 +88,16 @@ describe('dispatches no runner can run', () => {
     Object.assign(options, { unrunnableMs: 0, noRunnerMs: 3_600_000 });
     try {
       await t.services.runtime.heartbeat({ runnerId: 'rnr_after-restart', active: [] });
+      const before = (await lastMessageBy(IDS.dusty))?.id;
       await mention('@Dusty are you back?');
       expect(await t.services.runtime.sweepUnrunnable()).toBe(0);
-      expect((await lastMessageBy(IDS.dusty))?.text).not.toBe(
-        unrunnableReply({ kind: 'provider', provider: 'claude' }),
-      );
+      expect((await lastMessageBy(IDS.dusty))?.id).toBe(before);
       // Its claim says it runs only the model on the network: Dusty's Claude turn is one it can't run.
       expect(
         await t.services.runtime.claim({ runnerId: 'rnr_after-restart', providers: ['local'], waitMs: 0 }),
       ).toBeNull();
-      expect(await t.services.runtime.sweepUnrunnable()).toBeGreaterThan(0);
-      expect((await lastMessageBy(IDS.dusty))?.text).toBe(
-        unrunnableReply({ kind: 'provider', provider: 'claude' }),
-      );
+      await t.services.runtime.sweepUnrunnable();
+      expect((await replyAfter(before)).text).toBe(unrunnableReply({ kind: 'provider', provider: 'claude' }));
     } finally {
       Object.assign(options, saved);
     }
@@ -99,14 +114,14 @@ describe('dispatches no runner can run', () => {
         await t.services.runtime.claim({ runnerId: 'rnr_before-recheck', providers: ['codex'], waitMs: 0 }),
       ).toBeNull();
       await clients.apply({ clients: [claudeInstalled], channel: null });
+      const before = (await lastMessageBy(IDS.dusty))?.id;
       await mention('@Dusty did the install finish?');
       expect(await t.services.runtime.sweepUnrunnable()).toBe(0);
+      expect((await lastMessageBy(IDS.dusty))?.id).toBe(before);
       // A client the runner still hasn't found a minute later is one this Whombat can't run.
       clients.installedAt.set('claude', Date.now() - CLIENT_CATCH_UP_MS - 1);
-      expect(await t.services.runtime.sweepUnrunnable()).toBeGreaterThan(0);
-      expect((await lastMessageBy(IDS.dusty))?.text).toBe(
-        unrunnableReply({ kind: 'provider', provider: 'claude' }),
-      );
+      await t.services.runtime.sweepUnrunnable();
+      expect((await replyAfter(before)).text).toBe(unrunnableReply({ kind: 'provider', provider: 'claude' }));
     } finally {
       Object.assign(options, saved);
       await clients.apply({ clients: [], channel: null });
