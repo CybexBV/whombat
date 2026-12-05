@@ -1,0 +1,329 @@
+/**
+ * Unified one-touch personal passkey sign-in on `app.whombat.com`: opens every Whombat on the owner-signed list over
+ * its direct door, saves opened boxes into this browser's registry (holding each backup key from the touch's PRF),
+ * and shows a calm per-Whombat status screen when any box is offline, lacks Whombat Link, or needs an older-box touch.
+ */
+import {
+  type ApplianceRegistry,
+  holdBackupKey,
+  type KnownAppliance,
+  type LinkedBox,
+  PasskeyError,
+  type PersonalSignIn,
+  type PersonalSignInOutcome,
+  PinConflictError,
+  personalPasskeyWords,
+  signInWithPersonalPasskey,
+} from '@whombat/client/managed';
+import { type ApplianceSession, ConnectError, createSecureSession } from '@whombat/client/session';
+import { unifiedWords } from '@whombat/client/unified';
+import { HOSTED_APP_RP_ID, PERSONAL_PASSKEY_RP_ID, personalPasskeyRpIdFor } from '@whombat/protocol/session';
+import { AuthLayout } from '../app/auth/AuthLayout';
+import { Button } from '../components/Button';
+import { StatusDot } from '../components/StatusDot';
+import { COPY } from '../i18n/managed';
+import { useWebI18n } from '../i18n/provider';
+import { type ConnectTarget, type ManagedEnvironment, WEB_CLIENT } from './connect';
+import type { HostedOpenIntent } from './HostedDirectEnroll';
+import { browserLabel, type EndpointKey } from './keys';
+import styles from './managed.module.css';
+import { PASSKEYS } from './passkeyEnv';
+import { PERSONAL_LIST } from './personalPasskey';
+
+const PERSONAL_OPEN_DEADLINE_MS = 15_000;
+
+/** An enrollment-channel session for claim, pairing, recovery and passkey sign-in. */
+export function enrollSession(
+  env: ManagedEnvironment,
+  target: Omit<ConnectTarget, 'channel'>,
+): ApplianceSession {
+  return createSecureSession({
+    connector: env.connector({ ...target, channel: 'enroll' }),
+    client: WEB_CLIENT,
+    expect: 'any',
+    backoff: { initialMs: 500, maxMs: 5000 },
+  });
+}
+
+/** Opens an enrollment session and waits until its handshake is done (the pinned PeerId answered). */
+export function openEnrollSession(
+  env: ManagedEnvironment,
+  target: Omit<ConnectTarget, 'channel'>,
+  deadlineMs?: number,
+): Promise<ApplianceSession> {
+  const session = enrollSession(env, target);
+  return new Promise<ApplianceSession>((resolve, reject) => {
+    const timer =
+      deadlineMs !== undefined
+        ? setTimeout(() => {
+            off();
+            session.close();
+            reject(new ConnectError('offline'));
+          }, deadlineMs)
+        : null;
+    const clear = () => {
+      if (timer) clearTimeout(timer);
+    };
+    const off = session.onState((s) => {
+      if (s.status === 'open') {
+        clear();
+        off();
+        resolve(session);
+      } else if (s.status === 'closed' || (s.status === 'reconnecting' && s.attempt >= 2)) {
+        clear();
+        off();
+        session.close();
+        reject(new ConnectError(s.reason));
+      }
+    });
+    session.connect();
+  });
+}
+
+function ownAddressUrlOf(host: string | null | undefined): string | null {
+  const h = host?.trim().toLowerCase();
+  return h && personalPasskeyRpIdFor(h) === PERSONAL_PASSKEY_RP_ID ? `https://${h}/` : null;
+}
+
+function hostOfUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    return new URL(url).hostname.toLowerCase();
+  } catch {
+    return (
+      url
+        .trim()
+        .replace(/^https?:\/\//i, '')
+        .replace(/\/.*$/, '')
+        .toLowerCase() || null
+    );
+  }
+}
+
+/**
+ * Opens an enrollment session straight to one Whombat from a personal-passkey list (`ownAddress` from control's
+ * hint, else this browser's stored record), pinned to the list's PeerId. Returns `null` when already enrolled.
+ */
+export async function openWebPersonalEnroll(
+  env: ManagedEnvironment,
+  keyPair: EndpointKey,
+  registry: ApplianceRegistry,
+  target: { appliance: string; host: string | null },
+): Promise<ApplianceSession | null> {
+  const existing =
+    registry.list().find((a) => a.peerId === target.appliance) ?? registry.get(target.appliance);
+  if (existing?.enrolled && existing.peerId === target.appliance) return null;
+  const own = ownAddressUrlOf(target.host) ?? existing?.ownAddress ?? null;
+  const direct = existing?.direct ?? null;
+  if (!own && !direct) throw new PasskeyError('unreachable');
+  return openEnrollSession(
+    env,
+    {
+      orgId: '',
+      device: existing?.device ?? target.appliance,
+      peerId: target.appliance,
+      key: keyPair,
+      ...(own && { ownAddress: () => own }),
+      ...(direct && { direct: () => direct }),
+    },
+    PERSONAL_OPEN_DEADLINE_MS,
+  );
+}
+
+/**
+ * Persists every opened Whombat from a personal-passkey sign-in into `registry`, reconciles Control's device ID when
+ * `linkBoxes` are known, saves the signed list in `PERSONAL_LIST`, and holds each Whombat's backup key from PRF.
+ */
+export function keepWebPersonalSignedIn(
+  registry: ApplianceRegistry,
+  result: PersonalSignIn,
+  linkBoxes?: readonly LinkedBox[],
+): { opened: string[]; open: string | null; needsResult: boolean } {
+  PERSONAL_LIST.put(result.list);
+  const opened: string[] = [];
+  for (const outcome of result.outcomes) {
+    if (outcome.kind !== 'open') continue;
+    const existing =
+      registry.list().find((a) => a.peerId === outcome.appliance) ?? registry.get(outcome.appliance);
+    const own = ownAddressUrlOf(outcome.host) ?? existing?.ownAddress ?? null;
+    const host = outcome.host?.toLowerCase() ?? hostOfUrl(own);
+    const linked = host ? linkBoxes?.find((b) => b.host?.toLowerCase() === host) : undefined;
+    const device = existing?.device ?? linked?.device ?? outcome.appliance;
+    const accountId = outcome.enrolled?.accountId ?? existing?.accountId;
+    const record: KnownAppliance = {
+      device,
+      orgId: existing?.orgId ?? '',
+      name: existing?.name ?? linked?.name ?? null,
+      peerId: outcome.appliance,
+      pinSource: existing?.pinSource ?? 'passkey',
+      enrolled: true,
+      kitPending: false,
+      ...(accountId && { accountId }),
+      ...(existing?.purpose && { purpose: existing.purpose }),
+      ...(existing?.accent && { accent: existing.accent }),
+      ...(existing?.direct !== undefined && { direct: existing.direct }),
+      ...(own && { ownAddress: own }),
+    };
+    try {
+      registry.put(record);
+      opened.push(device);
+      if (outcome.backupKey) holdBackupKey(device, outcome.backupKey);
+    } catch (error) {
+      if (!(error instanceof PinConflictError)) throw error;
+    }
+  }
+  const last = registry.lastUsed();
+  const open = last && opened.includes(last) ? last : (opened[0] ?? null);
+  if (open) registry.setLastUsed(open);
+  const needsResult = result.outcomes.length === 0 || result.outcomes.some((o) => o.kind !== 'open');
+  return { opened, open, needsResult };
+}
+
+/** Runs `signInWithPersonalPasskey` under `app.whombat.com` from `HomeFlow` to enroll every Whombat on the list. */
+export async function openAllWithPersonalPasskey(input: {
+  env: ManagedEnvironment;
+  keyPair: EndpointKey;
+  registry: ApplianceRegistry;
+  linkBoxes?: readonly LinkedBox[];
+}): Promise<{ result: PersonalSignIn; kept: ReturnType<typeof keepWebPersonalSignedIn> }> {
+  const result = await signInWithPersonalPasskey(
+    {
+      control: input.env.control,
+      platform: PASSKEYS,
+      endpoint: { peerId: input.keyPair.peerId, label: browserLabel(), platform: 'web' },
+      openEnroll: (target) => openWebPersonalEnroll(input.env, input.keyPair, input.registry, target),
+    },
+    { rpId: HOSTED_APP_RP_ID },
+  );
+  const kept = keepWebPersonalSignedIn(input.registry, result, input.linkBoxes);
+  return { result, kept };
+}
+
+function outcomeStatusText(outcome: PersonalSignInOutcome, locale?: string | null): string {
+  const w = unifiedWords(locale).signIn;
+  if (outcome.kind === 'open') return w.personalStateOpen;
+  if (outcome.needsBoxTouch) return w.personalStateOlderBox;
+  if (outcome.noHost) return w.personalStateNoHost;
+  if (outcome.kind === 'offline') return w.personalStateOffline;
+  if (outcome.kind === 'refused') return w.personalStateRefused;
+  return w.personalStateFailed;
+}
+
+function outcomeTone(outcome: PersonalSignInOutcome): 'ok' | 'warn' | 'mut' {
+  if (outcome.kind === 'open') return 'ok';
+  if (outcome.needsBoxTouch || outcome.kind === 'refused') return 'warn';
+  return 'mut';
+}
+
+export function WebPersonalResultScreen({
+  result,
+  openedCount,
+  nameOf,
+  onContinue,
+  onTryAgain,
+  onOtherWay,
+  onSignInBox,
+}: {
+  result: PersonalSignIn;
+  openedCount: number;
+  nameOf: (appliance: string) => string | null | undefined;
+  onContinue: (() => void) | null;
+  onTryAgain: () => void;
+  onOtherWay: () => void;
+  onSignInBox?: (intent: HostedOpenIntent) => void;
+}) {
+  const { locale } = useWebI18n();
+  const w = unifiedWords(locale).signIn;
+  const title = openedCount > 0 ? w.personalDoneTitle : w.personalNoneTitle;
+  const sub = openedCount > 0 ? personalPasskeyWords(locale).done.opened(openedCount) : w.personalNoneText;
+  return (
+    <AuthLayout kicker={COPY.signIn.kicker} title={title} sub={sub} tip={COPY.signIn.tip}>
+      <ul className={styles.card} data-testid="personal-passkey-results">
+        {result.outcomes.map((o) => {
+          const name = nameOf(o.appliance) || o.host || w.unnamedWhombat;
+          const text = outcomeStatusText(o, locale);
+          const canSignInDirectly = o.kind !== 'open' && o.needsBoxTouch && o.host && onSignInBox;
+          return (
+            <li key={o.appliance} className={styles.row} data-outcome={o.kind}>
+              <div className={styles.rowMain}>
+                <span className={styles.rowTitle}>{name}</span>
+                <span className={styles.rowMeta}>
+                  <StatusDot tone={outcomeTone(o)} size={8} label={text} /> {text}
+                </span>
+              </div>
+              {canSignInDirectly ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() =>
+                    onSignInBox({
+                      kind: 'open',
+                      host: o.host as string,
+                      peerId: o.appliance,
+                    })
+                  }
+                >
+                  {w.personalSignInHere}
+                </Button>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+      <div className={styles.actions}>
+        {onContinue ? (
+          <Button variant="primary" size="lg" onClick={onContinue}>
+            {w.personalContinue}
+          </Button>
+        ) : null}
+        <Button variant={onContinue ? 'secondary' : 'primary'} size="lg" onClick={onTryAgain}>
+          {w.personalTryAgain}
+        </Button>
+        <Button variant="link" onClick={onOtherWay}>
+          {w.personalOtherWay}
+        </Button>
+      </div>
+    </AuthLayout>
+  );
+}
+
+export function renderPersonalResult({
+  registry,
+  result,
+  openedCount,
+  navigate,
+  onClear,
+  onRetry,
+  onSignInBox,
+}: {
+  registry: ApplianceRegistry;
+  result: PersonalSignIn;
+  openedCount: number;
+  navigate: (to: string) => void;
+  onClear: () => void;
+  onRetry: () => void;
+  onSignInBox: (intent: HostedOpenIntent) => void;
+}) {
+  return (
+    <WebPersonalResultScreen
+      result={result}
+      openedCount={openedCount}
+      nameOf={(peer) => registry.list().find((a) => a.peerId === peer)?.name}
+      onContinue={
+        openedCount > 0
+          ? () => {
+              onClear();
+              navigate(openedCount >= 2 ? '/all' : '/');
+            }
+          : null
+      }
+      onTryAgain={onRetry}
+      onOtherWay={onClear}
+      onSignInBox={(intent) => {
+        onClear();
+        onSignInBox(intent);
+        navigate('/');
+      }}
+    />
+  );
+}

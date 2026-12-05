@@ -49,6 +49,7 @@ import {
   withBackupPrf,
   withoutPrfResults,
 } from './passkey-backup-key';
+import { enrollPersonalPasskeyList, type PersonalSignIn, type PersonalSignInDeps } from './personal-passkeys';
 import { pinnedRecord, trustDecision } from './pin';
 import type { ApplianceRegistry, KnownAppliance, SyncStorage } from './registry';
 import { isRetired } from './retired';
@@ -520,7 +521,7 @@ export interface PasskeySignInDeps {
     ControlApi,
     'passkeyAuthenticateOptions' | 'passkeyAuthenticateVerify' | 'appliances' | 'deletePasskey'
   > &
-    Partial<Pick<ControlApi, 'passkeys'>>;
+    Partial<Pick<ControlApi, 'passkeys' | 'passkeySignIn'>>;
   platform: PasskeyPlatform;
   /** This device: its key's PeerId, and what the Whombat lists it as. */
   endpoint: { peerId: string; label: string; platform: EndpointPlatform };
@@ -528,6 +529,11 @@ export interface PasskeySignInDeps {
   registryFor(accountId: string): ApplianceRegistry;
   /** An enrollment-channel session pinned to `peerId`, once its handshake is done. */
   openEnroll(target: { orgId: string; device: string; peerId: string }): Promise<ApplianceSession>;
+  /**
+   * Direct-door enrollment session for personal passkeys (`app.whombat.com`) when unified sign-in resolves to an
+   * owner-signed Whombat list instead of a cloud account session.
+   */
+  openPersonalEnroll?: PersonalSignInDeps['openEnroll'];
   /** What the screen says while it works. */
   onStep?(step: PasskeySignInStep, appliance?: { name: string | null }): void;
   now?: () => number;
@@ -536,6 +542,8 @@ export interface PasskeySignInDeps {
 export type PasskeySignInOutcome =
   /** The passkey names no Whombat (an account-level passkey, PK-11): signed in to the cloud account only. */
   | { kind: 'signed_in'; session: ControlSession }
+  /** A personal passkey under `app.whombat.com`: no cloud session; every Whombat on its list was dialed directly. */
+  | { kind: 'personal'; personal: PersonalSignIn }
   /** The Whombat isn't in the directory of the session's organizations. */
   | { kind: 'not_in_org'; session: ControlSession }
   | { kind: 'retired'; session: ControlSession; name: string | null }
@@ -581,7 +589,28 @@ export async function passkeySignIn(
   deps.onStep?.('signing_in');
   let session: ControlSession;
   try {
-    session = await deps.control.passkeyAuthenticateVerify(prepared.challengeId, response);
+    if (deps.control.passkeySignIn && deps.openPersonalEnroll) {
+      const signed = await deps.control.passkeySignIn(prepared.challengeId, response);
+      if (signed.kind === 'personal') {
+        try {
+          const personal = await enrollPersonalPasskeyList({
+            list: signed.list,
+            nonce: prepared.nonce,
+            response,
+            prf,
+            endpoint: { label: deps.endpoint.label, platform: deps.endpoint.platform },
+            openEnroll: deps.openPersonalEnroll,
+            onStep: () => deps.onStep?.('opening', { name: null }),
+          });
+          return { kind: 'personal', personal };
+        } finally {
+          prf?.fill(0);
+        }
+      }
+      session = signed.session;
+    } else {
+      session = await deps.control.passkeyAuthenticateVerify(prepared.challengeId, response);
+    }
   } catch (error) {
     // Control doesn't know it: its Whombat is gone. Never forget an owner personal passkey (shared `app.whombat.com`
     // RP ID) because it still opens the person's Whombats and holds their backup key even when Control doesn't hold it.

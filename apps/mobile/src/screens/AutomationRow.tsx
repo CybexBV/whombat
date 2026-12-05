@@ -43,6 +43,7 @@ import { StatusDot, toneColor } from '../ui/primitives';
 import { GitHubMark } from '../ui/sourceMarks';
 import { Touchable } from '../ui/Touchable';
 import { ScheduleButtons } from './agent/scheduleActions';
+import type { RowWhombat } from './ChatInbox';
 
 /** A GitHub owner's picture is asked for again after six hours, and never retried: the mark stands in. */
 const AVATAR_STALE_MS = 6 * 60 * 60 * 1000;
@@ -119,12 +120,15 @@ export function AutomationListRowView({
   selected,
   last,
   onPress,
+  tag,
 }: {
   row: AutomationListRow;
   selected: boolean;
   /** The card's last row: no line under it. */
   last: boolean;
   onPress: () => void;
+  /** All Whombats: the Whombat this automation belongs to, dot + name above its status line. */
+  tag?: RowWhombat | null;
 }) {
   const theme = useTheme();
   return (
@@ -132,7 +136,7 @@ export function AutomationListRowView({
       onPress={onPress}
       feedback="wash"
       accessibilityRole="button"
-      accessibilityLabel={row.accessibilityLabel}
+      accessibilityLabel={tag ? `${row.accessibilityLabel}, ${tag.name}` : row.accessibilityLabel}
       accessibilityState={{ selected }}
       style={{
         minHeight: ROW_TARGET,
@@ -152,6 +156,14 @@ export function AutomationListRowView({
             {row.name}
           </Text>
         </View>
+        {tag ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+            <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: tag.color }} />
+            <Text size={12.5} color={theme.colors.mut} numberOfLines={1}>
+              {tag.name}
+            </Text>
+          </View>
+        ) : null}
         <Text size={13} lh={1.45} color={theme.colors.ink2}>
           {row.line.map((part, i) => (
             <Text
@@ -394,11 +406,14 @@ export function OnlyTellsYouRowView({
   agentName,
   busy,
   onPress,
+  tag,
 }: {
   row: OnlyTellsYouRow;
   agentName: string;
   busy: boolean;
   onPress: (action: ScheduleAction, row: ScheduleRow) => void;
+  /** All Whombats: the Whombat this schedule belongs to. */
+  tag?: RowWhombat | null;
 }) {
   const { rawLocale } = useI18n();
   const scheduleStatusLabelsHere = scheduleStatusLabels(rawLocale);
@@ -412,7 +427,11 @@ export function OnlyTellsYouRowView({
         borderBottomColor: theme.colors.line,
       }}
     >
-      <View style={SUMMARY_STYLE} accessible accessibilityLabel={row.accessibilityLabel}>
+      <View
+        style={SUMMARY_STYLE}
+        accessible
+        accessibilityLabel={tag ? `${row.accessibilityLabel}, ${tag.name}` : row.accessibilityLabel}
+      >
         <View
           style={{
             width: 40,
@@ -435,6 +454,14 @@ export function OnlyTellsYouRowView({
               {row.what}
             </Text>
           </View>
+          {tag ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+              <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: tag.color }} />
+              <Text size={12.5} color={theme.colors.mut} numberOfLines={1}>
+                {tag.name}
+              </Text>
+            </View>
+          ) : null}
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <StatusDot color={toneColor(theme, row.tone)} label={scheduleStatusLabelsHere[row.status]} />
             <Text size={13} lh={1.4} color={theme.colors.ink2} style={{ flex: 1 }}>

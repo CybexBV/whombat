@@ -1,4 +1,13 @@
+import type { ApplianceSession } from '@whombat/client/session';
 import type { WhombatPoolSnapshot } from '@whombat/client/unified';
+
+/** An enrolled Whombat in this browser that “Use your passkey on all your Whombats” can connect to and link. */
+export interface UnifiedLinkTarget {
+  device: string;
+  peerId: string;
+  name: string | null;
+  connect(): ApplianceSession | null;
+}
 
 /**
  * What the Whombat name's menu needs on app.whombat.com while the app holds several Whombats (unified-app.md): the
@@ -16,4 +25,6 @@ export interface UnifiedSwitch {
   /** The list of the person's Whombats (rename, forget, set up). */
   manage?: () => void;
   account?: () => void;
+  /** Enrolled Whombats in this browser for one-touch personal passkey linking across all of them. */
+  targets?: () => readonly UnifiedLinkTarget[];
 }

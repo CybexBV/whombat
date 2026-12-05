@@ -19,6 +19,7 @@ import { interpolate } from '@whombat/core/i18n';
 import {
   type EndpointPlatform,
   HOSTED_APP_RP_ID,
+  HOSTED_PASSKEY_ENROLL_MINOR,
   isPersonalPasskeyRpId,
   newPasskeyOwner,
   type OwnerPasskeyRecord,
@@ -27,6 +28,7 @@ import {
   type PasskeySummary,
   PERSONAL_PASSKEY_LINK_MAX,
   PERSONAL_PASSKEY_RP_ID,
+  type PERSONAL_PASSKEY_RP_IDS,
   PERSONAL_PASSKEY_TIMEOUT_MS,
   type PersonalPasskeyLinkItem,
   PersonalPasskeyList,
@@ -35,6 +37,7 @@ import {
   passkeyEnrollChallengeBase64url,
   personalPasskeyLinkChallengeBase64url,
   personalPasskeyRegisterChallengeBase64url,
+  protocolAtLeast,
   sealPasskeyOwner,
   signOwnerPasskey,
   verifyOwnerPasskey,
@@ -72,7 +75,7 @@ import {
   passkeyErrorText,
   passkeyName,
 } from './passkeys';
-import type { SyncStorage } from './registry';
+import type { KnownAppliance, SyncStorage } from './registry';
 import { credentialPublicKeyOf } from './webauthn-cose';
 
 /** The name the password manager shows for your passkey (OPK-01). */
@@ -829,9 +832,10 @@ export interface PreparedPersonalSignIn {
 export async function preparePersonalSignIn(
   control: Pick<ControlApi, 'personalPasskeyOptions'>,
   endpoint: string,
+  rpId?: (typeof PERSONAL_PASSKEY_RP_IDS)[number],
 ): Promise<PreparedPersonalSignIn> {
   if (!control.personalPasskeyOptions) throw new PasskeyError('unsupported');
-  const r = await control.personalPasskeyOptions(endpoint);
+  const r = await control.personalPasskeyOptions(endpoint, rpId);
   const options = r.options as unknown as PasskeyRequestOptionsJSON;
   let expected: string;
   try {
@@ -840,7 +844,8 @@ export async function preparePersonalSignIn(
     throw new PasskeyError('challenge_mismatch');
   }
   if (options?.challenge !== expected) throw new PasskeyError('challenge_mismatch');
-  if (options.rpId !== undefined && !isPersonalPasskeyRpId(options.rpId))
+  const wantedRpId = rpId ?? PERSONAL_PASSKEY_RP_ID;
+  if (options.rpId !== undefined && (!isPersonalPasskeyRpId(options.rpId) || (rpId && options.rpId !== rpId)))
     throw new PasskeyError('options_mismatch');
   const { allowCredentials: _ignored, ...rest } = options;
   return {
@@ -849,7 +854,7 @@ export async function preparePersonalSignIn(
     endpoint,
     options: withBackupPrf({
       ...rest,
-      rpId: options.rpId ?? PERSONAL_PASSKEY_RP_ID,
+      rpId: options.rpId ?? wantedRpId,
       userVerification: 'required',
     }),
   };
@@ -874,6 +879,10 @@ export type PersonalSignInOutcome =
       host: string | null;
       kind: 'offline' | 'refused' | 'failed';
       reason: PasskeyErrorCode;
+      /** True when a web browser reached a box below minor 89 that needs a per-box `boxPasskey.enroll` touch. */
+      needsBoxTouch?: boolean;
+      /** True when control returned no own address for this Whombat (for example Whombat Link is off). */
+      noHost?: boolean;
     };
 
 export interface PersonalSignIn {
@@ -898,14 +907,94 @@ export interface PersonalSignInDeps {
 }
 
 /**
- * Signs in on a phone with your passkey (OPK-09): one touch answers control's challenge for this device's key, control
- * checks it against the list's public key and answers the list, signing nobody in to an account. The device checks the list with the touch's user handle, pins each Whombat from it, and lets the same answer in
- * at every one (`enroll.passkey`, at most four at a time; one that doesn't answer is reported, never waited on).
+ * Verifies an owner-signed list against the touch's user handle and fans out `enroll.passkey` across every Whombat
+ * named in the list (at most four at a time). Shared by `signInWithPersonalPasskey` and unified `passkeySignIn`.
+ */
+export async function enrollPersonalPasskeyList(input: {
+  list: PersonalPasskeyList;
+  nonce: string;
+  response: ReturnType<typeof canonicalAssertion>;
+  prf: Uint8Array | null;
+  endpoint: { label: string; platform: EndpointPlatform };
+  openEnroll: PersonalSignInDeps['openEnroll'];
+  onStep?: (step: 'opening', appliance?: string) => void;
+}): Promise<PersonalSignIn> {
+  const { response, prf } = input;
+  const handle = response.response.userHandle;
+  // The list is trusted only through the authenticator's own user handle, never control's word alone.
+  const record = handle ? verifyOwnerPasskey(input.list.record, handle) : null;
+  if (!record || record.credentialId !== response.id) throw new PasskeyError('options_mismatch');
+  const places = mergePlaces(record, input.list.places);
+  const hostOf = (peer: string) => places.find((p) => p.appliance === peer)?.host ?? null;
+  const outcomes = await eachLimited(
+    record.appliances,
+    PERSONAL_PASSKEY_PARALLEL,
+    async (appliance): Promise<PersonalSignInOutcome> => {
+      const host = hostOf(appliance);
+      const backupKey = () => (prf ? backupKeyInput(response.id, prf.slice(), appliance) : null);
+      let enroll: ApplianceSession | null = null;
+      try {
+        input.onStep?.('opening', appliance);
+        enroll = await input.openEnroll({ appliance, host });
+        if (!enroll) return { appliance, host, kind: 'open', enrolled: null, backupKey: backupKey() };
+        const state = enroll.state();
+        if (
+          input.endpoint.platform === 'web' &&
+          state.status === 'open' &&
+          !protocolAtLeast(state.info.protocol, HOSTED_PASSKEY_ENROLL_MINOR)
+        ) {
+          return { appliance, host, kind: 'refused', reason: 'invalid', needsBoxTouch: true };
+        }
+        const enrolled = await sessionOps.enrollPasskey(enroll, {
+          nonce: input.nonce,
+          response,
+          endpoint: { label: input.endpoint.label, platform: input.endpoint.platform },
+        });
+        return { appliance, host, kind: 'open', enrolled, backupKey: backupKey() };
+      } catch (error) {
+        // This key is let in there already: open it.
+        if (error instanceof OperationError && operationReason(error) === 'endpoint_enrolled')
+          return { appliance, host, kind: 'open', enrolled: null, backupKey: backupKey() };
+        // Not reached at all (no session) reads as offline.
+        if (!enroll) {
+          return {
+            appliance,
+            host,
+            kind: 'offline',
+            reason: 'unreachable',
+            ...(host === null ? { noHost: true } : {}),
+          };
+        }
+        const mapped = outcomeOf(error);
+        const state = enroll.state();
+        const olderBox =
+          input.endpoint.platform === 'web' &&
+          mapped.reason === 'invalid' &&
+          state.status === 'open' &&
+          !protocolAtLeast(state.info.protocol, HOSTED_PASSKEY_ENROLL_MINOR);
+        return { appliance, host, ...mapped, ...(olderBox ? { needsBoxTouch: true } : {}) };
+      } finally {
+        enroll?.close();
+      }
+    },
+  );
+  return { credentialId: response.id, list: { record, places }, outcomes };
+}
+
+/**
+ * Signs in with your passkey (OPK-09): one touch answers control's challenge for this device's key, control
+ * checks it against the list's public key and answers the list, signing nobody in to an account. The device checks the
+ * list with the touch's user handle, pins each Whombat from it, and lets the same answer in at every one
+ * (`enroll.passkey`, at most four at a time; one that doesn't answer is reported, never waited on).
  * Throws (`PasskeyCancelled`, `PasskeyError`, `ControlError`) only before anything was let in.
  */
 export async function signInWithPersonalPasskey(
   deps: PersonalSignInDeps,
-  request: { prepared?: PreparedPersonalSignIn | null; signal?: AbortSignal } = {},
+  request: {
+    prepared?: PreparedPersonalSignIn | null;
+    rpId?: (typeof PERSONAL_PASSKEY_RP_IDS)[number];
+    signal?: AbortSignal;
+  } = {},
 ): Promise<PersonalSignIn> {
   const verify = deps.control.personalPasskeyVerify;
   if (!verify) throw new PasskeyError('unsupported');
@@ -916,7 +1005,7 @@ export async function signInWithPersonalPasskey(
     prepared =
       request.prepared?.endpoint === deps.endpoint.peerId
         ? request.prepared
-        : await preparePersonalSignIn(deps.control, deps.endpoint.peerId);
+        : await preparePersonalSignIn(deps.control, deps.endpoint.peerId, request.rpId);
   } catch (error) {
     // An older control has no sign-in for your passkey.
     if (error instanceof ControlError && error.code === 'not_found') throw unusable(error);
@@ -926,7 +1015,7 @@ export async function signInWithPersonalPasskey(
   try {
     raw = await deps.platform.get(prepared.options, request.signal ? { signal: request.signal } : {});
   } catch (error) {
-    // The platform can't ask under `whombat.app` (its association files not reachable yet, say).
+    // The platform can't ask under this RP ID (its association files not reachable yet, say).
     if (error instanceof PasskeyError && (error.code === 'failed' || error.code === 'unsupported'))
       throw unusable(error);
     throw error;
@@ -943,42 +1032,15 @@ export async function signInWithPersonalPasskey(
       if (error instanceof ControlError && error.reason === 'passkey_unknown') throw unusable(error);
       throw error;
     }
-    const handle = response.response.userHandle;
-    // The list is trusted only through the authenticator's own user handle, never control's word alone.
-    const record = handle ? verifyOwnerPasskey(verified.list.record, handle) : null;
-    if (!record || record.credentialId !== response.id) throw new PasskeyError('options_mismatch');
-    const places = mergePlaces(record, verified.list.places);
-    const hostOf = (peer: string) => places.find((p) => p.appliance === peer)?.host ?? null;
-    const outcomes = await eachLimited(
-      record.appliances,
-      PERSONAL_PASSKEY_PARALLEL,
-      async (appliance): Promise<PersonalSignInOutcome> => {
-        const host = hostOf(appliance);
-        const backupKey = () => (prf ? backupKeyInput(response.id, prf.slice(), appliance) : null);
-        let enroll: ApplianceSession | null = null;
-        try {
-          deps.onStep?.('opening', appliance);
-          enroll = await deps.openEnroll({ appliance, host });
-          if (!enroll) return { appliance, host, kind: 'open', enrolled: null, backupKey: backupKey() };
-          const enrolled = await sessionOps.enrollPasskey(enroll, {
-            nonce: prepared.nonce,
-            response,
-            endpoint: { label: deps.endpoint.label, platform: deps.endpoint.platform },
-          });
-          return { appliance, host, kind: 'open', enrolled, backupKey: backupKey() };
-        } catch (error) {
-          // This key is let in there already: open it.
-          if (error instanceof OperationError && operationReason(error) === 'endpoint_enrolled')
-            return { appliance, host, kind: 'open', enrolled: null, backupKey: backupKey() };
-          // Not reached at all (no session) reads as offline.
-          if (!enroll) return { appliance, host, kind: 'offline', reason: 'unreachable' };
-          return { appliance, host, ...outcomeOf(error) };
-        } finally {
-          enroll?.close();
-        }
-      },
-    );
-    return { credentialId: response.id, list: { record, places }, outcomes };
+    return await enrollPersonalPasskeyList({
+      list: verified.list,
+      nonce: prepared.nonce,
+      response,
+      prf,
+      endpoint: { label: deps.endpoint.label, platform: deps.endpoint.platform },
+      openEnroll: deps.openEnroll,
+      ...(deps.onStep && { onStep: (step, appliance) => deps.onStep?.(step, appliance) }),
+    });
   } finally {
     prf?.fill(0);
   }
@@ -1095,7 +1157,27 @@ export function createPersonalPasskeyListStore(
   };
 }
 
-/** Whether `p` is your passkey (its RP ID is the zone), not an address's own or the hosted app's. */
+/** Whether `p` is your passkey (its RP ID is `app.whombat.com` or `whombat.app`), not a single-box passkey. */
 export function isPersonalPasskey(p: Pick<PasskeySummary, 'rpId'>): boolean {
   return isPersonalPasskeyRpId(p.rpId);
+}
+
+/**
+ * Enrolled Whombats on this device that are missing from the kept personal-passkey list (or failed to link before),
+ * excluding `here` (the currently open Whombat's PeerId). Drives “Use your passkey on all your Whombats” on web & phone.
+ */
+export function missingPersonalPasskey<T extends Pick<KnownAppliance, 'device' | 'peerId' | 'enrolled'>>(
+  known: readonly T[],
+  list: PersonalPasskeyList | null,
+  here: string,
+  unlinked: readonly string[] = [],
+): T[] {
+  if (!list) return [];
+  const has = new Set(list.record.appliances.filter((peer) => !unlinked.includes(peer)));
+  const seen = new Set<string>();
+  return known.filter((k) => {
+    if (!k.enrolled || k.peerId === here || has.has(k.peerId) || seen.has(k.peerId)) return false;
+    seen.add(k.peerId);
+    return true;
+  });
 }

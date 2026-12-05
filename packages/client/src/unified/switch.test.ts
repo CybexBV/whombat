@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { needsYouListView } from '../home/needsYouList';
 import { mergeInboxViews } from './merge';
 import {
+  healthToneFromThings,
   joinNames,
   mergeNewestFirst,
   replyOnPlaceholder,
@@ -193,5 +194,29 @@ describe('All Whombats’ lists', () => {
     // Settled is always there, at the end.
     expect(merged.groups.at(-1)?.key).toBe('settled');
     expect(merged.empty).toBe(false);
+  });
+
+  it('derives sidebar health tones from home.overview.things and reflects them in the switcher menu', () => {
+    expect(healthToneFromThings(undefined)).toBeNull();
+    expect(healthToneFromThings([])).toBe('ok');
+    expect(healthToneFromThings([{ status: 'ok' }, { status: 'learning' }])).toBe('ok');
+    expect(healthToneFromThings([{ status: 'ok' }, { status: 'warn' }])).toBe('warn');
+    expect(healthToneFromThings([{ status: 'warn' }, { status: 'offline' }])).toBe('bad');
+    expect(healthToneFromThings([{ status: 'bad' }])).toBe('bad');
+
+    const menu = unifiedSwitchMenu(
+      [
+        box('home', { name: 'Home', healthTone: 'warn' }),
+        box('lab', { name: 'Lab', healthTone: 'bad' }),
+        box('cabin', { name: 'Cabin', status: 'offline', healthTone: 'bad' }),
+      ],
+      'home',
+    );
+    expect(menu.rows[0]?.health).toBe('warn');
+    expect(menu.rows[0]?.label).toContain('Needs attention');
+    expect(menu.rows[1]?.health).toBe('bad');
+    expect(menu.rows[1]?.label).toContain('Has a problem');
+    expect(menu.rows[2]?.online).toBe(false);
+    expect(menu.rows[2]?.label).not.toContain('Has a problem');
   });
 });

@@ -106,7 +106,7 @@ import { appUrl, type IncomingLink } from './incoming';
 import type { KitPrinter } from './KitWays';
 import { PhoneProgressScreen } from './PhoneSignInScreens';
 import { PASSKEY_NUDGE, PASSKEYS } from './passkeyEnv';
-import { phonePasskeySignIn } from './phonePasskeySignIn';
+import { accountPasskeyNext, type OpenPersonalEnroll, phonePasskeySignIn } from './phonePasskeySignIn';
 import {
   type HandoffDeps,
   type PhoneHandoff,
@@ -542,57 +542,42 @@ export function ManagedApp() {
     setKey(await replaceEndpointKey());
   }, []);
 
-  const runPasskey = useCallback(async () => {
-    if (!key || key === 'error') return;
-    let outcome: PasskeySignInOutcome;
-    try {
-      outcome = await phonePasskeySignIn(
-        env,
-        key,
-        storage(),
-        (name) => setPasskeyOpening({ name }),
-        rawLocale,
-      );
-    } catch (error) {
-      // Its Whombat is gone: the next Whombat this phone opens offers a new passkey. One kept for that Whombat's
-      // recovery kit (`kept`) says so and stays on the phone: only `gone` tells the platform to forget a passkey.
-      const code = passkeyErrorOf(error);
-      if (code === 'gone' || code === 'kept') PASSKEY_NUDGE.owe();
-      throw error;
-    } finally {
-      setPasskeyOpening(null);
-    }
-    cloudEpoch.current++;
-    noAnswer.current = false;
-    setPasskeyNote(null);
-    setVerifying(null);
-    switch (outcome.kind) {
-      case 'open':
-        pendingRoute.set({ name: 'open' });
-        break;
-      case 'changed':
-        pendingRoute.set({ name: 'identityChanged', device: outcome.device });
-        break;
-      case 'setup':
-        setPasskeyStop(outcome);
-        pendingRoute.set({ name: 'appliances' });
-        break;
-      case 'not_in_org':
-        setPasskeyNote(passkeyCopy(rawLocale).notInOrg);
-        pendingRoute.set({ name: 'appliances' });
-        break;
-      case 'retired':
-        PASSKEY_NUDGE.owe();
-        setPasskeyNote(passkeyCopy(rawLocale).retired(outcome.name));
-        pendingRoute.set({ name: 'appliances' });
-        break;
-      default:
-        pendingRoute.set({ name: 'appliances' });
-    }
-    if (outcome.kind !== 'open') void clearCloudStatusWidget(WhombatLive);
-    setCloud(outcome.session);
-    setPasskeyEpoch((n) => n + 1);
-  }, [env, key, rawLocale]);
+  const runPasskey = useCallback(
+    async (openPersonalEnroll?: OpenPersonalEnroll) => {
+      if (!key || key === 'error') return;
+      let outcome: PasskeySignInOutcome;
+      try {
+        outcome = await phonePasskeySignIn(
+          env,
+          key,
+          storage(),
+          (name) => setPasskeyOpening({ name }),
+          rawLocale,
+          openPersonalEnroll,
+        );
+      } catch (error) {
+        const code = passkeyErrorOf(error);
+        if (code === 'gone' || code === 'kept') PASSKEY_NUDGE.owe();
+        throw error;
+      } finally {
+        setPasskeyOpening(null);
+      }
+      if (outcome.kind === 'personal') return outcome.personal;
+      const next = accountPasskeyNext(outcome, rawLocale);
+      cloudEpoch.current++;
+      noAnswer.current = false;
+      setVerifying(null);
+      setPasskeyNote(next.note);
+      if (next.stop) setPasskeyStop(next.stop);
+      if (next.oweNudge) PASSKEY_NUDGE.owe();
+      pendingRoute.set(next.route);
+      if (outcome.kind !== 'open') void clearCloudStatusWidget(WhombatLive);
+      setCloud(outcome.session);
+      setPasskeyEpoch((n) => n + 1);
+      return undefined;
+    },
+    [env, key, rawLocale],
+  );
   const openCommunity = (device: string) => {
     switchActiveAppliance(communityRegistry, WhombatLive, device);
     void clearCloudStatusWidget(WhombatLive);
@@ -741,7 +726,7 @@ export function ManagedApp() {
         initialMode={emailFirst ? 'email' : 'scan'}
         onSend={(email) => env.control.requestSignInLink(email)}
         onPhoneLink={startPhone}
-        {...(PASSKEYS && { onPasskey: runPasskey })}
+        {...(PASSKEYS && { onPasskey: () => runPasskey().then(() => undefined) })}
         community={communityEntry}
       />
     );
@@ -776,7 +761,7 @@ export function ManagedApp() {
       onCommunity={setCommunity}
       note={passkeyNote}
       onNoteSeen={() => setPasskeyNote(null)}
-      {...(PASSKEYS && { onPasskey: runPasskey })}
+      {...(PASSKEYS && { onPasskey: () => runPasskey().then(() => undefined) })}
     />
   );
 }

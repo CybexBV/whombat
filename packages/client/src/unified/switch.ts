@@ -7,7 +7,20 @@
 import { needsYouCount } from '@whombat/core';
 import { interpolate } from '@whombat/core/i18n';
 import { unifiedWords } from './purpose';
-import type { WhombatPoolSnapshot } from './types';
+import type { WhombatHealthTone, WhombatPoolSnapshot } from './types';
+
+/** Summarizes a Whombat's `home.overview.things` into a single calm sidebar health tone. */
+export function healthToneFromThings(
+  things: readonly { status?: string }[] | null | undefined,
+): WhombatHealthTone | null {
+  if (!things) return null;
+  let warn = false;
+  for (const t of things) {
+    if (t.status === 'bad' || t.status === 'offline') return 'bad';
+    if (t.status === 'warn') warn = true;
+  }
+  return warn ? 'warn' : 'ok';
+}
 
 /**
  * What waits for the person on one Whombat: its Needs you group, the number the Inbox shows in its own sidebar row. The
@@ -47,6 +60,8 @@ export interface UnifiedSwitchRow {
   status: WhombatPoolSnapshot['status'];
   /** Connected and answering. */
   online: boolean;
+  /** Roll-up health tone of its watched servers and connections while online; null if unknown. */
+  health: WhombatHealthTone | null;
   /** The Whombat the app has open. */
   here: boolean;
   /** Its Needs you count. */
@@ -85,19 +100,28 @@ export function unifiedSwitchMenu(
   const rows = boxes.map((box): UnifiedSwitchRow => {
     const here = box.device === current;
     const waiting = waitingOf(box);
+    const online = box.status === 'open';
+    const health = box.healthTone ?? null;
     const state = here ? w.thisWhombat : stateWord(box.status, w);
     const line = waiting > 0 ? `${state} · ${w.waiting(waiting)}` : state;
+    const healthSpoken =
+      online && health === 'bad'
+        ? `, ${w.healthBad}`
+        : online && health === 'warn'
+          ? `, ${w.healthWarn}`
+          : '';
     return {
       device: box.device,
       name: box.name,
       letter: whombatLetter(box.name),
       accent: box.accent,
       status: box.status,
-      online: box.status === 'open',
+      online,
+      health,
       here,
       waiting,
       line,
-      label: `${box.name}, ${line}`,
+      label: `${box.name}, ${line}${healthSpoken}`,
     };
   });
   const total = waitingTotal(boxes);

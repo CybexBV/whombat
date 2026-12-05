@@ -1,7 +1,16 @@
 import type { WhombatClient } from '@whombat/client';
-import { forgetAppliance } from '@whombat/client/managed';
+import { forgetAppliance, pushFromCode } from '@whombat/client/managed';
+import type { ApplianceSession } from '@whombat/client/session';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createBoxWebPush, hasSavedBoxPush, localPushStore } from './webPush';
+import {
+  BOX_LINK_PUSH_HANDLE,
+  createBoxLinkWebPush,
+  createBoxWebPush,
+  hasSavedBoxPush,
+  localPushStore,
+  readPushDeviceMapSync,
+  resolvePushFromDevice,
+} from './webPush';
 
 describe('the saved push registration when local storage can’t be reached (AP-594)', () => {
   afterEach(() => vi.restoreAllMocks());
@@ -98,5 +107,91 @@ describe('the saved push registration when local storage can’t be reached (AP-
     expect(remove).toHaveBeenCalledWith({ params: { deviceId: 'dev_push_legacy' } });
     expect(hasSavedBoxPush('box_1', store)).toBe(false);
     expect(await disableOnly.vapidKey()).toBeNull();
+  });
+
+  it('registers box-proxied webpush via push.token.set and resolves Control device IDs in from codes', async () => {
+    const data = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => data.get(k) ?? null,
+      setItem: (k: string, v: string) => void data.set(k, v),
+      removeItem: (k: string) => void data.delete(k),
+    };
+    const store = localPushStore(storage);
+    const invoke = vi.fn(async (op: string) => {
+      if (op === 'push.token.set') return { status: 200, body: { registered: true, device: 'wb-home-42' } };
+      return { status: 200, body: { ok: true } };
+    });
+    const session = {
+      state: () => ({ status: 'open', info: { protocol: { major: 5, minor: 89 } } }),
+      invoke,
+    } as unknown as ApplianceSession;
+    const p256dh = 'A'.repeat(87);
+    const auth = 'B'.repeat(22);
+    const sub = {
+      endpoint: 'https://push.example/web-sub',
+      expirationTime: null,
+      keys: { p256dh, auth },
+    };
+
+    const push = createBoxLinkWebPush({
+      pushVapidKey: async () => 'control-vapid-key',
+      session,
+      device: '12D3KooWHomePeer',
+      store,
+      deviceStorage: storage,
+    });
+    expect(await push.vapidKey()).toBe('control-vapid-key');
+    expect(await push.registered(sub.endpoint)).toBe(false);
+    await push.enable(sub);
+
+    expect(invoke).toHaveBeenCalledWith(
+      'push.token.set',
+      {
+        token: {
+          platform: 'webpush',
+          token: sub.endpoint,
+          appId: 'webpush',
+          webPush: { p256dh, auth, expirationTime: null },
+        },
+      },
+      expect.any(Object),
+    );
+    expect(await push.registered(sub.endpoint)).toBe(true);
+    expect((await store.get())?.handle).toBe(BOX_LINK_PUSH_HANDLE);
+    const deviceMap = readPushDeviceMapSync(storage);
+    expect(deviceMap).toEqual({ '12D3KooWHomePeer': 'wb-home-42' });
+
+    // A notification from Control carries `from = pushFromCode(endpoint, 'wb-home-42')`; it resolves to the peerId key.
+    const from = pushFromCode(sub.endpoint, 'wb-home-42');
+    expect(
+      resolvePushFromDevice(sub.endpoint, from, ['12D3KooWHomePeer', '12D3KooWLabPeer'], deviceMap),
+    ).toBe('12D3KooWHomePeer');
+
+    await push.disable();
+    expect(invoke).toHaveBeenCalledWith('push.token.clear', {}, expect.any(Object));
+    expect(await push.registered(sub.endpoint)).toBe(false);
+    expect(readPushDeviceMapSync(storage)).toEqual({});
+  });
+
+  it('delegates createBoxLinkWebPush to fallback when the Whombat runs protocol minor < 89', async () => {
+    const oldSession = {
+      state: () => ({ status: 'open', info: { protocol: { major: 5, minor: 88 } } }),
+    } as unknown as ApplianceSession;
+    const fallback = {
+      vapidKey: vi.fn(async () => 'box-vapid'),
+      registered: vi.fn(async () => true),
+      enable: vi.fn(async () => {}),
+      disable: vi.fn(async () => {}),
+    };
+    const push = createBoxLinkWebPush({
+      pushVapidKey: vi.fn(async () => 'control-vapid'),
+      session: oldSession,
+      device: 'peer-old',
+      fallback,
+    });
+    expect(await push.vapidKey()).toBe('box-vapid');
+    expect(await push.registered('https://push.example/1')).toBe(true);
+    await push.disable();
+    expect(fallback.disable).toHaveBeenCalledTimes(1);
   });
 });

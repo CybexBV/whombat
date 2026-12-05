@@ -79,14 +79,15 @@ const known = (): Pick<KnownAppliance, 'purpose' | 'accent' | 'enrolled'> => ({
 });
 
 describe('the tabs in All Whombats', () => {
-  it('keeps Chat and the Inbox only', () => {
+  it('keeps Chat, Inbox, and Automations', () => {
     expect(tabsIn(true, TABS)).toEqual(ALL_TABS);
     expect(tabsIn(false, TABS)).toEqual(TABS);
   });
 
-  it('opens Chat for a tab the mode doesn’t have, and keeps one it has', () => {
+  it('opens Chat for a tab the mode doesn’t have, and keeps ones it has', () => {
     expect(tabIn(true, TABS, 'Settings')).toBe('ChatRoom');
     expect(tabIn(true, TABS, 'NeedsYou')).toBe('NeedsYou');
+    expect(tabIn(true, TABS, 'Automations')).toBe('Automations');
     expect(tabIn(false, TABS, 'Settings')).toBe('Settings');
   });
 });

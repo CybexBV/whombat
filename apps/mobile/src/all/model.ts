@@ -19,10 +19,10 @@ import { mobileTranslator } from '../i18n/translate';
 /* Tabs ------------------------------------------------------------------------------------------------------------ */
 
 /**
- * The tabs All Whombats keeps: Chat and the Inbox, the two places every Whombat has and that read well as one list.
- * Automations and Settings are one Whombat's: the person picks that Whombat in the sheet to see them.
+ * The tabs All Whombats keeps: Chat, Inbox, and Automations, which each read calmly as one tagged list across
+ * every Whombat. Settings stays one Whombat's: the person picks that Whombat in the sheet to change it.
  */
-export const ALL_TABS = ['ChatRoom', 'NeedsYou'] as const satisfies readonly Tab[];
+export const ALL_TABS = ['ChatRoom', 'NeedsYou', 'Automations'] as const satisfies readonly Tab[];
 
 export function tabsIn(all: boolean, tabs: readonly Tab[]): readonly Tab[] {
   return all ? ALL_TABS : tabs;

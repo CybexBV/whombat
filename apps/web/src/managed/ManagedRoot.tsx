@@ -51,6 +51,7 @@ import {
   PASSKEY_PREPARED_MS,
   PasskeyCancelled,
   type PasskeySignInOutcome,
+  type PersonalSignIn,
   PHONE_SIGNIN_PATH,
   PinConflictError,
   type PinSource,
@@ -76,12 +77,7 @@ import {
   withConnectError,
 } from '@whombat/client/managed';
 import { useDirectoryEntry, useLeaveWhenGone, useOpenWhenLetIn } from '@whombat/client/managed/react';
-import {
-  type ApplianceSession,
-  ConnectError,
-  type ConnectionState,
-  createSecureSession,
-} from '@whombat/client/session';
+import { type ApplianceSession, type ConnectionState, createSecureSession } from '@whombat/client/session';
 import { managedGoogleRedirectPath } from '@whombat/core/domain';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { clearOpenTimings } from '../app/openTiming';
@@ -97,7 +93,7 @@ import { useWebI18n, useWebLocaleControl, WebI18nProvider } from '../i18n/provid
 import { LEGAL_PAGES, LegalPage } from '../legal/LegalPage';
 import { ApplianceApp } from './ApplianceApp';
 import { BringBackFlow } from './BringBack';
-import { type ConnectTarget, type ManagedEnvironment, WEB_CLIENT } from './connect';
+import { type ManagedEnvironment, WEB_CLIENT } from './connect';
 import { HomeFlow } from './Home';
 import { findEnrolledForIntent, type HostedOpenIntent, parseHostedOpenIntent } from './HostedDirectEnroll';
 import { forgetHeld, forgetHeldFor, held } from './held';
@@ -145,27 +141,15 @@ import {
   OrgUnifiedEntry,
   SignedInDirectEnroll,
   signedOutDirectGate,
+  useManagedLocation,
 } from './UnifiedEntry';
+import {
+  keepWebPersonalSignedIn,
+  openEnrollSession,
+  openWebPersonalEnroll,
+  renderPersonalResult,
+} from './WebPersonalSignIn';
 import { clearPushWhombatNames, localPushStore } from './webPush';
-
-/** `location.pathname` that follows pushState and popstate. */
-function useLocation(): [string, (path: string) => void] {
-  const [path, setPath] = useState(() => window.location.pathname + window.location.search);
-  useEffect(() => {
-    const on = () => setPath(window.location.pathname + window.location.search);
-    window.addEventListener('popstate', on);
-    window.addEventListener('whombat:navigate', on);
-    return () => {
-      window.removeEventListener('popstate', on);
-      window.removeEventListener('whombat:navigate', on);
-    };
-  }, []);
-  const navigate = useCallback((to: string) => {
-    window.history.pushState(null, '', to);
-    window.dispatchEvent(new Event('whombat:navigate'));
-  }, []);
-  return [path, navigate];
-}
 
 /** The demo world (docs/app/decisions/look-around.md): its chunks, with the mock world's, load only when opened. */
 const DemoWorld = lazy(() => import('./DemoWorld').then((m) => ({ default: m.DemoWorld })));
@@ -177,20 +161,10 @@ export function readVerifyFragment(
   return readFragment(loc);
 }
 
-/** An enrollment-channel session for claim, pairing and recovery. */
-function enrollSession(env: ManagedEnvironment, target: Omit<ConnectTarget, 'channel'>): ApplianceSession {
-  return createSecureSession({
-    connector: env.connector({ ...target, channel: 'enroll' }),
-    client: WEB_CLIENT,
-    expect: 'any',
-    backoff: { initialMs: 500, maxMs: 5000 },
-  });
-}
-
 export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
   // Reads the language so a change draws the sign-in and claim screens again without losing where they are.
   useWebI18n();
-  const [path, navigate] = useLocation();
+  const [path, navigate] = useManagedLocation();
   const [cloud, setCloud] = useState<ControlSession | null | 'loading'>('loading');
   const [key, setKey] = useState<EndpointKey | null | 'unsupported' | 'weakKey'>(null);
   const [verifyError, setVerifyError] = useState<string | null>(null);
@@ -305,6 +279,10 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
   const [passkeyStop, setPasskeyStop] = useState<Extract<PasskeySignInOutcome, { kind: 'setup' }> | null>(
     null,
   );
+  const [personalResult, setPersonalResult] = useState<{
+    result: PersonalSignIn;
+    openedCount: number;
+  } | null>(null);
   /** What the list says after a passkey that couldn't open a Whombat (not in the organization, retired). */
   const [passkeyNote, setPasskeyNote] = useState<string | null>(null);
   const endpointKey = key && typeof key !== 'string' ? key : null;
@@ -326,6 +304,8 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
       let outcome: PasskeySignInOutcome;
       // A passkey came back from the browser (the autofill's failures before that are said nowhere, AP-804).
       let picked = false;
+      const activeReg = () =>
+        createRegistry(cloud && cloud !== 'loading' ? cloud.account.accountId : 'direct');
       try {
         outcome = await passkeySignIn(
           {
@@ -334,6 +314,7 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
             endpoint: { peerId: endpointKey.peerId, label: browserLabel(), platform: 'web' },
             registryFor: (accountId) => createRegistry(accountId),
             openEnroll: (t) => openEnrollSession(env, { ...t, key: endpointKey }),
+            openPersonalEnroll: (t) => openWebPersonalEnroll(env, endpointKey, activeReg(), t),
             // Only once the Whombat is asked: until then the screen that started it says what fails.
             onStep: (step, appliance) => {
               if (step === 'signing_in') picked = true;
@@ -354,6 +335,17 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
       }
       prepared.current = null;
       setPasskeyStep(null);
+      if (outcome.kind === 'personal') {
+        const kept = keepWebPersonalSignedIn(activeReg(), outcome.personal);
+        setDirectRev((n) => n + 1);
+        if (kept.needsResult) {
+          setPersonalResult({ result: outcome.personal, openedCount: kept.opened.length });
+          return;
+        }
+        setPersonalResult(null);
+        return navigate(kept.opened.length >= 2 ? '/all' : '/');
+      }
+      setPersonalResult(null);
       setCloud(outcome.session);
       const at = (device: string, journey: string) => `/appliances/${encodeURIComponent(device)}/${journey}`;
       // Signed out on the subscription's page (Keep Whombat Link on a box): back to it, as the email's link does, also
@@ -382,7 +374,7 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
           return navigate('/appliances');
       }
     },
-    [env, endpointKey, navigate],
+    [cloud, env, endpointKey, navigate],
   );
   const passkeySignInProps = useMemo<PasskeySignIn | undefined>(
     () =>
@@ -453,6 +445,15 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
       />
     );
   if (passkeyStep) return <PasskeyProgressScreen opening={passkeyStep.opening} />;
+  if (personalResult)
+    return renderPersonalResult({
+      registry: createRegistry(cloud ? cloud.account.accountId : 'direct'),
+      ...personalResult,
+      navigate,
+      onClear: () => setPersonalResult(null),
+      onRetry: () => void runPasskey().catch(() => {}),
+      onSignInBox: setPendingDirectIntent,
+    });
   if (passkeyStop && cloud) {
     const stop = passkeyStop;
     const leave = (to: string) => {
@@ -1345,24 +1346,6 @@ function GoTo({ navigate, to }: { navigate: (to: string) => void; to: string }) 
 /* Claim (CC-09, CC-13, AP-47, AP-50): the box on this network and its letters, or the card ---------------------- */
 
 type ClaimStep = NearbyClaimStep | { kind: 'looking' };
-
-/** Opens an enrollment session and waits until its handshake is done (the pinned PeerId answered). */
-function openEnrollSession(env: ManagedEnvironment, target: Omit<ConnectTarget, 'channel'>) {
-  const session = enrollSession(env, target);
-  return new Promise<ApplianceSession>((resolve, reject) => {
-    const off = session.onState((s) => {
-      if (s.status === 'open') {
-        off();
-        resolve(session);
-      } else if (s.status === 'closed' || (s.status === 'reconnecting' && s.attempt >= 2)) {
-        off();
-        session.close();
-        reject(new ConnectError(s.reason));
-      }
-    });
-    session.connect();
-  });
-}
 
 /**
  * The claim at this site (CC-09, CC-13), kept in phase 1 of Whombat Link for a Whombat on the release before it, which

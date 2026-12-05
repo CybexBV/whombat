@@ -73,6 +73,10 @@ export interface ManagedEnvironment {
  */
 export type DirectEnvironment = Omit<ManagedEnvironment, 'control'> & {
   control?: ControlApi;
+  /** Public VAPID application-server key lookup (`GET /v1/push/vapid`) for box-proxied Web Push without a Control login. */
+  pushVapidKey?: () => Promise<string | null>;
+  /** Unauthenticated owner-signed personal-passkey list upload (`POST /v1/personal-passkeys`). */
+  personalPasskeyPut?: ControlApi['personalPasskeyPut'];
 };
 
 export function realEnvironment(controlUrl: string): ManagedEnvironment {

@@ -13,6 +13,7 @@ import {
   personalPasskeyNoneHere,
   signInWithPersonalPasskey,
 } from '@whombat/client/managed';
+import { HOSTED_APP_RP_ID, PERSONAL_PASSKEY_RP_ID } from '@whombat/protocol/session';
 import { type ReactElement, useCallback, useRef, useState } from 'react';
 import { useI18n } from '../i18n';
 import { COMMUNITY_ORG } from './community';
@@ -31,44 +32,57 @@ import {
 /** How long one Whombat of the list may take to answer before it reads as not reached. */
 const PERSONAL_OPEN_DEADLINE_MS = 15_000;
 
+function openPhonePersonalEnroll(
+  env: ManagedEnvironment,
+  keyPair: EndpointKey,
+  registry: ApplianceRegistry,
+  { appliance, host }: { appliance: string; host: string | null },
+) {
+  const known = registry.get(appliance);
+  if (known?.enrolled && known.peerId === appliance) return Promise.resolve(null);
+  const ways = enrollWaysFor(host, known);
+  if (!ways) return Promise.reject(new PasskeyError('unreachable'));
+  return openEnrollSession(
+    env,
+    keyPair,
+    {
+      orgId: COMMUNITY_ORG,
+      device: appliance,
+      peerId: appliance,
+      own: () => ways.own,
+      direct: () => ways.direct,
+      directOnly: true,
+    },
+    PERSONAL_OPEN_DEADLINE_MS,
+  );
+}
+
 /**
  * The shared flow with this phone's key and label: each Whombat of the signed list is reached at its own address
  * (control's hint, else the one this phone kept) over an enrollment session pinned to the list's PeerId, straight to
  * the box as for a Whombat joined without an account. One this phone is let in at already isn't asked again.
  */
+type MobilePersonalRpId = typeof HOSTED_APP_RP_ID | typeof PERSONAL_PASSKEY_RP_ID;
+
 function phonePersonalSignIn(
   env: ManagedEnvironment,
   keyPair: EndpointKey,
   registry: ApplianceRegistry,
   onStep: (step: 'signing_in' | 'opening') => void,
   locale?: string | null,
+  rpId: MobilePersonalRpId = HOSTED_APP_RP_ID,
 ): Promise<PersonalSignIn> {
   if (!PASSKEYS) return Promise.reject(new PasskeyError('unsupported'));
-  return signInWithPersonalPasskey({
-    control: env.control,
-    platform: PASSKEYS,
-    endpoint: { peerId: keyPair.peerId, label: phoneLabel(locale), platform: PHONE_PLATFORM },
-    openEnroll: async ({ appliance, host }) => {
-      const known = registry.get(appliance);
-      if (known?.enrolled && known.peerId === appliance) return null;
-      const ways = enrollWaysFor(host, known);
-      if (!ways) throw new PasskeyError('unreachable');
-      return openEnrollSession(
-        env,
-        keyPair,
-        {
-          orgId: COMMUNITY_ORG,
-          device: appliance,
-          peerId: appliance,
-          own: () => ways.own,
-          direct: () => ways.direct,
-          directOnly: true,
-        },
-        PERSONAL_OPEN_DEADLINE_MS,
-      );
+  return signInWithPersonalPasskey(
+    {
+      control: env.control,
+      platform: PASSKEYS,
+      endpoint: { peerId: keyPair.peerId, label: phoneLabel(locale), platform: PHONE_PLATFORM },
+      openEnroll: (target) => openPhonePersonalEnroll(env, keyPair, registry, target),
+      onStep: (step) => onStep(step),
     },
-    onStep: (step) => onStep(step),
-  });
+    { rpId },
+  );
 }
 
 export interface YourPasskeySignIn {
@@ -83,8 +97,16 @@ export function useYourPasskeySignIn(input: {
   keyPair: EndpointKey | null | 'error';
   /** The Whombats this phone joined without an account: the ones it opens are kept there. */
   registry: ApplianceRegistry;
-  /** The account's older passkey, asked when the person picked none of theirs or theirs can't sign in here yet. */
-  fallback: () => Promise<void>;
+  /**
+   * Unified `app.whombat.com` sign-in (`passkeySignIn` with `openPersonalEnroll`): resolves either a personal passkey
+   * (returning `PersonalSignIn`) or an older account passkey (returning `undefined` after signing in).
+   */
+  fallback: (
+    openPersonalEnroll?: (target: {
+      appliance: string;
+      host: string | null;
+    }) => ReturnType<typeof openPhonePersonalEnroll>,
+  ) => Promise<PersonalSignIn | undefined>;
   /** Opens a Whombat it let this phone in at. */
   onOpen: (device: string) => void;
 }): YourPasskeySignIn {
@@ -92,23 +114,48 @@ export function useYourPasskeySignIn(input: {
   const latest = useRef(input);
   latest.current = input;
   const [step, setStep] = useState<'signing_in' | 'opening' | null>(null);
-  const [done, setDone] = useState<{ result: PersonalSignIn; open: string | null } | null>(null);
+  const [done, setDone] = useState<{
+    result: PersonalSignIn;
+    open: string | null;
+    rpId: MobilePersonalRpId;
+  } | null>(null);
   const enter = useCallback((device: string | null) => {
     setDone(null);
     if (device) latest.current.onOpen(device);
   }, []);
   // `again`: Try again on the result screen. The person used their passkey already, so a dismissed prompt keeps
-  // them there instead of asking for the account's older passkey.
+  // them there instead of falling back to another RP.
   const attempt = useCallback(
-    async (again: boolean) => {
+    async (again: boolean, retryRpId?: MobilePersonalRpId) => {
       const { env, keyPair, registry, fallback } = latest.current;
       if (!keyPair || keyPair === 'error') return;
-      let result: PersonalSignIn;
+      let result: PersonalSignIn | null = null;
+      let usedRpId: MobilePersonalRpId = retryRpId ?? HOSTED_APP_RP_ID;
       try {
-        result = await phonePersonalSignIn(env, keyPair, registry, setStep, rawLocale);
+        if (again) {
+          result = await phonePersonalSignIn(env, keyPair, registry, setStep, rawLocale, usedRpId);
+        } else {
+          // Try `app.whombat.com` first via Control's unified sign-in (opens either a new `app.whombat.com`
+          // personal passkey or an older account passkey in one OS prompt), falling back to `whombat.app` for
+          // personal passkeys made before the move to `app.whombat.com`.
+          try {
+            const hosted = await fallback((target) =>
+              openPhonePersonalEnroll(env, keyPair, registry, target),
+            );
+            if (!hosted) {
+              setDone(null);
+              return;
+            }
+            result = hosted;
+            usedRpId = HOSTED_APP_RP_ID;
+          } catch (error) {
+            if (!personalPasskeyNoneHere(error)) throw error;
+            usedRpId = PERSONAL_PASSKEY_RP_ID;
+            result = await phonePersonalSignIn(env, keyPair, registry, setStep, rawLocale, usedRpId);
+          }
+        }
       } catch (error) {
         if (again && error instanceof PasskeyCancelled) return;
-        if (!again && personalPasskeyNoneHere(error)) return fallback().then(() => setDone(null));
         throw error;
       } finally {
         setStep(null);
@@ -119,13 +166,13 @@ export function useYourPasskeySignIn(input: {
       for (const o of result.outcomes)
         if (o.kind === 'open' && o.backupKey && kept.opened.includes(o.appliance))
           holdBackupKey(o.appliance, o.backupKey);
-      if (personalNeedsResult(result.outcomes)) setDone({ result, open: kept.open });
+      if (personalNeedsResult(result.outcomes)) setDone({ result, open: kept.open, rpId: usedRpId });
       else enter(kept.open);
     },
     [rawLocale, enter],
   );
   const run = useCallback(() => attempt(false), [attempt]);
-  const runAgain = useCallback(() => attempt(true), [attempt]);
+  const runAgain = useCallback(() => attempt(true, done?.rpId), [attempt, done?.rpId]);
   // Try again keeps the result on screen, its button busy, so a failure is said there.
   if (done) {
     const { result, open } = done;

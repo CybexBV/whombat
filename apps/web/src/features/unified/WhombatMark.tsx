@@ -1,4 +1,4 @@
-import { whombatLetter } from '@whombat/client/unified';
+import { type WhombatHealthTone, whombatLetter } from '@whombat/client/unified';
 import type { BurrowAccent } from '@whombat/core';
 import { Layers } from 'lucide-react';
 import { cx } from '../../components/cx';
@@ -8,12 +8,13 @@ import { accentClassName } from './WhombatPill';
 
 /**
  * A Whombat's mark (unified-app.md): the first letter of its name on its own colour, as the phone's switcher draws it,
- * with its state at the corner (green while it answers). `all` is All Whombats' mark.
+ * with its state at the corner (green while healthy, amber when something needs attention, red on a problem, grey offline).
  */
 export function WhombatMark({
   name,
   accent,
   online,
+  health,
   small = false,
   all = false,
 }: {
@@ -21,9 +22,18 @@ export function WhombatMark({
   accent?: BurrowAccent | null;
   /** Its state dot; absent: none. */
   online?: boolean;
+  /** Health tone from `home.overview.things` while online; absent or `'ok'` draws green. */
+  health?: WhombatHealthTone | null;
   small?: boolean;
   all?: boolean;
 }) {
+  const dotClass = !online
+    ? styles.markOff
+    : health === 'bad'
+      ? styles.markBad
+      : health === 'warn'
+        ? styles.markWarn
+        : styles.markOn;
   return (
     <span
       className={cx(
@@ -35,7 +45,10 @@ export function WhombatMark({
     >
       {all ? <Icon icon={Layers} size={small ? 13 : 16} /> : whombatLetter(name)}
       {online !== undefined && !all ? (
-        <span className={cx(styles.markState, online ? styles.markOn : styles.markOff)} />
+        <span
+          className={cx(styles.markState, dotClass)}
+          data-health={online ? (health ?? 'ok') : 'offline'}
+        />
       ) : null}
     </span>
   );

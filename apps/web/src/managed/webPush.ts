@@ -16,9 +16,13 @@ import {
   type SavedPush,
   tellAppliance,
 } from '@whombat/client/managed';
-import type { ApplianceSession } from '@whombat/client/session';
+import { type ApplianceSession, sessionOps } from '@whombat/client/session';
+import { BOX_WEBPUSH_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 
 const KEY = 'whombat:push';
+const DEVICE_MAP_KEY = 'whombat:push-devices';
+/** Sentinel `SavedPush.handle` indicating box-proxied Web Push (`push.token.set` via each Whombat's own Link). */
+export const BOX_LINK_PUSH_HANDLE = 'box-link';
 
 type PushStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
@@ -117,15 +121,162 @@ export function readPushTap(search: string): { kind: string; ref: string; from?:
   return from ? { kind, ref, from } : { kind, ref };
 }
 
+export function readPushDeviceMapSync(
+  storage: PushStorage | (() => PushStorage) = () => window.localStorage,
+): Record<string, string> {
+  try {
+    const reach = typeof storage === 'function' ? storage : () => storage;
+    const raw = reach().getItem(DEVICE_MAP_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (typeof v === 'string' && v) out[k] = v;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+export function savePushDeviceId(
+  localDevice: string,
+  controlDevice: string | undefined,
+  storage: PushStorage | (() => PushStorage) = () => window.localStorage,
+): void {
+  if (!controlDevice) return;
+  try {
+    const reach = typeof storage === 'function' ? storage : () => storage;
+    const map = readPushDeviceMapSync(reach);
+    if (map[localDevice] === controlDevice) return;
+    map[localDevice] = controlDevice;
+    reach().setItem(DEVICE_MAP_KEY, JSON.stringify(map));
+  } catch {
+    // Storage unavailable; SW prefixing and tap matching still work whenever `localDevice === controlDevice`.
+  }
+}
+
+export function clearPushDeviceMap(
+  storage: PushStorage | (() => PushStorage) = () => window.localStorage,
+): void {
+  try {
+    const reach = typeof storage === 'function' ? storage : () => storage;
+    reach().removeItem(DEVICE_MAP_KEY);
+  } catch {
+    // nothing kept
+  }
+}
+
+/**
+ * Registers this browser's active Web Push subscription on one Whombat via `push.token.set` (minor >= 89),
+ * records Control's device ID for `from`-code matching, and adds `device` to the saved `box-link` push record.
+ */
+export async function registerBoxLinkWebPush(
+  session: ApplianceSession,
+  store: PushStore,
+  device: string,
+  sub: PushSubscriptionJSON,
+  deviceStorage?: PushStorage | (() => PushStorage),
+): Promise<SavedPush> {
+  if (!sub.endpoint || !sub.keys?.p256dh || !sub.keys.auth) throw new Error('incomplete subscription');
+  const out = await sessionOps.pushTokenSet(session, {
+    platform: 'webpush',
+    token: sub.endpoint,
+    appId: 'webpush',
+    webPush: {
+      p256dh: sub.keys.p256dh,
+      auth: sub.keys.auth,
+      expirationTime: sub.expirationTime ?? null,
+    },
+  });
+  savePushDeviceId(device, out.device, deviceStorage);
+  const existing = await store.get();
+  const prevAppliances =
+    existing?.address === sub.endpoint && existing.handle === BOX_LINK_PUSH_HANDLE ? existing.appliances : [];
+  const next: SavedPush = {
+    platform: 'webpush',
+    address: sub.endpoint,
+    handle: BOX_LINK_PUSH_HANDLE,
+    appliances: prevAppliances.includes(device) ? prevAppliances : [...prevAppliances, device],
+  };
+  await store.set(next);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('whombat:push-changed'));
+  }
+  return next;
+}
+
+/**
+ * Browser notifications on `app.whombat.com` without a Control login (passkey-only owners & invited members):
+ * fetches Control's shared public VAPID key once and hands the subscription to each Whombat over its E2E session
+ * (`push.token.set`, minor >= 89). Falls back to `fallback` (single-box `createBoxWebPush`) when a Whombat is on an
+ * older protocol minor (< 89).
+ */
+export function createBoxLinkWebPush(input: {
+  pushVapidKey: () => Promise<string | null>;
+  session: ApplianceSession;
+  device: string;
+  fallback?: ManagedWebPush;
+  store?: PushStore;
+  deviceStorage?: PushStorage | (() => PushStorage);
+}): ManagedWebPush {
+  const store = input.store ?? localPushStore();
+  let vapid: Promise<string | null> | null = null;
+  const isOlderBox = (): boolean => {
+    const s = input.session.state();
+    return s.status === 'open' && !protocolAtLeast(s.info.protocol, BOX_WEBPUSH_MINOR);
+  };
+  return {
+    vapidKey() {
+      if (isOlderBox()) return input.fallback ? input.fallback.vapidKey() : Promise.resolve(null);
+      vapid ??= input.pushVapidKey().catch(() => null);
+      return vapid;
+    },
+    async registered(endpoint) {
+      if (isOlderBox()) return input.fallback ? input.fallback.registered(endpoint) : false;
+      const saved = await store.get();
+      return (
+        !!endpoint &&
+        saved?.address === endpoint &&
+        saved.handle === BOX_LINK_PUSH_HANDLE &&
+        saved.appliances.includes(input.device)
+      );
+    },
+    async enable(sub) {
+      if (isOlderBox()) {
+        if (input.fallback) return input.fallback.enable(sub);
+        throw new Error('this Whombat needs an update for browser notifications');
+      }
+      await registerBoxLinkWebPush(input.session, store, input.device, sub, input.deviceStorage);
+    },
+    async disable() {
+      if (isOlderBox()) {
+        if (input.fallback) return input.fallback.disable();
+        return;
+      }
+      await sessionOps.pushTokenClear(input.session).catch(() => {});
+      await store.remove().catch(() => {});
+      clearPushDeviceMap(input.deviceStorage);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('whombat:push-changed'));
+      }
+    },
+  };
+}
+
 /** Matches a push notification's opaque `from` code back to a known Whombat device id. */
 export function resolvePushFromDevice(
   subscriptionEndpoint: string | null | undefined,
   from: string | undefined,
   devices: readonly string[],
+  deviceMap: Record<string, string> = readPushDeviceMapSync(),
 ): string | null {
   if (!subscriptionEndpoint || !from) return null;
   for (const device of devices) {
     if (pushFromCode(subscriptionEndpoint, device) === from) return device;
+    const mapped = deviceMap[device];
+    if (mapped && pushFromCode(subscriptionEndpoint, mapped) === from) return device;
   }
   return null;
 }
@@ -137,6 +288,7 @@ export function resolvePushFromDevice(
 export function syncPushWhombatNames(
   subscriptionEndpoint: string | null | undefined,
   boxes: readonly { device: string; name: string }[],
+  deviceMap: Record<string, string> = readPushDeviceMapSync(),
 ): void {
   if (!subscriptionEndpoint || typeof navigator === 'undefined') return;
   const controller = navigator.serviceWorker?.controller;
@@ -145,6 +297,10 @@ export function syncPushWhombatNames(
   if (boxes.length > 1) {
     for (const box of boxes) {
       names[pushFromCode(subscriptionEndpoint, box.device)] = box.name;
+      const mapped = deviceMap[box.device];
+      if (mapped && mapped !== box.device) {
+        names[pushFromCode(subscriptionEndpoint, mapped)] = box.name;
+      }
     }
   }
   controller.postMessage({ type: 'whombats', names });
@@ -152,6 +308,7 @@ export function syncPushWhombatNames(
 
 /** Clears cached Whombat labels in the service worker on sign-out so the next user never sees stale names. */
 export function clearPushWhombatNames(): void {
+  clearPushDeviceMap();
   if (typeof navigator === 'undefined') return;
   navigator.serviceWorker?.controller?.postMessage({ type: 'whombats', names: {} });
 }

@@ -18,6 +18,9 @@ export type WhombatPoolStatus =
   | 'revoked'
   | 'error';
 
+/** Roll-up health tone of a Whombat's watched things (`home.overview.things`). */
+export type WhombatHealthTone = 'ok' | 'warn' | 'bad';
+
 /** Lightweight summary of one Whombat held by the session pool (and shared across browser tabs). */
 export interface WhombatPoolSnapshot {
   device: string;
@@ -45,6 +48,8 @@ export interface WhombatPoolSnapshot {
   agentPrincipalIds?: readonly string[];
   /** Viewer's role on this Whombat (`owner` or `member`). */
   viewerRole?: 'owner' | 'member' | null;
+  /** Roll-up health tone of watched servers and connections from `home.overview.things`. */
+  healthTone?: WhombatHealthTone | null;
   /** ISO timestamp of the last successful summary refresh. */
   updatedAt: string | null;
   /** Optional short diagnostic message when status is `error` or `offline`. */

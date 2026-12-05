@@ -32,6 +32,10 @@ export function unifiedWords(locale?: string | null) {
             : interpolate(w.switcher.unreachableMany, { names: names.join(', ') }),
       onItMany: (names: string) => interpolate(w.switcher.onItMany, { names }),
       openIn: (name: string) => interpolate(w.switcher.openIn, { name }),
+      settingsOn: (name: string) => interpolate(w.switcher.settingsOn, { name }),
+      profileOn: (name: string) => interpolate(w.switcher.profileOn, { name }),
+      allSearchAsk: (agent: string, whombat: string) =>
+        interpolate(w.switcher.allSearchAsk, { agent, whombat }),
     },
     purpose: {
       ...w.purpose,
@@ -43,6 +47,11 @@ export function unifiedWords(locale?: string | null) {
       directBanner: (name: string, host: string) => interpolate(w.handoff.directBanner, { name, host }),
       unfamiliarBody: (host: string, fingerprint: string) =>
         interpolate(w.handoff.unfamiliarBody, { host, fingerprint }),
+    },
+    signIn: {
+      ...w.signIn,
+      linkAllMeta: (names: readonly string[]) =>
+        interpolate(w.signIn.linkAllMeta, { names: names.join(', ') }),
     },
   } as const;
 }

@@ -149,7 +149,7 @@ export function UnifiedSwitcher({
                     if (!r.here) unified.open(r.device);
                   })}
                 >
-                  <WhombatMark name={r.name} accent={r.accent} online={r.online} />
+                  <WhombatMark name={r.name} accent={r.accent} online={r.online} health={r.health} />
                   <span className={styles.whombatText}>
                     <b>{r.name}</b>
                     <small>{r.line}</small>

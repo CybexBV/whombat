@@ -56,11 +56,13 @@ export function boxOfEvent(target: EventTarget | null): string | null {
   return target instanceof Element ? (target.closest(`[${BOX_ATTR}]`)?.getAttribute(BOX_ATTR) ?? null) : null;
 }
 
-/** All Whombats' Chat and Inbox (the paths its own router serves). */
+/** All Whombats' Chat, Inbox, Automations, and Search (the paths its own router serves). */
 export const ALL_CHAT_PATH = '/all';
 export const ALL_INBOX_PATH = '/all/inbox';
+export const ALL_AUTOMATIONS_PATH = '/all/automations';
+export const ALL_SEARCH_PATH = '/all/search';
 
-/** Whether a path is one of All Whombats' (`/all`, `/all/inbox`). */
+/** Whether a path is one of All Whombats' (`/all`, `/all/inbox`, `/all/automations`, `/all/search`). */
 export function isAllPath(pathname: string): boolean {
   return pathname === ALL_CHAT_PATH || pathname.startsWith(`${ALL_CHAT_PATH}/`);
 }

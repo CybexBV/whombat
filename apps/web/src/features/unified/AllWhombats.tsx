@@ -11,6 +11,7 @@ import {
   createRouter,
   Outlet,
   RouterProvider,
+  useNavigate,
   useRouterState,
 } from '@tanstack/react-router';
 import { membersWords } from '@whombat/client';
@@ -22,7 +23,7 @@ import {
   unifiedWords,
   waitingTotal,
 } from '@whombat/client/unified';
-import { Inbox, Lock, MessageCircle } from 'lucide-react';
+import { Inbox, Lock, MessageCircle, Search, Zap } from 'lucide-react';
 import {
   type MouseEvent,
   Suspense,
@@ -38,26 +39,32 @@ import { useSearchUpdate } from '../../app/routing/navigation';
 import type { AppServices } from '../../app/services';
 import { Me } from '../../app/shell/AssistantSidebar';
 import sidebarStyles from '../../app/shell/AssistantSidebar.module.css';
-import { useBurrowRealtime, useSignOut } from '../../app/shell/hooks';
+import { SEARCH_INPUT_SELECTOR, useBurrowRealtime, useSignOut } from '../../app/shell/hooks';
 import { ModalHost } from '../../app/shell/hosts';
+import { resolveKeyAction } from '../../app/shell/keyboard';
 import { ShellLayout } from '../../app/shell/ShellLayout';
 import { modalFor } from '../../app/shell/shellState';
 import { UnifiedSwitcher } from '../../app/shell/WhombatSwitcher';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { isApplePlatform, Kbd } from '../../components/Kbd';
 import { SidePane } from '../../components/SidePane/SidePane';
 import { useWebI18n } from '../../i18n/provider';
-import { appPlaceWords, CHAT_WORDS, PLACES_WORDS } from '../../i18n/shared';
+import { appPlaceWords, CHAT_WORDS, PLACES_WORDS, SEARCH_WORDS } from '../../i18n/shared';
 import { useInboxSplit } from '../chats/inboxNav';
 import { SubjectChip } from '../chats/SubjectChip';
 import { AppLink } from '../files/AppLink';
 import { ThreadPane } from '../messaging/ThreadPane';
 import { useNow } from '../messaging/useRoom';
+import { AllAutomationsScreen } from './AllAutomations';
 import { AllChatContext, AllChatScreen, type BoxChat, BoxChatRows } from './AllChat';
 import { AllInboxScreen } from './AllInbox';
+import { AllSearchScreen } from './AllSearch';
 import {
+  ALL_AUTOMATIONS_PATH,
   ALL_CHAT_PATH,
   ALL_INBOX_PATH,
+  ALL_SEARCH_PATH,
   type AllBox,
   AllWhombatsContext,
   type AllWhombatsValue,
@@ -148,8 +155,18 @@ function createAllRouter() {
   const root = createRootRoute({ component: AllShell, notFoundComponent: OpenElsewhere });
   const chat = createRoute({ getParentRoute: () => root, path: ALL_CHAT_PATH, component: AllChatScreen });
   const inbox = createRoute({ getParentRoute: () => root, path: ALL_INBOX_PATH, component: AllInboxScreen });
+  const automations = createRoute({
+    getParentRoute: () => root,
+    path: ALL_AUTOMATIONS_PATH,
+    component: AllAutomationsScreen,
+  });
+  const searchRoute = createRoute({
+    getParentRoute: () => root,
+    path: ALL_SEARCH_PATH,
+    component: AllSearchScreen,
+  });
   const elsewhere = createRoute({ getParentRoute: () => root, path: '$', component: OpenElsewhere });
-  return createRouter({ routeTree: root.addChildren([chat, inbox, elsewhere]) });
+  return createRouter({ routeTree: root.addChildren([chat, inbox, automations, searchRoute, elsewhere]) });
 }
 
 function AllRouter() {
@@ -185,13 +202,28 @@ function servicesKey(services: AppServices): number {
 /** The frame: the sidebar, the page, and the open thread beside Chat's list. */
 function AllShell() {
   const all = useAllWhombats();
+  const navigate = useNavigate();
+  const updateSearch = useSearchUpdate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const href = useRouterState({ select: (s) => s.location.href });
   const search = useRouterState({ select: (s) => s.location.search }) as Record<string, unknown>;
-  const place = pathname === ALL_INBOX_PATH ? 'inbox' : pathname === ALL_CHAT_PATH ? 'chat' : null;
+  const place: 'chat' | 'inbox' | 'automations' | 'search' | null =
+    pathname === ALL_INBOX_PATH
+      ? 'inbox'
+      : pathname === ALL_AUTOMATIONS_PATH
+        ? 'automations'
+        : pathname === ALL_SEARCH_PATH
+          ? 'search'
+          : pathname === ALL_CHAT_PATH
+            ? 'chat'
+            : null;
   const ready = useMemo(() => all.boxes.filter(isReady), [all.boxes]);
   const split = useInboxSplit();
   const now = useNow(60_000);
+  const lastOutsideSearch = useRef<string>(ALL_CHAT_PATH);
+  useEffect(() => {
+    if (place !== 'search' && pathname.startsWith(ALL_CHAT_PATH)) lastOutsideSearch.current = href;
+  }, [place, pathname, href]);
 
   // Every Whombat's Chat list, read while Chat is open.
   const [parts, setParts] = useState<ReadonlyMap<string, BoxChat>>(new Map());
@@ -242,6 +274,39 @@ function AllShell() {
   // An approval opened from an Inbox row (`?approval=`) is that Whombat's.
   const modal = modalFor(search);
   const modalBox = modal ? ready.find((b) => b.device === all.active.current) : undefined;
+
+  // Global shortcuts in All Whombats: ⌘K / Ctrl+K opens unified search; Esc closes modal → thread → search.
+  useEffect(() => {
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      const dialogInDom = !!document.querySelector('[role="dialog"], [role="alertdialog"]');
+      const action = resolveKeyAction(event, {
+        modalOpen: !!modal,
+        dialogInDom,
+        paneOpen: !!open,
+        searchOpen: place === 'search',
+      });
+      if (!action) return;
+      if (action === 'openSearch') {
+        event.preventDefault();
+        if (place === 'search') {
+          document.querySelector<HTMLInputElement>(SEARCH_INPUT_SELECTOR)?.focus();
+        } else {
+          void navigate({ to: ALL_SEARCH_PATH as never });
+        }
+      } else if (action === 'closeModal') {
+        event.preventDefault();
+        void updateSearch((s) => ({ ...s, approval: undefined, browse: undefined }));
+      } else if (action === 'closePane') {
+        event.preventDefault();
+        void updateSearch((s) => ({ ...s, thread: undefined, box: undefined, focus: undefined }));
+      } else if (action === 'closeSearch') {
+        event.preventDefault();
+        void navigate({ to: (lastOutsideSearch.current || ALL_CHAT_PATH) as never });
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [modal, open, place, navigate, updateSearch]);
 
   return (
     <AllChatContext.Provider value={chat}>
@@ -339,7 +404,13 @@ function AllThread({ box, rootId }: { box: ReadyBox; rootId: string }) {
  * All Whombats' sidebar: the name's menu, Chat with Private and every Whombat's channels (each named with its
  * Whombat), the Inbox with what needs the person on all of them, and YOUR WHOMBATS, each opening that Whombat.
  */
-function AllSidebar({ place }: { place: 'chat' | 'inbox' | null }) {
+/** Search's shortcut as the person's keyboard writes it: “⌘ K” on a Mac, “Ctrl K” elsewhere. */
+function searchShortcut(): string {
+  // i18n-ignore: keyboard shortcut label
+  return isApplePlatform() ? '⌘ K' : 'Ctrl K';
+}
+
+function AllSidebar({ place }: { place: 'chat' | 'inbox' | 'automations' | 'search' | null }) {
   const all = useAllWhombats();
   const { t, tag: uiLocale } = useWebI18n();
   const w = unifiedWords(uiLocale).switcher;
@@ -408,6 +479,26 @@ function AllSidebar({ place }: { place: 'chat' | 'inbox' | null }) {
               </span>
             ) : null}
           </AppLink>
+          <AppLink
+            href={ALL_AUTOMATIONS_PATH}
+            className={cx(sidebarStyles.navRow, place === 'automations' && sidebarStyles.on)}
+            aria-current={place === 'automations' ? 'page' : undefined}
+            data-nav="automations"
+          >
+            <Icon icon={Zap} size={20} />
+            <span className={sidebarStyles.navLabel}>{w.allAutomationsTitle}</span>
+          </AppLink>
+          <AppLink
+            href={ALL_SEARCH_PATH}
+            className={cx(sidebarStyles.navRow, place === 'search' && sidebarStyles.on)}
+            aria-current={place === 'search' ? 'page' : undefined}
+            aria-keyshortcuts="Control+K Meta+K"
+            data-nav="search"
+          >
+            <Icon icon={Search} size={20} />
+            <span className={sidebarStyles.navLabel}>{SEARCH_WORDS.title}</span>
+            <Kbd aria-hidden="true">{searchShortcut()}</Kbd>
+          </AppLink>
         </nav>
         <section aria-labelledby="all-whombats-yours">
           <div className={sidebarStyles.label}>
@@ -424,7 +515,7 @@ function AllSidebar({ place }: { place: 'chat' | 'inbox' | null }) {
               onClick={openBox(r.device)}
               data-whombat-row={r.device}
             >
-              <WhombatMark name={r.name} accent={r.accent} online={r.online} small />
+              <WhombatMark name={r.name} accent={r.accent} online={r.online} health={r.health} small />
               <span className={sidebarStyles.navLabel}>{r.name}</span>
               {r.waiting ? (
                 <span className={cx(sidebarStyles.count, sidebarStyles.badge)} aria-hidden="true">
@@ -478,12 +569,15 @@ function BoxChannels({ box }: { box: ReadyBox }) {
   ));
 }
 
-/** The person at the bottom, as the lead Whombat knows them: its account menu (Settings opens there). */
+/** The person at the bottom, naming the lead Whombat on Profile and offering explicit Settings per Whombat. */
 function AllMe({ onSignOut }: { onSignOut: () => void }) {
   const all = useAllWhombats();
+  const { tag: uiLocale } = useWebI18n();
+  const w = unifiedWords(uiLocale).switcher;
   const { data } = useBootstrap({ params: { burrow: all.lead.burrow } });
   const me = data?.me;
   if (!me) return null;
+  const multi = all.boxes.length > 1;
   return (
     <div {...{ [BOX_ATTR]: all.lead.device }} className={unifiedStyles.allMe}>
       <Me
@@ -498,6 +592,14 @@ function AllMe({ onSignOut }: { onSignOut: () => void }) {
             ...(me.avatarUrl && { avatarUrl: me.avatarUrl }),
           },
         }}
+        {...(multi && {
+          profileLabel: w.profileOn(all.lead.name),
+          settingsChoices: all.boxes.map((b) => ({
+            device: b.device,
+            label: w.settingsOn(b.name),
+            onOpen: () => all.unified.open(b.device, '/settings'),
+          })),
+        })}
         onSignOut={onSignOut}
       />
     </div>
