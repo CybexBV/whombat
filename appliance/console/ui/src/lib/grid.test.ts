@@ -182,19 +182,20 @@ describe('the screen of widgets as the page reads it', () => {
     expect(page?.layouts['4x3']?.[1]?.opts).toEqual({ panel: 'now' });
   });
 
-  it('keeps the house’s own widgets, which name the house', () => {
+  it('reads a layout with Whombat House’s widgets, and leaves them out', () => {
     const g = parseGrid(
       grid({
         layout: {
           pages: [
             {
-              id: 'p_house',
-              name: 'House',
+              id: 'p_home',
+              name: 'Home',
               last: '4x3',
               layouts: {
                 '4x3': [
                   widget('w_now', 'figures', 0, 0, 2, 1, { ref: 'house:home' }),
                   widget('w_rooms', 'panel', 2, 0, 2, 2, { ref: 'house:home', opts: { panel: 'rooms' } }),
+                  widget('w_power', 'figures', 0, 1, 2, 1, { ref: 'connection:con_P1' }),
                 ],
               },
             },
@@ -205,8 +206,7 @@ describe('the screen of widgets as the page reads it', () => {
       }),
     );
     expect(g?.layout.pages[0]?.layouts['4x3']?.map((w) => [w.id, w.ref])).toEqual([
-      ['w_now', 'house:home'],
-      ['w_rooms', 'house:home'],
+      ['w_power', 'connection:con_P1'],
     ]);
   });
 
@@ -681,7 +681,7 @@ describe('the screen of widgets as the page reads it', () => {
       sinks: { whombat: [{ from: 'claude', rate: 126 }], elsewhere: 'everywhere' },
       ship: {
         tests: [
-          { label: 'thetitan', what: 't3/house', state: 'running', progress: 66, etaS: 15 },
+          { label: 'thetitan', what: 't3/bank-link', state: 'running', progress: 66, etaS: 15 },
           { label: 'the-falcon', state: 'exploded' },
         ],
         land: { queue: ['t3/notes', 42] },
@@ -728,7 +728,7 @@ describe('the screen of widgets as the page reads it', () => {
         { id: 'pve-01', name: 'pve-01', state: 'ok' },
       ],
       machinesState: 'gone',
-      news: { kind: 'passed', at: '2026-10-27T12:59:00Z', what: 't3/house', where: 'thetitan', i: 0 },
+      news: { kind: 'passed', at: '2026-10-27T12:59:00Z', what: 't3/bank-link', where: 'thetitan', i: 0 },
       missing: ['builds', 'builds', 'weather'],
       down: [],
     };
@@ -776,7 +776,7 @@ describe('the screen of widgets as the page reads it', () => {
       },
       sinks: { whombat: [{ from: 'claude', rate: 126 }], elsewhere: [] },
       ship: {
-        tests: [{ label: 'thetitan', what: 't3/house', state: 'running', progress: 66, etaS: 15 }],
+        tests: [{ label: 'thetitan', what: 't3/bank-link', state: 'running', progress: 66, etaS: 15 }],
         land: { queue: ['t3/notes'] },
         ci: [],
         release: { beta: { version: '0.366.0', at: '2026-10-27T12:58:00Z' } },
@@ -807,11 +807,11 @@ describe('the screen of widgets as the page reads it', () => {
           work: [{ kind: 'code', state: 'running', n: 8, helpers: 11, etaS: 90 }],
         },
       ],
-      news: { kind: 'passed', at: '2026-10-27T12:59:00Z', what: 't3/house', where: 'thetitan' },
+      news: { kind: 'passed', at: '2026-10-27T12:59:00Z', what: 't3/bank-link', where: 'thetitan' },
       missing: ['builds'],
     });
     // News without its time is none.
-    const late = parseView({ ...flows, news: { kind: 'landed', what: 't3/house' } });
+    const late = parseView({ ...flows, news: { kind: 'landed', what: 't3/bank-link' } });
     expect(late?.kind === 'flows' && late.news).toBeUndefined();
     // A council without a seat the page can draw, and a ship that isn't one, go; the page still draws.
     const bare = parseView({
