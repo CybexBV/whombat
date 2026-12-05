@@ -25,6 +25,7 @@ import {
   financeMilestones,
   financeProposals,
   financeQuestions,
+  financeVatFilings,
 } from '../db/schema/index';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { financeVatKit } from '../test/finance-vat';
@@ -909,4 +910,39 @@ describe('stopping a business from a date', () => {
     await biz.stopOn(null);
   });
 
+  it('hides a stopped business’s VAT tile once its final return is marked filed', async () => {
+    const biz = await newBusiness('FiledCo', 'NL000055544B57');
+    await biz.stopOn('2025-12-31');
+    const vatTile = async () =>
+      (await financeOverview(db(), TEST_BURROW_ID, '2026-01-20', biz.id, MINOR)).businesses[0]?.vat ?? null;
+    // In January the final quarter's return is still to file.
+    expect((await vatTile())?.period).toBe('2025-Q4');
+
+    const filingId = newId('financeVatFiling');
+    await db()
+      .insert(financeVatFilings)
+      .values({
+        id: filingId,
+        burrowId: TEST_BURROW_ID,
+        adminId: biz.id,
+        periodKey: '2025-Q4',
+        filedOn: '2026-01-15',
+        filedBy: 'owner',
+        fiveG: 0,
+        computedFiveG: 0,
+        computedFiveGCents: 0,
+        rubrics: [],
+        manual: [],
+        cutoffEntryNumber: 0,
+        createdAt: new Date('2026-01-15T10:00:00Z'),
+      });
+    expect(await vatTile()).toBeNull();
+
+    // Marked not filed after all: the return is open again.
+    await db()
+      .update(financeVatFilings)
+      .set({ withdrawnAt: new Date('2026-01-16T10:00:00Z') })
+      .where(eq(financeVatFilings.id, filingId));
+    expect((await vatTile())?.period).toBe('2025-Q4');
+  });
 });

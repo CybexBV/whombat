@@ -2712,7 +2712,8 @@ tax returns can still settle.
   `loadBusinessDeadlines`, so an owner-entered notice date wins over the standard VAT date and the cadence and filing
   in force for the period decide whether it has one), how many lines wait
   to be placed, and (from minor 40) `incomingWaiting` and `incomingOtherAnswers` counts (excluding own-IBAN transfers) —
-  omitted (`vat: null`) for `kor` and `exempt` businesses, once stopped past the final period with no open VAT return,
+  omitted (`vat: null`) for `kor` and `exempt` businesses, once stopped past the final period with no open VAT return
+  (a return is done when its deadline is marked done or the return is marked filed, a live `finance_vat_filings` row),
   and for `unity` businesses sent without `due` at
   `FINANCE_FORMS_MINOR` (39) and `vat: null` below minor 39;
 - the bank: the last statement's closing balance of each bank account in the books' currency, plus the ledger's balance
