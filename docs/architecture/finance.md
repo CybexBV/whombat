@@ -2417,7 +2417,8 @@ copy that takes over also clears `aiRead`. Every read that ends without a report
 live turn is cancelled (a model still working is stopped), the read fails with its reason, its dossier says so, its
 pictures are forgotten and `finance.ai_read_failed` is sent with ids and counts only. A tidy pass each minute
 (`finance_tidy_ai_reads`) ends reads whose turn ended without a report, stayed queued over 60 minutes
-(`FINANCE_AI_READ_QUEUED_MAX_MS`), or ran over 10 minutes once claimed (`FINANCE_AI_READ_MAX_MS`).
+(`FINANCE_AI_READ_QUEUED_MAX_MS`), or ran over 10 minutes since a runner claimed its turn (`FINANCE_AI_READ_MAX_MS`,
+however long it waited in the queue before).
 
 **What the model sees.** The turn's context carries only that one document and an empty window. The runner runs it apart
 (`runsApart`) in an empty scratch folder removed after the turn, without the shared files cache, on the provider's own

@@ -1581,6 +1581,11 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
     });
     const dossier = await dossierForDocument(docId);
     const { read, dispatch } = await readOf(dossier.id);
+    // It waited in the queue longer than a read may run (behind a batch): its time starts when a runner takes it.
+    await db()
+      .update(financeAiReads)
+      .set({ startedAt: new Date(Date.now() - FINANCE_AI_READ_MAX_MS - 5 * 60_000) })
+      .where(eq(financeAiReads.id, read.id));
     await onlyQueued(dispatch.id);
     const claimed = await t.services.runtime.claim({
       runnerId: RUNNER,
@@ -1589,11 +1594,16 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
       waitMs: 0,
     });
     expect(claimed?.dispatch.id).toBe(dispatch.id);
-    await db()
-      .update(financeAiReads)
-      .set({ startedAt: new Date(Date.now() - FINANCE_AI_READ_MAX_MS - 1000) })
-      .where(eq(financeAiReads.id, read.id));
+    await tidyFinanceAiReads(t.services);
+    expect((await getDossier(dossier.id)).aiRead?.status).toBe('reading');
+    const [justTaken] = await db().select().from(dispatches).where(eq(dispatches.id, dispatch.id));
+    expect(justTaken?.state).not.toBe('cancelled');
 
+    // Running past its time since the runner took it, it ends.
+    await db()
+      .update(dispatches)
+      .set({ claimedAt: new Date(Date.now() - FINANCE_AI_READ_MAX_MS - 1000) })
+      .where(eq(dispatches.id, dispatch.id));
     expect((await tidyFinanceAiReads(t.services)).tidied).toBeGreaterThan(0);
     const [stoppedTurn] = await db().select().from(dispatches).where(eq(dispatches.id, dispatch.id));
     expect(stoppedTurn?.state).toBe('cancelled');

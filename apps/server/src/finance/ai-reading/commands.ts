@@ -546,20 +546,24 @@ export const financeTidyAiReads = financeCommand({
     const dispatchIds = active.map((r) => r.dispatchId).filter((id): id is string => !!id);
     const dispatchRows = dispatchIds.length
       ? await tx
-          .select({ id: dispatches.id, state: dispatches.state })
+          .select({ id: dispatches.id, state: dispatches.state, claimedAt: dispatches.claimedAt })
           .from(dispatches)
           .where(inArray(dispatches.id, dispatchIds))
       : [];
-    const byDispatch = new Map(dispatchRows.map((d) => [d.id, d.state]));
+    const byDispatch = new Map(dispatchRows.map((d) => [d.id, d]));
 
     // A turn that ended without a report, or one still going past the time a read may take: ended, its turn stopped
-    // wherever it is (`endAiReads`). Queued turns waiting behind earlier reads of a batch get a wider window.
+    // wherever it is (`endAiReads`). Queued turns waiting behind earlier reads of a batch get a wider window, counted
+    // from when the read was asked for; a turn a runner took has its own time from when it took it, however long it
+    // waited in the queue before.
     const ends: { read: FinanceAiReadRow; problem: FinanceAiReadProblem }[] = [];
     for (const r of active) {
-      const dState = r.dispatchId ? byDispatch.get(r.dispatchId) : undefined;
+      const turn = r.dispatchId ? byDispatch.get(r.dispatchId) : undefined;
+      const dState = turn?.state;
       const ended = dState === 'done' || dState === 'failed' || dState === 'cancelled';
+      const since = dState === 'queued' ? r.startedAt : (turn?.claimedAt ?? r.startedAt);
       const limit = dState === 'queued' ? queuedCutoff : cutoff;
-      if (!ended && r.startedAt > limit) continue;
+      if (!ended && since > limit) continue;
       const problem: FinanceAiReadProblem =
         dState === 'failed' || dState === 'cancelled'
           ? 'model_failed'
