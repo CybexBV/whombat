@@ -11,7 +11,8 @@
  * - the answer counts as ready only what To do puts in *Ready*;
  * - *Let my accountant decide* keeps reverse charge for a supplier that is also a customer;
  * - a card names no account of the chart that isn't open on its invoices' days, as the choice adds one then;
- * - a reverse-charge booking teaches its rate, so the supplier's next invoice drafts complete.
+ * - a reverse-charge booking teaches its rate, so the supplier's next invoice drafts complete;
+ * - a choice that learned EU reverse charge from most invoices leaves a Swiss one's VAT to the owner.
  * Needs Postgres: the choice runs `learnDefaults`'s store, the redraft and To do's snapshot together in one
  * transaction, and the card reads what was booked since through the journal.
  */
@@ -541,5 +542,38 @@ describe('reverse charge learns its rate', () => {
     expect(await problemsOf(d2)).toEqual([]);
     const [row] = await db().select().from(financeProposals).where(eq(financeProposals.id, p2.id));
     expect(row?.status).toBe('draft');
+  });
+});
+
+describe('a choice for a supplier invoicing from more than one country', () => {
+  it('applies the EU reverse charge it learned only to the invoices from elsewhere in the EU', async () => {
+    const admin = await business('ChoiceCountries');
+    const shop = await seedParty(admin, 'Example Services', { country: 'BE', vatId: 'BE0123456789' });
+    const invoice = (n: number, vatId: string) =>
+      seedDossier({
+        adminId: admin,
+        counterpartyId: shop,
+        issueDate: `2026-05-1${n}`,
+        invoiceNumber: `ES-${n}`,
+        net: 10000,
+        vat: 0,
+        vatRate: '0',
+        supplierName: 'Example Services',
+        supplierVatId: vatId,
+      });
+    const belgian = [await invoice(1, 'BE0123456789'), await invoice(2, 'BE0123456789')];
+    const swiss = await invoice(3, 'CHE-123.456.789 MWST');
+    for (const d of [...belgian, swiss]) await draftForDossier(d);
+
+    const done = await choose(admin, shop, 'software', null);
+    if (done.status !== 'ok') throw new Error(`choice failed: ${JSON.stringify(done)}`);
+    // Most invoices are Belgian: the supplier learns EU reverse charge, and those two are ready to book.
+    expect((await partyRow(shop)).defaultVatCode[admin]).toBe('eu_services');
+    expect(done.result).toMatchObject({ redrafted: 3, ready: 2 });
+    for (const d of belgian)
+      expect(brief((await pendingDraftOf(d))?.lines ?? [])[0]).toEqual(['4220', 'eu_services']);
+    // The Swiss one is no EU service (4a, not 4b): its account is chosen, its VAT is the owner's to decide.
+    expect(brief((await pendingDraftOf(swiss))?.lines ?? [])[0]).toEqual(['4220', 'review']);
+    expect(await problemsOf(swiss)).toContain('vat_review');
   });
 });
