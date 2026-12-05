@@ -483,7 +483,10 @@ describe('stopping a business from a date', () => {
         questionGroups(db(), TEST_BURROW_ID),
       ]);
       const counts = (id: string) =>
-        status.administrations.find((a: { id: string }) => a.id === id).counts as Record<string, number>;
+        status.administrations.find((a: { id: string }) => a.id === id).counts as {
+          openQuestions: number;
+          draftProposals: number;
+        };
       return {
         todo: JSON.stringify([active.items, old.items]),
         questions: counts(activeCoId).openQuestions,
