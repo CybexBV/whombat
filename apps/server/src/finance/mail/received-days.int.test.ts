@@ -7,7 +7,7 @@
  * by their mail source and connection, and every answer is a commit.
  */
 import { googleScopesFor, newId } from '@whombat/core';
-import { FINANCE_ARRIVAL_LOOKUP_MINOR } from '@whombat/protocol/session';
+import { FINANCE_ARRIVAL_LOOKUP_MINOR, FINANCE_RATES_BEFORE_START_MINOR } from '@whombat/protocol/session';
 import { and, eq, sql } from 'drizzle-orm';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { storeGoogleConnection } from '../../connectors/store';
@@ -15,6 +15,7 @@ import { GoogleApiError } from '../../connectors/types';
 import type { FakeGoogleWorkspace } from '../../connectors/workspace-fake';
 import {
   events,
+  financeAdministrations,
   financeDocumentSources,
   financeDocuments,
   financeDossierDocuments,
@@ -309,6 +310,31 @@ describe('the day stored mail came in', () => {
       entryDate: '2025-04-06',
       description: 'Office chairs',
     });
+  });
+
+  it('leaves Whombat’s draft of an invoice from before the books as it is, so it can still be set aside', async () => {
+    const { admin } = await covered('Mailbox before start BV');
+    deliver('pre-start', '2025-04-05T08:00:00Z');
+    const { dossierId } = await storedMail(admin, '2025-03-28', 'pre-start');
+    const draftId = await drafted(dossierId);
+    // The books start after the invoice's day, as on a box whose drafts were made before drafting stopped there.
+    await db()
+      .update(financeAdministrations)
+      .set({ startDate: '2025-04-01' })
+      .where(eq(financeAdministrations.id, admin));
+
+    // The mailbox's day would make it a late purchase on 5 April, inside the books: its draft stays where it was.
+    expect(await round()).toMatchObject({ dated: 1, redrafted: 0 });
+    expect(await rowOf(draftId)).toMatchObject({ status: 'draft', version: 1, entryDate: '2025-03-28' });
+    const todo = await apiCall(
+      'finance.todo',
+      { query: { administrationId: admin } },
+      FINANCE_RATES_BEFORE_START_MINOR,
+    );
+    expect(todo.beforeStart).toHaveLength(1);
+    expect(todo.beforeStart[0]).toMatchObject({ administrationId: admin, startDate: '2025-04-01', count: 1 });
+    expect(todo.beforeStart[0].dossiers.map((d: { id: string }) => d.id)).toEqual([dossierId]);
+    expect(todo.items.some((i: { proposal: { id: string } | null }) => i.proposal?.id === draftId)).toBe(false);
   });
 
   it('falls back to asking the owner when the message left its folder, without offering the day it was stored', async () => {
