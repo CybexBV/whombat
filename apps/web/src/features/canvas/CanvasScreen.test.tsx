@@ -155,6 +155,9 @@ describe('CanvasScreen (mocked server)', () => {
         .setTextSelection({ from, to: from + quote.length })
         .run();
     });
+    // Tiptap's `focus()` moves focus into the editor a frame later: let that frame pass, as it does for a person, or the
+    // editor takes focus from the comment box while the comment is typed.
+    await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
     // Mod-Alt-M (the "Comment" button does the same) opens the comment box for the selection.
     act(() => {
       dom.dispatchEvent(
