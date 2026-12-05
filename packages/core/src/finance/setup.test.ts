@@ -44,6 +44,18 @@ describe('the period filter', () => {
     expect(todoBookingSpan(place({ kind: 'item' }), days)).toBeNull();
   });
 
+  it('dates what is about a payment by the payment’s day, also when it names an invoice', () => {
+    // April's payment of a March invoice: a question about it and its draft book in April.
+    const march = new Map<string, DaySpan | null>([['inv', { from: '2026-03-10', to: '2026-03-10' }]]);
+    const asked = place({ kind: 'question', dossierId: 'inv', bankLineId: 'l1', date: '2026-04-08' });
+    expect(todoBookingSpan(asked, march)).toEqual({ from: '2026-04-08', to: '2026-04-08' });
+    const drafted = place({ kind: 'draft', dossierId: 'inv', bankLineId: 'l1', date: '2026-04-08' });
+    expect(booksInPeriod(drafted, '2026-Q1', march)).toBe(false);
+    expect(booksInPeriod(drafted, '2026-Q2', march)).toBe(true);
+    // The invoice's own item stays on its day.
+    expect(booksInPeriod(place({ dossierId: 'inv', date: null }), '2026-Q1', march)).toBe(true);
+  });
+
   it('keeps what books in the period, the days an asked arrival may fall on included', () => {
     const q4 = (p: TodoDatedPlace) => booksInPeriod(p, '2026-Q4', days);
     expect(q4(place({ dossierId: 'late', date: '2026-09-28' }))).toBe(true);

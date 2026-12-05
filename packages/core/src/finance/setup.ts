@@ -34,14 +34,17 @@ export interface TodoDatedPlace {
 const BOOKS_NOTHING: ReadonlySet<TodoKind> = new Set(['overdue_invoice', 'deadline', 'item']);
 
 /**
- * The days an item books on: a document's as the server dated it (`dossierDays`), else the item's own day; null for
- * what books nothing in a return, or an item without a day.
+ * The days an item books on: one about a bank line (the line, its draft, a question about it) its own day, also when it
+ * names an invoice; a document's as the server dated it (`dossierDays`); else the item's own day. Null for what books
+ * nothing in a return, or an item without a day.
  */
 export function todoBookingSpan(
   place: TodoDatedPlace,
   dossierDays: ReadonlyMap<string, DaySpan | null>,
 ): DaySpan | null {
   if (BOOKS_NOTHING.has(place.kind)) return null;
+  // A payment books on its own day: another business's payment of a March invoice in April is April's.
+  if (place.bankLineId) return place.date ? { from: place.date, to: place.date } : null;
   const dated = place.dossierId ? dossierDays.get(place.dossierId) : undefined;
   if (dated) return dated;
   return place.date ? { from: place.date, to: place.date } : null;

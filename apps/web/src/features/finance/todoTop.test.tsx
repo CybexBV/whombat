@@ -1,13 +1,14 @@
 /**
  * The top of To do and the overview's bank tile against the fixture world (Whombat finance.md, “To do and the
  * overview”): what is missing from the books with one import each and a way to leave it out for good, each business's
- * next VAT return with its filter (and only what books in that period beside it, or that nothing waits), a payment
+ * next VAT return with its filter (and only what books in that period beside it, or that nothing waits; no groups of
+ * “Which business?”, and another business leaves it), a payment
  * waiting under its invoice's row, the cards' slot, the bank tile without statements, and an older box without any of
  * it. Facts (which rows, which call, which address), not sentences.
  */
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { FinanceTodoBeforeStart } from '@whombat/core';
+import type { FinanceBusinessGroup, FinanceTodoBeforeStart, FinanceTodoList } from '@whombat/core';
 import { burrow } from '@whombat/fixtures';
 import { FINANCE_TODO_SETUP_MINOR } from '@whombat/protocol/session';
 import type { Mock } from 'vitest';
@@ -163,6 +164,48 @@ describe('beside the filter to a period', () => {
     expect(body.querySelector('[data-before-start-group]')).toBeNull();
     expect(body.querySelector('[data-todo-group="suppliers"]')).toBeNull();
     expect(body.querySelector('[data-todo-row]:not([data-todo-row^="vat_return:"])')).toBeNull();
+  });
+
+  it('leaves out the groups of “Which business?”, which gather documents of every period', async () => {
+    const user = userEvent.setup();
+    // Every answer carries the groups, as a box that sent them beside the filter would.
+    let groups: FinanceBusinessGroup[] | undefined;
+    const { fetch } = recordingWorld({ finance: 'seeded', financeGroups: true }, async (call, res) =>
+      call.path.endsWith('/finance/todo') && groups
+        ? jsonAnswer({ ...(await res.json()), businessGroups: groups })
+        : res,
+    );
+    const all = (await (
+      await fetch(`http://whombat.test/api/v1${FIN}/todo?limit=50`)
+    ).json()) as FinanceTodoList;
+    groups = all.businessGroups;
+    expect(groups?.length).toBeGreaterThan(0);
+    const app = renderApp('/finance/todo?needs=2026-Q3', mockedServices(fetch));
+    await waitFor(() => expect(todoReads(fetch).some((u) => u.includes('period=2026-Q3'))).toBe(true));
+    const notice = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-todo-only="needs"]');
+      if (!el) throw new Error('no filter notice yet');
+      return el;
+    });
+    expect(document.querySelector('[data-business-groups]')).toBeNull();
+    // Beside everything they are back.
+    await user.click(within(notice).getByRole('button'));
+    await waitFor(() => expect(app.location()).toBe('/finance/todo'));
+    await waitFor(() => expect(document.querySelector('[data-business-groups]')).toBeTruthy());
+  });
+
+  it('goes with its business when the picker chooses another or all of them', async () => {
+    const user = userEvent.setup();
+    const { app } = open(`/finance/todo?admin=${HOLD}&needs=2026-Q3`);
+    await waitFor(() => expect(document.querySelector('[data-todo-only="needs"]')).toBeTruthy());
+    const select = await waitFor(() => {
+      const el = document.querySelector<HTMLSelectElement>('[data-business-select]');
+      if (!el) throw new Error('no picker yet');
+      return el;
+    });
+    await user.selectOptions(select, TRADE);
+    await waitFor(() => expect(app.location()).toBe(`/finance/todo?admin=${TRADE}`));
+    expect(document.querySelector('[data-todo-only="needs"]')).toBeNull();
   });
 });
 

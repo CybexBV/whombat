@@ -760,11 +760,13 @@ export function createFinanceFixtures(
       // To do and the overview's figures, from the stand-in in financeFixtureTodo.ts.
       case f.todo.id: {
         const page = todoAnswer(world, query, today(), deadlines, links, suppliers, setupDismissed);
-        // “Which business?” in groups, on the first page of everything or of that question's own list.
+        // “Which business?” in groups, on the first page of everything or of that question's own list; not beside the
+        // filter to a VAT period.
         const groupsShown =
           !q('cursor') &&
           !q('administrationId') &&
           !q('only') &&
+          !q('period') &&
           (!q('group') || q('group') === 'choice') &&
           (!q('reason') || q('reason') === 'choose_administration');
         if (!groupsShown) return json(page);

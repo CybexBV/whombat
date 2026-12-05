@@ -166,9 +166,14 @@ function SupplierCardsSlot({ burrow, admins, search, first, fmt }: TodoCardProps
   );
 }
 
-/** “Which business?” in groups: only beside everything, or beside that question's own filter. */
+/**
+ * “Which business?” in groups: only beside everything, or beside that question's own filter; not beside the filter to a
+ * VAT period, as a group gathers documents of every period.
+ */
 function BusinessGroupCards({ burrow, admins, search, first, fmt }: TodoCardProps) {
+  const needsOn = protocolAtLeast(useSessionProtocol(), FINANCE_TODO_SETUP_MINOR);
   if (search.only || (search.reason && search.reason !== 'choose_administration')) return null;
+  if (needsOn && search.needs) return null;
   return (
     <BusinessGroups
       burrow={burrow}

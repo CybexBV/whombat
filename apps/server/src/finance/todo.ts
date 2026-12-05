@@ -51,7 +51,21 @@ import {
   todoCounts,
   todoPage,
 } from '@whombat/core/finance';
-import { and, asc, eq, gte, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  eq,
+  getTableColumns,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  lte,
+  ne,
+  or,
+  sql,
+} from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import {
   burrows,
@@ -170,7 +184,13 @@ async function gather(db: Reader, burrowId: string, query: TodoQuery) {
   const [questions, dossierRows, draftRows, currentLineRows, preStartLineRows, differenceRows] =
     await Promise.all([
       db
-        .select()
+        .select({
+          ...getTableColumns(financeQuestions),
+          // The day of the bank line a question is about, which dates it: another business's line isn't read below.
+          bankLineDate: sql<
+            string | null
+          >`(select bl.booking_date::text from ${financeBankLines} bl where bl.id = ${financeQuestions.bankLineId})`,
+        })
         .from(financeQuestions)
         .where(
           and(
@@ -325,6 +345,15 @@ async function gather(db: Reader, burrowId: string, query: TodoQuery) {
       (rows) => rows.length < TODO_SCAN,
     ),
   };
+}
+
+/** Whether a document is dated before its business's books begin: never booked there, so no payment pairs with it. */
+function beforeTheBooks(
+  d: { administrationId: string | null; issueDate: string | null },
+  boundsByAdmin: ReadonlyMap<string, { startDate: string }>,
+): boolean {
+  const bounds = d.administrationId ? boundsByAdmin.get(d.administrationId) : undefined;
+  return bounds !== undefined && isDateBeforeStart(d.issueDate, bounds.startDate);
 }
 
 /** What may pay what: invoices and bank lines filed by business, amount and currency, the only ones that can pair. */
@@ -850,9 +879,11 @@ export async function financeTodo(
     const toBookViews = lineViews.filter((l) => l.status === 'new' && !l.proposalId);
 
     // A bank line to book pays an invoice that waits when exactly one fits: the invoice is opened first. Lines naming
-    // another of the business's own bank accounts, or before the first day / in a closed month, never pair.
-    const invoicesByAmount = byAmount(gathered.dossiers, (d) =>
-      d.totalGross === null ? null : amountKey(d.administrationId, d.totalGross, d.currency),
+    // another of the business's own bank accounts, or before the first day / in a closed month, never pair, and nor do
+    // documents from before the books: Whombat never books those, so a payment waiting for one would wait for good.
+    const invoicesByAmount = byAmount(
+      gathered.dossiers.filter((d) => !beforeTheBooks(d, boundsByAdmin)),
+      (d) => (d.totalGross === null ? null : amountKey(d.administrationId, d.totalGross, d.currency)),
     );
     const relatedDossierOf = new Map<string, string>();
     const blockedBankLineIds = new Set<string>();
@@ -908,7 +939,7 @@ export async function financeTodo(
     const placeFacts: TodoFacts = {
       questions: gathered.questions
         .filter((q) => !q.dossierId || q.reason === 'paid_by_other' || !beforeStartIds.has(q.dossierId))
-        .map(toFinanceQuestion),
+        .map((q) => ({ ...toFinanceQuestion(q), bankLineDate: q.bankLineDate })),
       dossiers: gathered.dossiers.filter(
         (d) => !beforeStartIds.has(d.id) && !suppliers?.coveredDossiers.has(d.id),
       ),
@@ -970,12 +1001,14 @@ export async function financeTodo(
           (query.only === 'deadlines' && i.kind === 'deadline')),
     );
     const page = todoPage(shown, query.cursor, query.limit);
-    // “Which business?” in groups, on the first page of everything or of the choices, where staging's questions show.
+    // “Which business?” in groups, on the first page of everything or of the choices, where staging's questions show;
+    // not beside the filter to a VAT period: a group gathers documents of every period.
     const groups =
       readsBusinessGroups(protocolMinor) &&
       !query.cursor &&
       !query.administrationId &&
       !query.only &&
+      !period &&
       (!query.group || query.group === 'choice') &&
       (!query.reason || query.reason === 'choose_administration')
         ? await businessGroupsOf(snapshot, burrowId)
@@ -1064,7 +1097,7 @@ export async function financeTodo(
         ? yearEndTodo(snapshot, burrowId, query.administrationId, today)
         : undefined,
       returns && loadedDeadlines
-        ? setupList(snapshot, loadedDeadlines, returns.next, returns.filed, todayDay)
+        ? setupList(snapshot, burrowId, loadedDeadlines, returns.next, returns.filed, todayDay)
         : undefined,
     ]);
     // The bank link's needs ride on the first page, for the business asked about (an app from before the link has no
@@ -1190,7 +1223,7 @@ async function fill(
   for (const place of places) {
     if (place.kind !== 'dossier' && place.kind !== 'question') continue;
     const dossier = place.dossierId ? dossierOf.get(place.dossierId) : undefined;
-    if (!dossier || dossier.totalGross === null) continue;
+    if (!dossier || dossier.totalGross === null || beforeTheBooks(dossier, ctx.boundsByAdmin)) continue;
     const pays = relatedPayment(
       dossier,
       linesByAmount.get(amountKey(dossier.administrationId, dossier.totalGross, dossier.currency)) ??

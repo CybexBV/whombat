@@ -130,10 +130,13 @@ function fixtureBeforeStartGroups(world: World, only: string | null): FinanceTod
 
 /** The dossier a bank line pays: the same business and amount, its number in the line's words or its supplier's name. */
 function dossierFor(world: World, line: FinanceBankLine): FinanceDossier | null {
+  // A document from before the books is never booked, so no payment waits for it.
+  const start = world.admins.find((a) => a.id === line.administrationId)?.startDate;
   const found = world.dossiers.filter(
     (d) =>
       d.administrationId === line.administrationId &&
       !settled(d) &&
+      !(start && d.fields.issueDate && d.fields.issueDate < start) &&
       d.fields.totalGross === Math.abs(line.amount) &&
       ((d.fields.invoiceNumber && line.description.includes(d.fields.invoiceNumber)) ||
         (line.counterpartyName !== null && d.fields.supplier.name === line.counterpartyName)),

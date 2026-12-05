@@ -172,6 +172,7 @@ export function vatLines(
  */
 export async function setupList(
   db: Reader,
+  burrowId: string,
   loaded: LoadedDeadlines,
   next: ReadonlyMap<string, { period: PeriodKey; due: FinanceDate } | null>,
   filed: ReadonlyMap<string, ReadonlySet<PeriodKey>>,
@@ -185,7 +186,6 @@ export async function setupList(
         id: financeBankAccounts.id,
         adminId: financeBankAccounts.adminId,
         name: financeBankAccounts.name,
-        burrowId: financeBankAccounts.burrowId,
         iban: financeBankAccounts.iban,
         currency: financeBankAccounts.currency,
       })
@@ -229,20 +229,19 @@ export async function setupList(
     accounts.length === 0
       ? []
       : await db
-          .select({
-            burrowId: financeBankLinkAccounts.burrowId,
-            iban: financeBankLinkAccounts.iban,
-            currency: financeBankLinkAccounts.currency,
-          })
+          .select({ iban: financeBankLinkAccounts.iban, currency: financeBankLinkAccounts.currency })
           .from(financeBankLinkAccounts)
           .where(
-            inArray(
-              financeBankLinkAccounts.iban,
-              accounts.map((a) => a.iban),
+            and(
+              eq(financeBankLinkAccounts.burrowId, burrowId),
+              inArray(
+                financeBankLinkAccounts.iban,
+                accounts.map((a) => a.iban),
+              ),
             ),
           );
   const isLinked = (a: (typeof accounts)[number]) =>
-    linked.some((l) => l.burrowId === a.burrowId && l.iban === a.iban && l.currency === a.currency);
+    linked.some((l) => l.iban === a.iban && l.currency === a.currency);
   const hasOpening = new Set(openings.map((o) => o.adminId));
   const given = new Set(references.map((r) => `${r.adminId}|${r.period}`));
   const dismissedOf = new Map<string, Set<string>>();

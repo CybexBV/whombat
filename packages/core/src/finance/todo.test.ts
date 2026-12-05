@@ -297,6 +297,32 @@ describe('placeTodo', () => {
     ]);
     expect(todoCounts(out.items, out.reading)).toEqual({ ready: 2, choice: 1, look: 2, reading: 0 });
   });
+
+  it('dates a question about a payment by the payment’s day, not by the invoice it names', () => {
+    const out = placeTodo(
+      facts({
+        questions: [
+          question('here', { reason: 'paid_by_other', dossierId: 'march', bankLineId: 'l1' }),
+          // Another business's line, outside the list: the box gives its day with the question.
+          question('there', {
+            reason: 'paid_by_other',
+            dossierId: 'march2',
+            bankLineId: 'other',
+            bankLineDate: '2027-04-08',
+          }),
+        ],
+        dossiers: [
+          dossier('march', { status: 'booked', issueDate: '2027-03-10' }),
+          dossier('march2', { status: 'booked', issueDate: '2027-03-11' }),
+        ],
+        bankLines: [line('l1', { bookingDate: '2027-04-02' })],
+      }),
+    );
+    expect(out.items.map((i) => [i.key, i.date])).toEqual([
+      ['q:here', '2027-04-02'],
+      ['q:there', '2027-04-08'],
+    ]);
+  });
 });
 
 describe('todoPage', () => {
