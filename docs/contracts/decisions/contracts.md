@@ -12570,3 +12570,29 @@ taken away; the session goes from minor 25 to 85, every step optional for older 
   400 `validation_failed`), and the box sends the push again as an ordinary one.
 - **CT-1813** Also since 4.20.0: `UpdateFacts.rollout` (a `window` wait only the rollout's start holds), key ids that
   never find an inherited value in either language, and a link code that folds only `a–z`.
+
+## CT-1814…CT-1816 Whombat House removed — the next contracts release (2026-12-05; unreleased)
+
+Whombat House is removed (Whombat house-removed.md HRM-01…HRM-21). Taking its operations away is, by rule 1 of
+`docs/contracts/publishing.md`, a new major; the session stays on major 5 instead, as an exception (CT-1816).
+
+- **CT-1814** **Gone**: the house model and its contracts (`@whombat/core/house`, the `house*` domain and contract
+  files, Dusty's House tools and `AgentHouseContext`), the `house` automation trigger, step, source and run trigger
+  kind, `house_alert` notifications and `HouseLink`, `PushPayload.urgent`, `DESK_HOUSE_REF`, House's realtime events,
+  every House session operation with its schemas and its 27 `HOUSE_*_MINOR` constants (`version.ts` lists them as
+  retired), the `presence` channel, `screenKind: 'room'`, `HouseRoomScreenId` and `roomId` on
+  `enroll.display.status`, the client's House subpaths, the House-only marks and `houseColors` (`shade` stays, as a
+  generic token). A House operation answers `unknown_op`.
+- **CT-1815** **Kept, so what may still arrive stays readable**: the backup category `house` as a retired id (parses,
+  never offered or written); backup files at schema 9 or below, with 10 and 11 retired (the next change takes 12); the
+  Go manifest's `house` source (`Manifest.House`, `"house"` in `SourceNames`); the `house:<burrow>` topic (denied
+  `not_found`) and the `house-setup-file` upload target (refused); `house:` in `DESK_WIDGET_REF_RE`, which
+  `deskWidgetSpecProblem` doesn't refuse; `PushRequest.urgent`, optional and never sent; the 17 House id prefixes,
+  reserved as `inv` is (CT-1505). Control and the relay need no change: control's only House shape is
+  `PushRequest.urgent`. The vendored copies in the console page and the harness keep House's shapes until their next
+  refresh.
+- **CT-1816** **The session stays on major 5**, an exception to rule 1 of `docs/contracts/publishing.md`. House only
+  ever reached Beta boxes and the apps talking to them. A major 6 would make every Production box and every app refuse
+  each other with `unsupported_version` until both update, and would mean deleting all 91 minor gates (about 285
+  files), as the move to major 5 did (report-trackers.md TA-79). The session runs at the lower of the two minors, so an installed app keeps doing what
+  it did; an older Beta app that asks for House gets readable refusals, and its session stays open.
