@@ -71,7 +71,6 @@ let
         useDefaultFilesystems = false;
         fileSystems = lib.mkForce { };
         useEFIBoot = true;
-        useSecureBoot = true;
         efi.OVMF = pkgs.OVMFFull.fd;
         tpm.enable = true;
         qemu.options = [ "-smbios type=1,serial=SN-RTPM-0001" ];

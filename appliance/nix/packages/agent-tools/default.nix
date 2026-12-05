@@ -23,13 +23,7 @@
   containersSocket ? "/run/whombat-containers/podman.sock",
 }:
 let
-  # GitPython (pygount's) on the tools' own git, not a second, minimal one (55 MB).
-  python3 = pkgs.python3.override {
-    packageOverrides = _: super: {
-      gitpython = super.gitpython.override { pkgs = pkgs // { gitMinimal = pkgs.git; }; };
-    };
-  };
-  python = python3.withPackages (
+  python = pkgs.python3.withPackages (
     ps: with ps; [
       pip
       # Documents (Hermes's docx, pptx, xlsx and pdf skills; Whombat SL-11).
@@ -43,7 +37,9 @@ let
       pillow
       # Data.
       numpy
-      pygount
+      # GitPython (pygount's) on the tools' own git, not a second, minimal one (55 MB). Only pygount's: overriding it
+      # for the whole set changes every package that tests with it, and those would be built here, not fetched.
+      (pygount.override { gitpython = gitpython.override { gitMinimal = pkgs.git; }; })
     ]
   );
 

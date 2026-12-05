@@ -313,7 +313,9 @@ in
 assert lib.assertMsg (
   lib.versions.major pnpm.version == "12"
 ) "Whombat pins pnpm 12 (packageManager ${rootPkg.packageManager})";
-assert lib.assertMsg (lib.hasPrefix "pnpm@${pnpm.version}" rootPkg.packageManager)
+# This tree pins nixpkgs' pnpm exactly; an older release fetched for the migration test pinned the pnpm of its own
+# nixpkgs, and only has to be a pnpm 12.
+assert lib.assertMsg (fetched || lib.hasPrefix "pnpm@${pnpm.version}" rootPkg.packageManager)
   "pnpm ${pnpm.version} from nixpkgs is not Whombat's ${rootPkg.packageManager}";
 stdenv.mkDerivation (finalAttrs: {
   pname = "whombat-runtime";

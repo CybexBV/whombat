@@ -4,7 +4,7 @@
   inputs = {
     # Stable release branch only (NX-01). The exact revision is pinned in flake.lock; bump it
     # deliberately with `nix flake update nixpkgs` and re-run every check.
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
 
     # Secure Boot + boot counting (NX-05). Tagged release, built against our nixpkgs.
     lanzaboote = {
@@ -115,6 +115,8 @@
           # stamp and the version `<package.json>-0.dev` (a release gives it its stamp: `applianceRelease`).
           whombat-runtime = final.callPackage ./nix/packages/runtime {
             inherit sources nixpkgsRev;
+            # nixpkgs has a package named `stamp`: callPackage would hand it over instead of the default.
+            stamp = null;
             hermes = final.whombat-hermes;
             house = final.whombat-house;
           };

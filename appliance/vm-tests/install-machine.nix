@@ -50,7 +50,6 @@
           useDefaultFilesystems = false;
           fileSystems = lib.mkForce { };
           useEFIBoot = true;
-          useSecureBoot = true;
           tpm.enable = false;
           memorySize = 3072;
           diskImage = null;

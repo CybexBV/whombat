@@ -15,11 +15,11 @@
     ../modules/kernel.nix
   ];
   isoImage.edition = lib.mkForce "whombat-installer";
-  # The default volume id (nixos-whombat-installer-26.05-x86_64) is longer than ISO 9660's 32 characters,
-  # and 26.05 asserts it: no installer ISO built before this (NX-62).
+  # The default volume id (nixos-whombat-installer-26.11-x86_64) is longer than ISO 9660's 32 characters,
+  # and NixOS asserts it: no installer ISO built before this (NX-62).
   isoImage.volumeID = lib.mkForce "WHOMBAT-INSTALLER";
   image.baseName = lib.mkOverride 60 "whombat-installer"; # the flake names each ISO (installerWith)
-  # The boot menu says what the stick is: “Whombat Installer”, not “NixOS 26.05.20260924.c508844 Installer” (its entry
+  # The boot menu says what the stick is: “Whombat Installer”, not “NixOS 26.11.20261203.dd3cfca Installer” (its entry
   # is distroName, a space, the label and the appended word). This is the installer's own system only; the appliance it
   # installs keeps its names. Memtest86+ goes: a person installing a Whombat has no use for it in the menu.
   system.nixos.distroName = lib.mkForce "Whombat";
@@ -27,6 +27,8 @@
   isoImage.appendToMenuLabel = lib.mkForce "";
   boot.loader.grub.memtest86.enable = lib.mkForce false;
   services.openssh.enable = lib.mkForce false;
+  # The minimal installer profile brings ZFS, which lags the newest kernel; Whombat never installs on ZFS.
+  boot.supportedFilesystems.zfs = lib.mkForce false;
 
   # The network as on the appliance (NX-242): networkd gives a cable (route metric 100) and Wi-Fi (600, wifi.nix) their
   # addresses, iwd joins Wi-Fi. NetworkManager (the minimal ISO's default) goes: its Wi-Fi is wpa_supplicant, which the

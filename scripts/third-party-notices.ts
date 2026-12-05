@@ -1,8 +1,8 @@
 /**
  * `pnpm notices` — writes THIRD_PARTY_NOTICES.md from this checkout's tracked files and the licences of its production
- * dependencies (`pnpm licenses list --prod`); what it says and what it requires is `scripts/notices/notices.ts`.
- * `pnpm notices --check` fails when the file is out of date, and both fail when something third-party in the tree isn't
- * described there. Never edit the file by hand.
+ * dependencies in every workspace package (`pnpm licenses list --prod --recursive`); what it says and what it requires
+ * is `scripts/notices/notices.ts`. `pnpm notices --check` fails when the file is out of date, and both fail when
+ * something third-party in the tree isn't described there. Never edit the file by hand.
  */
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -23,7 +23,8 @@ const run = (command: string, args: string[]) =>
   });
 
 const files = run('git', ['ls-files']).split('\n').filter(Boolean);
-const licences = JSON.parse(run('pnpm', ['licenses', 'list', '--prod', '--json'])) as Record<
+// Without --recursive, pnpm lists only the root package's own dependencies.
+const licences = JSON.parse(run('pnpm', ['licenses', 'list', '--prod', '--recursive', '--json'])) as Record<
   string,
   LicensedPackage[]
 >;

@@ -348,17 +348,8 @@ in
     users.users.whombat.extraGroups = [ user ];
     users.users.whombat-runner.extraGroups = [ user ];
 
-    # newuidmap and newgidmap with file capabilities, not set-uid root (as Fedora and Debian ship them): they run as the
-    # engine's uid, the owner of the user namespace they map, with only CAP_SETUID or CAP_SETGID. Set-uid root, they
-    # would need CAP_SYS_ADMIN (root isn't the namespace's owner) and CAP_DAC_OVERRIDE (the map is the engine's file).
-    security.wrappers.newuidmap = {
-      setuid = lib.mkForce false;
-      capabilities = "cap_setuid+ep";
-    };
-    security.wrappers.newgidmap = {
-      setuid = lib.mkForce false;
-      capabilities = "cap_setgid+ep";
-    };
+    # newuidmap and newgidmap with file capabilities, not set-uid root, as NixOS installs them since 26.11: they run as
+    # the engine's uid, the owner of the user namespace they map, with only CAP_SETUID or CAP_SETGID (the flake checks).
 
     # Rootless containers: the kernel's overlay and pasta's tap device.
     boot.kernelModules = [

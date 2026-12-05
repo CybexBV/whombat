@@ -4,10 +4,10 @@ Decisions `NX-nn` refine MA-03, MA-10 … MA-14 (`docs/implementation/architectu
 them. Files: `flake.nix`, `flake.lock`, `nix/**`, `provisioning/**`, `vm-tests/**`, runbooks
 `docs/runbooks/{hardware-qualification,provisioning,factory-reset,rma}.md`.
 
-## NX-01 Pinned stable Nixpkgs: `nixos-26.05`
-`flake.lock` pins `github:NixOS/nixpkgs/nixos-26.05` at `c508844df6c28fa6dabc1b6af70f3ccbd65c5201`
-(2026-09-24; `.version` = 26.05; systemd 260.4, PostgreSQL 17, Go 1.26.7). 26.05 is the current stable
-release on 2026-09-25 (26.11 is not released). No input follows `nixos-unstable`; lanzaboote's `nixpkgs` input
+## NX-01 Pinned stable Nixpkgs: `nixos-26.11`
+`flake.lock` pins `github:NixOS/nixpkgs/nixos-26.11` at `dd3cfcafd3168dacca0c76edcb40f60247041ade`
+(2026-12-03; `.version` = 26.11; systemd 262.2, PostgreSQL 17, Go 1.27.4). 26.11 is the current stable release;
+26.05's support ends on 2026-12-31 (NX-532). No input follows `nixos-unstable`; lanzaboote's `nixpkgs` input
 `follows` ours, so every package — including lanzaboote's Rust tool and stub — is built from the pinned
 revision. Bump deliberately (`nix flake update nixpkgs`) and re-run every check; a bump is a host (class 2)
 release.
@@ -30,7 +30,7 @@ centrally. Nothing on the device evaluates project Nix, and root never runs `nix
 **VM finding (recorded in V-NX):** `nix-store --import` is exercised by `install-boot-luks` against this
 configuration; see its result for whether `require-sigs` affects the import path.
 
-## NX-04 Boot counting on 26.05: lanzaboote's native counting, not a systemd-boot backport
+## NX-04 Boot counting: lanzaboote's native counting, not systemd-boot's
 Checked in the pinned tree: `nixos/modules/system/boot/loader/systemd-boot/` has no boot-counting code
 (`systemd-boot-builder.py` 452 lines, no `bootCounting` option); nixos-unstable (26.11 pre-release) has
 `boot.loader.systemd-boot.bootCounting` and its release notes (`rl-2611`) announce it. So 26.05 has no upstream
@@ -40,7 +40,8 @@ v1.1.0, which we need anyway for Secure Boot (NX-11) and which **replaces** the 
 would never run on a Secure Boot device. Lanzaboote v1.1.0 (tag, 2026) ships `boot.lanzaboote.bootCounting.
 initialTries` (UKI names `nixos-generation-N-<hash>+T.efi`, systemd-boot decrements, `systemd-bless-boot`
 removes the counter) with its own VM test. Decision: **(c)**, pinned by tag in `flake.lock`, built against our
-nixpkgs. When 26.11 is adopted, nothing changes (lanzaboote remains the installer). Qualification: our
+nixpkgs. On 26.11, which has systemd-boot's own counting, nothing changes: lanzaboote remains the installer, so
+that counting never runs. Qualification: our
 `install-boot-luks` VM test (candidate never blessed → known-good after N attempts) plus the hardware procedure.
 
 ## NX-05 Meaningful local blessing, bounded attempts, known-good ordering
@@ -748,8 +749,9 @@ without a reboot; every other uid is unchanged. Why a daemon and how it validate
 `nix/packages/runtime` (`pkgs.whombat-runtime`, `packages.<system>.whombat-runtime`) builds the real bundle from the
 pinned Whombat source (NX-42) with the workspace's own `pnpm bundle:runtime` (Whombat MR-37: esbuild bundles of server,
 runner, CLI and the feedback image worker, the migrations and their journal/compat, the packs):
-- **pnpm and Node from the pinned nixpkgs:** `pnpm_12` (12.3.4, exactly Whombat's `packageManager`; evaluation fails if
-  they drift) on `nodejs-slim_24` (24.21.0; Whombat's `engines.node` is `>=24`). The same Node runs the bundle.
+- **pnpm and Node from the pinned nixpkgs:** `pnpm_12` (12.9.0, exactly Whombat's `packageManager`; evaluation fails if
+  they drift, except for an older release the migration test fetches, which pinned its own nixpkgs' pnpm) on
+  `nodejs-slim_24` (24.22.3; Whombat's `engines.node` is `>=24`). The same Node runs the bundle.
 - **Dependencies:** `fetchPnpmDeps` (`fetcherVersion = 4`, fixed-output hash; `--force`, so every platform's optional
   packages) and `pnpmConfigHook` (offline `pnpm install --frozen-lockfile --ignore-scripts`). A pin bump that changes
   `pnpm-lock.yaml` needs the new hash (set `""`, build, take the reported one).
@@ -4538,8 +4540,8 @@ John, 2026-10-20: “For maximum compatibility with newer computers, laptops, an
 using the latest kernel that NixOS provides us instead of the LTS. We don't really care about the long-term support
 because we will update frequently anyway.”
 
-- **`nix/modules/kernel.nix`**: `boot.kernelPackages = pkgs.linuxPackages_latest` (**7.2.7** at c508844; the LTS was
-  6.18.53). Imported by `nix/modules/default.nix` (the appliance on every platform), the installer (`installer.nix`)
+- **`nix/modules/kernel.nix`**: `boot.kernelPackages = pkgs.linuxPackages_latest` (**7.3.7** at dd3cfcaf; the LTS is
+  6.18.66). Imported by `nix/modules/default.nix` (the appliance on every platform), the installer (`installer.nix`)
   and the recovery environment (`recovery.nix`), so all three find the same disks and cards. It moves with each nixpkgs
   bump, as the LTS's point releases did; a new major line (7.3, …) arrives the same way, when nixpkgs' stable branch
   moves `linuxPackages_latest`.
@@ -5224,13 +5226,13 @@ runner driving `hermes acp` for the people in `WHOMBAT_HERMES_ACCOUNTS`. Stream 
   revisions its `flake.lock` names, following our nixpkgs: `pyproject-nix` (e3b599ca), `uv2nix` (7aba73a3),
   `pyproject-build-systems` (62c0d860). So the image keeps one nixpkgs, and the environment is built from Hermes's own
   `uv.lock` the way its package is.
-- **Python 3.14 from our nixpkgs** (26.05 has 3.14.7; Hermes pins the 3.14 family in `pm/lock.json`, its own build is
+- **Python 3.14 from our nixpkgs** (26.11 has 3.14.10; Hermes pins the 3.14 family in `pm/lock.json`, its own build is
   3.14.9; evaluation fails if the families differ). Taking Hermes's nixpkgs instead would have added a second glibc,
   OpenSSL and the rest under it. One change: this Python links **SQLite 3.51.3**, not nixpkgs' 3.51.2, which has the
   WAL-reset bug — Hermes then runs every database (`state.db`, the cron and project databases) in rollback-journal
   mode, and its own nixpkgs (3.53.3) doesn't. 3.51.3 is the same release line with the fix; its test suite runs, with
   one line added to its new `walrestart.test`, which left its fault hook installed and failed the next test. The
-  override goes by itself when nixpkgs' SQLite is a fixed one. Cost: this Python and SQLite are built here
+  override goes by itself when nixpkgs' SQLite is a fixed one, as 26.11's 3.54.0 is. Cost: this Python and SQLite are built here
   (cache.nixos.org doesn't have them), once per nixpkgs bump (about 10 min on The Titan, most of it SQLite's tests).
 - **The package** `nix/packages/hermes` (`pkgs.whombat-hermes`, `packages.<system>.whombat-hermes`) follows Hermes's
   `nix/hermes-agent.nix`: a uv2nix environment of Hermes's core dependencies plus the **`acp` and `mcp` extras only**
@@ -6915,3 +6917,31 @@ without drivers.
   `console-self` that a VM's bochs draws in software that a requested restart forgets a try while a crash fails it, and
   that the watcher fails a start on its chip's reset in the kernel's log (not another device's) and on a Chromium that
   doesn't draw with the chip.
+
+## NX-532 NixOS 26.11 (2026-12-05; John: move before 26.05's support ends on 2026-12-31)
+
+The pin moves to `nixos-26.11` (NX-01) in one commit with everything the move needs: neither release has the other's
+options, so no half of it evaluates alone.
+
+- **Options 26.11 changed:** journald's settings are `services.journald.settings.Journal` (`ForwardToConsole` a default,
+  so NixOS's VM tests can still forward the journal); the dev image sets `image.repart.enable`; the recovery UKI takes
+  the kernel's file name from `config.boot.kernelPackages.kernel.target`. The scripted initrd and
+  `security.unprivilegedUsernsClone` are gone upstream, so their lines are too.
+- **`system.stateVersion` stays `"26.05"`:** it names the release a box was first installed with, not the one it runs.
+- **The installer leaves out ZFS** (`boot.supportedFilesystems.zfs = false`): NixOS's minimal installer profile brings
+  it, its module doesn't build for kernel 7.3 yet, and Whombat never installs on ZFS.
+- **`newuidmap` and `newgidmap` come from NixOS:** since 26.11 its shadow module installs them for rootless users with
+  `cap_setuid`/`cap_setgid` and no setuid bit, as ours did; the containers check still asserts exactly that.
+- **Names the new package set would fill in are given by hand:** the runtime's `stamp` (nixpkgs now has a package of
+  that name) and pygount's GitPython on the tools' own git (`gitMinimal`), overridden for pygount only, so nothing else
+  in the Python set is built here instead of fetched.
+- **systemd 262 and the TPM:** the opt-in `systemd-pcrosseparator` stays off (it would measure into PCR 7, which the
+  root's policy binds, NX-12). The volume key still goes into PCR 15, now through systemd-pcrextend in the initrd.
+  Credentials 262 seals to the TPM (the backup destination's secrets) can't be read by 260: a box that rolls back to a
+  26.05 release after saving a backup destination needs that destination's secret saved again. Accepted: credentials
+  sealed before still read, and a rollback across this release is rare.
+- **pnpm 12.9.0**, nixpkgs' `pnpm_12`, in the three `packageManager` fields and their lockfiles. The migration test's
+  older release keeps the pnpm of the nixpkgs it pinned, and its fixed hash is that of its dependencies built here.
+- **VM tests** drop `virtualisation.useSecureBoot`: 26.11's OVMF always has Secure Boot.
+- **Every store path changes**, so a box downloads the whole system once (about 5 GB), and the servers' agents are
+  signed again because Go moved.

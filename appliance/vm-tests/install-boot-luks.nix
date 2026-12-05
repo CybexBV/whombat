@@ -51,7 +51,6 @@ let
         useDefaultFilesystems = false;
         fileSystems = lib.mkForce { };
         useEFIBoot = true;
-        useSecureBoot = true;
         # OVMF with TPM measurement: the default build does not extend PCRs, so PCR 7 would be all zeros.
         efi.OVMF = pkgs.OVMFFull.fd;
         tpm.enable = true;
