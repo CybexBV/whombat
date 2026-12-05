@@ -3124,7 +3124,9 @@ pages, read on the day core's `VAT_FILING_FACTS_READ_ON` names.
   VAT scheme of the day it books on (`buildDossierDraft`): arriving under KOR or an exemption, its VAT is a cost; a
   change of scheme drafts an untouched one again when its invoice date or its booking day moved between a standard
   and a KOR or exempt day (`redraftForSchemeChange`). The day it arrived is the owner's (`finance.dossierArrivalSet`, `arrived_on`), else the
-  mailbox's own date for a mail, else the day Whombat stored it; an upload or photo stored only after its period asks
+  mailbox's own date for a mail when it isn't after the first day Whombat had the document (stored earlier from a mail
+  whose own date isn't known yet, or uploaded earlier, it had come in by then: it waits for the lookup, or asks), else
+  the day Whombat stored it; an upload or photo stored only after its period asks
   the owner (`finance.dossierArrival`'s `ask`, the stored day filled in) and is drafted on the day the rule gives for
   that day (`bookingDayOf`'s `draftDay`). That draft waits (`arrivalWait`): from minor 72 To do holds it in `look`
   with `waitsOn: 'arrival'` (“Say when it arrived”, opening the document) and approval refuses it (`not_ready`,

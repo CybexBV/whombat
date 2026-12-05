@@ -2,7 +2,8 @@
  * The day a purchase document reached the business, and the day it is booked on (docs/architecture/finance.md, “VAT
  * return: filed, settled, paid”). Input VAT counts in the return of the period the invoice was received in, never
  * before, whether or not the earlier return is marked filed yet. What says when it came in: the day the owner gave on
- * the document's page, the mailbox's own date for a mail (backfilled mail too), and otherwise the day Whombat stored it,
+ * the document's page, the mailbox's own date for a mail (backfilled mail too) unless Whombat had the document before
+ * that day, and otherwise the day Whombat stored it,
  * which the business may have had earlier: an upload or photo stored only after its period ended asks the owner. Until
  * they say, it is drafted on the day it was stored, and that draft waits for the answer (`arrivalWait`). A mail stored
  * before Finance kept the mailbox's date has it looked up again (`../mail/received-days.ts`): until then nobody is asked,

@@ -114,9 +114,16 @@ async function storedMail(
   admin: string,
   issueDate: string,
   message: string,
-  more: { rfc?: string; source?: string; receivedAt?: string; connection?: string; folder?: string } = {},
+  more: {
+    rfc?: string;
+    source?: string;
+    receivedAt?: string;
+    connection?: string;
+    folder?: string;
+    storedAt?: Date;
+  } = {},
 ) {
-  const dossierId = await purchaseDossier(admin, issueDate, STORED);
+  const dossierId = await purchaseDossier(admin, issueDate, more.storedAt ?? STORED);
   const [link] = await db()
     .select({ documentId: financeDossierDocuments.documentId })
     .from(financeDossierDocuments)
@@ -669,5 +676,47 @@ describe('the day stored mail came in', () => {
         ),
       );
     expect(undated).toHaveLength(0);
+  });
+
+  it('never lets a later copy’s mail day move an invoice past the day Whombat had it', async () => {
+    const { admin } = await covered('Mailbox later copy BV');
+    await round();
+    deliver('first-copy', '2025-04-20T10:00:00Z');
+    // Stored in May from a mail whose own date isn't known yet: it had come in by then.
+    const { dossierId, documentId } = await storedMail(admin, '2025-02-10', 'first-copy', {
+      storedAt: new Date('2025-05-12T09:00:00Z'),
+    });
+    // The same file came again in October, forwarded, with that mail's own date.
+    const [first] = await db()
+      .select({ ref: financeDocumentSources.sourceRef })
+      .from(financeDocumentSources)
+      .where(eq(financeDocumentSources.documentId, documentId));
+    if (!first) throw new Error('no source row');
+    await db()
+      .insert(financeDocumentSources)
+      .values({
+        burrowId: TEST_BURROW_ID,
+        documentId,
+        source: 'mail',
+        sourceRef: {
+          ...first.ref,
+          messageId: 'forwarded',
+          rfcMessageId: '<forwarded@example.com>',
+          attachmentId: `att-${++seq}`,
+          receivedAt: '2025-10-20T10:00:00.000Z',
+        },
+        seenAt: new Date('2025-10-20T11:00:00Z'),
+      });
+    const draftId = await drafted(dossierId);
+
+    // Not put in Q4 by the October copy: it waits for the mailbox, on its invoice date.
+    expect(await arrival(dossierId)).toMatchObject({ state: 'looking_up', arrivedOn: null });
+    expect((await rowOf(draftId))?.entryDate).toBe('2025-02-10');
+    await expect(approveAt(draftId)).rejects.toMatchObject(refusedFor('arrival_lookup'));
+
+    // The mailbox says April: it goes in Q2.
+    expect(await round()).toMatchObject({ dated: 1, missing: 0, failed: 0 });
+    expect(await arrival(dossierId)).toMatchObject({ state: 'late', arrivedOn: '2025-04-20' });
+    expect((await liveDraft(dossierId)).entryDate).toBe('2025-04-20');
   });
 });
