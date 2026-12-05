@@ -1700,7 +1700,9 @@ listeners run as background work, one burrow at a time.
   account for a sale, an expense or asset account for a purchase. One that doesn't (a supplier the business now sells
   to, or an account that took a role) is no default, and neither is the VAT code learned with it;
 - the VAT code is the one the invoice reads, else the code of the Dutch rate it names (or its totals work out to), else
-  the counterparty's default there, else that account's own; a stated rate wins over a default that is itself a Dutch
+  the counterparty's default there, else that account's own (never while the account is the one a supplier card's
+  choice taught without a VAT code and no booking taught one since: `bookingCounterparty` leaves the question open, so
+  the line is `review`); a stated rate wins over a default that is itself a Dutch
   rate (21%, 9%, 0%) and is `review` against a default of another kind (VAT-free, reverse charge), and so is a default
   that doesn't fit the invoice: a code that charges VAT on an invoice without VAT or at another named rate, or a code
   without VAT on one that names a rate above 0%;
@@ -2721,7 +2723,8 @@ Insurance `nl_exempt`, one in the EU reverse charge at 21% (`eu_services`, goods
 only (`non_eu_services`), nothing for a supplier nothing places, for Insurance from abroad or for Travel from abroad (its
 rule is `local`: taxed where it happens, never reverse charged). An account picked with *Something else…* takes the
 rule of the plain choice it stands for (`choiceOfAccount`), else that of a service (goods for an asset). The account, the code and the rate go where a booking
-teaches them; *Let my accountant decide* teaches no account and takes back what an earlier choice on the card taught,
+teaches them; a choice that teaches no code leaves each invoice's VAT question open rather than the account's default
+answering it; *Let my accountant decide* teaches no account and takes back what an earlier choice on the card taught,
 and its drafts leave out an account learned from the party's sales and the VAT learned with it (`dossierDraft`), keeping
 the choice's own VAT. The card's record (`supplier_choice`) keeps the choice, account, VAT, rate and when. Then
 `redraftForSupplierChoice` (`booking/vat-redraft.ts`) makes every untouched rule draft of that supplier's purchase
