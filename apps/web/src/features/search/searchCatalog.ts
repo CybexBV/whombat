@@ -65,6 +65,8 @@ export interface CatalogInput {
     services?: boolean;
     screens?: boolean;
     finance?: boolean;
+    /** The viewer owns this Whombat: Software development is theirs. */
+    software?: boolean;
   };
   /** The Whombat answers where it is and the news it reads (`placeNewsShown`): News and weather is found too. */
   news?: boolean;
@@ -117,6 +119,7 @@ export function searchCatalog({ things, agent, here, news = false }: CatalogInpu
     news,
     screens: here.screens !== false,
     finance: here.finance === true,
+    software: here.software === true,
   });
   for (const page of pages) {
     const w = pageWords[page];
