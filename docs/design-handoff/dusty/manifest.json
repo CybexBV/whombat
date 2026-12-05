@@ -1980,6 +1980,270 @@
       "made": "Codex image_gen, GPT-6.2 Sol"
     },
     {
+      "file": "approved/friends/clover/daily/baking.webp",
+      "use": "Clover, daily painting baking",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/clover/figures/day.webp, approved/daily/baking.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/clover/daily/banjo.webp",
+      "use": "Clover, daily painting banjo",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/clover/figures/day.webp, approved/daily/banjo.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/clover/daily/birdhouse.webp",
+      "use": "Clover, daily painting birdhouse",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/clover/figures/day.webp, approved/daily/birdhouse.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/clover/daily/birdie.webp",
+      "use": "Clover, daily painting birdie",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/clover/figures/day.webp, approved/daily/birdie.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/clover/daily/bubbles.webp",
+      "use": "Clover, daily painting bubbles",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/clover/figures/day.webp, approved/daily/bubbles.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/clover/daily/campfire.webp",
+      "use": "Clover, daily painting campfire",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/clover/figures/day.webp, approved/daily/campfire.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/clover/daily/carrot.webp",
+      "use": "Clover, daily painting carrot",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/clover/figures/day.webp, approved/daily/carrot.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/clover/daily/dancing.webp",
+      "use": "Clover, daily painting dancing",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/clover/figures/day.webp, approved/daily/dancing.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/clover/daily/deckchair.webp",
+      "use": "Clover, daily painting deckchair",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/clover/figures/day.webp, approved/daily/deckchair.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/clover/daily/easel.webp",
+      "use": "Clover, daily painting easel",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/clover/figures/day.webp, approved/daily/easel.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/clover/daily/fishing.webp",
+      "use": "Clover, daily painting fishing",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/clover/figures/day.webp, approved/daily/fishing.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/clover/daily/hoop.webp",
+      "use": "Clover, daily painting hoop",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/clover/figures/day.webp, approved/daily/hoop.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/clover/daily/juggling.webp",
+      "use": "Clover, daily painting juggling",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/clover/figures/day.webp, approved/daily/juggling.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/clover/daily/kite.webp",
+      "use": "Clover, daily painting kite",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/clover/figures/day.webp, approved/daily/kite.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/clover/daily/knitting.webp",
+      "use": "Clover, daily painting knitting",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/clover/figures/day.webp, approved/daily/knitting.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/clover/daily/leaves.webp",
+      "use": "Clover, daily painting leaves",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/clover/figures/day.webp, approved/daily/leaves.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/clover/daily/plane.webp",
+      "use": "Clover, daily painting plane",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/clover/figures/day.webp, approved/daily/plane.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/clover/daily/pumpkin.webp",
+      "use": "Clover, daily painting pumpkin",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/clover/figures/day.webp, approved/daily/pumpkin.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/clover/daily/sandcastle.webp",
+      "use": "Clover, daily painting sandcastle",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/clover/figures/day.webp, approved/daily/sandcastle.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/clover/daily/skateboard.webp",
+      "use": "Clover, daily painting skateboard",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/clover/figures/day.webp, approved/daily/skateboard.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/clover/daily/snowman.webp",
+      "use": "Clover, daily painting snowman",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/clover/figures/day.webp, approved/daily/snowman.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/clover/daily/telescope.webp",
+      "use": "Clover, daily painting telescope",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/clover/figures/day.webp, approved/daily/telescope.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/clover/daily/unicycle.webp",
+      "use": "Clover, daily painting unicycle",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/clover/figures/day.webp, approved/daily/unicycle.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/clover/daily/yoga.webp",
+      "use": "Clover, daily painting yoga",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/clover/figures/day.webp, approved/daily/yoga.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
       "file": "approved/friends/clover/inspecting.webp",
       "use": "Clover in Dusty's place on the device cards, put over each through references/05-device-edit-mask.png",
       "size": [
@@ -2156,6 +2420,17 @@
       "made": "Codex image_gen, GPT-6.2 Sol"
     },
     {
+      "file": "approved/friends/bram/voices/hazel.webp",
+      "use": "Bram, way of talking hazel",
+      "size": [
+        1254,
+        1254
+      ],
+      "madeFrom": "approved/friends/bram/avatar/idle.webp, approved/voices/hazel.webp",
+      "prompt": "prompts/friends-states.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
       "file": "approved/friends/bram/voices/neo.webp",
       "use": "Bram, way of talking neo",
       "size": [
@@ -2288,6 +2563,270 @@
       "made": "Codex image_gen, GPT-6.2 Sol"
     },
     {
+      "file": "approved/friends/bram/daily/baking.webp",
+      "use": "Bram, daily painting baking",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/bram/figures/day.webp, approved/daily/baking.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/bram/daily/banjo.webp",
+      "use": "Bram, daily painting banjo",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/bram/figures/day.webp, approved/daily/banjo.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/bram/daily/birdhouse.webp",
+      "use": "Bram, daily painting birdhouse",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/bram/figures/day.webp, approved/daily/birdhouse.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/bram/daily/birdie.webp",
+      "use": "Bram, daily painting birdie",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/bram/figures/day.webp, approved/daily/birdie.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/bram/daily/bubbles.webp",
+      "use": "Bram, daily painting bubbles",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/bram/figures/day.webp, approved/daily/bubbles.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/bram/daily/campfire.webp",
+      "use": "Bram, daily painting campfire",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/bram/figures/day.webp, approved/daily/campfire.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/bram/daily/carrot.webp",
+      "use": "Bram, daily painting carrot",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/bram/figures/day.webp, approved/daily/carrot.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/bram/daily/dancing.webp",
+      "use": "Bram, daily painting dancing",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/bram/figures/day.webp, approved/daily/dancing.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/bram/daily/deckchair.webp",
+      "use": "Bram, daily painting deckchair",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/bram/figures/day.webp, approved/daily/deckchair.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/bram/daily/easel.webp",
+      "use": "Bram, daily painting easel",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/bram/figures/day.webp, approved/daily/easel.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/bram/daily/fishing.webp",
+      "use": "Bram, daily painting fishing",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/bram/figures/day.webp, approved/daily/fishing.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/bram/daily/hoop.webp",
+      "use": "Bram, daily painting hoop",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/bram/figures/day.webp, approved/daily/hoop.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/bram/daily/juggling.webp",
+      "use": "Bram, daily painting juggling",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/bram/figures/day.webp, approved/daily/juggling.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/bram/daily/kite.webp",
+      "use": "Bram, daily painting kite",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/bram/figures/day.webp, approved/daily/kite.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/bram/daily/knitting.webp",
+      "use": "Bram, daily painting knitting",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/bram/figures/day.webp, approved/daily/knitting.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/bram/daily/leaves.webp",
+      "use": "Bram, daily painting leaves",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/bram/figures/day.webp, approved/daily/leaves.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/bram/daily/plane.webp",
+      "use": "Bram, daily painting plane",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/bram/figures/day.webp, approved/daily/plane.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/bram/daily/pumpkin.webp",
+      "use": "Bram, daily painting pumpkin",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/bram/figures/day.webp, approved/daily/pumpkin.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/bram/daily/sandcastle.webp",
+      "use": "Bram, daily painting sandcastle",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/bram/figures/day.webp, approved/daily/sandcastle.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/bram/daily/skateboard.webp",
+      "use": "Bram, daily painting skateboard",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/bram/figures/day.webp, approved/daily/skateboard.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/bram/daily/snowman.webp",
+      "use": "Bram, daily painting snowman",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/bram/figures/day.webp, approved/daily/snowman.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/bram/daily/telescope.webp",
+      "use": "Bram, daily painting telescope",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/bram/figures/day.webp, approved/daily/telescope.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/bram/daily/unicycle.webp",
+      "use": "Bram, daily painting unicycle",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/bram/figures/day.webp, approved/daily/unicycle.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/bram/daily/yoga.webp",
+      "use": "Bram, daily painting yoga",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/bram/figures/day.webp, approved/daily/yoga.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
       "file": "approved/friends/bram/inspecting.webp",
       "use": "Bram in Dusty's place on the device cards, put over each through references/05-device-edit-mask.png",
       "size": [
@@ -2329,6 +2868,160 @@
       ],
       "madeFrom": "approved/avatar/idle.webp, approved/friends/romy/figures/day.webp",
       "prompt": "prompts/friends-avatar.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/romy/avatar/asleep.webp",
+      "use": "Romy, avatar, state asleep",
+      "size": [
+        1254,
+        1254
+      ],
+      "madeFrom": "approved/friends/romy/avatar/idle.webp, approved/avatar/asleep.webp",
+      "prompt": "prompts/friends-states.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/romy/avatar/celebrate.webp",
+      "use": "Romy, avatar, state celebrate",
+      "size": [
+        1254,
+        1254
+      ],
+      "madeFrom": "approved/friends/romy/avatar/idle.webp, approved/avatar/celebrate.webp",
+      "prompt": "prompts/friends-states.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/romy/avatar/done.webp",
+      "use": "Romy, avatar, state done",
+      "size": [
+        1254,
+        1254
+      ],
+      "madeFrom": "approved/friends/romy/avatar/idle.webp, approved/avatar/done.webp",
+      "prompt": "prompts/friends-states.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/romy/avatar/listening.webp",
+      "use": "Romy, avatar, state listening",
+      "size": [
+        1254,
+        1254
+      ],
+      "madeFrom": "approved/friends/romy/avatar/idle.webp, approved/avatar/listening.webp",
+      "prompt": "prompts/friends-states.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/romy/avatar/needs.webp",
+      "use": "Romy, avatar, state needs",
+      "size": [
+        1254,
+        1254
+      ],
+      "madeFrom": "approved/friends/romy/avatar/idle.webp, approved/avatar/needs.webp",
+      "prompt": "prompts/friends-states.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/romy/avatar/small.webp",
+      "use": "Romy, avatar, small head",
+      "size": [
+        1254,
+        1254
+      ],
+      "madeFrom": "approved/friends/romy/avatar/idle.webp, approved/avatar/small.webp",
+      "prompt": "prompts/friends-states.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/romy/avatar/sorry.webp",
+      "use": "Romy, avatar, state sorry",
+      "size": [
+        1254,
+        1254
+      ],
+      "madeFrom": "approved/friends/romy/avatar/idle.webp, approved/avatar/sorry.webp",
+      "prompt": "prompts/friends-states.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/romy/avatar/speaking.webp",
+      "use": "Romy, avatar, state speaking",
+      "size": [
+        1254,
+        1254
+      ],
+      "madeFrom": "approved/friends/romy/avatar/idle.webp, approved/avatar/speaking.webp",
+      "prompt": "prompts/friends-states.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/romy/avatar/thinking.webp",
+      "use": "Romy, avatar, state thinking",
+      "size": [
+        1254,
+        1254
+      ],
+      "madeFrom": "approved/friends/romy/avatar/idle.webp, approved/avatar/thinking.webp",
+      "prompt": "prompts/friends-states.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/romy/avatar/welcome.webp",
+      "use": "Romy, avatar, state welcome",
+      "size": [
+        1254,
+        1254
+      ],
+      "madeFrom": "approved/friends/romy/avatar/idle.webp, approved/avatar/welcome.webp",
+      "prompt": "prompts/friends-states.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/romy/avatar/working.webp",
+      "use": "Romy, avatar, state working",
+      "size": [
+        1254,
+        1254
+      ],
+      "madeFrom": "approved/friends/romy/avatar/idle.webp, approved/avatar/working.webp",
+      "prompt": "prompts/friends-states.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/romy/voices/banjo.webp",
+      "use": "Romy, way of talking banjo",
+      "size": [
+        1254,
+        1254
+      ],
+      "madeFrom": "approved/friends/romy/avatar/idle.webp, approved/voices/banjo.webp",
+      "prompt": "prompts/friends-states.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/romy/voices/hazel.webp",
+      "use": "Romy, way of talking hazel",
+      "size": [
+        1254,
+        1254
+      ],
+      "madeFrom": "approved/friends/romy/avatar/idle.webp, approved/voices/hazel.webp",
+      "prompt": "prompts/friends-states.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/romy/voices/neo.webp",
+      "use": "Romy, way of talking neo",
+      "size": [
+        1254,
+        1254
+      ],
+      "madeFrom": "approved/friends/romy/avatar/idle.webp, approved/voices/neo.webp",
+      "prompt": "prompts/friends-states.md",
       "made": "Codex image_gen, GPT-6.2 Sol"
     },
     {
@@ -2450,6 +3143,270 @@
       ],
       "madeFrom": "approved/friends/romy/figures/day.webp, approved/figures/unplugged.webp",
       "prompt": "prompts/friends-figures.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/romy/daily/baking.webp",
+      "use": "Romy, daily painting baking",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/romy/figures/day.webp, approved/daily/baking.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/romy/daily/banjo.webp",
+      "use": "Romy, daily painting banjo",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/romy/figures/day.webp, approved/daily/banjo.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/romy/daily/birdhouse.webp",
+      "use": "Romy, daily painting birdhouse",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/romy/figures/day.webp, approved/daily/birdhouse.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/romy/daily/birdie.webp",
+      "use": "Romy, daily painting birdie",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/romy/figures/day.webp, approved/daily/birdie.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/romy/daily/bubbles.webp",
+      "use": "Romy, daily painting bubbles",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/romy/figures/day.webp, approved/daily/bubbles.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/romy/daily/campfire.webp",
+      "use": "Romy, daily painting campfire",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/romy/figures/day.webp, approved/daily/campfire.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/romy/daily/carrot.webp",
+      "use": "Romy, daily painting carrot",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/romy/figures/day.webp, approved/daily/carrot.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/romy/daily/dancing.webp",
+      "use": "Romy, daily painting dancing",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/romy/figures/day.webp, approved/daily/dancing.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/romy/daily/deckchair.webp",
+      "use": "Romy, daily painting deckchair",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/romy/figures/day.webp, approved/daily/deckchair.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/romy/daily/easel.webp",
+      "use": "Romy, daily painting easel",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/romy/figures/day.webp, approved/daily/easel.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/romy/daily/fishing.webp",
+      "use": "Romy, daily painting fishing",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/romy/figures/day.webp, approved/daily/fishing.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/romy/daily/hoop.webp",
+      "use": "Romy, daily painting hoop",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/romy/figures/day.webp, approved/daily/hoop.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/romy/daily/juggling.webp",
+      "use": "Romy, daily painting juggling",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/romy/figures/day.webp, approved/daily/juggling.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/romy/daily/kite.webp",
+      "use": "Romy, daily painting kite",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/romy/figures/day.webp, approved/daily/kite.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/romy/daily/knitting.webp",
+      "use": "Romy, daily painting knitting",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/romy/figures/day.webp, approved/daily/knitting.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/romy/daily/leaves.webp",
+      "use": "Romy, daily painting leaves",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/romy/figures/day.webp, approved/daily/leaves.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/romy/daily/plane.webp",
+      "use": "Romy, daily painting plane",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/romy/figures/day.webp, approved/daily/plane.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/romy/daily/pumpkin.webp",
+      "use": "Romy, daily painting pumpkin",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/romy/figures/day.webp, approved/daily/pumpkin.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/romy/daily/sandcastle.webp",
+      "use": "Romy, daily painting sandcastle",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/romy/figures/day.webp, approved/daily/sandcastle.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/romy/daily/skateboard.webp",
+      "use": "Romy, daily painting skateboard",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/romy/figures/day.webp, approved/daily/skateboard.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/romy/daily/snowman.webp",
+      "use": "Romy, daily painting snowman",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/romy/figures/day.webp, approved/daily/snowman.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/romy/daily/telescope.webp",
+      "use": "Romy, daily painting telescope",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/romy/figures/day.webp, approved/daily/telescope.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/romy/daily/unicycle.webp",
+      "use": "Romy, daily painting unicycle",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/romy/figures/day.webp, approved/daily/unicycle.webp",
+      "prompt": "prompts/friends-daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/friends/romy/daily/yoga.webp",
+      "use": "Romy, daily painting yoga",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/friends/romy/figures/day.webp, approved/daily/yoga.webp",
+      "prompt": "prompts/friends-daily.md",
       "made": "Codex image_gen, GPT-6.2 Sol"
     },
     {
