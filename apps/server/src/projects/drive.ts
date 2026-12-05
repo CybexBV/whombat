@@ -21,6 +21,7 @@ import type { Services } from '../services';
 import { chooseModel, modelWords, t3Caps } from '../software/choose';
 import { readLastAnswer } from '../t3code/answer';
 import { isOwnRepository } from '../t3code/finish';
+import { mergeSteps, shownSteps } from '../t3code/handoff';
 import { launchTitle, needsOf, stateArgs, threadStateOf } from '../t3code/threads';
 import { callT3 } from '../things/kinds/business/t3code';
 import { signedOut } from '../things/kinds/business/t3code-signin';
@@ -40,7 +41,15 @@ import { launchProjectThread, projectCommit, send, stillWorking } from './launch
 import { modelNoted } from './model-note';
 import { stageSetup } from './models';
 import { sendBundle } from './questions';
-import { leadReportOf, loadProject, milestoneOf, sensitiveOf, stageDone } from './record';
+import {
+  leadReportOf,
+  loadProject,
+  milestoneOf,
+  milestoneRepo,
+  milestoneT3ProjectId,
+  sensitiveOf,
+  stageDone,
+} from './record';
 import { roadmapApproved } from './roadmap';
 import { driveStage, previousDone, stageLine, stageWork } from './stages';
 import { stepNumber } from './tell';
@@ -71,7 +80,7 @@ export function leadBrief(
   stepTitle: string,
   attempt: number,
 ): string {
-  const sensitive = sensitiveOf(project, m, isOwnRepository(project.repo));
+  const sensitive = sensitiveOf(project, m, isOwnRepository(milestoneRepo(project, m)));
   const stage = m.stage ?? m.stages[0] ?? 'backend';
   const done = m.stages.flatMap((s) => {
     const c = stageDone(m, s);
@@ -109,11 +118,12 @@ export function leadBrief(
 async function landedHead(
   services: Services,
   project: ProjectRow,
+  m: ProjectMilestone,
   commit: string,
   mainSeen: string | null,
 ): Promise<string | null> {
   const adapter = services.github.adapter;
-  const repo = project.repo;
+  const repo = milestoneRepo(project, m);
   if (!adapter || !repo) return null;
   return githubScope.run({ burrowId: project.burrowId }, async () => {
     const [head] = await adapter.listCommits(repo, { limit: 1 });
@@ -125,9 +135,14 @@ async function landedHead(
  * The full id of a commit a lead named by a short one, as GitHub has it; the id as named when GitHub doesn't have it
  * (its check says so), and null when GitHub didn't answer: the report is read again on the next pass.
  */
-async function fullSha(services: Services, project: ProjectRow, commit: string): Promise<string | null> {
+async function fullSha(
+  services: Services,
+  project: ProjectRow,
+  m: ProjectMilestone,
+  commit: string,
+): Promise<string | null> {
   const adapter = services.github.adapter;
-  const repo = project.repo;
+  const repo = milestoneRepo(project, m);
   if (!adapter || !repo || commit.length >= 40) return commit;
   try {
     const [c] = await githubScope.run({ burrowId: project.burrowId }, () =>
@@ -139,6 +154,17 @@ async function fullSha(services: Services, project: ProjectRow, commit: string):
   }
 }
 
+/** Short plain-word summary of the latest steps in a T3 Code thread read. */
+function activitySummary(body: unknown): string | null {
+  const steps = shownSteps(mergeSteps([], body));
+  if (!steps.length) return null;
+  const text = steps
+    .slice(-2)
+    .map((s) => s.text)
+    .join(' · ');
+  return text.length > 200 ? `${text.slice(0, 199).trimEnd()}…` : text;
+}
+
 /** Reads a lead's thread; once a run ended, its report goes to the record (each run once). */
 async function readLead(
   services: Services,
@@ -148,18 +174,26 @@ async function readLead(
 ): Promise<void> {
   const m = milestoneOf(project, launch.milestoneId);
   if (!m || !launch.threadId) return;
-  const state = threadStateOf(
-    await callT3(services, connection, 't3_thread_read', stateArgs(launch.threadId, 0), 'things.read'),
+  const knownItems = typeof m.handoffs.items === 'number' ? m.handoffs.items : 0;
+  const raw = await callT3(
+    services,
+    connection,
+    't3_thread_read',
+    stateArgs(launch.threadId, knownItems),
+    'things.read',
   );
+  const state = threadStateOf(raw);
   if (!state) return;
   const needs = needsOf(state);
   if (needs.kind !== 'ended') {
     // Work going on is a job event: a long run isn't a stall. Noted at most every few minutes.
     const at = typeof m.handoffs.eventAt === 'string' ? Date.parse(m.handoffs.eventAt) : 0;
-    if (state.items !== m.handoffs.items && services.clock().getTime() - at >= ACTIVE_NOTE_MS)
+    const activity = activitySummary(raw);
+    const moved = state.items !== m.handoffs.items || (activity !== null && activity !== m.handoffs.activity);
+    if ((moved || !m.handoffs.progressAt) && services.clock().getTime() - at >= ACTIVE_NOTE_MS)
       await services.pipeline.commit(
         leadActive,
-        { projectId: project.id, stepId: m.stepId, items: state.items },
+        { projectId: project.id, stepId: m.stepId, items: state.items, ...(activity ? { activity } : {}) },
         projectCommit(project),
       );
     return;
@@ -174,12 +208,12 @@ async function readLead(
   // same, and what landed is checked rather than the work done again.
   if (report.kind === 'none' && m.state === 'landing' && m.approvedCommit) {
     const seen = typeof m.handoffs.mainSeen === 'string' ? m.handoffs.mainSeen : null;
-    const head = await landedHead(services, project, m.approvedCommit, seen);
+    const head = await landedHead(services, project, m, m.approvedCommit, seen);
     if (head) report = { kind: 'landed', commit: head };
   }
   // GitHub answers some reads only for the full id, so a short one is kept as GitHub has it.
   if (report.kind !== 'none') {
-    const full = await fullSha(services, project, report.commit);
+    const full = await fullSha(services, project, m, report.commit);
     if (!full) return;
     report = { ...report, commit: full };
   }
@@ -247,7 +281,8 @@ async function lead(
   project: ProjectRow,
   m: ProjectMilestone,
 ): Promise<void> {
-  if (!project.t3ProjectId) return;
+  const t3ProjectId = milestoneT3ProjectId(project, m);
+  if (!t3ProjectId) return;
   const [live] = await services.db
     .select({ requestId: projectLaunches.requestId })
     .from(projectLaunches)
@@ -312,7 +347,7 @@ async function lead(
       // A new try starts from what already passed, so approved work is never left behind.
       ...placeArgs({
         kind: 'worktree',
-        projectId: project.t3ProjectId,
+        projectId: t3ProjectId,
         baseRef: (m.stage && previousDone(m, m.stage)) || 'origin/HEAD',
       }),
       title: launchTitle(await leadName(services.db, project.agentId), title),

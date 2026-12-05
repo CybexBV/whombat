@@ -20,9 +20,8 @@ import { conflict, forbidden } from '../lib/errors';
 import type { Services } from '../services';
 import { softwareSetupOf } from '../software/setup';
 import { callT3 } from '../things/kinds/business/t3code';
-import { restarted } from './commands';
 import { stageModelsOf, withModels } from './models';
-import { projectOfPlan, sendRequestId } from './record';
+import { projectOfPlan, restarted, sendRequestId } from './record';
 import { roadmapApproved, syncPlan } from './roadmap';
 
 export const NOT_YOURS = 'Only the person this project is for approves its steps.';

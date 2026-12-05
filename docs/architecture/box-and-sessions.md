@@ -243,8 +243,10 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   their settings, started again and one file of a run read again, Finance's To do as the person's newest app reads it
   (`finance/todo-root.ts`, reads only, refused as `finance_off` while Finance is off), and a setting the person asked support to change
   (a new Finance business, a business's addresses and whether its address decides, the mail folders Finance reads),
-  saved as the person through the commit pipeline; and the screens' Software page, put on the box's screen and given
-  its build feed through the desk's own operations as the person (`desk/software-root.ts`).
+  saved as the person through the commit pipeline; the screens' Software page, put on the box's screen and given
+  its build feed through the desk's own operations as the person (`desk/software-root.ts`); and read-only chat thread
+  inspection (`GET /chat/threads/<msgId>`, `managed/chat-root.ts`) returning one thread's messages, dispatches and
+  linked project, plan and launches.
 - **The desk screen** (`apps/server/src/desk/`) is the box's own display: a glance, the person's asks, talking to the agent. The glance is
   the calm glance: the runtime gathers what's true (Home's asks and looks, the work, the fleet, the connections'
   activity, what's coming up: `desk/calm-sources.ts`) and core's planner (`deskCalmFor`, `domain/desk-calm.ts`) decides

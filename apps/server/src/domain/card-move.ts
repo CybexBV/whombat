@@ -176,6 +176,58 @@ export async function placeCard(
   return posted.id;
 }
 
+/** Default intro line `makePlan` writes when a plan card is first posted. */
+const DEFAULT_PLAN_TEXT = 'Here’s the plan.';
+
+/**
+ * Moves a project's live plan card to the end of its thread when later messages buried it (so a redrafted roadmap or a
+ * new Go-ahead ask sits right where the person is reading). Unlike council/delegation cards, a plan card is a live
+ * pointer rather than a frozen snapshot, so the old message never keeps an `earlierCard` copy; if it only held the
+ * card (or the default intro), the emptied shell is removed cleanly. Returns the message id now holding the card.
+ */
+export async function movePlanCardMessage(
+  ctx: ApplyContext,
+  planId: string,
+  messageId: string,
+): Promise<string | null> {
+  const { tx } = ctx;
+  const row = await loadMessageRow(tx, messageId);
+  if (!row || row.deletedAt) return null;
+  if (!(await buried(ctx, row))) return row.id;
+  const [conversation, author] = await Promise.all([
+    loadConversationRow(tx, row.conversationId),
+    loadPrincipalRow(tx, row.authorId),
+  ]);
+  if (!conversation || !author) return row.id;
+  const as =
+    ctx.actor.id === author.id
+      ? ctx
+      : applyContext(ctx, { ...ctx, actor: toActor(author), decision: null, requirement: null });
+  const posted = await postMessage(as, {
+    conversation,
+    text: '',
+    card: { kind: 'plan', planId },
+    threadRootId: row.threadRootId,
+    dispatch: false,
+    notify: false,
+    notifyDmPerson: false,
+    notifyMentions: false,
+  });
+  if (row.dispatchId)
+    await tx
+      .update(messages)
+      .set({ dispatchId: row.dispatchId, ranOn: row.ranOn })
+      .where(eq(messages.id, posted.id));
+  const trimmed = row.text.trim();
+  if (trimmed && trimmed !== DEFAULT_PLAN_TEXT) {
+    const [left] = await tx.update(messages).set({ card: null }).where(eq(messages.id, row.id)).returning();
+    if (left) await publishRow(ctx, left);
+    const { services } = ctx;
+    ctx.after(async () => indexMessage(services.db, row.id));
+  } else await removeEmptied(ctx, row);
+  return posted.id;
+}
+
 /** Which council's or checklist's card it is, for the link the message it left keeps (CM-07). */
 function movedOf(card: Card): MovedCard | null {
   const c = card as { kind?: unknown; councilId?: unknown; delegationId?: unknown };

@@ -18,6 +18,7 @@ import {
   LANDED_MARK,
   loadProject,
   milestoneOf,
+  milestoneRepo,
   onlyLandingFiles,
   sendRequestId,
   sensitiveOf,
@@ -61,9 +62,14 @@ export async function leadThread(
   return row?.threadId ?? null;
 }
 
-function github(services: Services, project: ProjectRow): { adapter: GitHubAdapter; repo: string } | null {
+function github(
+  services: Services,
+  project: ProjectRow,
+  m: ProjectMilestone,
+): { adapter: GitHubAdapter; repo: string } | null {
   const adapter = services.github.adapter;
-  return adapter && project.repo ? { adapter, repo: project.repo } : null;
+  const repo = milestoneRepo(project, m);
+  return adapter && repo ? { adapter, repo } : null;
 }
 
 /** The gate: reads the branch's files and lets the record decide; tells the lead to land when it may. */
@@ -73,7 +79,7 @@ export async function runGate(
   project: ProjectRow,
   m: ProjectMilestone,
 ): Promise<void> {
-  const gh = github(services, project);
+  const gh = github(services, project, m);
   const commit = m.handoffs.ready;
   if (!gh || typeof commit !== 'string') return;
   const decided = await githubScope.run({ burrowId: project.burrowId }, async () => {
@@ -152,7 +158,7 @@ export async function followLanding(
   m: ProjectMilestone,
 ): Promise<void> {
   const approved = m.approvedCommit;
-  const gh = github(services, project);
+  const gh = github(services, project, m);
   if (!approved || !gh) return;
   if (m.handoffs.landTold !== approved) {
     await tellLand(services, connection, project, m.stepId, approved);

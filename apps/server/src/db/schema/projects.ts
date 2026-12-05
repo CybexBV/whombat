@@ -94,6 +94,12 @@ export interface ProjectMilestone {
    * in Settings never alters a milestone already under way; absent: T3 Code's own choice.
    */
   software?: StageModels | null;
+  /**
+   * Optional per-milestone T3 Code project and GitHub repository (`owner/name`) when a milestone works in a different
+   * repository than the project's default. Null/absent: the project's own `t3ProjectId` and `repo`.
+   */
+  t3ProjectId?: string | null;
+  repo?: string | null;
 }
 
 /** A decision the project took: small ones logged, big technical ones by a council, product ones by the person. */

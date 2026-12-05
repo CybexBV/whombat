@@ -162,8 +162,20 @@ export function newMilestone(
 
 /* The brakes ---------------------------------------------------------------------------------- */
 
+/** The GitHub repository (`owner/name`) a milestone runs in: its own, else the project's default. Pure. */
+export const milestoneRepo = (
+  project: Pick<ProjectRow, 'repo'>,
+  m: Pick<ProjectMilestone, 'repo'>,
+): string | null => m.repo ?? project.repo ?? null;
+
+/** The T3 Code project id a milestone launches in: its own, else the project's default. Pure. */
+export const milestoneT3ProjectId = (
+  project: Pick<ProjectRow, 't3ProjectId'>,
+  m: Pick<ProjectMilestone, 't3ProjectId'>,
+): string | null => m.t3ProjectId ?? project.t3ProjectId ?? null;
+
 /** What a project may use in one day (the box's date): launches, councils and wakes of the agent. */
-export const DAY_CAPS = { launches: 6, councils: 2, wakes: 12 } as const;
+export const DAY_CAPS = { launches: 20, councils: 2, wakes: 36 } as const;
 export type DayCounter = keyof typeof DAY_CAPS;
 
 /** Today's counts: a day that isn't today counts nothing. Pure. */
@@ -179,12 +191,15 @@ export function spendDay(project: Pick<ProjectRow, 'day'>, at: string, what: Day
   return { ...today, [what]: today[what] + 1 };
 }
 
-/** A milestone is stopped after this many failed tries, and the person is asked. */
+/** A stage is stopped after this many failed tries, and the person is asked. */
 export const MAX_TRIES = 3;
 
 /** Failed tries of a milestone, all stages together. Pure. */
 export const triesOf = (m: Pick<ProjectMilestone, 'fails'>) =>
   Object.values(m.fails).reduce<number>((n, f) => n + (f ?? 0), 0);
+
+/** Failed tries of one stage of a milestone. Pure. */
+export const stageTriesOf = (m: Pick<ProjectMilestone, 'fails'>, stage: ProjectStage) => m.fails[stage] ?? 0;
 
 /**
  * What a lead says at the end of a run, on a line of its own: a stage is done and pushed (`stage`, with the stage and
@@ -292,6 +307,48 @@ export function stageWaits(
 export function checkNumber(text: string | null | undefined): number | null {
   const m = /(?<![\w.,])-?\d+(?:[.,]\d+)?/.exec(text ?? '');
   return m ? Number(m[0].replace(',', '.')) : null;
+}
+
+/** A launch's try number: every new lead takes the next, so its request id is never one used before. Pure. */
+export const attemptOf = (m: Pick<ProjectMilestone, 'handoffs'>) =>
+  typeof m.handoffs.attempt === 'number' ? m.handoffs.attempt : 0;
+
+/** The stage's own handoffs cleared for another go: its commit and what passed on it. Pure. */
+export const clearStage = (m: ProjectMilestone, s: ProjectStage): ProjectMilestone['handoffs'] => ({
+  ...m.handoffs,
+  [stageKey(s, 'Commit')]: null,
+  [stageKey(s, 'Reviewed')]: null,
+  [stageKey(s, 'Checked')]: null,
+  [stageKey(s, 'Done')]: null,
+});
+
+/**
+ * A milestone Cancel stopped, started again under a new approval: the stage it was at starts over (nobody looked its
+ * commit through to the end), from the last stage that passed; one past its last stage does that one again, so the new
+ * lead has its own commit to land. Pure.
+ */
+export function restarted(m: ProjectMilestone): ProjectMilestone {
+  const open = m.stages.find((s) => !stageDone(m, s)) ?? m.stages.at(-1) ?? null;
+  const round = open ? stageKey(open, 'Round') : null;
+  return {
+    ...m,
+    state: 'queued',
+    approvedCommit: null,
+    handoffs: {
+      ...(open ? clearStage(m, open) : m.handoffs),
+      // A review sent before Cancel is never this one's.
+      ...(round ? { [round]: Number(m.handoffs[round] ?? 1) + 1 } : {}),
+      attempt: attemptOf(m) + 1,
+      ready: null,
+      landTold: null,
+      landedReport: null,
+      landingOk: null,
+      tell: null,
+      told: null,
+      earlyOk: null,
+      startedTold: null,
+    },
+  };
 }
 
 /** Whether `after` meets the milestone's target. Pure. */

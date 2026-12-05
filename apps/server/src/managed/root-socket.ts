@@ -51,6 +51,8 @@
  *   POST /desk/software/feed                    add a build feed as the owner would add an API connection:
  *                                               `{url, token, label?}` (send it from a file, `--data @file`); agents
  *                                               may only look through it
+ *   GET  /chat/threads/<msgId>                  read one chat thread: messages, dispatches, T3 watches, councils and
+ *                                               linked project/plan/launches (read only)
  *
  * Each request is logged by what it asked, never by what it answered.
  */
@@ -80,6 +82,7 @@ import { receiptTyping } from '../finance/receipts/typing';
 import { todoRootAnswer } from '../finance/todo-root';
 import { ApiError, conflict } from '../lib/errors';
 import type { Services } from '../services';
+import { chatRootAnswer } from './chat-root';
 
 const MAX_BODY = 64 * 1024;
 
@@ -163,6 +166,7 @@ export async function rootAnswer(
   const { pathname, searchParams } = new URL(url, 'http://root');
   const parts = pathname.split('/').filter(Boolean);
   if (parts[0] === 'desk') return softwareRootAnswer(services, desk(), method, parts.slice(1), body);
+  if (parts[0] === 'chat') return chatRootAnswer(services, method, parts.slice(1));
   if (parts[0] === 'finance' && parts[1] === 'businesses')
     return businessAnswer(services, method, parts, body);
   if (parts[0] === 'finance' && parts[1] === 'mail-sources')
