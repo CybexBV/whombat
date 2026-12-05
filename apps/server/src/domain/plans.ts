@@ -21,7 +21,9 @@ import type { ApplyContext, BurrowRow, EmitFields, TxSession } from '../commit/t
 import type { Db } from '../db/client';
 import { messages, plans, type StoredPlanStep } from '../db/schema/index';
 import { publishChatChanged } from '../home/notify';
+import { conflict } from '../lib/errors';
 import { iso } from '../lib/time';
+import { projectOfPlan } from '../projects/record';
 import { type ConversationRow, loadConversationRow } from '../read/conversations';
 import { loadPrincipalsByIds, shortName } from '../read/principals';
 import { loadPlan } from '../read/work';
@@ -188,7 +190,16 @@ export interface PlanChange {
   payload?: JsonObject;
   /** Publish the plan even when nothing changed (the canvas block must be re-synced after a refused removal). */
   republish?: boolean;
+  /**
+   * A project's roadmap (projects.md): only the project's own code changes its steps (`project`); bookkeeping that
+   * follows linked work leaves it alone (`skip`); anything else is refused.
+   */
+  roadmap?: 'project' | 'skip';
 }
+
+/** The words a refused change of a project's roadmap gets. */
+export const PROJECT_PLAN_REFUSAL =
+  'This plan is a project’s roadmap: only the project changes its steps. Use the project’s own tools.';
 
 /** Writes a plan change (see the module comment). Returns the plan as read after the change. */
 export async function savePlan(
@@ -197,6 +208,10 @@ export async function savePlan(
   change: PlanChange,
 ): Promise<Plan | undefined> {
   const tx = w.session.tx;
+  if (change.roadmap !== 'project' && (await projectOfPlan(tx, before.id))) {
+    if (change.roadmap === 'skip') return loadPlan(tx, before.id);
+    throw conflict(PROJECT_PLAN_REFUSAL);
+  }
   const at = iso(w.now);
   const next = {
     title: change.title ?? before.title,

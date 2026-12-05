@@ -206,6 +206,11 @@ export interface T3CodeStub {
     listHidesSubagents: boolean;
     /** `t3_thread_wait` holds the call until the thread ends or `timeoutMs` passed, as T3 Code does (default: answers at once). */
     holdsWaits: boolean;
+    /**
+     * The next this many launches start their thread but the answer never arrives (the connection breaks with a 502):
+     * the caller doesn't know whether it started.
+     */
+    loseLaunchAnswers: number;
     /** The projects `t3_project_list` answers. */
     projects: {
       id: string;
@@ -222,6 +227,20 @@ export interface T3CodeStub {
   /** A sign-in ended (30 days, or removed in Sharing & access): `/mcp` refuses its token. */
   end(token: string): void;
   close(): Promise<void>;
+}
+
+/** The answer to a launch whose id T3 Code already knows: the thread it started then. */
+function launchAnswer(t: T3StubThread | undefined): { failed: boolean; value: unknown } {
+  if (!t) return failure('orchestration_error', 'The operation could not be completed.');
+  return {
+    failed: false,
+    value: {
+      threadId: t.id,
+      link: `[${t.title}](t3-thread://v1/${t.id})`,
+      projectId: t.projectId,
+      status: t.status,
+    },
+  };
 }
 
 function readBody(req: http.IncomingMessage): Promise<string> {
@@ -252,6 +271,8 @@ export async function startT3Code(): Promise<T3CodeStub> {
   /** Links' tokens: each call to `/mcp` answers when the sign-in now ends, 30 days from T3 Code's time. */
   const links = new Set<string>();
   const sessions = new Map<string, string>();
+  /** Launches' `clientRequestId`s and the threads they started, per sign-in (its token). */
+  const launchIds = new Map<string, string>();
 
   const stub: T3CodeStub = {
     port: 0,
@@ -422,6 +443,7 @@ export async function startT3Code(): Promise<T3CodeStub> {
       failSends: 0,
       failSettles: 0,
       listHidesSubagents: false,
+      loseLaunchAnswers: 0,
       projects: [{ id: 'mcp:project-1', title: 'Demo site', workspaceRoot: '/srv/demo' }],
     },
     pairingCode(kind = 'full') {
@@ -654,14 +676,27 @@ export async function startT3Code(): Promise<T3CodeStub> {
               )
             : name === 't3_project_list'
               ? { failed: false, value: { projects: stub.knobs.projects, nextCursor: null } }
-              : callTool(
-                  name,
-                  name === 't3_thread_list' && stub.knobs.listHidesSubagents
-                    ? { ...args, includeSubagents: false }
-                    : args,
-                  access,
-                  stub.threads,
-                );
+              : name === 't3_thread_launch' &&
+                  typeof args.clientRequestId === 'string' &&
+                  launchIds.has(`${token}\n${args.clientRequestId}`)
+                ? // T3 Code keeps a launch's id per sign-in and gives back the thread it already started for it.
+                  launchAnswer(stub.threads.get(launchIds.get(`${token}\n${args.clientRequestId}`) ?? ''))
+                : callTool(
+                    name,
+                    name === 't3_thread_list' && stub.knobs.listHidesSubagents
+                      ? { ...args, includeSubagents: false }
+                      : args,
+                    access,
+                    stub.threads,
+                  );
+        if (name === 't3_thread_launch' && !answer.failed && typeof args.clientRequestId === 'string') {
+          const started = (answer.value as { threadId?: string }).threadId;
+          if (started) launchIds.set(`${token}\n${args.clientRequestId}`, started);
+        }
+        if (name === 't3_thread_launch' && !answer.failed && stub.knobs.loseLaunchAnswers > 0) {
+          stub.knobs.loseLaunchAnswers--;
+          return send(res, 502, { error: 'bad gateway' });
+        }
         const text = JSON.stringify(answer.value);
         return send(res, 200, {
           jsonrpc: '2.0',

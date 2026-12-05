@@ -148,6 +148,8 @@ export const ID_PREFIXES = {
   /** One thing Looks ahead keeps an eye on (“Keeping an eye on”, Whombat looks-ahead.md). */
   aheadMatter: 'ahm',
   thingWatch: 'thw',
+  /** A project Whombat runs through T3 Code from interview to Beta, one milestone at a time (Whombat projects.md). */
+  project: 'prj',
   /** One run of a service's “Does it really work?” test, its result only (Whombat service-works.md). */
   serviceTestRun: 'wtr',
   /** A change Whombat saw on a thing that it didn't make through a tool (Whombat outside-changes.md). */
@@ -293,6 +295,8 @@ export const CouncilMemberId = idSchema('cnm');
 export const DelegationId = idSchema('dlg');
 /** One task of a delegation (Whombat delegate.md). */
 export const DelegationTaskId = idSchema('dlt');
+/** A project Whombat runs through T3 Code (Whombat projects.md). */
+export const ProjectId = idSchema('prj');
 /** One Looks ahead check of an event (Whombat looks-ahead.md). */
 export const AheadCheckId = idSchema('ahc');
 export type AheadCheckId = z.infer<typeof AheadCheckId>;
