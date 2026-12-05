@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 5 December 2026
 
+- Projects (Beta): a paused project no longer moves on behind your back, Go ahead after Cancel starts the stopped work
+  again, and a landing is checked more carefully before it counts.
 - Open all of your Whombat Link Whombats in one place at app.whombat.com, with an All Whombats Inbox and Chat across every Whombat and an editable purpose and colour for each one (Home, Homelab, Helpdesk, Software development, Finance, or General).
 - If you already set up a passkey earlier on your Whombat’s own page, it keeps working to sign in — open Settings → Devices on app.whombat.com (or in the phone app) to add your passkey for app.whombat.com too.
 - Projects (Beta) stop when work reaches the main branch before Whombat checked it, ask for your Go ahead again when the brief changes, finish by themselves, and pause or go on when you tell Dusty.
