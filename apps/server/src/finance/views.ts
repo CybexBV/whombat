@@ -43,6 +43,7 @@ import {
   FINANCE_PAYS_ITEM_MINOR,
   FINANCE_RECEIPTS_MINOR,
   FINANCE_REMATCH_MINOR,
+  FINANCE_TODO_SETUP_MINOR,
   FINANCE_VAT_FILED_MINOR,
   FINANCE_VAT_SCHEME_MINOR,
   FINANCE_YEAR_END_MINOR,
@@ -142,6 +143,13 @@ export const readsFinanceNoDraftReason = (minor: number | undefined): boolean =>
 /** Whether the caller reads To do's payment pairs (`pair`, `paidFrom`) and may book one (`finance.bookPair`). */
 export const readsFinancePaymentPairs = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_PAYMENT_PAIRS_MINOR;
+
+/**
+ * Whether the caller reads To do's setup list, the next return's line and its period filter, a payment under its
+ * invoice (`paymentsHere`) and the overview bank's accounts without statements.
+ */
+export const readsFinanceTodoSetup = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_TODO_SETUP_MINOR;
 
 const RELEASE_B_LOOK_REASONS: ReadonlySet<DraftLookReasonCode> = new Set([
   'vat_unconfirmed',

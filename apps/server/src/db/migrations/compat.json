@@ -645,6 +645,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Projects (docs/decisions/projects.md): new tables projects (a project Whombat runs through T3 Code: its brief, roadmap fingerprint and approval, milestones, decisions, questions, nudges and daily counts, tied to the plan whose steps are its milestones) and project_launches (each T3 Code thread a project starts, written before the call goes out). The release before it never reads or writes them. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0110_finance_setup_dismissals": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat Finance (docs/decisions/finance.md): a new table finance_setup_dismissals, the facts of To do's setup list (a bank account without statements, statements that stop early, the opening balance, earlier returns) the owner left out for good, per business and fact. The release before it never reads or writes it, so its To do has no setup list. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

@@ -51,6 +51,7 @@ import {
   readsFinanceDeadlines,
   readsFinanceForms,
   readsFinanceIcp,
+  readsFinanceTodoSetup,
   readsFinanceVatFiled,
   readsFinanceVatScheme,
 } from './views';
@@ -83,6 +84,7 @@ async function bankFigures(
   burrowId: string,
   admin: AdministrationRow,
   ledgerClosing: ReadonlyMap<string, number>,
+  protocolMinor?: number,
 ): Promise<FinanceBusinessFigures['bank']> {
   const accounts = await db
     .select({
@@ -118,6 +120,10 @@ async function bankFigures(
     at: days[0] ?? null,
     accounts: counted.length,
     unexplained: gaps.length > 0 ? exact(() => sumMinor(gaps)) : null,
+    // So the tile says an account has no statements yet rather than showing the books' balance as the bank's.
+    ...(readsFinanceTodoSetup(protocolMinor)
+      ? { withoutStatements: counted.filter((a) => !statementOf.has(a.id)).length }
+      : {}),
   };
 }
 
@@ -202,7 +208,7 @@ async function figuresOf(
   return {
     administrationId: admin.id,
     currency: admin.baseCurrency,
-    bank: await bankFigures(db, burrowId, admin, ledgerClosing),
+    bank: await bankFigures(db, burrowId, admin, ledgerClosing, protocolMinor),
     result: {
       from,
       to: today,

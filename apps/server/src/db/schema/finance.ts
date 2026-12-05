@@ -1221,6 +1221,24 @@ export const financeDeadlineFilers = pgTable(
 );
 
 /**
+ * A fact of To do's setup list the owner left out for good, per business, by the fact's key (`no_statements:<bank
+ * account>`, `statements_stop:<bank account>:<period>`, `opening_balance`, `earlier_returns:<last period>`).
+ */
+export const financeSetupDismissals = pgTable(
+  'finance_setup_dismissals',
+  {
+    burrowId: burrowId(),
+    adminId: text('admin_id')
+      .notNull()
+      .references(() => financeAdministrations.id),
+    key: text('key').notNull(),
+    dismissedAt: ts('dismissed_at').notNull(),
+    dismissedBy: text('dismissed_by').references(() => principals.id, { onDelete: 'set null' }),
+  },
+  (t) => [primaryKey({ name: 'finance_setup_dismissals_pk', columns: [t.adminId, t.key] })],
+);
+
+/**
  * Payment due date an opening-balance import (CSV or XAF) gives a receivable, per `(import_id, item_ref)`: each import
  * keeps its own while it runs. Used by `openItems` when no dossier exists for the item so imported unpaid sales
  * invoices join To do and Inbox, and only for the import that is the opening in force (`openingDatesInForce`): an

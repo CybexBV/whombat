@@ -20,6 +20,7 @@ import {
   financePeriods,
   financeQuestions,
 } from '../db/schema/index';
+import { FINANCE_TODO_SETUP_MINOR } from '@whombat/protocol/session';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
 import { sessionFor } from '../test/tokens';
@@ -201,6 +202,7 @@ interface Item {
   related: { dossier: { id: string } | null; bankLine: { id: string } | null } | null;
   proposal: { id: string; problems: string[] } | null;
   question: { reason: string } | null;
+  paymentsHere?: number;
 }
 
 async function todo(
@@ -373,18 +375,24 @@ describe('To do', () => {
     for (const hidden of [ids.mismatch, ids.drafted, ids.original, ids.copy, ids.reading])
       expect(at(`d:${hidden}`), hidden).toBeUndefined();
     expect(new Set(list.items.map((i) => i.key)).size).toBe(list.items.length);
-    expect(placed).toHaveLength(9);
-    expect(list.counts).toEqual({ ready: 1, choice: 4, look: 4, reading: 1 });
+    // The payment of an invoice that waits waits under the invoice's row.
+    expect(at(`b:${ids.paysLine}`)).toBeUndefined();
+    expect(placed).toHaveLength(8);
+    expect(list.counts).toEqual({ ready: 1, choice: 4, look: 3, reading: 1 });
   });
 
-  it('pairs a bank line with the invoice it pays, both ways, and asks a look of the line', async () => {
+  it('pairs a bank line with the invoice it pays: the invoice’s row names it, the line waits under it', async () => {
     const list = await todo();
-    expect(list.items.find((i) => i.key === `b:${ids.paysLine}`)).toMatchObject({
-      group: 'look',
-      related: { dossier: { id: ids.fieldsRight }, bankLine: null },
-    });
+    expect(list.items.find((i) => i.key === `b:${ids.paysLine}`)).toBeUndefined();
     expect(list.items.find((i) => i.key === `d:${ids.fieldsRight}`)).toMatchObject({
       related: { dossier: null, bankLine: { id: ids.paysLine } },
+      paymentsHere: 1,
+    });
+    // An app from before keeps the line's own row, asking a look and pointing to the invoice.
+    const older = await financeTodo(db(), TEST_BURROW_ID, { limit: 50 }, FINANCE_TODO_SETUP_MINOR - 1);
+    expect(older.items.find((i) => i.key === `b:${ids.paysLine}`)).toMatchObject({
+      group: 'look',
+      related: { dossier: { id: ids.fieldsRight }, bankLine: null },
     });
   });
 
@@ -394,7 +402,7 @@ describe('To do', () => {
     let cursor: string | null = null;
     do {
       const page = await todo(`?limit=2${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
-      expect(page.counts).toEqual({ ready: 1, choice: 4, look: 4, reading: 1 });
+      expect(page.counts).toEqual({ ready: 1, choice: 4, look: 3, reading: 1 });
       seen.push(...page.items.map((i) => i.key));
       cursor = page.nextCursor;
     } while (cursor);
@@ -404,10 +412,10 @@ describe('To do', () => {
     expect(staging.items.map((i) => i.key)).toEqual([`q:${ids.stagedQuestion}`]);
     expect(staging.counts).toEqual({ ready: 0, choice: 1, look: 0, reading: 0 });
     expect((await todo(`?administrationId=${trading}`)).items).toEqual([]);
-    expect((await todo(`?administrationId=${holding}`)).items).toHaveLength(8);
+    expect((await todo(`?administrationId=${holding}`)).items).toHaveLength(7);
     const reason = await todo('?reason=amounts_mismatch');
     expect(reason.items.map((i) => i.key)).toEqual([`q:${ids.mismatchQuestion}`]);
-    expect(reason.counts.look).toBe(4);
+    expect(reason.counts.look).toBe(3);
   });
 
   it('lets only the owner in', async () => {

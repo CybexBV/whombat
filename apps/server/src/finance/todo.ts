@@ -4,7 +4,8 @@
  * bank lines before a business's first day counted apart from current lines, each bounded by `TODO_SCAN`), evaluates
  * live `look` reasons and blocked bank-line days in one batched pass, lets core's `placeTodo` place each item and cut
  * the page, then fills only the page's objects, line notes and draft account names. Reads only, in one snapshot, so
- * open items, reservations, settled items, own IBANs and counterparty IBANs are loaded once.
+ * open items, reservations, settled items, own IBANs and counterparty IBANs are loaded once. The first page also carries
+ * what To do shows above its groups (`todo-top.ts`): each business's next VAT return and its setup list.
  */
 import type {
   AccountRole,
@@ -24,10 +25,13 @@ import type {
   QuestionReason,
   TodoGroup,
 } from '@whombat/core';
+import { FINANCE_SETUP_MAX, FINANCE_ADMINISTRATIONS_MAX } from '@whombat/core';
 import type { FinanceTodoList } from '@whombat/core/contracts';
 import {
   activeDeadlineReminders,
+  booksInPeriod,
   compareTodo,
+  type DaySpan,
   deadlineTodoKey,
   overdueInvoiceTodoKey,
   placeTodo,
@@ -91,6 +95,7 @@ import {
   type TodoPairs,
   toPairDossier,
 } from './todo-pairs';
+import { dossierBookingDays, nextReturns, setupList, vatLines } from './todo-top';
 import { arrivalWaits } from './vat-filing/late';
 import { hasPostedPurchaseDocument } from './vat-schemes';
 import {
@@ -102,6 +107,7 @@ import {
   readsFinancePaymentPairs,
   readsFinancePaysItem,
   readsFinanceReceipts,
+  readsFinanceTodoSetup,
   readsFinanceVatFiled,
   readsFinanceVatScheme,
   readsFinanceYearEnd,
@@ -125,12 +131,16 @@ interface TodoQuery {
   group?: TodoGroup | undefined;
   reason?: QuestionReason | undefined;
   only?: 'bank' | 'overdue' | 'deadlines' | undefined;
+  /** Only the items that book in this VAT period. */
+  period?: string | undefined;
   cursor?: string | undefined;
   limit: number;
 }
 
 /** A dossier as To do weighs it: its status, checks and what a payment of it would name. */
 interface DossierFacts extends PairDossier {
+  /** The day the owner said it arrived, which dates a late purchase. */
+  arrivedOn: string | null;
   checksOk: boolean;
   problem: boolean;
   routing: FinanceRouting | null;
@@ -177,6 +187,7 @@ async function gather(db: Reader, burrowId: string, query: TodoQuery) {
           problem: financeDossiers.problem,
           routing: financeDossiers.routing,
           duplicateOf: financeDossiers.duplicateOf,
+          arrivedOn: financeDossiers.arrivedOn,
         })
         .from(financeDossiers)
         .leftJoin(financeCounterparties, eq(financeCounterparties.id, financeDossiers.counterpartyId))
@@ -269,6 +280,7 @@ async function gather(db: Reader, burrowId: string, query: TodoQuery) {
   const dossiers = dossierRows.map(
     (d): DossierFacts => ({
       ...toPairDossier(d),
+      arrivedOn: d.arrivedOn,
       checksOk: (d.checks as FieldCheck[]).every((c) => c.ok),
       problem: d.problem !== null,
       routing: d.routing,
@@ -620,13 +632,18 @@ async function buildTodoStrips(
   });
 }
 
-/** Today in the box's own time zone. */
-async function burrowToday(db: Db | Tx, burrowId: string): Promise<string> {
+/** The box's own time zone. */
+async function burrowTimeZone(db: Db | Tx, burrowId: string): Promise<string> {
   const [burrow] = await db
     .select({ timeZone: burrows.timeZone })
     .from(burrows)
     .where(eq(burrows.id, burrowId));
-  return dayIn(new Date(), burrow?.timeZone ?? 'UTC');
+  return burrow?.timeZone ?? 'UTC';
+}
+
+/** Today in the box's own time zone. */
+async function burrowToday(db: Db | Tx, burrowId: string): Promise<string> {
+  return dayIn(new Date(), await burrowTimeZone(db, burrowId));
 }
 
 /**
@@ -652,10 +669,17 @@ export async function financeTodo(
     const forms = readsFinanceForms(protocolMinor);
     const deadlinesOn = readsFinanceDeadlines(protocolMinor);
     const todayDay = today ?? new Date().toISOString().slice(0, 10);
+    // What To do shows above its groups rides on a business's first page; the period filter on any page.
+    const setupOn = readsFinanceTodoSetup(protocolMinor);
+    const topWanted = setupOn && deadlinesOn && !query.staging && !query.cursor;
+    const period = setupOn && query.period ? query.period : null;
     const [gathered, loadedDeadlines] = await Promise.all([
       gather(snapshot, burrowId, query),
       deadlinesOn && !query.staging
-        ? loadBusinessDeadlines(snapshot, burrowId, todayDay, query.administrationId, { allowMissing: true })
+        ? loadBusinessDeadlines(snapshot, burrowId, todayDay, query.administrationId, {
+            allowMissing: true,
+            periods: topWanted,
+          })
         : null,
     ]);
     const toBookRows = gathered.lineRows.filter((l) => l.status === 'new' && !l.proposalId);
@@ -761,6 +785,7 @@ export async function financeTodo(
         : {}),
       relatedDossierOf,
       blockedBankLineIds,
+      paymentsUnderInvoice: setupOn,
     });
     const inScope = (adminId: string | null) =>
       query.staging ? adminId === null : query.administrationId ? adminId === query.administrationId : true;
@@ -779,6 +804,17 @@ export async function financeTodo(
       (d) => d.status === 'new' && !d.problem && !asked.has(d.id) && inScope(d.administrationId),
     ).length;
     const reasonOf = new Map(gathered.questions.map((q) => [q.id, q.reason]));
+    // The days each document books on, as the VAT return dates them: for the period filter and the next returns.
+    const dossierDays: ReadonlyMap<string, DaySpan | null> =
+      topWanted || period
+        ? await dossierBookingDays(
+            snapshot,
+            gathered.dossiers,
+            gathered.draftRows,
+            waits,
+            await burrowTimeZone(snapshot, burrowId),
+          )
+        : new Map();
     const shown = scoped.filter(
       (i) =>
         (!query.group || i.group === query.group) &&
@@ -786,7 +822,8 @@ export async function financeTodo(
         (!query.only ||
           (query.only === 'bank' && i.bankLineId !== null && i.questionId === null) ||
           (query.only === 'overdue' && i.kind === 'overdue_invoice') ||
-          (query.only === 'deadlines' && i.kind === 'deadline')),
+          (query.only === 'deadlines' && i.kind === 'deadline')) &&
+        (!period || booksInPeriod(i, period, dossierDays)),
     );
     const page = todoPage(shown, query.cursor, query.limit);
     // A payment and the one invoice it pays: read only when the page has a row that can show one.
@@ -809,7 +846,8 @@ export async function financeTodo(
           : [],
       ),
     );
-    const [items, strips, yearEnd] = await Promise.all([
+    const returns = topWanted && loadedDeadlines ? await nextReturns(snapshot, loadedDeadlines, todayDay) : null;
+    const [items, strips, yearEnd, setup] = await Promise.all([
       fill(snapshot, burrowId, page.items, {
         gathered,
         drafts,
@@ -838,6 +876,9 @@ export async function financeTodo(
       readsFinanceYearEnd(protocolMinor) && today && !query.staging
         ? yearEndTodo(snapshot, burrowId, query.administrationId, today)
         : undefined,
+      returns && loadedDeadlines
+        ? setupList(snapshot, loadedDeadlines, returns.next, returns.filed, todayDay)
+        : undefined,
     ]);
     // The bank link's needs ride on the first page, for the business asked about (an app from before the link has no
     // place for them).
@@ -852,6 +893,12 @@ export async function financeTodo(
       ...(strips !== undefined ? { strips } : {}),
       ...(yearEnd !== undefined ? { yearEnd } : {}),
       ...(links !== undefined ? { bankLinks: links } : {}),
+      ...(setup !== undefined ? { setup: setup.slice(0, FINANCE_SETUP_MAX) } : {}),
+      ...(returns
+        ? {
+            vatLines: vatLines(returns.next, scoped, dossierDays).slice(0, FINANCE_ADMINISTRATIONS_MAX),
+          }
+        : {}),
     };
   });
 }
@@ -1115,6 +1162,7 @@ async function fill(
         ? { noDraftReason: noDraftByDossier.get(place.dossierId) }
         : {}),
       ...(pair ? { pair } : {}),
+      ...(place.paymentsHere ? { paymentsHere: place.paymentsHere } : {}),
       ...(payer && payerLine
         ? { paidFrom: { administrationId: payer.administrationId, bankLine: payerLine } }
         : {}),
