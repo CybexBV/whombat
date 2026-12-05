@@ -28,6 +28,7 @@ import type {
   TodoGroup,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
+import { sureAnswerBody } from '@whombat/core/finance';
 import {
   FINANCE_AI_SHARED_MAIL_MINOR,
   FINANCE_ANSWERS_MINOR,
@@ -73,6 +74,7 @@ import {
   useSameSupplierOn,
   withSame,
 } from './SameSupplierOffer';
+import { isSameWayAsk, type SameWayAsk, SameWayOffer, sameWayAsk, sureAnswerLabel } from './SameWayOffer';
 import { SupplierCards, useSupplierCardsOn } from './SupplierCards';
 import { type FinanceSearch, STAGING } from './search';
 import { SetupTodo, VatReturnTodo } from './TodoTop';
@@ -91,12 +93,15 @@ const f = api.finance;
 /** Items a page holds; Show more reads the next page of that section. */
 const PAGE = 50;
 
-/** The offer after a “Which business?” answer in a row: in that row's section, where the row was. */
-interface TodoSameAsk extends SameSupplierAsk {
+/** An offer after one answer: for a supplier's other invoices, or a party's other payments. */
+type SameAsk = SameSupplierAsk | SameWayAsk;
+
+/** The offer after an answer in a row: in that row's section, where the row was. */
+type TodoSameAsk = SameAsk & {
   rowKey: string;
   group: TodoGroup;
   index: number;
-}
+};
 
 /** Most businesses answered with a button each; more get one Choose… menu. */
 const BUTTONS_MAX = 3;
@@ -567,7 +572,12 @@ function TodoSection({
   const guardsOn = protocolAtLeast(protocol, FINANCE_GUARDS_MINOR);
   const paysItemOn = protocolAtLeast(protocol, FINANCE_PAYS_ITEM_MINOR);
   const [paying, setPaying] = useState<PaysTarget | null>(null);
-  const [answering, setAnswering] = useState<FinanceBankLine | null>(null);
+  // The bank line the answer menu is open for, and its row, so the offer for the party's others shows where it was.
+  const [answering, setAnswering] = useState<{
+    bankLine: FinanceBankLine;
+    rowKey: string;
+    index: number;
+  } | null>(null);
   const [receipting, setReceipting] = useState<ReceiptBankLine | null>(null);
   const [typing, setTyping] = useState<string | null>(null);
   const formsOn = protocolAtLeast(protocol, FINANCE_FORMS_MINOR);
@@ -633,7 +643,7 @@ function TodoSection({
                 stripAdminIds={stripAdminIds}
                 skippedReason={skipped[r.key]}
                 onPay={setPaying}
-                onAnswer={setAnswering}
+                onAnswer={(bankLine) => setAnswering({ bankLine, rowKey: r.key, index })}
                 onReceipt={setReceipting}
                 onType={setTyping}
                 onSame={(ask) => onSame(ask ? { ...ask, rowKey: r.key, group, index } : null)}
@@ -643,7 +653,15 @@ function TodoSection({
               />
             ),
           ),
-          same ? (
+          same && isSameWayAsk(same) ? (
+            <SameWayOffer
+              key={`same-way-${same.rowKey}`}
+              burrow={burrow}
+              ask={same}
+              fmt={fmt}
+              onClose={() => onSame(null)}
+            />
+          ) : same ? (
             <SameSupplierOffer
               key={`same-${same.rowKey}`}
               burrow={burrow}
@@ -668,7 +686,16 @@ function TodoSection({
         />
       ) : null}
       {answering ? (
-        <BankAnswerModal burrow={burrow} bankLine={answering} fmt={fmt} onClose={() => setAnswering(null)} />
+        <BankAnswerModal
+          burrow={burrow}
+          bankLine={answering.bankLine}
+          fmt={fmt}
+          onClose={() => setAnswering(null)}
+          onAnswered={(reply) => {
+            const ask = sameWayAsk(reply);
+            if (ask) onSame({ ...ask, rowKey: answering.rowKey, group, index: answering.index });
+          }}
+        />
       ) : null}
       {receipting ? (
         <ReceiptModal
@@ -851,7 +878,7 @@ function TargetLink({
 }
 
 /** The answers a row gives in place: a booking, a business, a copy or not, fields that look right, a bank line. */
-function useTodoAnswer(burrow: string, guardsOn: boolean, onSame: (ask: SameSupplierAsk | null) => void) {
+function useTodoAnswer(burrow: string, guardsOn: boolean, onSame: (ask: SameAsk | null) => void) {
   const { client } = useWhombat();
   const sameOn = useSameSupplierOn();
   const qc = useQueryClient();
@@ -921,21 +948,21 @@ function useTodoAnswer(burrow: string, guardsOn: boolean, onSame: (ask: SameSupp
         );
         return;
       case 'own_transfer':
-        ok(
-          await client.request(f.bankAnswer, {
-            params: { burrow, bankLineId: a.bankLineId },
-            body: { answer: 'own_transfer', expectedDraft: a.expectedDraft },
-          }),
-        );
-        return;
       case 'suspense_answer':
-        ok(
-          await client.request(f.bankAnswer, {
-            params: { burrow, bankLineId: a.bankLineId },
-            body: { answer: a.answer, expectedDraft: a.expectedDraft },
-          }),
+      case 'sure_answer': {
+        const body =
+          a.kind === 'sure_answer'
+            ? sureAnswerBody(a.sure)
+            : a.kind === 'own_transfer'
+              ? { answer: 'own_transfer' as const, expectedDraft: a.expectedDraft }
+              : { answer: a.answer, expectedDraft: a.expectedDraft };
+        const reply = ok(
+          await client.request(f.bankAnswer, { params: { burrow, bankLineId: a.bankLineId }, body }),
         );
+        // The party's other payments that may take the same answer are offered where this row was.
+        onSame(sameWayAsk(reply));
         return;
+      }
       case 'reject':
         ok(
           await client.request(f.proposalsReject, {
@@ -1025,7 +1052,7 @@ function TodoRowView({
   onReceipt: (bankLine: ReceiptBankLine) => void;
   onType: (dossierId: string) => void;
   /** After a “Which business?” answer: the offer for the supplier's other invoices, or null. */
-  onSame: (ask: SameSupplierAsk | null) => void;
+  onSame: (ask: SameAsk | null) => void;
   aiHintScope?: string | null | undefined;
   onDismissAiHint?: ((scope: string) => void) | undefined;
   fmt: FinanceFormat;
@@ -1046,6 +1073,12 @@ function TodoRowView({
         return t(itemAnswerLabel(a) as never);
       case 'quick_answer':
         return t('fin.ans.action');
+      case 'sure_answer':
+        return sureAnswerLabel(a.sure, {
+          t: (key, values) => t(key as never, values),
+          period: fmt.period,
+          monthShort: fmt.monthShort,
+        });
       case 'suspense_answer':
         if (a.businessName) {
           return t(
@@ -1122,6 +1155,8 @@ function TodoRowView({
           a.kind === 'route' && a.suggested && fin.suggested,
           // A payment with its one invoice is the likely answer: it stands out as a suggested business does.
           a.kind === 'book_pair' && fin.suggested,
+          // So does the answer a payment's own words make sure of.
+          a.kind === 'sure_answer' && fin.suggested,
           // A foreign receipt's suggested rate is the one-tap answer and wraps cleanly inside the action column.
           a.kind === 'use_rate' && fin.suggested,
           a.kind === 'use_rate' && fin.todoBtnWrap,
