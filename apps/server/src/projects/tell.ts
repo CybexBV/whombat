@@ -4,7 +4,7 @@
  * agent anything (no turn), and never says more than the person needs to act.
  */
 import type { ApplyContext } from '../commit/types';
-import type { ProjectRow } from '../db/schema/index';
+import type { ProjectQuestion, ProjectRow } from '../db/schema/index';
 import { postMessage } from '../domain/messages';
 import { agentContext } from '../guides/place';
 import { tServer } from '../i18n/catalog';
@@ -51,3 +51,35 @@ export const PAUSE_NOTICE: Record<string, ProjectNotice> = {
   tries: 'project.paused.tries',
   landed_differs: 'project.paused.landedDiffers',
 };
+
+/**
+ * Posts the questions waiting for the person in the project's thread, each with Whombat's recommendation, as one
+ * message: they answer in the chat, and the agent keeps their answers.
+ */
+export async function tellBundle(
+  ctx: ApplyContext,
+  project: Pick<ProjectRow, 'burrowId' | 'conversationId' | 'threadRootId' | 'title'>,
+  questions: readonly Pick<ProjectQuestion, 'question' | 'recommendation'>[],
+): Promise<void> {
+  const conversation = await loadConversationRow(ctx.tx, project.conversationId);
+  const agent = await loadAgentRow(ctx.tx, project.burrowId);
+  if (!conversation || !agent) return;
+  const locale = await burrowLocale(ctx.services, project.burrowId);
+  const text = [
+    tServer(locale, 'project.bundle.intro', { title: project.title }),
+    ...questions.map((q, i) =>
+      tServer(locale, 'project.bundle.item', {
+        n: i + 1,
+        question: q.question,
+        recommendation: q.recommendation,
+      }),
+    ),
+  ].join('\n');
+  await postMessage(agentContext(ctx, agent), {
+    conversation,
+    threadRootId: project.threadRootId,
+    text,
+    dispatch: false,
+    notifyDmPerson: true,
+  });
+}

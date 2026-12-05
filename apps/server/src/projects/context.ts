@@ -8,8 +8,10 @@ import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import { burrows, type ProjectRow, plans, projects } from '../db/schema/index';
 import { missingOf, roadmapApproved } from './roadmap';
+import { eventOfWake } from './wake';
 
 const FIELD_SHOWN = 160;
+const DECISIONS_SHOWN = 5;
 const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
 const BRIEF_NAMES: Record<string, string> = {
@@ -58,20 +60,37 @@ export function projectSummary(
     const n = project.milestones.findIndex((m) => m.stepId === project.ask?.stepId) + 1;
     lines.push(`Waiting for the person's Go ahead on step ${n}: ${project.ask.kind}`);
   }
-  const open = project.questions.filter((q) => !q.answer).length;
-  if (open) lines.push(`Open questions for the person: ${open}`);
-  if (project.decisions.length) lines.push(`Decisions logged: ${project.decisions.length}`);
+  const sent = project.questions.filter((q) => q.bundle && !q.answer);
+  const queued = project.questions.filter((q) => !q.bundle && !q.answer).length;
+  for (const q of sent) lines.push(`Waiting for the person's answer (${q.id}): ${cut(q.question, 120)}`);
+  if (queued) lines.push(`Questions for the next bundle: ${queued}`);
+  if (project.decisions.length) {
+    // The newest few, each with its level: small (logged), council, or the person's.
+    const shown = project.decisions.slice(-DECISIONS_SHOWN);
+    lines.push(`Decisions (${project.decisions.length}):`);
+    for (const d of shown) lines.push(`- ${d.level}: ${cut(d.title, 80)} → ${cut(d.choice ?? '', 80)}`);
+  }
   return cut(lines.join('\n'), PROJECT_SUMMARY_MAX);
 }
 
-/** A project as a turn reads it. */
-export async function projectContext(db: Db, project: ProjectRow): Promise<ProjectTurnContext> {
+/** A project as a turn reads it; its own wake's turn also reads what woke it. */
+export async function projectContext(
+  db: Db,
+  project: ProjectRow,
+  wakeId?: string,
+): Promise<ProjectTurnContext> {
   const titles = new Map<string, string>();
   if (project.planId) {
     const [plan] = await db.select({ steps: plans.steps }).from(plans).where(eq(plans.id, project.planId));
     for (const s of plan?.steps ?? []) titles.set(s.id, s.title);
   }
-  return { projectId: project.id, state: project.state, summary: projectSummary(project, titles) };
+  const event = wakeId ? eventOfWake(project, wakeId) : null;
+  return {
+    projectId: project.id,
+    state: project.state,
+    summary: projectSummary(project, titles),
+    ...(event ? { event } : {}),
+  };
 }
 
 /** The open project of a thread, if any. */
@@ -100,7 +119,13 @@ export async function projectOfChatThread(
 /** The project a turn works for: its thread's, while projects are on. Outsiders' turns never ask. */
 export async function projectOfTurn(
   db: Db,
-  dispatch: { burrowId: string; conversationId: string; threadRootId: string | null },
+  dispatch: {
+    id: string;
+    trigger: string;
+    burrowId: string;
+    conversationId: string;
+    threadRootId: string | null;
+  },
 ): Promise<ProjectTurnContext | null> {
   const [burrow] = await db
     .select({ projects: burrows.projects })
@@ -113,5 +138,7 @@ export async function projectOfTurn(
     dispatch.conversationId,
     dispatch.threadRootId,
   );
-  return project ? projectContext(db, project) : null;
+  return project
+    ? projectContext(db, project, dispatch.trigger === 'project' ? dispatch.id : undefined)
+    : null;
 }

@@ -22,6 +22,14 @@ export const PROJECTS = splitPairs({
     'I paused “{title}”: what landed for step {step} isn’t what I checked. Have a look before I go on.',
     'Ik heb “{title}” gepauzeerd: wat er voor stap {step} is binnengekomen, is niet wat ik heb gecontroleerd. Kijk even voordat ik verder ga.',
   ],
+  'project.bundle.intro': [
+    'A few choices for “{title}”. I’ll go with my suggestion unless you say otherwise:',
+    'Een paar keuzes voor “{title}”. Ik ga voor mijn voorstel, tenzij je iets anders zegt:',
+  ],
+  'project.bundle.item': [
+    '{n}. {question} I suggest: {recommendation}',
+    '{n}. {question} Mijn voorstel: {recommendation}',
+  ],
   'project.ask.sensitive': [
     'Step {step} of “{title}” changes sensitive files. It lands only after your Go ahead on the plan.',
     'Stap {step} van “{title}” verandert gevoelige bestanden. Het komt pas binnen na jouw Ga je gang op het plan.',

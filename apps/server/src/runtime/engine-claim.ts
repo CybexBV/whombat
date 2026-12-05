@@ -61,6 +61,7 @@ export const DIGGER_PILOT_TRIGGERS: ReadonlySet<DispatchTrigger> = new Set([
   't3_thread',
   'council',
   'delegation',
+  'project',
   'look_fix',
 ]);
 

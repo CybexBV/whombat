@@ -92,6 +92,7 @@ const TRIGGER_WORDS: Record<DispatchTrigger, string> = {
   t3_thread: 'after T3 Code finished or asked something',
   council: 'after the council’s members answered',
   delegation: 'after tasks handed to T3 Code ended',
+  project: 'after a project it runs moved on',
   // Contracts 3.5 (look-research.md LR-05, LR-08).
   look: 'looking into something that needs a look',
   look_fix: 'taking the step you let it take',

@@ -21,11 +21,22 @@ import { isOwnRepository } from '../t3code/finish';
 import { launchTitle, needsOf, stateArgs, threadStateOf } from '../t3code/threads';
 import { callT3 } from '../things/kinds/business/t3code';
 import { signedOut } from '../things/kinds/business/t3code-signin';
-import { leadReported, nextMilestone, pauseProject, startMilestone } from './commands';
+import {
+  leadActive,
+  leadReported,
+  nextMilestone,
+  pauseProject,
+  sendBundle,
+  startMilestone,
+} from './commands';
 import { followLanding, runGate } from './gate';
 import { launchProjectThread, projectCommit } from './launch';
 import { leadReportOf, loadProject, milestoneOf, READY_MARK, sensitiveOf } from './record';
 import { stepNumber } from './tell';
+import { wakeFor } from './wake';
+
+/** A lead at work is noted as active at most this often. */
+const ACTIVE_NOTE_MS = 5 * 60_000;
 
 async function connectionOf(services: Services, id: string | null): Promise<CatalogConnectionRow | null> {
   if (!id) return null;
@@ -87,7 +98,17 @@ async function readLead(
   );
   if (!state) return;
   const needs = needsOf(state);
-  if (needs.kind !== 'ended') return;
+  if (needs.kind !== 'ended') {
+    // Work going on is a job event: a long run isn't a stall. Noted at most every few minutes.
+    const at = typeof m.handoffs.eventAt === 'string' ? Date.parse(m.handoffs.eventAt) : 0;
+    if (state.items !== m.handoffs.items && services.clock().getTime() - at >= ACTIVE_NOTE_MS)
+      await services.pipeline.commit(
+        leadActive,
+        { projectId: project.id, stepId: m.stepId, items: state.items },
+        projectCommit(project),
+      );
+    return;
+  }
   const runId = needs.runId ?? '-';
   if (m.handoffs.leadRun === runId) return;
   const answer = await readLastAnswer(services, connection, launch.threadId, state.items);
@@ -187,6 +208,11 @@ async function driveOne(services: Services, start: ProjectRow): Promise<void> {
     }
     const atWork = project.milestones.find((m) => m.state === 'running');
     if (atWork) await lead(services, project, atWork);
+    // Questions for the person go out together, at most once a day; then the agent hears of what happened.
+    if (project.questions.some((q) => q.bundle === null && q.answer === null))
+      await services.pipeline.commit(sendBundle, { projectId: project.id }, projectCommit(project));
+    const fresh = await reload();
+    if (fresh?.state === 'running') await wakeFor(services, fresh);
   } catch (err) {
     if (signedOut(err)) {
       await services.pipeline.commit(
