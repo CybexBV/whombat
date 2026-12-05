@@ -3,7 +3,8 @@
  * return: filed, settled, paid”): the day the owner gave on its page, or the mailbox's own date looked up after the
  * mail was stored. The rule's untouched draft is made again as the rule makes it now (its day, and the VAT scheme of
  * that day); one whose words or lines someone changed moves to the rule's day, keeping their words; a day the owner or
- * the assistant picked stays theirs. Inside a command.
+ * the assistant picked stays theirs. A document dated before its business's books start is left as it is: it can't be
+ * booked here, and To do offers it to be set aside with Whombat's draft as it stands. Inside a command.
  */
 import { and, eq, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
@@ -12,6 +13,7 @@ import { financeAdministrations, financeProposals } from '../../db/schema/index'
 import { type DossierRow, draftFromDossier } from '../booking/dossiers';
 import { ruleDated } from '../booking/drafts';
 import { redraftUntouched } from '../booking/vat-redraft';
+import { isDateBeforeStart } from '../documents/before-start';
 import { LATE_DOSSIER_KINDS } from './arrival';
 import { lateInvoiceEntryDate } from './late';
 
@@ -26,6 +28,13 @@ export async function draftFollowsArrival(
   options: { draftReady?: boolean } = {},
 ): Promise<boolean> {
   if (!dossier.adminId || !LATE_DOSSIER_KINDS.includes(dossier.kind)) return false;
+  const [admin] = await tx
+    .select()
+    .from(financeAdministrations)
+    .where(eq(financeAdministrations.id, dossier.adminId));
+  if (!admin) return false;
+  // Moving its draft would make it look touched, so it would leave *Set aside*'s group for a draft nobody can approve.
+  if (isDateBeforeStart(dossier.fields.issueDate, admin.startDate)) return false;
   const [live] = await tx
     .select({
       id: financeProposals.id,
@@ -55,11 +64,6 @@ export async function draftFollowsArrival(
   // draft when it can't be made again (a field it needs went missing since).
   const issueDate = dossier.fields.issueDate ?? null;
   if (issueDate === null) return false;
-  const [admin] = await tx
-    .select()
-    .from(financeAdministrations)
-    .where(eq(financeAdministrations.id, dossier.adminId));
-  if (!admin) return false;
   const day = await lateInvoiceEntryDate(tx, ctx.burrow.timeZone, admin, dossier, issueDate);
   if (day === live.entryDate) return false;
   await tx

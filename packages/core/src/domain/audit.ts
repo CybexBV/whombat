@@ -318,6 +318,10 @@ export const EVENT_TYPES = {
   'finance.year_end_saved': 'System',
   // The owner's choice on a supplier's card: the business, the supplier's id, the choice and how many drafts followed.
   'finance.supplier_chosen': 'System',
+  // The owner left a fact out of a business's setup list for good: the business and which fact, never the account.
+  'finance.setup_dismissed': 'System',
+  // A business's documents from before its books set aside in one tap: the business, its first day and counts only.
+  'finance.before_start_set_aside': 'System',
 } as const satisfies Record<string, AuditKind>;
 export type KnownEventType = keyof typeof EVENT_TYPES;
 

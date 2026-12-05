@@ -3,7 +3,8 @@
  * books, so booking drafts nothing for them and To do groups them once per business with *Set aside*. One tap sets
  * aside every eligible pre-start document in that business (`status = 'not_invoice'`, `before_start_at = now`,
  * `set_aside_at = null` so they stay in the archive and Files marked as before the books) and supersedes any untouched
- * rule-made draft of them, while leaving any edited, person-made or assistant-made draft untouched.
+ * rule-made draft of them, while leaving any edited, person-made or assistant-made draft untouched. A receipt's payment
+ * that waited for such a draft goes with it, as when any change lets a draft go.
  */
 import {
   FINANCE_BEFORE_START_MAX,
@@ -17,7 +18,7 @@ import { financeAdministrations, financeDossiers, financeProposals } from '../..
 import { notFound } from '../../lib/errors';
 import { dayIn } from '../dates';
 import { financeCommand, publishFinanceChanged, staleError } from '../module';
-import { withoutLine } from '../receipts/follow';
+import { followReceiptPayment, withoutLine } from '../receipts/follow';
 import { saveDossier } from './save';
 
 /** Dossier statuses that wait for the owner or booking (settled statuses never wait). */
@@ -164,6 +165,8 @@ export const financeSetAsideBeforeStart = financeCommand({
             ),
           );
         supersededDrafts += live.length;
+        // A receipt's payment drafted for that draft goes too, before the receipt lets its bank line go.
+        await followReceiptPayment(tx, ctx, row.id, ownerId);
       }
       await saveDossier(
         tx,
@@ -203,7 +206,13 @@ export const financeSetAsideBeforeStart = financeCommand({
           remaining,
         },
       });
-      publishFinanceChanged(ctx, ownerId, admin.id, ['dossiers', 'proposals', 'questions', 'documents']);
+      publishFinanceChanged(ctx, ownerId, admin.id, [
+        'dossiers',
+        'proposals',
+        'questions',
+        'documents',
+        ...(supersededDrafts > 0 ? (['bank'] as const) : []),
+      ]);
     }
 
     return { setAside, supersededDrafts, skippedEdited, remaining };

@@ -839,6 +839,23 @@ describe('a To do row', () => {
     expect(bankSuggested.line).toContain('1840');
     expect(bankSuggested.actions.map((a) => a.kind)).toEqual(['use_rate', 'open']);
 
+    // A payment that waits under the receipt is still said beside the one-tap rate.
+    const withPayment = todoRow(
+      item({
+        group: 'look',
+        kind: 'dossier',
+        administrationId: 'fad_hold',
+        dossier: receiptDossier,
+        noDraftReason: { code: 'fx_rate', currency: 'USD', baseCurrency: 'EUR', wantsEcb: false },
+        suggestedRate: { source: 'ecb', currency: 'USD', rate: '0.87', date: '2026-11-02' },
+        paymentsHere: 1,
+      }),
+      { ...ctx, receiptsOn: true, ratesBeforeStartOn: true },
+    );
+    expect(withPayment.paymentsHere).toBe(1);
+    expect(withPayment.line).toContain('fin.todo.paymentsHere');
+    expect(withPayment.actions.map((a) => a.kind)).toEqual(['use_rate', 'open']);
+
     // Older box (ratesBeforeStartOn: false): omits the suggestion action.
     const olderReceipt = todoRow(
       item({

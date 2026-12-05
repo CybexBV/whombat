@@ -4,7 +4,7 @@
  * as before the books.
  */
 import { useFinanceChange } from '@whombat/client/finance/react';
-import type { FinanceAdministration, FinanceTodoBeforeStart } from '@whombat/core';
+import type { FinanceAdministration, FinanceTodoBeforeStart, FinanceTodoCounts } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { cx } from '../../components/cx';
 import type { FinanceFormat } from './format';
@@ -12,6 +12,18 @@ import { DossierLink, fin, useRefusalWords } from './parts';
 import type { FinanceSearch } from './search';
 
 const f = api.finance;
+
+/**
+ * To do's counts with each business's documents from before its books as one thing to look at: the box leaves them out
+ * of its counts, so without it the tab and the overview's bar would say nothing waits while they do.
+ */
+export function withBeforeStart(
+  counts: FinanceTodoCounts | null,
+  groups: readonly FinanceTodoBeforeStart[] | undefined,
+): FinanceTodoCounts | null {
+  const waiting = groups?.length ?? 0;
+  return counts && waiting > 0 ? { ...counts, look: counts.look + waiting } : counts;
+}
 
 export function BeforeStartTodo({
   burrow,

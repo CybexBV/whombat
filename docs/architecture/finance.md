@@ -778,7 +778,8 @@ The owner answers through three commands (`documents/commands.ts`), each against
   before it); tapping submits `dossiersAct` (`ready` with `fxRate`) as the owner's own rate (`fx_from: 'person'`,
   `fxSource: 'manual'`). `finance.dossiersSetAsideBeforeStart` (`documents/before-start.ts`, minor 92) sets aside a
   business's eligible pre-start documents in one transaction (`before_start_at`, `status: 'not_invoice'`, superseding
-  untouched rule drafts while leaving edited, person or assistant drafts untouched). The assistant's card for
+  untouched rule drafts, and the payment of a receipt's bank line that waited for one (`followReceiptPayment`), while
+  leaving edited, person or assistant drafts untouched; event `finance.before_start_set_aside` with counts only). The assistant's card for
   it refuses a rate that isn't above zero, names the rate in what the yes does, and the draft its yes makes is the
   assistant's (`madeBy`).
 
@@ -3075,7 +3076,9 @@ pages, read on the day core's `VAT_FILING_FACTS_READ_ON` names.
   on a day the rule no longer gives (made before this rule, or before its month was closed) is refused at any minor
   (`arrival_day`), and its page asks the day (`ask`, filled in with the day known) until the owner says it, which dates
   the draft again, or dates it themselves. New words or lines leave the rule's day in charge (`rule_day`, `ruleDated`);
-  a day the owner or the assistant picked is theirs. Once the document is booked nothing asks: a day nobody gave stays
+  a day the owner or the assistant picked is theirs. A document dated before its business's `startDate` keeps its draft
+  as it is when its day becomes known (`draftFollowsArrival`): it waits to be set aside, and moving the draft would
+  take it out of *Set aside*'s group. Once the document is booked nothing asks: a day nobody gave stays
   `unknown` and the late list leaves it out. Nothing asks where the day
   can't move VAT between returns (`datingRules`' `noVatOn`: a day under KOR or exemption, books not in euros; or a
   period ending with the fiscal year). A till receipt is received on its own day (the next open month's first day
@@ -3651,6 +3654,9 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   a line on what *Private* does there, and a button per business (the one whose account paid most first, highlighted,
   with how many it paid) and *Private*. A tap sends the ticked ones at their versions to `finance.dossiersAnswerGroup`;
   a toast says how many it did and how many had changed, and a refusal shows in the card.
+  From minor 92, without a filter, *Before your books start* (`BeforeStartTodo.tsx`) shows each of To do's
+  `beforeStart` groups with *Set aside*; the tab and the overview's bar count each group as one thing to look at
+  (`withBeforeStart`), as the box leaves its documents out of its counts.
   From minor 93 (`FINANCE_AI_SHARED_MAIL_MINOR`), To do shows a calm dismissable hint once per business (and once for
   unrouted staging while any business has AI reading off) under the first `unreadable` (`needs_review`) or
   `check_fields` row whose business has AI reading off, linking to Settings → Finance and keeping dismissals in

@@ -302,14 +302,14 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
     ctx.tp ? ctx.tp(key, count, values) : t(key, { count, ...values });
   // Payments that wait only for this invoice stay off To do until it is booked; its row says they are here.
   const paymentsHere = item.paymentsHere ? plural('fin.todo.paymentsHere', item.paymentsHere) : null;
-  const row = (line: string, actions: TodoAction[]): TodoRow => ({
+  const row = (line: string, actions: TodoAction[], withTypeReceipt = true): TodoRow => ({
     key: item.key,
     group: item.group,
     chip: todoChip(item),
     title,
     line: paymentsHere ? [line, paymentsHere].filter(Boolean).join(' · ') : line,
     amount: amountOf(item),
-    actions: [...typeReceipt, ...actions],
+    actions: withTypeReceipt ? [...typeReceipt, ...actions] : actions,
     target: open,
     ...(item.paymentsHere ? { paymentsHere: item.paymentsHere } : {}),
   });
@@ -669,19 +669,7 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
         ctx,
         openAction,
       );
-      if (omitTypeReceipt) {
-        return {
-          key: item.key,
-          group: item.group,
-          chip: todoChip(item),
-          title,
-          line,
-          amount: amountOf(item),
-          actions,
-          target: open,
-        };
-      }
-      return row(line, actions);
+      return row(line, actions, !omitTypeReceipt);
     }
     return row(item.dossier.status === 'error' ? t('fin.todo.unread') : t('fin.todo.checkFails'), openAction);
   }

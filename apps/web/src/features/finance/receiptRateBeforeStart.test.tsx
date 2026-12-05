@@ -396,6 +396,29 @@ describe('invoices from before the books start', () => {
     await waitFor(() => expect(document.querySelector(`[data-before-start-group="${HOLD}"]`)).toBeNull());
   });
 
+  it('counts each business’s early documents as one thing to look at, on the tab and the overview’s bar', async () => {
+    const { services } = makeWorld(FINANCE_RATES_BEFORE_START_MINOR, {
+      // Only documents from before the books wait: the box leaves them out of its counts.
+      todo: (body) => ({
+        ...body,
+        items: [],
+        counts: { ready: 0, choice: 0, look: 0, reading: 0 },
+        supplierCards: [],
+        beforeStart: [beforeStartGroup],
+      }),
+    });
+    renderApp('/finance', services);
+    const bar = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-finance-wait]');
+      if (!el || el.dataset.financeWait === '0') throw new Error('not yet');
+      return el;
+    });
+    expect(bar.dataset.financeWait).toBe('1');
+    const tabs = [...document.querySelectorAll<HTMLElement>('[data-finance-tab="todo"]')];
+    expect(tabs.length).toBeGreaterThan(0);
+    for (const tab of tabs) expect(tab.textContent).toContain('1');
+  });
+
   it('shows Before the books notice and hides booking on a set-aside before-start document', async () => {
     const { services } = makeWorld(FINANCE_RATES_BEFORE_START_MINOR, {
       dossier: (id, body) =>
