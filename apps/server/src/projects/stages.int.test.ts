@@ -98,6 +98,29 @@ beforeAll(async () => {
   await fake().simulateCommitOn({ repo: REPO, branch: 'main', message: 'Start', files: ['README.md'] });
 });
 
+describe('the gate and councils', () => {
+  it('holds a milestone at the gate until the council the roadmap named for it is done', async () => {
+    const ready = await push();
+    const { projectId } = await aProject({
+      state: 'gate',
+      stage: 'backend',
+      handoffs: { ready, backendDone: ready },
+      councils: [{ title: 'Storage format', question: 'Which storage format?', councilId: null }],
+    });
+    await projectsPass(t.services);
+    expect((await milestone(projectId)).m.state).toBe('gate');
+    const { m } = await milestone(projectId);
+    await db()
+      .update(projects)
+      .set({
+        milestones: [{ ...m, councils: m.councils.map((c) => ({ ...c, councilId: 'cnl_sat_and_done' })) }],
+      })
+      .where(eq(projects.id, projectId));
+    await projectsPass(t.services);
+    expect((await milestone(projectId)).m).toMatchObject({ state: 'landing', approvedCommit: ready });
+  });
+});
+
 afterEach(async () => {
   await db()
     .update(projects)
@@ -176,9 +199,14 @@ async function launchOf(threadId: string) {
 }
 
 /** A commit the lead pushed on its branch. */
-const push = async (files = ['apps/web/src/export.tsx']) => {
+const push = async (files = ['apps/web/src/export.tsx'], on?: string) => {
   const [head] = await fake().listCommits(REPO, { limit: 1 });
-  return fake().simulateCommitOn({ repo: REPO, branch: `lead-${Math.random()}`, parent: head?.sha, files });
+  return fake().simulateCommitOn({
+    repo: REPO,
+    branch: `lead-${Math.random()}`,
+    parent: on ?? head?.sha,
+    files,
+  });
 };
 
 /** The lead ends its run with a stage handed on; the pass reads it and starts the stage's review. */
@@ -221,11 +249,13 @@ describe('the order of stages', () => {
 
     // The lead jumps ahead while the person hasn't approved: refused, and the stage at work keeps its commit.
     const early = await push();
+    t3.runAgain(lead);
     await hand(projectId, then, early);
     ({ m } = await milestone(projectId));
     expect(m.stage).toBe(first);
     expect(m.handoffs[`${then}Commit`]).toBeUndefined();
     expect(m.handoffs[`${first}Commit`]).toBe(c1);
+    expect(m.fails[first] ?? 0).toBe(0);
     expect(sends(lead)).toEqual([]);
 
     // Only the person's Go ahead approves it: then the same lead goes on, against that commit.
@@ -242,7 +272,7 @@ describe('the order of stages', () => {
     expect(sends(lead)[0]).toContain(c1);
 
     // The last stage passes its review and checks: the milestone goes to the gate with its commit.
-    const c2 = await push();
+    const c2 = await push(undefined, c1);
     await hand(projectId, then, c2);
     await reviewed(projectId, c2);
     ({ m } = await milestone(projectId));
@@ -366,21 +396,26 @@ describe('councils', () => {
       councils: [{ title: 'Storage format', question: 'Which storage format?', councilId: null }],
     });
     const x = await wakeTurn();
-    const start = (title: string) =>
+    const start = (title: string, kind = 'research') =>
       x.call('council_start', {
-        kind: 'research',
+        kind,
         title,
-        question: 'Which storage format?',
+        question: 'Something else entirely?',
         intro: 'Asked.',
       });
     const other = await start('Rewrite the server');
     expect(other).toMatchObject({ status: 'refused' });
     expect(other.message).toContain('Storage format');
+    // It decides; it never builds.
+    expect(await start('Storage format', 'improve')).toMatchObject({ status: 'refused' });
     const named = await start('storage format');
     await x.close();
     expect(named).toMatchObject({ status: 'started' });
     const { project, m } = await milestone(projectId);
     expect(m.councils[0]?.councilId).toBe(named.councilId);
+    // It asks the roadmap's question, as the person approved it.
+    const [sat] = await db().select().from(councils).where(eq(councils.id, named.councilId));
+    expect(sat?.question).toBe('Which storage format?');
     expect(project.day?.councils).toBe(1);
 
     // Quiet for over a week and its lead past its deadline: kept while the project runs.

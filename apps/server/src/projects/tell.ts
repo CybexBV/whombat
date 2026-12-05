@@ -17,9 +17,11 @@ export type ProjectNotice =
   | 'project.paused.launchLost'
   | 'project.paused.tries'
   | 'project.paused.landedDiffers'
+  | 'project.paused.landedEarly'
   | 'project.ask.sensitive'
   | 'project.ask.design'
-  | 'project.ask.contract';
+  | 'project.ask.contract'
+  | 'project.finished';
 
 /** The step's number on the plan, for the person: its place among the milestones. Pure. */
 export const stepNumber = (project: Pick<ProjectRow, 'milestones'>, stepId: string | null | undefined) =>
@@ -57,6 +59,7 @@ export const PAUSE_NOTICE: Record<string, ProjectNotice> = {
   launch_lost: 'project.paused.launchLost',
   tries: 'project.paused.tries',
   landed_differs: 'project.paused.landedDiffers',
+  landed_early: 'project.paused.landedEarly',
 };
 
 /**

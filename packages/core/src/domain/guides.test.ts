@@ -353,6 +353,7 @@ describe('the assistant’s tools (AG-18)', () => {
       'project_ask',
       'project_brief',
       'project_decide',
+      'project_pause',
       'project_read',
       'project_roadmap',
       'project_start',

@@ -22,6 +22,8 @@ import { launchTitle, needsOf, stateArgs, threadStateOf } from '../t3code/thread
 import { callT3 } from '../things/kinds/business/t3code';
 import { signedOut } from '../things/kinds/business/t3code-signin';
 import {
+  attemptOf,
+  launchRefused,
   leadActive,
   leadReported,
   nextMilestone,
@@ -29,10 +31,11 @@ import {
   sendBundle,
   startMilestone,
 } from './commands';
+import { councilsPending } from './councils';
 import { followLanding, runGate } from './gate';
-import { launchProjectThread, projectCommit } from './launch';
+import { launchProjectThread, projectCommit, stillWorking } from './launch';
 import { leadReportOf, loadProject, milestoneOf, sensitiveOf, stageDone } from './record';
-import { driveStage, stageLine, stageWork } from './stages';
+import { driveStage, previousDone, stageLine, stageWork } from './stages';
 import { stepNumber } from './tell';
 import { wakeFor } from './wake';
 
@@ -80,6 +83,7 @@ export function leadBrief(
     '',
     'Rules:',
     '- Work in this worktree on its own branch. Commit, and push the branch to GitHub.',
+    '- Open one draft pull request for the branch after the first push, so the repository’s checks run on each commit. Never merge it.',
     '- One stage at a time. After each, push and stop: a second reviewer looks at that commit, Whombat reads its checks and asks the person where a stage needs their approval, then tells you to go on or what to fix.',
     '- Never land, merge or push to the default branch yourself: Whombat reads the whole branch first and tells you when to land.',
     ...(sensitive.length
@@ -121,6 +125,8 @@ async function readLead(
   }
   const runId = needs.runId ?? '-';
   if (m.handoffs.leadRun === runId) return;
+  // A lead waiting on its own tests or helpers hasn't answered yet: its report comes in the run they start.
+  if (await stillWorking(services, connection, launch.threadId)) return;
   const answer = await readLastAnswer(services, connection, launch.threadId, state.items);
   await services.pipeline.commit(
     leadReported,
@@ -155,21 +161,33 @@ async function lead(services: Services, project: ProjectRow, m: ProjectMilestone
     )
     .limit(1);
   if (live) return;
-  const attempt = typeof m.handoffs.attempt === 'number' ? m.handoffs.attempt : 1;
+  const attempt = Math.max(1, attemptOf(m));
   const title = (await stepTitles(services, project)).get(m.stepId) ?? project.title;
-  await launchProjectThread(services, project, {
+  const out = await launchProjectThread(services, project, {
     milestoneId: m.stepId,
     stage: m.stage ?? m.stages[0] ?? 'backend',
     attempt,
     kind: 'lead',
     call: {
-      ...placeArgs({ kind: 'worktree', projectId: project.t3ProjectId, baseRef: 'origin/HEAD' }),
+      // A new try starts from what already passed, so approved work is never left behind.
+      ...placeArgs({
+        kind: 'worktree',
+        projectId: project.t3ProjectId,
+        baseRef: (m.stage && previousDone(m, m.stage)) || 'origin/HEAD',
+      }),
       title: launchTitle(await leadName(services.db, project.agentId), title),
       message: leadBrief(project, m, title, attempt),
       // Nobody is there to approve its commands: a narrower mode stalls on the first one.
       runtimeMode: 'full-access',
     },
   });
+  // T3 Code said no: a failed try, and the next lead goes out under a new id.
+  if (out.status === 'refused')
+    await services.pipeline.commit(
+      launchRefused,
+      { projectId: project.id, stepId: m.stepId, kind: 'lead' },
+      projectCommit(project),
+    );
 }
 
 /** One pass over one running project. */
@@ -203,7 +221,12 @@ async function driveOne(services: Services, start: ProjectRow): Promise<void> {
     for (const m of project.milestones) {
       if (m.state === 'running')
         await driveStage(services, connection, project, m, titles.get(m.stepId) ?? project.title);
-      else if (m.state === 'gate' && typeof m.handoffs.ready === 'string' && project.ask?.stepId !== m.stepId)
+      else if (
+        m.state === 'gate' &&
+        typeof m.handoffs.ready === 'string' &&
+        project.ask?.stepId !== m.stepId &&
+        !(await councilsPending(services.db, m))
+      )
         await runGate(services, connection, project, m);
       else if (m.state === 'landing') await followLanding(services, connection, project, m);
     }

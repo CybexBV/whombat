@@ -1,6 +1,6 @@
 /**
  * The brakes on a milestone's landing (docs/decisions/projects.md), read on GitHub. Before landing: the whole branch
- * against the default branch, for sensitive files. After: whether what landed is the approved commit with only the
+ * against the default branch, for sensitive files. After: whether what landed holds the approved commit with only the
  * default branch merged in, the What's new lines and the translations on top.
  */
 import { and, eq } from 'drizzle-orm';
@@ -9,17 +9,18 @@ import { type ProjectMilestone, type ProjectRow, projectLaunches } from '../db/s
 import type { GitHubAdapter } from '../github/adapter';
 import { githubScope } from '../managed/providers/github-adapter';
 import type { Services } from '../services';
-import { isOwnRepository } from '../t3code/finish';
+import { affectsRuntime, isOwnRepository } from '../t3code/finish';
 import { callT3 } from '../things/kinds/business/t3code';
 import { gateDecided, landedChecked, landingNoted } from './commands';
 import { projectCommit } from './launch';
-import { isSensitivePath, LANDED_MARK, onlyLandingFiles, sensitiveOf } from './record';
+import { isSensitivePath, LANDED_MARK, onlyLandingFiles, sendRequestId, sensitiveOf } from './record';
 
 const contains = (status: string) => status === 'ahead' || status === 'identical';
-const sameSha = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
-
-/** How far below what landed the approved commit may be: a merge and a What's new commit, with room to spare. */
-const LANDING_DEPTH = 20;
+/** The same commit, also when one side is the short form a lead may report. */
+const sameSha = (a: string, b: string) => {
+  const [x, y] = [a.toLowerCase(), b.toLowerCase()];
+  return x.length >= 7 && y.length >= 7 && (x.startsWith(y) || y.startsWith(x));
+};
 
 /** What the lead is told once its commit passed the gate. */
 export function landNow(commit: string): string {
@@ -71,9 +72,19 @@ export async function runGate(
     const found = head ? await gh.adapter.compareFiles(gh.repo, head.sha, commit) : null;
     const list = sensitiveOf(project, m, isOwnRepository(gh.repo));
     const sensitive = !!found && (found.truncated || found.files.some((f) => isSensitivePath(f, list)));
+    // The lead may only land on Whombat's word: a commit the default branch holds already got there without it.
+    const early = !!head && !!found && contains(await gh.adapter.compareStatus(gh.repo, commit, head.sha));
     return services.pipeline.commit(
       gateDecided,
-      { projectId: project.id, stepId: m.stepId, commit, unknown: !found, sensitive },
+      {
+        projectId: project.id,
+        stepId: m.stepId,
+        commit,
+        unknown: !found,
+        sensitive,
+        early,
+        ...(head ? { mainSeen: head.sha } : {}),
+      },
       projectCommit(project),
     );
   });
@@ -95,7 +106,11 @@ export async function tellLand(
     services,
     connection,
     't3_thread_send',
-    { threadId, message: landNow(commit) },
+    {
+      threadId,
+      message: landNow(commit),
+      clientRequestId: sendRequestId(project.id, stepId, threadId, 'land', commit),
+    },
     'things.action',
   );
   await services.pipeline.commit(
@@ -142,19 +157,27 @@ export async function followLanding(
     const onMain =
       sameSha(landed, head.sha) || contains(await gh.adapter.compareStatus(gh.repo, landed, head.sha));
     const mainSeen = typeof m.handoffs.mainSeen === 'string' ? m.handoffs.mainSeen : null;
-    const ok = onMain && (await landedAsApproved(gh.adapter, gh.repo, landed, approved, mainSeen));
+    const before = onMain ? await landedAsApproved(gh.adapter, gh.repo, landed, approved, mainSeen) : null;
+    // What the milestone changed decides whether it must reach Beta: only Whombat's own runtime files do.
+    const own = before ? await gh.adapter.compareFiles(gh.repo, before, approved) : null;
+    const runtime = isOwnRepository(gh.repo) && affectsRuntime(own?.files ?? null, own?.truncated ?? true);
     await services.pipeline.commit(
       landedChecked,
-      { projectId: project.id, stepId: m.stepId, landed, ok },
+      { projectId: project.id, stepId: m.stepId, landed, ok: before !== null, runtime },
       projectCommit(project),
     );
   });
 }
 
+/** Most commits between the approved one and what landed that the check reads: more means it isn't a landing. */
+const LANDING_DEPTH = 50;
+
 /**
- * Whether `landed` is `approved` with only a landing's own additions on top: walking first parents down to it, each
- * merge brings in only commits the default branch had before the landing (`mainSeen`), and every other commit touches
- * only What's new and translations.
+ * Whether `landed` holds `approved` with nothing else of its own; then the default branch as it was just before the
+ * landing, else null. That is the landing merge's parent without the approved commit (how a landing step merges a
+ * branch), else the newest commit Whombat saw there. Every commit from the approved one up to what landed is a merge
+ * whose other parents the default branch held then, or a commit of What's new and translations only; and every file
+ * the landing changed on top of the approved commit is one of those, so a merge can't slip in a change of its own.
  */
 export async function landedAsApproved(
   adapter: GitHubAdapter,
@@ -162,21 +185,42 @@ export async function landedAsApproved(
   landed: string,
   approved: string,
   mainSeen: string | null,
-): Promise<boolean> {
-  let sha = landed;
-  for (let depth = 0; depth < LANDING_DEPTH; depth++) {
-    if (sameSha(sha, approved)) return true;
-    const parents = await adapter.commitParents(repo, sha);
-    const [first, ...others] = parents ?? [];
-    if (!first) return false;
-    if (others.length) {
-      if (!mainSeen) return false;
-      for (const p of others) if (!contains(await adapter.compareStatus(repo, p, mainSeen))) return false;
-    } else {
-      const files = await adapter.commitFiles(repo, sha);
-      if (!files || files.truncated || !onlyLandingFiles(files.files)) return false;
+): Promise<string | null> {
+  const holds = async (base: string, head: string) =>
+    sameSha(base, head) || contains(await adapter.compareStatus(repo, base, head));
+  if (!(await holds(approved, landed))) return null;
+  let before: string | null = null;
+  for (const p of (await adapter.commitParents(repo, landed)) ?? [])
+    if (!(await holds(approved, p))) {
+      before = p;
+      break;
     }
-    sha = first;
+  before ??= mainSeen;
+  if (!before) return null;
+  const seen = new Set<string>();
+  const queue = [landed];
+  while (queue.length) {
+    const sha = queue.shift() as string;
+    if (sameSha(sha, approved) || seen.has(sha)) continue;
+    if (seen.size >= LANDING_DEPTH) return null;
+    seen.add(sha);
+    const parents = (await adapter.commitParents(repo, sha)) ?? [];
+    if (!parents.length) return null;
+    const towards: string[] = [];
+    for (const p of parents) {
+      if (await holds(approved, p)) towards.push(p);
+      else if (!(await holds(p, before))) return null;
+    }
+    if (!towards.length) return null;
+    if (parents.length === 1) {
+      const own = await adapter.compareFiles(repo, parents[0] as string, sha);
+      if (!own || own.truncated || !onlyLandingFiles(own.files)) return null;
+    }
+    queue.push(...towards);
   }
-  return false;
+  const added = await adapter.compareFiles(repo, approved, landed);
+  const fromMain = await adapter.compareFiles(repo, approved, before);
+  if (!added || !fromMain || added.truncated || fromMain.truncated) return null;
+  const merged = new Set(fromMain.files);
+  return added.files.every((f) => merged.has(f) || onlyLandingFiles([f])) ? before : null;
 }

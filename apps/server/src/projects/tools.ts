@@ -9,6 +9,7 @@ import type {
   ProjectAskOutput,
   ProjectBriefOutput,
   ProjectDecideOutput,
+  ProjectPauseOutput,
   ProjectReadOutput,
   ProjectRoadmapOutput,
   ProjectStartOutput,
@@ -19,8 +20,18 @@ import { messages } from '../db/schema/index';
 import { isThePerson } from '../domain/the-person';
 import { ApiError } from '../lib/errors';
 import type { ToolContext, ToolHandler } from '../mcp/tools';
+import { PERSONS_TURN } from '../t3code/brief';
 import { ownTurn } from '../vault/self-serve';
-import { answerQuestion, askPerson, createProject, draftRoadmap, logDecision, writeBrief } from './commands';
+import {
+  answerQuestion,
+  askPerson,
+  createProject,
+  draftRoadmap,
+  logDecision,
+  pauseProject,
+  resumeProject,
+  writeBrief,
+} from './commands';
 import { projectContext, projectOfChatThread } from './context';
 import { loadProject } from './record';
 import { missingOf } from './roadmap';
@@ -45,8 +56,12 @@ async function threadOf(ctx: ToolContext): Promise<string | null> {
   return m ? (m.threadRootId ?? m.id) : null;
 }
 
-/** The turn of the person the Whombat is for (never a member's), or null. */
+/**
+ * The turn the person the Whombat is for started with their own message (never a member's, and never a turn Whombat
+ * started for them, such as a project's own wake), or null.
+ */
 async function personsTurn(ctx: ToolContext) {
+  if (!PERSONS_TURN.has(ctx.dispatch.trigger)) return null;
   const turn = await ownTurn(ctx.services.db, ctx);
   if (!turn || !(await isThePerson(ctx.services.db, ctx.burrowId, turn.person.id))) return null;
   return turn;
@@ -127,6 +142,12 @@ const projectRoadmap: ToolHandler<'project_roadmap'> = async (ctx, input): Promi
     return refuse('not_now', 'The roadmap is drafted in the person’s own turns.');
   const project = await loadProject(ctx.services.db, ctx.burrowId, input.projectId);
   if (!project || project.endedAt) return refuse('not_found', 'That project isn’t here.');
+  const unchecked = input.milestones.filter((m) => m.stages.includes('optimisation') && !m.check);
+  if (unchecked.length)
+    return refuse(
+      'missing',
+      `An optimisation stage needs its named check and target (${unchecked.map((m) => m.title).join(', ')}).`,
+    );
   try {
     const res = await ctx.services.pipeline.commit(draftRoadmap, input, opts(ctx));
     if (res.status !== 'ok') return refuse('not_now', 'The roadmap couldn’t be drafted.');
@@ -137,6 +158,11 @@ const projectRoadmap: ToolHandler<'project_roadmap'> = async (ctx, input): Promi
         'The roadmap is on the plan card. Tell the person in a line or two what it holds; they approve it with Go ahead there.',
     };
   } catch (err) {
+    if (err instanceof ApiError && err.message === 'started')
+      return refuse(
+        'busy',
+        'A milestone that has started stays in the roadmap under its own title: keep it and redraft around it.',
+      );
     if (err instanceof ApiError && err.message === 'missing') {
       const missing = missingOf(project);
       return refuse('missing', `The roadmap waits for a complete brief. ${missingText(missing)}`);
@@ -205,6 +231,28 @@ const projectAnswer: ToolHandler<'project_answer'> = async (ctx, input): Promise
   }
 };
 
+const projectPause: ToolHandler<'project_pause'> = async (ctx, input): Promise<ProjectPauseOutput> => {
+  if (!(await personsTurn(ctx)))
+    return refuse('not_now', 'Only the person pauses a project or lets it go on, in their own turn.');
+  const project = await loadProject(ctx.services.db, ctx.burrowId, input.projectId);
+  if (!project || project.endedAt) return refuse('not_found', 'That project isn’t here.');
+  const res = input.pause
+    ? await ctx.services.pipeline.commit(pauseProject, { projectId: project.id, why: 'person' }, opts(ctx))
+    : await ctx.services.pipeline.commit(resumeProject, { projectId: project.id }, opts(ctx));
+  if (res.status !== 'ok') return refuse('not_now', 'That couldn’t be done now.');
+  const after = await loadProject(ctx.services.db, ctx.burrowId, project.id);
+  const state = after?.state ?? project.state;
+  return {
+    status: 'ok',
+    state,
+    message: input.pause
+      ? 'Paused: nothing of it starts until the person lets it go on.'
+      : state === 'paused'
+        ? 'It wasn’t paused.'
+        : 'It goes on from where it was.',
+  };
+};
+
 export const PROJECT_TOOL_HANDLERS = {
   project_start: projectStart,
   project_brief: projectBrief,
@@ -213,4 +261,5 @@ export const PROJECT_TOOL_HANDLERS = {
   project_decide: projectDecide,
   project_ask: projectAsk,
   project_answer: projectAnswer,
+  project_pause: projectPause,
 } as const satisfies { [K in McpToolName & `project_${string}`]: ToolHandler<K> };

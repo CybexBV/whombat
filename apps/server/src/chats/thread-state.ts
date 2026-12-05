@@ -10,7 +10,7 @@ import { type ChatThreadJob, QUESTION_LATER_AFTER_MS } from '@whombat/core';
 import { and, desc, eq, inArray, isNotNull, isNull, type SQL, sql } from 'drizzle-orm';
 import { activeCouncilThreads } from '../council/context';
 import type { Db } from '../db/client';
-import { dispatches, t3Watches } from '../db/schema/index';
+import { dispatches, projects, t3Watches } from '../db/schema/index';
 import { liveDelegationThreads } from '../delegate/commands';
 import { iso } from '../lib/time';
 import { jobEndOf } from '../t3code/status';
@@ -70,15 +70,17 @@ export async function workingThreads(
 ): Promise<Set<string>> {
   if (rootIds && !rootIds.length) return new Set();
   if (opts.handedOver) {
-    const [turns, handed, councils, delegated] = await Promise.all([
+    const [turns, handed, councils, delegated, open] = await Promise.all([
       workingThreads(db, room, rootIds),
       handedOverThreads(db, room, rootIds),
       // A council at work, also while it waits for the person's go-ahead (council.md CNL-43).
       activeCouncilThreads(db, room.conversationId, rootIds ? [...rootIds] : null),
       // A delegation's checklist waiting for the person, or its tasks at work (delegate.md).
       liveDelegationThreads(db, room.conversationId, rootIds ? [...rootIds] : null),
+      // A project runs for weeks in its thread: it stays out until the project ends (projects.md).
+      openProjectThreads(db, room.conversationId, rootIds),
     ]);
-    return new Set([...turns, ...handed, ...councils, ...delegated]);
+    return new Set([...turns, ...handed, ...councils, ...delegated, ...open]);
   }
   const rows = await db
     .select({ threadRootId: dispatches.threadRootId })
@@ -92,6 +94,21 @@ export async function workingThreads(
       ),
     );
   return new Set(rows.flatMap((r) => (r.threadRootId ? [r.threadRootId] : [])));
+}
+
+/** The threads of a conversation with a project that hasn't ended. */
+async function openProjectThreads(db: Db, conversationId: string, rootIds: Roots): Promise<string[]> {
+  const rows = await db
+    .select({ threadRootId: projects.threadRootId })
+    .from(projects)
+    .where(
+      and(
+        eq(projects.conversationId, conversationId),
+        isNull(projects.endedAt),
+        rootIds ? inArray(projects.threadRootId, [...rootIds]) : isNotNull(projects.threadRootId),
+      ),
+    );
+  return rows.flatMap((r) => (r.threadRootId ? [r.threadRootId] : []));
 }
 
 /** The threads whose work the agent handed to T3 Code still goes on there (a watch still watching). */
