@@ -334,7 +334,8 @@ describe('the day stored mail came in', () => {
     expect(todo.beforeStart).toHaveLength(1);
     expect(todo.beforeStart[0]).toMatchObject({ administrationId: admin, startDate: '2025-04-01', count: 1 });
     expect(todo.beforeStart[0].dossiers.map((d: { id: string }) => d.id)).toEqual([dossierId]);
-    expect(todo.items.some((i: { proposal: { id: string } | null }) => i.proposal?.id === draftId)).toBe(false);
+    const rows = todo.items.map((i: { proposal: { id: string } | null }) => i.proposal?.id);
+    expect(rows).not.toContain(draftId);
   });
 
   it('falls back to asking the owner when the message left its folder, without offering the day it was stored', async () => {

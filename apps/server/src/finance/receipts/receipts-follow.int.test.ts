@@ -1177,10 +1177,13 @@ describe('a receipt from before the books', () => {
     try {
       await setup({ name: 'VoorCo', iban: 'NL39RABO0300065264' });
       const lineId = await seedBankLine(-1573, '2026-02-12');
-      const out = await typeReceipt(typed({ date: '2026-02-10', total: 1573, vat: { kind: 'rate', rate: '21' } }), {
-        bankLineId: lineId,
-        expectedDraft: null,
-      });
+      const out = await typeReceipt(
+        typed({ date: '2026-02-10', total: 1573, vat: { kind: 'rate', rate: '21' } }),
+        {
+          bankLineId: lineId,
+          expectedDraft: null,
+        },
+      );
       expect(out.proposal).toMatchObject({ madeBy: 'rule', version: 1 });
       expect(out.payment).toMatchObject({ bankLineId: lineId });
       // The books start after the receipt's day, as on a box whose drafts were made before drafting stopped there.
