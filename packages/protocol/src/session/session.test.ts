@@ -211,7 +211,10 @@ describe('version negotiation', () => {
     expect(OUTSIDE_CHANGES_MINOR).toBe(22);
     expect(WINDOWS_MINOR).toBe(22);
     expect(OFFSITE_MINOR).toBe(22);
-    expect(negotiateVersion([{ major: 5, minor: 99 }])).toEqual({ major: 5, minor: SESSION_PROTOCOL.minor });
+    expect(negotiateVersion([{ major: 5, minor: SESSION_PROTOCOL.minor + 1 }])).toEqual({
+      major: 5,
+      minor: SESSION_PROTOCOL.minor,
+    });
     // An app from before a minor's additions talks at its own.
     expect(negotiateVersion([{ major: 5, minor: 0 }])).toEqual({ major: 5, minor: 0 });
     expect(negotiateVersion([{ major: 5, minor: 3 }], { major: 5, minor: 1 })).toEqual({
