@@ -73,6 +73,7 @@ import { readyDossierTodoDetails } from './booking/dossiers';
 import {
   counterpartyIdOfRef,
   dayBlockedReason,
+  notAboutLineAfterBusinessEnd,
   type OpenItemRow,
   openItems,
   postingBounds,
@@ -172,6 +173,8 @@ async function gather(db: Reader, burrowId: string, query: TodoQuery) {
           and(
             eq(financeQuestions.burrowId, burrowId),
             eq(financeQuestions.status, 'open'),
+            // A question about a bank line dated after its business stopped stays out, as the line does.
+            notAboutLineAfterBusinessEnd(financeQuestions.bankLineId),
             ...(staging
               ? [isNull(financeQuestions.adminId)]
               : adminId
@@ -229,13 +232,7 @@ async function gather(db: Reader, burrowId: string, query: TodoQuery) {
                 eq(financeProposals.burrowId, burrowId),
                 eq(financeProposals.status, 'draft'),
                 // Bank-line drafts dated after a stopped business's `endedOn` stay out of To do.
-                sql`(${financeProposals.bankLineId} is null or not exists (
-                  select 1 from ${financeBankLines} bl
-                  join ${financeAdministrations} fa on fa.id = bl.admin_id
-                  where bl.id = ${financeProposals.bankLineId}
-                    and fa.ended_on is not null
-                    and bl.booking_date > fa.ended_on
-                ))`,
+                notAboutLineAfterBusinessEnd(financeProposals.bankLineId),
                 ...(adminId
                   ? [
                       or(

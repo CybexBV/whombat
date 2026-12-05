@@ -16,6 +16,7 @@ import {
 } from '../db/schema/index';
 import type { Services } from '../services';
 import { financeDir } from './archive';
+import { notAboutLineAfterBusinessEnd } from './booking/facts';
 import { diskEncrypted } from './disk';
 import { financeEnabled } from './module';
 import { readsFinanceBusinessStop } from './views';
@@ -49,7 +50,14 @@ export async function financeStatus(
       db
         .select({ key: financeQuestions.adminId, n: count() })
         .from(financeQuestions)
-        .where(and(eq(financeQuestions.burrowId, burrowId), eq(financeQuestions.status, 'open')))
+        .where(
+          and(
+            eq(financeQuestions.burrowId, burrowId),
+            eq(financeQuestions.status, 'open'),
+            // Work about a bank line dated after its business stopped isn't counted, as the line isn't.
+            notAboutLineAfterBusinessEnd(financeQuestions.bankLineId),
+          ),
+        )
         .groupBy(financeQuestions.adminId),
     ),
     countBy(
@@ -80,7 +88,13 @@ export async function financeStatus(
       db
         .select({ key: financeProposals.adminId, n: count() })
         .from(financeProposals)
-        .where(and(eq(financeProposals.burrowId, burrowId), eq(financeProposals.status, 'draft')))
+        .where(
+          and(
+            eq(financeProposals.burrowId, burrowId),
+            eq(financeProposals.status, 'draft'),
+            notAboutLineAfterBusinessEnd(financeProposals.bankLineId),
+          ),
+        )
         .groupBy(financeProposals.adminId),
     ),
     countBy(

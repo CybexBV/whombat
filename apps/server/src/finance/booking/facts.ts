@@ -24,6 +24,7 @@ import {
 } from '@whombat/core/finance';
 import { FINANCE_GUARDS_MINOR } from '@whombat/protocol/session';
 import {
+  type AnyColumn,
   and,
   asc,
   desc,
@@ -42,6 +43,7 @@ import type { Db, Tx } from '../../db/client';
 import {
   financeAccounts,
   financeAdministrations,
+  financeBankLines,
   financeCounterparties,
   financeDossiers,
   financeEntries,
@@ -420,6 +422,21 @@ export interface PostingBounds {
 /** Whether a bank line's day falls strictly after a stopped business's `endedOn` day. */
 export function lineAfterBusinessEnd(day: string, bounds: PostingBounds | undefined): boolean {
   return Boolean(bounds?.endedOn && day > bounds.endedOn);
+}
+
+/**
+ * `lineAfterBusinessEnd` in SQL, for a row that may name a bank line (a question, a draft): true when it names none or
+ * one dated on or before its business's stop day. Work about a later line waits no more, and comes back when the stop
+ * day is cleared or moved past it.
+ */
+export function notAboutLineAfterBusinessEnd(bankLineId: AnyColumn): SQL {
+  return sql`(${bankLineId} is null or not exists (
+    select 1 from ${financeBankLines} bl
+    join ${financeAdministrations} fa on fa.id = bl.admin_id
+    where bl.id = ${bankLineId}
+      and fa.ended_on is not null
+      and bl.booking_date > fa.ended_on
+  ))`;
 }
 
 /**

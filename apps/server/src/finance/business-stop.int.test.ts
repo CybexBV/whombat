@@ -31,7 +31,7 @@ import { financeVatKit } from '../test/finance-vat';
 import { useTestServer } from '../test/harness';
 import { routeWaitingAgain } from './documents/route-again';
 import { businessIdentity } from './imports/read';
-import { waitingLineGroups } from './inbox';
+import { questionGroups, waitingLineGroups } from './inbox';
 import { financeOverview } from './overview';
 import { financeTodo } from './todo';
 
@@ -430,6 +430,91 @@ describe('stopping a business from a date', () => {
     const reopenedIds = todoReopened.items.filter((i) => i.bankLine).map((i) => i.bankLine?.id);
     expect(reopenedIds).toContain(beforeLine);
     expect(reopenedIds).toContain(afterLine);
+  });
+
+  it('keeps questions and drafts about bank lines after endedOn out of To do, the Inbox and status, and brings them back when cleared', async () => {
+    await setEndedOn(oldCoId, null);
+    const line = (bookingDate: string, description: string) =>
+      seedBankLine({ adminId: oldCoId, bankAccountId: oldBankId, bookingDate, amount: -42_00, description });
+    const ask = async (bankLineId: string, adminId: string) => {
+      const id = newId('financeQuestion');
+      await db().insert(financeQuestions).values({
+        id,
+        burrowId: TEST_BURROW_ID,
+        adminId,
+        dossierId: null,
+        bankLineId,
+        reason: 'paid_by_other',
+        status: 'open',
+        createdAt: new Date(),
+      });
+      return id;
+    };
+    const draft = async (bankLineId: string, entryDate: string) => {
+      const id = newId('financeProposal');
+      await db().insert(financeProposals).values({
+        id,
+        burrowId: TEST_BURROW_ID,
+        adminId: oldCoId,
+        kind: 'bank',
+        status: 'draft',
+        entryDate,
+        description: 'Voorbeeld',
+        bankLineId,
+        lines: [],
+        madeBy: 'person',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+      return id;
+    };
+    // An October payment another business's invoice asks about, an October draft, and a September question that stays.
+    const october = await line('2025-10-15', 'Paid for ActiveCo');
+    const afterQuestion = await ask(october, activeCoId);
+    const octoberDraft = await draft(await line('2025-10-20', 'Drafted after stop'), '2025-10-20');
+    const september = await line('2025-09-10', 'Paid before stop');
+    const beforeQuestion = await ask(september, activeCoId);
+
+    const read = async () => {
+      const [active, old, status, groups] = await Promise.all([
+        financeTodo(db(), TEST_BURROW_ID, { administrationId: activeCoId, limit: 200 }, MINOR, true, '2026-12-05'),
+        financeTodo(db(), TEST_BURROW_ID, { administrationId: oldCoId, limit: 200 }, MINOR, true, '2026-12-05'),
+        apiCall('finance.status', {}, MINOR),
+        questionGroups(db(), TEST_BURROW_ID),
+      ]);
+      const counts = (id: string) =>
+        status.administrations.find((a: { id: string }) => a.id === id).counts as Record<string, number>;
+      return {
+        todo: JSON.stringify([active.items, old.items]),
+        questions: counts(activeCoId).openQuestions,
+        drafts: counts(oldCoId).draftProposals,
+        inbox: groups.find((g) => g.adminId === activeCoId && g.reason === 'paid_by_other')?.count ?? 0,
+      };
+    };
+    const open = await read();
+    expect(open.todo).toContain(afterQuestion);
+    expect(open.todo).toContain(octoberDraft);
+    expect(open.todo).toContain(beforeQuestion);
+
+    await setEndedOn(oldCoId, '2025-09-30');
+    const stopped = await read();
+    expect(stopped.todo).not.toContain(afterQuestion);
+    expect(stopped.todo).not.toContain(october);
+    expect(stopped.todo).not.toContain(octoberDraft);
+    expect(stopped.todo).toContain(beforeQuestion);
+    expect(stopped.questions).toBe(open.questions - 1);
+    expect(stopped.drafts).toBe(open.drafts - 1);
+    expect(stopped.inbox).toBe(open.inbox - 1);
+    // The records stay as they were.
+    const [kept] = await db().select().from(financeQuestions).where(eq(financeQuestions.id, afterQuestion));
+    expect(kept?.status).toBe('open');
+
+    // Clearing the stop day brings them back.
+    await setEndedOn(oldCoId, null);
+    const back = await read();
+    expect(back.todo).toContain(afterQuestion);
+    expect(back.todo).toContain(octoberDraft);
+    expect({ ...back, todo: null }).toEqual({ ...open, todo: null });
   });
 
   it('keeps deadlines, VAT periods and year-end through the end period and stops later ones, keeping Overview calm', async () => {

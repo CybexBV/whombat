@@ -2663,8 +2663,10 @@ the box's day), and every older year the owner saved answers for (a stored check
 saved, `yearEndHasAnswers`, as in Settings), never before the books' first and never past the fiscal year holding
 `endedOn` (`yearEndAfterBusiness`, none when `endedOn < startDate`), at most the newest ten (`YEAR_END_OPEN_MAX`). The rows carry counts only, and the box's
 today comes from its clock in the burrow's time zone. Bank lines dated strictly after `endedOn` (`lineAfterBusinessEnd`)
-are skipped by matching, To do, status counts and 14-day waiting reminders, while ledger bookings on later days remain
-allowed so final VAT or corporate tax returns can still settle.
+are skipped by matching, To do, status counts and 14-day waiting reminders, and so are the questions and drafts about
+them in To do, the Inbox's groups and status counts (`notAboutLineAfterBusinessEnd`; the rows stay and come back when
+`endedOn` is cleared or moved past them), while ledger bookings on later days remain allowed so final VAT or corporate
+tax returns can still settle.
 
 **The overview** (`finance.overview`, `overview.ts`) gives each business's figures, by name, on the box's today:
 

@@ -47,6 +47,7 @@ import { burrowLocale } from '../i18n/locale';
 import type { Services } from '../services';
 import { BANK_LINK_SUFFIX, bankLinkGroups, financeBankLinkInboxItem } from './bank-link/inbox';
 import { bankLinkViews, readsBankLink } from './bank-link/views';
+import { notAboutLineAfterBusinessEnd } from './booking/facts';
 import { dayIn } from './dates';
 import { loadBusinessDeadlines, loadOverdueSales } from './deadlines';
 import { dossierAnswerFor } from './documents/views';
@@ -162,7 +163,14 @@ export async function questionGroups(db: SourceCtx['db'], burrowId: string): Pro
         since: min(financeQuestions.createdAt),
       })
       .from(financeQuestions)
-      .where(and(eq(financeQuestions.burrowId, burrowId), eq(financeQuestions.status, 'open')))
+      .where(
+        and(
+          eq(financeQuestions.burrowId, burrowId),
+          eq(financeQuestions.status, 'open'),
+          // A question about a bank line dated after its business stopped waits no more, as the line doesn't.
+          notAboutLineAfterBusinessEnd(financeQuestions.bankLineId),
+        ),
+      )
       .groupBy(financeQuestions.adminId, financeQuestions.reason),
     db
       .select({ id: financeAdministrations.id, name: financeAdministrations.name })
