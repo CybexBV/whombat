@@ -8,6 +8,7 @@
 import { api, buildPath, type GuideCard } from '@whombat/core';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { waitingThreads } from '../chats/thread-state';
 import { createBurrow } from '../commands/burrows';
 import { finishScanForTests } from '../connections/discover';
 import { foundStateOf, tellFound } from '../connections/found-scans';
@@ -24,6 +25,7 @@ import {
 import { IDS } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
 import { sessionFor } from '../test/tokens';
+import { appStep, repairStep } from './flows';
 
 const t = useTestServer({ seed: true, app: true });
 
@@ -259,6 +261,78 @@ describe('connecting Google from a guide (AG-05, AG-08)', () => {
   });
 });
 
+describe('Google connected closes its open setup cards', () => {
+  /** Whether the thread `rootId` of Mara's Chat in Moss Co waits for her. */
+  async function waiting(rootId: string): Promise<boolean> {
+    const room = {
+      burrowId: moss.burrowId,
+      conversationId: moss.maraDm,
+      agentId: moss.maraAgent,
+      personId: moss.mara,
+    };
+    return (await waitingThreads(t.services.db, room, [rootId])).has(rootId);
+  }
+
+  it('closes the “I’m stuck” trouble card when Google is connected from Settings', async () => {
+    // The Google setup's “Test it” step, a thread of its own in Mara's Chat; she picks “I’m stuck” by mistake.
+    const [stepId] = await t.services.guides.postTo(
+      moss.burrowId,
+      moss.mara,
+      async () => [appStep(3, 'personal', 'none')],
+      { notify: false },
+    );
+    if (!stepId) throw new Error('no step card');
+    expect((await act(stepId, { actionId: 'stuck' })).status).toBe(200);
+    const trouble = await lastCard(moss.maraDm);
+    expect(trouble.card).toMatchObject({ guide: 'google_app', node: 'stuck_3.personal.none', state: 'open' });
+    expect(trouble.threadRootId).toBe(stepId);
+    expect(await waiting(stepId)).toBe(true);
+
+    // Connected from Settings: the way back carries no guide card.
+    const start = await t.api.inject({
+      method: 'POST',
+      url: `${api.connections.startGoogle.base}${api.connections.startGoogle.path}`,
+      headers: { cookie: moss.maraCookie },
+      payload: { services: ['mail', 'calendar'], returnTo: '/moss-co/settings?tab=connections' },
+    });
+    expect(start.statusCode).toBe(200);
+    const back = await finishGoogle(new URL(start.json().authorizeUrl));
+    expect(back.status).toBe(200);
+
+    const [closed] = await t.services.db.select().from(messages).where(eq(messages.id, trouble.id));
+    expect(closed?.card).toMatchObject({
+      state: 'done',
+      answer: { label: expect.stringMatching(/^Connected as /) },
+    });
+    expect(await waiting(stepId)).toBe(false);
+  });
+
+  it('leaves a repair card to its own sign-in', async () => {
+    const [repair] = await t.services.guides.postTo(
+      moss.burrowId,
+      moss.mara,
+      async () => [repairStep('revoked', ['mail'], 'microsoft')],
+      { notify: false },
+    );
+    if (!repair) throw new Error('no repair card');
+    // Connected from Settings: Google, while the card may be Microsoft's (it looks the same as Google's).
+    const start = await t.api.inject({
+      method: 'POST',
+      url: `${api.connections.startGoogle.base}${api.connections.startGoogle.path}`,
+      headers: { cookie: moss.maraCookie },
+      payload: { services: ['mail'], returnTo: '/moss-co/settings?tab=connections' },
+    });
+    expect((await finishGoogle(new URL(start.json().authorizeUrl))).status).toBe(200);
+    const [row] = await t.services.db.select().from(messages).where(eq(messages.id, repair));
+    expect(row?.card).toMatchObject({ guide: 'repair', state: 'open' });
+    // Out of the way of the suggestions below.
+    await t.services.db
+      .update(messages)
+      .set({ card: sql`jsonb_set(${messages.card}, '{state}', '"expired"')` })
+      .where(eq(messages.id, repair));
+  });
+});
+
 async function dmHandle(): Promise<string | undefined> {
   const [agent] = await t.services.db.select().from(principals).where(eq(principals.id, moss.maraAgent));
   return agent?.handle;
@@ -309,7 +383,12 @@ describe('repair (AG-13)', () => {
 
 describe('suggestions (AG-11)', () => {
   const day = 24 * 3_600_000;
-  const t0 = new Date(Date.now() + 1000);
+  // Set once the test world exists: its read markers for Mara in Burrow HQ are written then, and Moss Co must stay her
+  // most recent place however long the setup took.
+  let t0 = new Date();
+  beforeAll(() => {
+    t0 = new Date(Date.now() + 1000);
+  });
   const at = (days: number) => new Date(t0.getTime() + days * day);
 
   /** Mara read her DM at `when` (her last activity). */
