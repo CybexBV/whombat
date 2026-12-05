@@ -59,6 +59,7 @@ import {
   FINANCE_RECEIPTS_MINOR,
   FINANCE_REMATCH_MINOR,
   FINANCE_SAME_SUPPLIER_MINOR,
+  FINANCE_SETUP_LATER_MINOR,
   FINANCE_SUPPLIER_CHOICE_MINOR,
   FINANCE_TODO_MINOR,
   FINANCE_TODO_SETUP_MINOR,
@@ -152,7 +153,7 @@ describe('session codec', () => {
 
 describe('version negotiation', () => {
   it('speaks one major: the box’s, at the lower minor, or nothing (CT-1260, CT-1432, CT-1540, report trackers)', () => {
-    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: FINANCE_ARRIVAL_LOOKUP_MINOR });
+    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: FINANCE_SETUP_LATER_MINOR });
     expect(HOSTED_PASSKEY_ENROLL_MINOR).toBe(89);
     expect(BOX_WEBPUSH_MINOR).toBe(89);
     expect(UNIFIED_APP_MINOR).toBe(88);
@@ -163,6 +164,7 @@ describe('version negotiation', () => {
     expect(FINANCE_RATES_BEFORE_START_MINOR).toBe(94);
     expect(FINANCE_AI_SHARED_MAIL_MINOR).toBe(95);
     expect(FINANCE_ARRIVAL_LOOKUP_MINOR).toBe(96);
+    expect(FINANCE_SETUP_LATER_MINOR).toBe(97);
     expect(SCREENS_IN_APP_MINOR).toBe(87);
     // 76 to 85 were Whombat House's, retired with it.
     expect(FINANCE_PAYMENT_PAIRS_MINOR).toBe(86);

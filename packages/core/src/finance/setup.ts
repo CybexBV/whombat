@@ -9,11 +9,12 @@
  *   day, else by the rule's (its invoice date, a late purchase's arrival, every day it may fall on while the owner is
  *   still asked); a bank line, its draft or a question about it by its day. A document dated before its business's
  *   first day, overdue invoices, deadlines and receipts that only ask how they were paid book nothing in a return.
- * - A setup fact shows until it is gone or the owner left it out for good (by its key).
+ * - A setup fact shows until it is gone, the owner left it out for good (by its key), or while the owner put it off
+ *   with *Later*: it asks again on the day the box gave (`SETUP_LATER_DAYS` on).
  */
 import type { FinanceDate, PeriodKey, TodoKind } from '../domain/finance.js';
 import type { FinanceSetupFact, FinanceTodoVatLine } from '../domain/finance-setup.js';
-import { periodRange } from './periods.js';
+import { addDays, periodRange } from './periods.js';
 
 /** The days an item books on: one day, or the days it may fall on while its arrival is asked. */
 export interface DaySpan {
@@ -143,6 +144,42 @@ export interface SetupBusiness {
   earlierReturns: readonly { period: PeriodKey; settled: boolean }[];
   /** The keys the owner left out for good. */
   dismissed: ReadonlySet<string>;
+  /** The keys the owner put off with *Later*, each with the day it asks again. */
+  later?: ReadonlyMap<string, FinanceDate>;
+}
+
+/** How long *Later* puts a setup fact off: four weeks, so it always comes back. */
+export const SETUP_LATER_DAYS = 28;
+
+/** The day a setup fact put off on `today` asks again. */
+export function setupLaterUntil(today: FinanceDate): FinanceDate {
+  return addDays(today, SETUP_LATER_DAYS);
+}
+
+/** Whether a fact put off with *Later* (until `until`) is still put off on `today`. */
+export function setupPutOff(until: FinanceDate | null | undefined, today: FinanceDate): boolean {
+  return until !== null && until !== undefined && until > today;
+}
+
+/**
+ * How many days statements may lag behind today before To do asks for newer ones while the return's period still runs:
+ * a bank's export is a day or a few behind, and that is as new as one gets.
+ */
+export const STATEMENTS_BEHIND_DAYS = 7;
+
+/**
+ * Why an account's statements, last covering `lastDay`, are asked for on `today` against a return whose period (or the
+ * business) ends on `periodEnd`: `period_end` once that period is over and they stop before its end; `newer` while it
+ * runs and they are more than `STATEMENTS_BEHIND_DAYS` behind today; null when they are as new as they can be.
+ */
+export function statementsAsk(
+  lastDay: FinanceDate,
+  periodEnd: FinanceDate,
+  today: FinanceDate,
+): 'period_end' | 'newer' | null {
+  if (lastDay >= periodEnd) return null;
+  if (today > periodEnd) return 'period_end';
+  return addDays(lastDay, STATEMENTS_BEHIND_DAYS) < today ? 'newer' : null;
 }
 
 /** Of `earlier_returns:<period>` keys, the latest period left out: what the owner said about up to there. */
@@ -160,7 +197,8 @@ function lastDismissedReturn(dismissed: ReadonlySet<string>): FinanceDate | null
 /**
  * The facts that stand in a business's way on `today`, in the list's order, left-out ones not among them:
  * - each account without statements (not one the bank link reads): import its statements;
- * - each account whose statements stop before the next return's period ends and before today: import newer ones;
+ * - each account whose statements stop before the next return's period ends, once that period is over or while they are
+ *   more than a week behind today (`statementsAsk`): import newer ones;
  * - no opening balance: did the business exist before the books' first day? Then import the accountant's file;
  * - earlier returns not settled, after the last ones the owner left out: did the accountant file them?
  * A business that stopped with no return left to file is only asked about those earlier returns: its books need
@@ -170,7 +208,7 @@ export function setupFacts(business: SetupBusiness, today: FinanceDate): Finance
   const { administrationId, dismissed } = business;
   const out: FinanceSetupFact[] = [];
   const keep = (fact: FinanceSetupFact) => {
-    if (!dismissed.has(fact.key)) out.push(fact);
+    if (!dismissed.has(fact.key) && !setupPutOff(business.later?.get(fact.key), today)) out.push(fact);
   };
   const endedOn = business.endedOn ?? null;
   const done = endedOn !== null && endedOn < today && business.returnPeriod === null;
@@ -193,7 +231,8 @@ export function setupFacts(business: SetupBusiness, today: FinanceDate): Finance
     for (const account of business.accounts) {
       const last = account.stopsOn;
       if (account.linked || !account.hasStatements || last === null) continue;
-      if (last >= periodEnd || last >= today) continue;
+      const ask = statementsAsk(last, periodEnd, today);
+      if (ask === null) continue;
       keep({
         kind: 'statements_stop',
         administrationId,
@@ -203,6 +242,7 @@ export function setupFacts(business: SetupBusiness, today: FinanceDate): Finance
         lastDay: last,
         period,
         periodEnd,
+        periodEnded: ask === 'period_end',
       });
     }
   }
