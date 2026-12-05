@@ -1,11 +1,22 @@
 /**
  * Unit tests for `dossierNeedsAutoAiRead` (auto AI reading trigger alignment with `requiredMissing` and consent guards).
  */
-import type { FinanceAiReadState, InvoiceFields } from '@whombat/core';
+import type {
+  FinanceAiModelWhere,
+  FinanceAiReadingSetting,
+  FinanceAiReadState,
+  InvoiceFields,
+} from '@whombat/core';
 import { emptyInvoiceFields } from '@whombat/core/finance';
 import { describe, expect, it } from 'vitest';
 import type { DossierRow } from '../documents/views';
-import { dossierNeedsAutoAiRead } from './consent';
+import {
+  dossierNeedsAutoAiRead,
+  dossierNeedsWaitingAiRead,
+  evaluateAiConsent,
+  governingAdminIdsFromSources,
+  waitingCategoryOf,
+} from './consent';
 
 function completeFields(over: Partial<InvoiceFields> = {}): InvoiceFields {
   const empty = emptyInvoiceFields();
@@ -198,5 +209,248 @@ describe('dossierNeedsAutoAiRead', () => {
         dossier({ fields: missing, aiRead: { ...aiBase, status: 'failed', problem: 'not_yet' } }),
       ),
     ).toBe(true);
+  });
+});
+
+describe('dossierNeedsWaitingAiRead & waitingCategoryOf', () => {
+  it('excludes files already rejected as unsupported while keeping stopped or failed reads eligible', () => {
+    const missing = completeFields({ invoiceNumber: null });
+    const aiBase: FinanceAiReadState = {
+      status: 'failed',
+      provider: 'local',
+      model: 'qwen2.5-vl-7b',
+      modelLabel: 'Qwen',
+      where: { kind: 'local', label: 'Studio', host: 'http://10.100.0.12:11434/v1' },
+      startedAt: '2026-04-02T10:00:00Z',
+      finishedAt: '2026-04-02T10:01:00Z',
+      problem: 'unsupported_file',
+      totalsCheck: null,
+      unconfirmedFields: [],
+      receipt: null,
+      suggested: [],
+      suggestedVat: [],
+    };
+    expect(dossierNeedsWaitingAiRead(dossier({ fields: missing, aiRead: aiBase }))).toBe(false);
+    expect(
+      dossierNeedsWaitingAiRead(dossier({ fields: missing, aiRead: { ...aiBase, problem: 'stopped' } })),
+    ).toBe(true);
+    expect(dossierNeedsWaitingAiRead(dossier({ problem: 'no_text', extractorVersion: 'none-1' }))).toBe(true);
+  });
+
+  it('classifies waiting dossiers into disjoint unreadable, noSupplier and missingFields buckets', () => {
+    const empty = emptyInvoiceFields();
+    expect(waitingCategoryOf({ problem: 'no_text', fields: empty })).toBe('unreadable');
+    expect(
+      waitingCategoryOf({
+        problem: null,
+        fields: completeFields({ supplier: { ...empty.supplier, name: null }, invoiceNumber: null }),
+      }),
+    ).toBe('noSupplier');
+    expect(
+      waitingCategoryOf({
+        problem: null,
+        fields: completeFields({ invoiceNumber: null }),
+      }),
+    ).toBe('missingFields');
+  });
+});
+
+describe('governingAdminIdsFromSources', () => {
+  const A = 'fad_0000000000000000000000000a';
+  const B = 'fad_0000000000000000000000000b';
+  const C = 'fad_0000000000000000000000000c';
+
+  it('uses the routed business alone once assigned', () => {
+    expect(governingAdminIdsFromSources(A, [{ source: 'mail', sourceRef: { adminIds: [A, B, C] } }])).toEqual(
+      [A],
+    );
+  });
+
+  it('collects sorted unique businesses from shared mail sources and drops unknown sources', () => {
+    expect(
+      governingAdminIdsFromSources(null, [{ source: 'mail', sourceRef: { adminIds: [C, A, B, A] } }]),
+    ).toEqual([A, B, C]);
+    expect(
+      governingAdminIdsFromSources(null, [
+        { source: 'mail', sourceRef: { adminIds: [B, A] } },
+        { source: 'mail', sourceRef: { adminIds: [C, B] } },
+      ]),
+    ).toEqual([A, B, C]);
+    // Any mail source missing `adminIds` refuses consent for the whole unrouted dossier.
+    expect(
+      governingAdminIdsFromSources(null, [
+        { source: 'mail', sourceRef: { adminIds: [A, B] } },
+        { source: 'mail', sourceRef: {} },
+      ]),
+    ).toEqual([]);
+    expect(governingAdminIdsFromSources(null, [{ source: 'mail', sourceRef: { adminIds: [] } }])).toEqual([]);
+  });
+
+  it('prefers non-dropped dossier uploads and ignores import-purpose or dropped sources', () => {
+    expect(
+      governingAdminIdsFromSources(null, [
+        { source: 'upload', sourceRef: { purpose: 'dossier', administrationId: B } },
+      ]),
+    ).toEqual([B]);
+    expect(
+      governingAdminIdsFromSources(null, [
+        { source: 'upload', sourceRef: { purpose: 'dossier', administrationId: B, dropped: true } },
+        { source: 'mail', sourceRef: { adminIds: [A, C] } },
+      ]),
+    ).toEqual([A, C]);
+    expect(
+      governingAdminIdsFromSources(null, [
+        { source: 'upload', sourceRef: { purpose: 'import', administrationId: B } },
+      ]),
+    ).toEqual([]);
+    expect(governingAdminIdsFromSources(null, [{ source: 'upload', sourceRef: {} }])).toEqual([]);
+  });
+});
+
+describe('evaluateAiConsent', () => {
+  const A = 'fad_0000000000000000000000000a';
+  const B = 'fad_0000000000000000000000000b';
+  const C = 'fad_0000000000000000000000000c';
+  const localRoute: FinanceAiModelWhere = {
+    kind: 'local',
+    label: 'Studio Ollama',
+    host: 'http://10.100.0.12:11434/v1',
+    id: 'http://10.100.0.12:11434/v1',
+  };
+  const otherLocalRoute: FinanceAiModelWhere = {
+    kind: 'local',
+    label: 'Backup Ollama',
+    host: 'http://10.100.0.99:11434/v1',
+    id: 'http://10.100.0.99:11434/v1',
+  };
+  const cloudRoute: FinanceAiModelWhere = {
+    kind: 'cloud',
+    label: 'Anthropic',
+    host: null,
+    id: 'cloud:Anthropic',
+  };
+  const on = (
+    provider: 'local' | 'claude' | 'codex' = 'local',
+    model = 'qwen2.5-vl-7b',
+    where: FinanceAiModelWhere | null = localRoute,
+  ): FinanceAiReadingSetting => ({ enabled: true, provider, model, where });
+  const off: FinanceAiReadingSetting = { enabled: false, provider: null, model: null, where: null };
+
+  const mapOf = (entries: Array<[string, FinanceAiReadingSetting | null]>) =>
+    new Map(entries.map(([id, aiReading]) => [id, { id, aiReading }]));
+
+  it('returns no_source when no business governs', () => {
+    expect(evaluateAiConsent([], mapOf([[A, on()]]))).toEqual({ kind: 'no_source' });
+  });
+
+  it('consents for a single or shared source only when every business is on with the same provider, model and route', () => {
+    expect(evaluateAiConsent([A], mapOf([[A, on()]]))).toMatchObject({
+      kind: 'consented',
+      adminIds: [A],
+      anchorAdminId: A,
+      provider: 'local',
+      model: 'qwen2.5-vl-7b',
+    });
+    expect(
+      evaluateAiConsent(
+        [A, B, C],
+        mapOf([
+          [A, on()],
+          [B, on()],
+          [C, on()],
+        ]),
+      ),
+    ).toMatchObject({
+      kind: 'consented',
+      adminIds: [A, B, C],
+      anchorAdminId: A,
+      provider: 'local',
+      model: 'qwen2.5-vl-7b',
+    });
+  });
+
+  it('reports which governing businesses have AI reading off', () => {
+    expect(
+      evaluateAiConsent(
+        [A, B, C],
+        mapOf([
+          [A, on()],
+          [B, off],
+          [C, on()],
+        ]),
+      ),
+    ).toEqual({
+      kind: 'off',
+      adminIds: [A, B, C],
+      offAdminIds: [B],
+      onAdminIds: [A, C],
+    });
+    expect(
+      evaluateAiConsent(
+        [A, B],
+        mapOf([
+          [A, off],
+          [B, null],
+        ]),
+      ),
+    ).toEqual({
+      kind: 'off',
+      adminIds: [A, B],
+      offAdminIds: [A, B],
+      onAdminIds: [],
+    });
+    // Missing business row counts as off, never silently skipped.
+    expect(evaluateAiConsent([A, B], mapOf([[A, on()]]))).toEqual({
+      kind: 'off',
+      adminIds: [A, B],
+      offAdminIds: [B],
+      onAdminIds: [A],
+    });
+  });
+
+  it('returns differs when businesses disagree on provider, model or route', () => {
+    // Different model
+    expect(
+      evaluateAiConsent(
+        [A, B],
+        mapOf([
+          [A, on('local', 'qwen2.5-vl-7b', localRoute)],
+          [B, on('local', 'qwen2.5-vl-32b', localRoute)],
+        ]),
+      ),
+    ).toEqual({ kind: 'differs', adminIds: [A, B] });
+
+    // Different provider
+    expect(
+      evaluateAiConsent(
+        [A, B],
+        mapOf([
+          [A, on('local', 'qwen2.5-vl-7b', localRoute)],
+          [B, on('claude', 'sonnet', cloudRoute)],
+        ]),
+      ),
+    ).toEqual({ kind: 'differs', adminIds: [A, B] });
+
+    // Same provider and model, different consented route
+    expect(
+      evaluateAiConsent(
+        [A, B],
+        mapOf([
+          [A, on('local', 'qwen2.5-vl-7b', localRoute)],
+          [B, on('local', 'qwen2.5-vl-7b', otherLocalRoute)],
+        ]),
+      ),
+    ).toEqual({ kind: 'differs', adminIds: [A, B] });
+
+    // One business has no consented `where` yet -> differs (sameAiRoute false)
+    expect(
+      evaluateAiConsent(
+        [A, B],
+        mapOf([
+          [A, on('local', 'qwen2.5-vl-7b', localRoute)],
+          [B, on('local', 'qwen2.5-vl-7b', null)],
+        ]),
+      ),
+    ).toEqual({ kind: 'differs', adminIds: [A, B] });
   });
 });
