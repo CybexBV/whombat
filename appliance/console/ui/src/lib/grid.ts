@@ -205,6 +205,12 @@ function parseOpts(v: unknown): Record<string, string> {
   return out;
 }
 
+/**
+ * Whombat House's widgets name the house: the contract still takes the prefix, so a layout that has one reads as
+ * before, but the house is gone and there is nothing to draw for them.
+ */
+const RETIRED_REF_PREFIX = 'house:';
+
 /** What a widget is and shows (`DeskWidgetSpec`): an id, a type the page can draw, a sound ref; null otherwise. */
 function parseSpec(w: unknown): Pick<DeskWidget, 'id' | 'type' | 'ref' | 'opts'> | null {
   if (!isObj(w)) return null;
@@ -212,6 +218,7 @@ function parseSpec(w: unknown): Pick<DeskWidget, 'id' | 'type' | 'ref' | 'opts'>
   const type = oneOf(w.type, WIDGET_TYPES);
   const ref = w.ref === undefined ? undefined : matching(w.ref, DESK_WIDGET_REF_RE);
   if (!id || !type || (w.ref !== undefined && !ref)) return null;
+  if (ref?.startsWith(RETIRED_REF_PREFIX)) return null;
   return defined({ id, type, ref, opts: parseOpts(w.opts) });
 }
 

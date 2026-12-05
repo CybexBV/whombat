@@ -55,13 +55,6 @@ type Journal struct {
 	Emptied bool `json:"emptied,omitempty"`
 	// App is the app's restore (nil for the console's prepare and apply).
 	App *AppJournal `json:"app,omitempty"`
-	// HouseAside is the folder in the house service's directory where the restore sets the house's things aside (what
-	// an earlier restore staged, the store and its folders), recorded before it is made; "" when it set none aside.
-	// Inside that directory, a subvolume of its own, every move is a rename that a power cut can't tear.
-	HouseAside string `json:"houseAside,omitempty"`
-	// HouseStaging: what an earlier restore had staged for the house is set aside, so the staged files in the house's
-	// directory are this restore's, which an undo removes.
-	HouseStaging bool `json:"houseStaging,omitempty"`
 
 	dir string
 }
@@ -75,8 +68,8 @@ type AppJournal struct {
 // Dir is where the journal and what was set aside are.
 func (j *Journal) Dir() string { return j.dir }
 
-// reload reads the journal back from the disk, where Apply records the house's steps through a copy of its own: a
-// copy kept from before would otherwise lose them when saved or undone. A journal that can't be read stays as it was.
+// reload reads the journal back from the disk, where another copy of it may have recorded steps since: a copy kept
+// from before would otherwise lose them when saved or undone. A journal that can't be read stays as it was.
 func (j *Journal) reload() {
 	if fresh, err := loadJournal(j.dir); err == nil {
 		*j = *fresh

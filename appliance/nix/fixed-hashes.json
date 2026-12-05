@@ -8,14 +8,6 @@
       "@whombat/web..."
     ]
   },
-  "housePnpm": {
-    "hash": "sha256-nR/XkUKLtEWYhYYkVvGx4DEW2f1WVe4A3PNAILEF08w=",
-    "digest": "b115ffde7fa20f371aa646a75433c55f8faef3b74bcc3a466e006c54ca7c29c3",
-    "fetcherVersion": 4,
-    "pnpmWorkspaces": [
-      "@whombat/house..."
-    ]
-  },
   "consolePnpm": {
     "hash": "sha256-rJTYtkpMnpp22ZypCAVuvIC2NJC9OEXPlDis8JshmU4=",
     "digest": "807097f80baa458131033c464892369ce0dcbb5f945cc699dab0ecf11db5791b",

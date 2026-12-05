@@ -512,7 +512,7 @@ in
           "-/run/whombat-clients"
           "-/run/whombat-agent-net"
           "-/run/whombat-runner"
-          "-/run/whombat-house"
+          # What Whombat House's Beta trial left, until a release deletes its folders.
           "-${p}/house"
           "-${p}/house-backup"
           "-/run/credentials"

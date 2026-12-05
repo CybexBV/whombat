@@ -109,7 +109,8 @@ in
           };
           # 961 was the agents' browser host's (NX-94), gone with it (NX-438): not reused, a box may still have its files.
           # 962 was computerd's (NX-129): the commands' network daemon keeps it (NX-456). 963 (whombat-computers) and 964
-          # (incus-admin) went with the computers (NX-455): not reused.
+          # (incus-admin) went with the computers (NX-455): not reused. 974 was the house service's (Whombat House's
+          # Beta trial), gone with it (NX-533): not reused, a box may still have its folders.
           whombat-agent-net = mkOption {
             type = types.int;
             default = 962;
@@ -167,14 +168,6 @@ in
             description = ''
               uid/gid of the agent's container engine (rootless Podman, Whombat OP-16, I-2; NX-457): owns the containers'
               storage; its group is the socket's (the runner and the server are members)
-            '';
-          };
-          whombat-house = mkOption {
-            type = types.int;
-            default = 974;
-            description = ''
-              uid/gid of the house service (Whombat House): owns /persist/house and /persist/house-backup; its
-              group is the server's way to the API socket. The egress table names the uid.
             '';
           };
           whombat-peek = mkOption {

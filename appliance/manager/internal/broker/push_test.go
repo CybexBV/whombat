@@ -9,9 +9,9 @@ import (
 	"github.com/CybexBV/whombat/contracts/go/protocol"
 )
 
-const urgentPush = `{"kind":"security","ref":"house_alarm_fired_0001","handles":["ph_handle_of_the_box_0001"],"ttlS":3600,"urgent":true}`
+const urgentPush = `{"kind":"security","ref":"alert_fired_on_box_001","handles":["ph_handle_of_the_box_0001"],"ttlS":3600,"urgent":true}`
 
-// A fired house alarm's push says `urgent`, and the manager hands it to control as it came.
+// A push that says `urgent` reaches control as it came: the manager forwards the request it got.
 func TestPushCarriesUrgent(t *testing.T) {
 	t.Parallel()
 	fl := &fakeLink{}

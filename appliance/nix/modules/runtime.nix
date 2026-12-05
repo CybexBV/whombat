@@ -533,6 +533,11 @@ in
           ];
           MemoryDenyWriteExecute = false;
           LimitCORE = 0;
+          # What Whombat House's Beta trial left (its store and its export), until a release deletes its folders.
+          InaccessiblePaths = [
+            "-${p}/house"
+            "-${p}/house-backup"
+          ];
         }
         // config.whombat.sandbox.runnerServiceOverrides;
     };

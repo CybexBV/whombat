@@ -118,7 +118,7 @@ describe('.fast-test.json routing', () => {
   });
 
   it('routes cross-cutting server source changes to server-int-all without full', () => {
-    const steps = planSteps(recipe, [['M', 'apps/server/src/db/schema/house.ts']]);
+    const steps = planSteps(recipe, [['M', 'apps/server/src/db/schema/managed.ts']]);
     const byName = Object.fromEntries(steps.map((s) => [s.name, s.where]));
     expect(byName.full).toBeUndefined();
     expect(byName['server-int-all']).toBe('beast');
@@ -134,7 +134,7 @@ describe('.fast-test.json routing', () => {
     expect(intOnly.map((s) => s.name)).not.toContain('server-int-all');
     expect(intOnly.map((s) => s.name)).not.toContain('full');
 
-    const featureEdit = planSteps(recipe, [['M', 'apps/server/src/house/service.ts']]);
+    const featureEdit = planSteps(recipe, [['M', 'apps/server/src/members/service.ts']]);
     expect(featureEdit.every((s) => s.where === 'here')).toBe(true);
     expect(featureEdit.map((s) => s.name)).toContain('server-int');
     expect(featureEdit.map((s) => s.name)).toContain('unit');
@@ -159,7 +159,7 @@ describe('.fast-test.json routing', () => {
   it('skips inFull local steps when a real wide change triggers full', () => {
     const wide = planSteps(recipe, [
       ['M', 'package.json'],
-      ['M', 'apps/server/src/house/service.ts'],
+      ['M', 'apps/server/src/members/service.ts'],
       ['M', 'contracts/vectors/session.json'],
     ]);
     const names = wide.map((s) => s.name);
