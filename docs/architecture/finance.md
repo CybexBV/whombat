@@ -1070,7 +1070,8 @@ customer's items teaches that row the bank line's IBAN (`booking/learn-iban.ts`,
 an IBAN that isn't well formed, one a payment provider collects on for many shops (the line's name says “via” or names
 Mollie, Stripe, PayPal, escrow foundations (“derdengelden”) and the like, core's `collectedByProvider`), a batch's, one
 of the burrow's own accounts, one any counterparty already holds, or one on a line whose name isn't the row's own as
-rows compare names (`normalizeCounterpartyName`; one that only contains it is another party's). A row's
+rows compare names (`normalizeCounterpartyName`; one that only contains it is another party's), is also another row's
+name, or carries another legal form (“Voorbeeld Beheer C.V.” for “Voorbeeld Beheer B.V.”, `legalFormOf`). A row's
 name follows its documents (`counterparty-names.ts`): an hourly round, first soon after a start, gives each row the
 name most of its invoices, credit notes and receipts give (copies, letters that are no invoice and unreadable files
 left out), the newest of them when
@@ -2444,9 +2445,11 @@ money is exactly what it comes to (once booked, what is still open on it after p
 dated from 14 days before to 60 days after the invoice's date, and the double check on costs calls the two the same
 party (`pairParties`: the line's account is the party's, it names the invoice's number or payment reference in full,
 else the names match; an account another party is known by is another party; a line whose name is exactly another
-known party's, or else is another's as bank lines compare names (`counterpartyNamesMatch`), or is the name of several,
-fits only by the invoice party's own account; an account several parties hold fits only with the name or a reference
-as well). A credit note read below zero fits nothing. A line held by a receipt, one whose reference hits only a bill paid already (its `settled_reference` note,
+known party's, or else is another's as bank lines compare names (`counterpartyNamesMatch`, also when it is the invoice
+party's as well), or is the name of several, fits only by the invoice party's own account; an account several parties
+hold fits only with the name or a reference as well; on a line a provider collected (“… via Stichting Mollie
+Payments”) only the name before “via” counts, and its account, the provider's, says nothing). A credit note read
+below zero fits nothing. A line held by a receipt, one whose reference hits only a bill paid already (its `settled_reference` note,
 read on both sides, so a second refund of a credit note counts), or one a line of the opposite amount from the same
 sender (by account when both carry one, else by name) undoes within two weeks, booked or not (a reversed direct debit),
 is no waiting payment. Invoices are the dossiers not booked yet (`needs_review`, `ready`, `proposed`, not set aside) and the open items of booked ones (items

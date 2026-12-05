@@ -24,6 +24,7 @@ import {
   openAmountOf,
   type PairInvoiceFacts,
   type PairPaymentFacts,
+  payeeName,
   paymentPairs,
 } from '@whombat/core/finance';
 import { and, asc, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
@@ -265,7 +266,9 @@ export function findTodoPairs(world: PairWorld): TodoPairs {
   if (lines.length === 0) return NO_PAIRS;
   const payments = lines.map((l): PairPaymentFacts & { nameMatchIds?: string[] } => {
     const iban = normalizeIban(l.counterpartyIban);
-    const name = l.counterpartyName ? normalizeCounterpartyName(l.counterpartyName) : '';
+    // Named as the payment's payee: on one a provider collected, the shop before “via”.
+    const payee = payeeName(l.counterpartyName);
+    const name = payee ? normalizeCounterpartyName(payee) : '';
     return {
       id: l.id,
       administrationId: l.adminId,
@@ -375,9 +378,10 @@ export function findTodoPairs(world: PairWorld): TodoPairs {
     invoices.flatMap((i) => (!i.paid && i.amount && i.currency ? [moneyKey(i.amount, i.currency)] : [])),
   );
   for (const p of payments) {
-    if (!p.counterpartyName || !amounts.has(moneyKey(p.amount, p.currency))) continue;
+    const payee = payeeName(p.counterpartyName);
+    if (!payee || !amounts.has(moneyKey(p.amount, p.currency))) continue;
     p.nameMatchIds = world.counterparties.flatMap((c) =>
-      counterpartyNamesMatch(p.counterpartyName, c.name) ? [c.id] : [],
+      counterpartyNamesMatch(payee, c.name) ? [c.id] : [],
     );
   }
   const pairs = paymentPairs(payments, invoices);

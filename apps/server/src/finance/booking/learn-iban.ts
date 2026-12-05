@@ -7,7 +7,7 @@
  * (one that only contains it, “Voorbeeld Print Holding” for “Voorbeeld Print”, is another's) or is another party's too
  * (two firms of one name): a payment paired by the invoice number it names may come from someone paying for them.
  */
-import { collectedByProvider, isValidIban, normalizeIban } from '@whombat/core/finance';
+import { collectedByProvider, isValidIban, legalFormOf, normalizeIban } from '@whombat/core/finance';
 import { and, eq, ne, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
 import type { Tx } from '../../db/client';
@@ -62,14 +62,19 @@ export async function learnPaymentIban(
   const [party] = await tx
     .select({
       id: financeCounterparties.id,
+      name: financeCounterparties.name,
       nameNorm: financeCounterparties.nameNorm,
       ibans: financeCounterparties.ibans,
     })
     .from(financeCounterparties)
     .where(and(eq(financeCounterparties.id, counterpartyId), eq(financeCounterparties.burrowId, burrowId)))
     .for('update');
-  if (!party || party.ibans.length >= IBANS_MAX) return;
+  if (!party?.nameNorm || party.ibans.length >= IBANS_MAX) return;
   if (!line.name || normalizeCounterpartyName(line.name) !== party.nameNorm) return;
+  // “Voorbeeld Beheer C.V.” is a sister firm of “Voorbeeld Beheer B.V.”, though their names compare the same.
+  const lineForm = legalFormOf(line.name);
+  const partyForm = legalFormOf(party.name);
+  if (lineForm && partyForm && lineForm !== partyForm) return;
   const [namesake] = await tx
     .select({ id: financeCounterparties.id })
     .from(financeCounterparties)

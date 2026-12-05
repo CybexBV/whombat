@@ -23,10 +23,12 @@
  *
  * A payment that names another of its party's invoices (a part payment of a bigger one, a bill of another month, one
  * paid already) pays that one, whatever else fits: it pairs with nothing; so does one that names two of the invoices it
- * fits. One whose name is another known party's (exactly, else as bank lines compare names), or the name of several,
- * never fits on a number or a name alone, only on the account: invoice numbers repeat between suppliers, names contain
- * each other (“Voorbeeld Print Holding” and “Voorbeeld Print”), and two firms can share a name. An account several
- * parties hold (a factoring firm's) never fits by itself.
+ * fits. One whose name is another known party's (exactly, else as bank lines compare names, also when it matches the
+ * invoice party's as well), or the name of several, never fits on a number or a name alone, only on the account:
+ * invoice numbers repeat between suppliers, names contain each other (“Voorbeeld Print Holding” and “Voorbeeld
+ * Print”), and two firms can share a name. An account several parties hold (a factoring firm's) never fits by itself.
+ * On a payment a provider collected (“Allekabels B.V. via Stichting Mollie Payments”) only the name before “via”
+ * counts, and the account, the provider's, says nothing.
  *
  * Receipts never pair: one may have been paid in cash or privately, and a receipt finds its payment its own way. Pure.
  */
@@ -109,22 +111,29 @@ export function paymentFits(line: PairPaymentFacts, invoice: PairInvoiceFacts): 
   if (!invoice.date || !isCalendarDate(invoice.date) || !isCalendarDate(line.bookingDate)) return false;
   if (line.bookingDate < addDays(invoice.date, -DOCUMENT_FIT_BEFORE_DAYS)) return false;
   if (line.bookingDate > addDays(invoice.date, DOCUMENT_FIT_AFTER_DAYS)) return false;
-  const party = pairParties(line, {
-    kind: invoice.kind,
-    totalGross: invoice.amount,
-    currency: invoice.currency,
-    date: invoice.date,
-    counterpartyId: invoice.counterpartyId,
-    counterpartyName: invoice.counterpartyName,
-    counterpartyIbans: invoice.counterpartyIbans,
-    invoiceNumber: invoice.invoiceNumber,
-    paymentReference: invoice.paymentReference,
-  });
+  // On a payment a provider collected (“… via Stichting Mollie Payments”) the account and the name after “via” are the
+  // provider's, which many shops share: only the shop's name before it says whom the payment is for.
+  const payee = payeeName(line.counterpartyName);
+  const ibans = payee === line.counterpartyName ? invoice.counterpartyIbans : [];
+  const party = pairParties(
+    { ...line, counterpartyName: payee },
+    {
+      kind: invoice.kind,
+      totalGross: invoice.amount,
+      currency: invoice.currency,
+      date: invoice.date,
+      counterpartyId: invoice.counterpartyId,
+      counterpartyName: invoice.counterpartyName,
+      counterpartyIbans: ibans,
+      invoiceNumber: invoice.invoiceNumber,
+      paymentReference: invoice.paymentReference,
+    },
+  );
   if (party !== 'same') return false;
   // An account several parties hold (a factoring firm's) says nothing by itself: the name or a reference must.
   if ((line.ibanHolderIds ?? []).length > 1) {
     const unshared = pairParties(
-      { ...line, counterpartyIban: null, ibanHolderIds: [] },
+      { ...line, counterpartyName: payee, counterpartyIban: null, ibanHolderIds: [] },
       {
         kind: invoice.kind,
         totalGross: invoice.amount,
@@ -141,15 +150,16 @@ export function paymentFits(line: PairPaymentFacts, invoice: PairInvoiceFacts): 
   }
   // Another known party's name, or a name several parties have: only the invoice party's own account says it paid this
   // one. The exact name decides when someone has it (“Voorbeeld Print Holding” is the holding's, though it contains
-  // “Voorbeeld Print”); else the names that match as bank lines compare them.
+  // “Voorbeeld Print”); else any other party whose name matches as bank lines compare them leaves doubt.
   const exact = line.nameHolderIds ?? [];
   const matches = line.nameMatchIds ?? exact;
-  const own = (ids: readonly string[]) =>
-    invoice.counterpartyId !== null && ids.includes(invoice.counterpartyId);
-  const another = exact.length > 0 ? !own(exact) : matches.length > 0 && !own(matches);
+  const another =
+    exact.length > 0
+      ? invoice.counterpartyId === null || !exact.includes(invoice.counterpartyId)
+      : matches.some((id) => id !== invoice.counterpartyId);
   if (!another && exact.length <= 1) return true;
   const iban = normalizeIban(line.counterpartyIban);
-  return iban !== null && invoice.counterpartyIbans.some((i) => normalizeIban(i) === iban);
+  return iban !== null && ibans.some((i) => normalizeIban(i) === iban);
 }
 
 /** The pairs among waiting payments and invoices: each way, by id. */
@@ -298,4 +308,13 @@ const PROVIDER_WORDS =
 /** Whether a bank line's party is a payment provider collecting for someone else, as its name says. Pure. */
 export function collectedByProvider(counterpartyName: string | null | undefined): boolean {
   return Boolean(counterpartyName && PROVIDER_WORDS.test(counterpartyName));
+}
+
+/**
+ * Whom a payment is for, as its name says: on one a provider collected (“Allekabels B.V. via Stichting Mollie
+ * Payments”) the shop's name before “via”, else the whole name. Pure.
+ */
+export function payeeName(counterpartyName: string | null): string | null {
+  const via = counterpartyName?.search(/\bvia\b/i) ?? -1;
+  return (via > 0 && counterpartyName?.slice(0, via).trim()) || counterpartyName;
 }
