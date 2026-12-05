@@ -37,7 +37,17 @@ export type IncomingLink =
   | { kind: 'connect'; back: GoogleReturn; entry: string };
 
 /** First segments the hosted UI keeps for itself: never a burrow page, even in the old form's shape. */
-const UI_PAGES = new Set(['appliances', 'auth', 'claim', 'legal', 'login', 'connect', 'billing']);
+const UI_PAGES = new Set([
+  'all',
+  'add',
+  'appliances',
+  'auth',
+  'claim',
+  'legal',
+  'login',
+  'connect',
+  'billing',
+]);
 
 /** The path of a hosted-UI link (`https://<ui>/…`), or of the app's own `whombat://appliances/…`. */
 export function uiPathOf(url: string, uiOrigins: readonly string[]): string | null {

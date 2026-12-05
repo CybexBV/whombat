@@ -18,9 +18,9 @@ describe('the hosted CSP (AP-23, AP-320, AP-326)', () => {
     expect(app['frame-ancestors']).toBe("'none'");
   });
 
-  it('reaches control, the relay and a box’s Tailscale name; the box’s own page only its own origin', () => {
+  it('reaches control, the relay, a box’s Tailscale name and a box’s own address; the box’s own page only its own origin', () => {
     expect(directives(contentSecurityPolicy(OPTIONS, true))['connect-src']).toBe(
-      'https://api.whombat.com wss://relay.whombat.com wss://*.ts.net:*',
+      'https://api.whombat.com wss://relay.whombat.com wss://*.ts.net:* wss://*.whombat.app',
     );
     const box = directives(contentSecurityPolicy({ ...OPTIONS, box: true }, true));
     expect(box['connect-src']).toBe("'self'");

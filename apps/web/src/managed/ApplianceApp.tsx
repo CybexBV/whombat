@@ -33,12 +33,22 @@ import {
   type ApplianceSession,
   type ConnectionState,
   clearable,
+  countVisibleNeedsYou,
   createScopeGuard,
   type DisconnectReason,
+  poolStatusFromConnection,
   type ScopeGuard,
   scopeFromInfo,
 } from '@whombat/client/session';
-import type { LinkRef } from '@whombat/core';
+import type { WhombatPoolSnapshot } from '@whombat/client/unified';
+import {
+  burrowAccentOf,
+  burrowIsolationRisk,
+  type ConversationSummary,
+  type HomeChat,
+  type LinkRef,
+  type NeedsYouItem,
+} from '@whombat/core';
 import type { DirectAddresses, Edition } from '@whombat/protocol/session';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { App } from '../app/App';
@@ -55,7 +65,14 @@ import styles from './managed.module.css';
 import { PASSKEYS, webAuthnExists } from './passkeyEnv';
 import { createOpening, type Opening } from './prepareOpening';
 import { ConnectionGate, IdentityStopScreen } from './screens';
-import { createBoxWebPush, createManagedWebPush, readPushTap } from './webPush';
+import {
+  createBoxWebPush,
+  createManagedWebPush,
+  hasSavedBoxPush,
+  readPushTap,
+  readSavedPushSync,
+  resolvePushFromDevice,
+} from './webPush';
 
 export interface ApplianceAppProps {
   /** Claim the connection prepared for this pinned appliance, if it is still available. */
@@ -105,6 +122,14 @@ export interface ApplianceAppProps {
    */
   connectReturn?: GoogleReturn | null;
   onConnectReturned?: () => void;
+  /** True when mounted inside UnifiedApp's outer Whombat rail (hides the redundant inner switcher). */
+  unifiedRail?: boolean;
+  /** Optional callback when the owner updates this Whombat's purpose/accent colour. */
+  onPurposeChanged?: (update: { purpose: string | null; accent: string | null }) => void;
+  /** Optional callback syncing live focused-session status & summary counts back to the outer UnifiedApp pool. */
+  onPoolSync?: (patch: Partial<WhombatPoolSnapshot>) => void;
+  /** Optional callback receiving the live session handle (used by BoxRoot for one-click app.whombat.com handoff). */
+  onSession?: (session: ApplianceSession | null) => void;
 }
 
 export function ApplianceApp({
@@ -130,13 +155,31 @@ export function ApplianceApp({
   edition,
   connectReturn,
   onConnectReturned,
+  unifiedRail,
+  onPurposeChanged,
+  onPoolSync,
+  onSession,
 }: ApplianceAppProps) {
   const [setup, setSetup] = useState<Setup | null>(null);
   const [state, setState] = useState<ConnectionState>({ status: 'idle' });
   // Callbacks may change identity between renders; the session lives as long as this component (keyed by
   // appliance and key), so it reads the latest ones.
-  const callbacks = useRef({ onSignOut, onSwitch, onKit, onBringBack, whombats });
-  callbacks.current = { onSignOut, onSwitch, onKit, onBringBack, whombats };
+  const callbacks = useRef({
+    onSignOut,
+    onSwitch,
+    onKit,
+    onBringBack,
+    whombats,
+    onPurposeChanged,
+  });
+  callbacks.current = {
+    onSignOut,
+    onSwitch,
+    onKit,
+    onBringBack,
+    whombats,
+    onPurposeChanged,
+  };
   const current = useRef(appliance);
   current.current = appliance;
   const currentOrgName = useRef(orgName);
@@ -158,8 +201,11 @@ export function ApplianceApp({
       ...(onKit && { onKit: () => callbacks.current.onKit?.() }),
       ...(onBringBack && { onBringBack: (later: boolean) => callbacks.current.onBringBack?.(later) }),
       direct: () => current.current.direct,
+      hasOthers,
       page,
       edition,
+      unifiedRail,
+      ...(onPurposeChanged && { onPurposeChanged: (u) => callbacks.current.onPurposeChanged?.(u) }),
       whombats: whombats && {
         list: () => callbacks.current.whombats?.list() ?? Promise.resolve([]),
         known: (d) => callbacks.current.whombats?.known(d),
@@ -199,6 +245,100 @@ export function ApplianceApp({
     };
   }, [env, orgId, device, peerId, keyPair]);
 
+  const poolSyncCb = useRef(onPoolSync);
+  poolSyncCb.current = onPoolSync;
+  const sessionCb = useRef(onSession);
+  sessionCb.current = onSession;
+  useEffect(() => {
+    sessionCb.current?.(setup?.raw ?? null);
+    return () => sessionCb.current?.(null);
+  }, [setup]);
+  useEffect(() => {
+    const sync = poolSyncCb.current;
+    if (!sync) return;
+    const mapped = poolStatusFromConnection(state);
+    if (mapped.status === 'revoked' || mapped.status === 'unenrolled') {
+      sync({
+        ...mapped,
+        needsYou: [],
+        conversations: [],
+        homeChats: [],
+        principalNames: {},
+        agentPrincipalIds: [],
+        waitingCount: 0,
+        unreadChatCount: 0,
+        updatedAt: null,
+      });
+    } else {
+      sync(mapped);
+    }
+  }, [state]);
+
+  // Forward live home.overview, conversations.bootstrap, and channel list cache updates from the focused box to the outer rail.
+  useEffect(() => {
+    if (!setup || !poolSyncCb.current) return;
+    let dmBranchUnread: number | null = null;
+    let channelUnread: number | null = null;
+    const emitUnread = (sync: (patch: Partial<WhombatPoolSnapshot>) => void) => {
+      if (dmBranchUnread !== null || channelUnread !== null) {
+        sync({ unreadChatCount: (dmBranchUnread ?? 0) + (channelUnread ?? 0) });
+      }
+    };
+    return setup.services.queryClient.getQueryCache().subscribe((ev) => {
+      const sync = poolSyncCb.current;
+      if (!sync || ev.type !== 'updated' || ev.action.type !== 'success') return;
+      const key = ev.query.queryKey;
+      if (!Array.isArray(key) || key[0] !== 'whombat') return;
+      const data = ev.query.state.data as Record<string, unknown> | undefined;
+      if (!data) return;
+      if (key[1] === 'home.overview') {
+        const needsYou = (data.needsYouList ?? data.needsYou) as readonly NeedsYouItem[] | undefined;
+        const homeChats = data.chats as readonly HomeChat[] | undefined;
+        if (Array.isArray(needsYou)) {
+          sync({
+            needsYou,
+            waitingCount: countVisibleNeedsYou(needsYou),
+            ...(Array.isArray(homeChats) ? { homeChats } : {}),
+          });
+        }
+      } else if (key[1] === 'conversations.bootstrap') {
+        const burrow = data.burrow as
+          | {
+              name?: string;
+              slug?: string;
+              purpose?: WhombatPoolSnapshot['purpose'];
+              accent?: WhombatPoolSnapshot['accent'];
+            }
+          | undefined;
+        const sidebar = data.sidebar as
+          | { dms?: readonly ConversationSummary[]; branchRooms?: readonly ConversationSummary[] }
+          | undefined;
+        const dms = sidebar?.dms ?? [];
+        const rooms = sidebar?.branchRooms ?? [];
+        const patch: Partial<WhombatPoolSnapshot> = {};
+        if (burrow?.name) patch.name = burrow.name;
+        if (burrow?.slug) patch.burrowSlug = burrow.slug;
+        if (burrow && 'purpose' in burrow) {
+          const purpose = burrow.purpose ?? null;
+          patch.purpose = purpose;
+          patch.accent = burrowAccentOf({ purpose, accent: burrow.accent ?? null });
+          patch.isolationRisk = burrowIsolationRisk({ purpose });
+        }
+        dmBranchUnread = [...dms, ...rooms].reduce((sum, c) => sum + c.unread, 0);
+        patch.unreadChatCount = dmBranchUnread + (channelUnread ?? 0);
+        if (Object.keys(patch).length > 0) sync(patch);
+      } else if (key[1] === 'channels.list') {
+        const query = key[3] as { archived?: unknown } | undefined;
+        if (query?.archived) return;
+        const list = data.channels as readonly { archived?: boolean; unread: number }[] | undefined;
+        if (Array.isArray(list)) {
+          channelUnread = list.filter((ch) => !ch.archived).reduce((sum, ch) => sum + ch.unread, 0);
+          emitUnread(sync);
+        }
+      }
+    });
+  }, [setup]);
+
   useEffect(() => {
     if (state.status === 'closed' && state.reason === 'not_enrolled') onNotEnrolled();
   }, [state, onNotEnrolled]);
@@ -226,8 +366,8 @@ export function ApplianceApp({
     if (accountId) accountCb.current(accountId);
   }, [accountId]);
 
-  // A browser notification was clicked (`/?push=<kind>&ref=<ref>`): once connected, ask the appliance what its ref
-  // is about (`push.resolve`, CT-49) and open it; the push itself names only a kind and an opaque ref.
+  // A browser notification was clicked (`/?push=<kind>&ref=<ref>[&from=<from>]`): once connected, verify `from`
+  // matches this Whombat (when present) before asking the appliance what its ref is about (`push.resolve`).
   const opened = state.status === 'open';
   const tapHandled = useRef(false);
   const [pushNote, setPushNote] = useState<string | null>(null);
@@ -235,13 +375,22 @@ export function ApplianceApp({
     if (!opened || !setup || tapHandled.current) return;
     const tap = readPushTap(window.location.search);
     if (!tap) return;
+    if (tap.from) {
+      const saved = readSavedPushSync();
+      if (saved?.address) {
+        const matched = resolvePushFromDevice(saved.address, tap.from, [appliance.device]);
+        if (matched !== appliance.device) return;
+      } else if (unifiedRail && hasOthers) {
+        return;
+      }
+    }
     tapHandled.current = true;
     void resolvePushTap(setup, tap).then(({ path, note }) => {
-      window.history.replaceState(null, '', path);
-      window.dispatchEvent(new PopStateEvent('popstate'));
+      window.history.replaceState(window.history.state, '', path);
+      window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
       if (note) setPushNote(note);
     });
-  }, [opened, setup]);
+  }, [opened, setup, appliance.device, unifiedRail, hasOthers]);
   useEffect(() => {
     if (!pushNote) return;
     const t = setTimeout(() => setPushNote(null), 8000);
@@ -424,8 +573,11 @@ function createSetup(input: {
   whombats: ManagedWhombats | undefined;
   /** The box's direct ways as last remembered (read on every connection). */
   direct: () => DirectAddresses | null | undefined;
+  hasOthers: boolean;
   page: ManagedContext['page'];
   edition: Edition | undefined;
+  unifiedRail?: boolean | undefined;
+  onPurposeChanged?: ((update: { purpose: string | null; accent: string | null }) => void) | undefined;
 }): Setup {
   const { env, orgId, appliance, keyPair } = input;
   const { session: raw, timing } = input.opening ?? createOpening(input);
@@ -445,13 +597,25 @@ function createSetup(input: {
       signOut: input.onSignOut,
       switchAppliance: input.onSwitch,
       ...(input.whombats && { whombats: input.whombats }),
+      ...(input.unifiedRail && { unifiedRail: true }),
+      ...(input.onPurposeChanged && { onPurposeChanged: input.onPurposeChanged }),
       ...(env.control
         ? {
             push: createManagedWebPush({ control: env.control, session: raw, device: appliance.device }),
             control: env.control,
           }
-        : // The box's own page: notifications from the box itself where the page is secure (HE-61, AP-5428).
-          input.page?.secure && { push: createBoxWebPush({ client: createClient({ session: raw }) }) }),
+        : // Box-direct Web Push uses a per-box VAPID key; browsers allow only one VAPID key per service worker.
+          // Keep the legacy unscoped storage key on a box's own page, scope per appliance on app.whombat.com,
+          // and keep a disable-only handle if an earlier single-box subscription exists after adding more Whombats.
+          (input.page
+            ? input.page.secure
+            : window.isSecureContext && (!input.hasOthers || hasSavedBoxPush(appliance.device))) && {
+            push: createBoxWebPush({
+              client: createClient({ session: raw }),
+              ...(!input.page && { applianceId: appliance.device }),
+              ...(!input.page && input.hasOthers && { disableOnly: true }),
+            }),
+          }),
       orgId,
       orgName: input.orgName,
       // Passkeys belong to the hosted app's name: never on the box's own page (DC-11).

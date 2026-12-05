@@ -1,7 +1,7 @@
 .frame {
   position: relative;
   display: flex;
-  height: 100vh;
+  height: var(--shell-height, 100vh);
   overflow: hidden;
   background: var(--bg);
   color: var(--ink);

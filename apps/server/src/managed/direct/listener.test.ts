@@ -17,9 +17,11 @@ import {
   DIRECT_SUBPROTOCOL_V2_BULK,
   DIRECT_SUBPROTOCOL_V2_INTERACTIVE,
 } from '@whombat/protocol/direct';
+import { HOSTED_APP_ORIGIN } from '@whombat/protocol/session';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import { silentLogger } from '../../services';
+import { directAllowedOrigins, ownAddressAllowedOrigins } from '../boot';
 import { DirectGuard } from './limits';
 import { type DirectAdmit, DirectListener, type DirectMeta, type DirectOutcome } from './listener';
 import { directWeb } from './web';
@@ -255,6 +257,37 @@ describe('the direct WebSocket', () => {
     try {
       const { ws } = await open({ origin: 'https://app.whombat.test' });
       expect((await first(ws as WebSocket, '')).close).toBe(DIRECT_CLOSE.forbidden);
+    } finally {
+      hostedOrigins = ['https://app.whombat.test'];
+    }
+  });
+
+  it('closes direct listener to app.whombat.com on local-only boxes and opens it once Link is known', async () => {
+    expect(directAllowedOrigins({ local: true, linkKnown: false, configuredAppOrigin: null })).toEqual([]);
+    expect(
+      directAllowedOrigins({
+        local: true,
+        linkKnown: false,
+        configuredAppOrigin: 'https://app.whombat.test',
+      }),
+    ).toEqual([]);
+    expect(directAllowedOrigins({ local: true, linkKnown: true, configuredAppOrigin: null })).toEqual([
+      HOSTED_APP_ORIGIN,
+    ]);
+    expect(ownAddressAllowedOrigins({ linkKnown: false, configuredAppOrigin: null })).toEqual([]);
+    expect(ownAddressAllowedOrigins({ linkKnown: true, configuredAppOrigin: null })).toEqual([
+      HOSTED_APP_ORIGIN,
+    ]);
+
+    hostedOrigins = directAllowedOrigins({ local: true, linkKnown: false, configuredAppOrigin: null });
+    try {
+      const refused = await open({ origin: HOSTED_APP_ORIGIN });
+      expect((await first(refused.ws as WebSocket, '')).close).toBe(DIRECT_CLOSE.forbidden);
+
+      hostedOrigins = directAllowedOrigins({ local: true, linkKnown: true, configuredAppOrigin: null });
+      const allowed = await open({ origin: HOSTED_APP_ORIGIN });
+      expect((await first(allowed.ws as WebSocket)).message?.t).toBe('welcome');
+      allowed.ws?.close();
     } finally {
       hostedOrigins = ['https://app.whombat.test'];
     }

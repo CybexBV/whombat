@@ -44,6 +44,8 @@ export function toBurrow(row: BurrowRow, aiGateway: BurrowAiGateway | null = nul
     name: row.name,
     slug: row.slug,
     timeZone: row.timeZone,
+    purpose: row.purpose ?? null,
+    accent: row.accent ?? null,
     createdAt: iso(row.createdAt),
     // “Agents may reach your local network”; absent in the database = on (resourceful-agents.md RA-41).
     agentsReachLan: row.agentsReachLan !== false,

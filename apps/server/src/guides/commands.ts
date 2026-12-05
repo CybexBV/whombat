@@ -238,7 +238,7 @@ export const startGuide = defineCommand({
 async function welcomeAgain(tx: Tx, ctx: ApplyContext, personId: string) {
   const found = await foundNowFor(ctx.services, ctx.burrow.id, personId);
   const told = found.finds.length > 0 && (await claimFoundTold(tx, ctx.burrow.id, ctx.now));
-  return welcomeSteps(told ? found : { ...found, finds: [] });
+  return welcomeSteps(told ? found : { ...found, finds: [] }, ctx.burrow.purpose);
 }
 
 export const GUIDE_COMMANDS = [actOnGuide, startGuide];

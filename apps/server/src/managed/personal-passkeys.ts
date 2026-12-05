@@ -30,13 +30,18 @@ import {
 } from '@simplewebauthn/server';
 import { isMemberAccountEmail } from '@whombat/core/domain';
 import {
+  HOSTED_APP_ORIGIN,
+  HOSTED_APP_RP_ID,
+  isPersonalPasskeyRpId,
   type OwnerPasskeyRecord,
+  PASSKEY_ANDROID_ORIGINS,
   PASSKEY_REGISTER_BEGIN_TTL_S,
   PASSKEYS_PER_ACCOUNT_MAX,
   type PasskeySummary,
-  PERSONAL_PASSKEY_APP_ORIGINS,
+  PERSONAL_PASSKEY_IOS_ORIGIN,
   PERSONAL_PASSKEY_PLACES_MAX,
   PERSONAL_PASSKEY_RP_ID,
+  PERSONAL_PASSKEY_RP_IDS,
   PERSONAL_PASSKEY_TIMEOUT_MS,
   type PersonalPasskeyBeginOutput,
   type PersonalPasskeyLinkInput,
@@ -54,7 +59,7 @@ import {
   verifyOwnerPasskey,
   type WebAuthnAuthenticationResponse,
 } from '@whombat/protocol/session';
-import { and, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { outsideCommandScope } from '../commit/scope';
 import type { Tx } from '../db/client';
@@ -65,6 +70,7 @@ import type { Services } from '../services';
 import { appendApplianceEvent } from './audit';
 import { relockSoon } from './backup-key';
 import type { SessionScope } from './claim';
+import type { SessionTransport } from './direct/transport';
 import { type PasskeyRow, passkeyInvalid } from './passkeys';
 import { linkRuns } from './policy';
 import { ManagerCallError, type ManagerPort, managerUnreachable } from './ports';
@@ -84,9 +90,10 @@ const PAYLOAD_MAX_BYTES = 40_960;
  */
 const RECORD_ASKS_PER_ACCOUNT = { max: 10, windowMs: 60 * 60_000 };
 
-/** The live `personalPasskey.begin` of one session: its nonce, for this account and device. */
+/** The live `personalPasskey.begin` of one session: its nonce and issued RP ID, for this account and device. */
 export interface PersonalPasskeyBegin {
   nonce: string;
+  rpId: string;
   accountId: string;
   endpointId: string;
   expiresAt: Date;
@@ -97,9 +104,9 @@ export interface PersonalPasskeyBegin {
 /** A check of your passkey that failed: answered as `passkey_invalid` by the caller (the reason stays in the log). */
 export class PersonalPasskeyRefused extends Error {}
 
-/** Whether a row is a passkey under the own-address zone (the person's or a member's own, not an address's). */
+/** Whether a row is a personal passkey (under `app.whombat.com` or `whombat.app`, not a single box's own host). */
 export function isPersonalPasskey(row: Pick<PasskeyRow, 'rpId'>): boolean {
-  return row.rpId === PERSONAL_PASSKEY_RP_ID;
+  return isPersonalPasskeyRpId(row.rpId);
 }
 
 const passkeyLimit = () =>
@@ -148,14 +155,24 @@ const sameKey = (encoded: string, key: Uint8Array) =>
 /** Which list went out, and for whom: the list's signature (it covers the owner handle) and the row's account. */
 const sentAs = (accountId: string, list: PersonalPasskeyList) => `${accountId} ${list.record.signature}`;
 
+const HOSTED_PASSKEY_USER_SUFFIX = ' · Whombats';
+
 /**
  * The name a new credential gets in the password manager: the person's email where this box knows a real one, else
- * their name (a member's address is made up and never shown).
+ * their name (a member's address is made up and never shown). Under `app.whombat.com`, add a short suffix so personal
+ * Whombat passkeys stay unmistakable beside Control's account passkeys on the same RP ID.
  */
-export function personalPasskeyUserName(account: Pick<AccountRow, 'email' | 'name'>): string {
+export function personalPasskeyUserName(
+  account: Pick<AccountRow, 'email' | 'name'>,
+  rpId?: string | null,
+): string {
   const email = account.email.trim();
-  if (email.includes('@') && email.length <= 254 && !isMemberAccountEmail(email)) return email;
-  return account.name.replace(/\s+/g, ' ').trim().slice(0, 254) || 'Whombat';
+  const base =
+    email.includes('@') && email.length <= 254 && !isMemberAccountEmail(email)
+      ? email
+      : account.name.replace(/\s+/g, ' ').trim().slice(0, 254) || 'Whombat';
+  if (rpId !== HOSTED_APP_RP_ID) return base;
+  return `${base.slice(0, 254 - HOSTED_PASSKEY_USER_SUFFIX.length)}${HOSTED_PASSKEY_USER_SUFFIX}`;
 }
 
 export class PersonalPasskeyService {
@@ -197,9 +214,61 @@ export class PersonalPasskeyService {
     return hosts.length ? personalPasskeyOrigins(hosts) : [];
   }
 
+  /**
+   * The origins allowed for a specific personal passkey RP ID (`app.whombat.com` or `whombat.app`):
+   * `app.whombat.com` accepts only `https://app.whombat.com` (web and iOS) and Android app origins (never
+   * `https://whombat.app`); `whombat.app` accepts this box's own pages and native apps. When `appsOnly` is true,
+   * browser origins are excluded unless `allowHostedAppOrigin` permits `https://app.whombat.com` (native iOS client
+   * or hosted app session).
+   */
+  originsFor(rpId: string, appsOnly = false, options: { allowHostedAppOrigin?: boolean } = {}): string[] {
+    if (rpId === HOSTED_APP_RP_ID) {
+      if (appsOnly) {
+        return options.allowHostedAppOrigin
+          ? [HOSTED_APP_ORIGIN, ...PASSKEY_ANDROID_ORIGINS]
+          : [...PASSKEY_ANDROID_ORIGINS];
+      }
+      return [HOSTED_APP_ORIGIN, ...PASSKEY_ANDROID_ORIGINS];
+    }
+    const hosts = this.hosts();
+    if (!hosts.length) return [];
+    if (rpId === PERSONAL_PASSKEY_RP_ID) {
+      return appsOnly
+        ? [PERSONAL_PASSKEY_IOS_ORIGIN, ...PASSKEY_ANDROID_ORIGINS]
+        : [...hosts.map((h) => `https://${h}`), PERSONAL_PASSKEY_IOS_ORIGIN, ...PASSKEY_ANDROID_ORIGINS];
+    }
+    return [];
+  }
+
   /** Your passkey's RP ID where the box has an own address, else null (it can't be used here). */
   rpIdHere(): string | null {
     return personalPasskeyRpIdFor(this.trust.ownAddress?.host());
+  }
+
+  /**
+   * The personal passkey RP ID suited for a session's page: `app.whombat.com` when the session came from the hosted
+   * app origin (`https://app.whombat.com` or configured dev `WHOMBAT_APP_URL`) or when a relay/native client asks for
+   * it explicitly (`requestedRpId`); otherwise `whombat.app`. Origin verification at register/link/assertion still
+   * strictly binds each RP ID to its own allowed origins.
+   */
+  rpIdFor(transport?: SessionTransport, requestedRpId?: string | null): string | null {
+    if (!this.rpIdHere()) return null;
+    const configuredOrigin = this.services.config.WHOMBAT_APP_URL
+      ? new URL(this.services.config.WHOMBAT_APP_URL).origin
+      : null;
+    if (transport?.via === 'direct') {
+      const origin = transport.page?.origin ?? null;
+      if (origin === HOSTED_APP_ORIGIN || (configuredOrigin && origin === configuredOrigin)) {
+        return HOSTED_APP_RP_ID;
+      }
+      if (origin !== null) return PERSONAL_PASSKEY_RP_ID;
+      // Native direct client (`page === null`): honour a valid requested RP ID, else default to `whombat.app`.
+      return requestedRpId && isPersonalPasskeyRpId(requestedRpId) ? requestedRpId : PERSONAL_PASSKEY_RP_ID;
+    }
+    // Relay session (hosted web app or native app): honour a valid requested RP ID so `app.whombat.com` over the
+    // relay creates/links `app.whombat.com` credentials instead of falling back to `whombat.app`.
+    if (requestedRpId && isPersonalPasskeyRpId(requestedRpId)) return requestedRpId;
+    return PERSONAL_PASSKEY_RP_ID;
   }
 
   private async liveIds(accountId: string, tx: Tx | Services['db'] = this.db): Promise<string[]> {
@@ -219,21 +288,29 @@ export class PersonalPasskeyService {
     return row?.on ?? false;
   }
 
-  /** The account's live passkeys under the zone (for the step-up on the box's page). */
-  async liveRows(accountId: string): Promise<{ id: string; transports: string[] }[]> {
+  /** The account's live personal passkeys (optionally filtered to one RP ID for browser step-up). */
+  async liveRows(
+    accountId: string,
+    rpId?: string | null,
+  ): Promise<{ id: string; transports: string[]; rpId: string }[]> {
     if (!this.rpIdHere()) return [];
-    return this.db
-      .select({ id: appliancePasskeys.id, transports: appliancePasskeys.transports })
+    const rpCondition =
+      rpId && isPersonalPasskeyRpId(rpId)
+        ? eq(appliancePasskeys.rpId, rpId)
+        : inArray(appliancePasskeys.rpId, [...PERSONAL_PASSKEY_RP_IDS]);
+    const rows = await this.db
+      .select({
+        id: appliancePasskeys.id,
+        transports: appliancePasskeys.transports,
+        rpId: appliancePasskeys.rpId,
+      })
       .from(appliancePasskeys)
       .where(
-        and(
-          eq(appliancePasskeys.accountId, accountId),
-          isNull(appliancePasskeys.removedAt),
-          eq(appliancePasskeys.rpId, PERSONAL_PASSKEY_RP_ID),
-        ),
+        and(eq(appliancePasskeys.accountId, accountId), isNull(appliancePasskeys.removedAt), rpCondition),
       )
       .orderBy(desc(appliancePasskeys.createdAt))
       .limit(PASSKEYS_PER_ACCOUNT_MAX);
+    return rows.filter((r): r is { id: string; transports: string[]; rpId: string } => r.rpId !== null);
   }
 
   /* Signing in and confirming ------------------------------------------------------------------------------------ */
@@ -249,12 +326,14 @@ export class PersonalPasskeyService {
     response: WebAuthnAuthenticationResponse,
     challenge: () => string,
     /** Only the apps' origins (a phone's join, which never comes from a page). */
-    options: { appsOnly?: boolean } = {},
+    options: { appsOnly?: boolean; allowHostedAppOrigin?: boolean } = {},
   ): Promise<{ row: PasskeyRow; newCounter: number; synced: boolean }> {
-    if (!isPersonalPasskey(row) || row.removedAt) throw new PersonalPasskeyRefused('not your passkey here');
-    const here = this.origins();
-    if (!here.length) throw new PersonalPasskeyRefused('no own address');
-    const origins = options.appsOnly ? [...PERSONAL_PASSKEY_APP_ORIGINS] : here;
+    if (!isPersonalPasskey(row) || row.removedAt || !row.rpId)
+      throw new PersonalPasskeyRefused('not your passkey here');
+    const origins = this.originsFor(row.rpId, options.appsOnly === true, {
+      allowHostedAppOrigin: options.allowHostedAppOrigin === true,
+    });
+    if (!origins.length) throw new PersonalPasskeyRefused('no own address');
     if (response.id !== response.rawId || response.id !== row.id)
       throw new PersonalPasskeyRefused('id and rawId differ');
     const handle = response.response.userHandle;
@@ -268,7 +347,7 @@ export class PersonalPasskeyService {
         response: response as AuthenticationResponseJSON,
         expectedChallenge: challenge(),
         expectedOrigin: origins,
-        expectedRPID: PERSONAL_PASSKEY_RP_ID,
+        expectedRPID: row.rpId,
         expectedType: 'webauthn.get',
         credential: {
           id: row.id,
@@ -292,26 +371,32 @@ export class PersonalPasskeyService {
 
   /* begin --------------------------------------------------------------------------------------------------------- */
 
-  /** `personalPasskey.begin {}`: a new nonce for this session (it replaces the last), and what the ceremony needs. */
-  async begin(viewer: SessionPrincipal, session: SessionScope | null): Promise<PersonalPasskeyBeginOutput> {
+  /** `personalPasskey.begin`: a new nonce for this session (it replaces the last), and what the ceremony needs. */
+  async begin(
+    viewer: SessionPrincipal,
+    session: SessionScope | null,
+    requestedRpId?: string | null,
+  ): Promise<PersonalPasskeyBeginOutput> {
     const { account, endpoint } = requireEnrolled(viewer);
     if (!session) throw new ApiError('bad_request', 'Set up your passkey over a session.');
     const host = this.trust.ownAddress?.host();
-    if (!host || !this.rpIdHere()) throw ownAddressUnavailable();
+    const rpId = this.rpIdFor(session.transport, requestedRpId);
+    if (!host || !rpId) throw ownAddressUnavailable();
     // Its time lets control take a link touch for the list only while it is fresh.
     const nonce = personalPasskeyNonce(this.now().getTime(), randomBytes(24));
     session.personalPasskeyBegin = {
       nonce,
+      rpId,
       accountId: account.id,
       endpointId: endpoint.id,
       expiresAt: new Date(this.now().getTime() + BEGIN_TTL_MS),
     };
     return {
       nonce,
-      rpId: PERSONAL_PASSKEY_RP_ID,
+      rpId,
       appliance: this.trust.appliancePeerId,
       host,
-      user: { name: personalPasskeyUserName(account) },
+      user: { name: personalPasskeyUserName(account, rpId) },
       excludeCredentialIds: (await this.liveIds(account.id)).slice(0, PASSKEYS_PER_ACCOUNT_MAX),
       timeoutMs: PERSONAL_PASSKEY_TIMEOUT_MS,
     };
@@ -372,8 +457,8 @@ export class PersonalPasskeyService {
   ): Promise<PasskeySummary> {
     const { account, endpoint } = requireEnrolled(viewer);
     const begin = this.beginOf(session, input.nonce, account.id, endpoint.id, true);
-    const origins = this.origins();
-    if (!begin || !origins.length) {
+    const expectedOrigins = begin ? this.originsFor(begin.rpId) : [];
+    if (!begin || !expectedOrigins.length) {
       this.services.log.info(
         { reason: begin ? 'no own address' : 'no begin of this session' },
         'your passkey: a new one was refused',
@@ -381,6 +466,7 @@ export class PersonalPasskeyService {
       throw passkeyInvalid();
     }
     let info: Awaited<ReturnType<typeof verifyRegistrationResponse>>['registrationInfo'];
+    let verifiedRpId: string;
     try {
       const verified = await verifyRegistrationResponse({
         response: input.response as RegistrationResponseJSON,
@@ -389,14 +475,18 @@ export class PersonalPasskeyService {
           appliance: this.trust.appliancePeerId,
           endpoint: viewer.peerId,
         }),
-        expectedOrigin: origins,
-        expectedRPID: PERSONAL_PASSKEY_RP_ID,
+        expectedOrigin: expectedOrigins,
+        expectedRPID: begin.rpId,
         expectedType: 'webauthn.create',
         requireUserVerification: true,
       });
       if (!verified.verified || verified.registrationInfo.credential.id !== input.response.id)
         throw new Error('not verified');
       info = verified.registrationInfo;
+      if (!info.rpID || info.rpID !== begin.rpId) throw new Error('missing or mismatched rpId');
+      verifiedRpId = info.rpID;
+      if (!isPersonalPasskeyRpId(verifiedRpId) || !this.originsFor(verifiedRpId).includes(info.origin))
+        throw new Error('origin does not match rpId');
     } catch (err) {
       this.services.log.info({ err: String(err) }, 'your passkey: a registration did not verify');
       throw passkeyInvalid();
@@ -446,7 +536,7 @@ export class PersonalPasskeyService {
           backedUp: info.credentialBackedUp,
           createdByEndpointId: endpoint.id,
           createdAt: now,
-          rpId: PERSONAL_PASSKEY_RP_ID,
+          rpId: verifiedRpId,
           userHandle: record.userHandle,
           ownerRecord: list,
           ownerRecordAcked: null,
@@ -622,6 +712,7 @@ export class PersonalPasskeyService {
         ),
       );
     let info: Awaited<ReturnType<typeof verifyAuthenticationResponse>>['authenticationInfo'];
+    let verifiedRpId: string;
     try {
       const verified = await verifyAuthenticationResponse({
         response: response as AuthenticationResponseJSON,
@@ -630,7 +721,7 @@ export class PersonalPasskeyService {
           endpoint: viewer.peerId,
         }),
         expectedOrigin: origins,
-        expectedRPID: PERSONAL_PASSKEY_RP_ID,
+        expectedRPID: [...PERSONAL_PASSKEY_RP_IDS],
         expectedType: 'webauthn.get',
         requireUserVerification: true,
         credential: {
@@ -641,6 +732,9 @@ export class PersonalPasskeyService {
       });
       if (!verified.verified) throw new Error('not verified');
       info = verified.authenticationInfo;
+      verifiedRpId = info.rpID;
+      if (!isPersonalPasskeyRpId(verifiedRpId) || !this.originsFor(verifiedRpId).includes(info.origin))
+        throw new Error('origin does not match rpId');
     } catch (err) {
       this.services.log.info({ err: String(err) }, 'your passkey: a link’s touch did not verify');
       throw passkeyInvalid();
@@ -660,6 +754,7 @@ export class PersonalPasskeyService {
         existing &&
         !existing.removedAt &&
         (!isPersonalPasskey(existing) ||
+          existing.rpId !== verifiedRpId ||
           existing.ownerHandle !== record.userHandle ||
           !sameKey(record.publicKey, existing.publicKey) ||
           existing.accountId !== account.id)
@@ -698,7 +793,7 @@ export class PersonalPasskeyService {
         lastEndpointId: null,
         removedAt: null,
         removedByAccountId: null,
-        rpId: PERSONAL_PASSKEY_RP_ID,
+        rpId: verifiedRpId,
         userHandle: record.userHandle,
         ownerRecord: list,
         ownerRecordAcked: null,
@@ -797,6 +892,7 @@ export class PersonalPasskeyService {
       .select({
         id: appliancePasskeys.id,
         accountId: appliancePasskeys.accountId,
+        rpId: appliancePasskeys.rpId,
         ownerHandle: appliancePasskeys.ownerHandle,
         list: appliancePasskeys.ownerRecord,
         acked: appliancePasskeys.ownerRecordAcked,
@@ -804,7 +900,7 @@ export class PersonalPasskeyService {
       .from(appliancePasskeys)
       .where(
         and(
-          eq(appliancePasskeys.rpId, PERSONAL_PASSKEY_RP_ID),
+          inArray(appliancePasskeys.rpId, [...PERSONAL_PASSKEY_RP_IDS]),
           isNull(appliancePasskeys.removedAt),
           isNotNull(appliancePasskeys.ownerRecord),
         ),
@@ -823,7 +919,7 @@ export class PersonalPasskeyService {
     let kitsMayGo = false;
     for (const row of pending) {
       const list = row.list as PersonalPasskeyList;
-      const payload = toPayload(list);
+      const payload = toPayload({ ...list, ...(row.rpId ? { rpId: row.rpId } : {}) });
       let answer: 'taken' | 'stale' | 'refused' = 'taken';
       if (Buffer.byteLength(payload) > Math.ceil((PAYLOAD_MAX_BYTES * 4) / 3)) {
         this.services.log.warn({ credential: row.id.slice(0, 8) }, 'your passkey: a list too large to send');
@@ -894,7 +990,8 @@ export class PersonalPasskeyService {
 /** The session ops (`personalPasskey.*`). */
 type Context = { trust: TrustService; session: SessionScope | null; principal: SessionPrincipal };
 export const PERSONAL_PASSKEY_SESSION_HANDLERS = {
-  'personalPasskey.begin': (c: Context) => c.trust.personalPasskeys.begin(c.principal, c.session),
+  'personalPasskey.begin': (c: Context, input?: { rpId?: string }) =>
+    c.trust.personalPasskeys.begin(c.principal, c.session, input?.rpId),
   'personalPasskey.register': (c: Context, input: z.output<typeof PersonalPasskeyRegisterInput>) =>
     c.trust.personalPasskeys.register(c.principal, c.session, input),
   'personalPasskey.record': (c: Context, input: z.output<typeof PersonalPasskeyRecordInput>) =>

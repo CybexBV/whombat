@@ -3,6 +3,7 @@ import {
   LINK_PRICE_TEXT,
   LINK_PRICE_YEAR_CENTS,
   LINK_PRICE_YEAR_TEXT,
+  LINK_TRIAL_BOXES_MAX,
 } from '@whombat/protocol';
 import { describe, expect, it } from 'vitest';
 import {
@@ -166,7 +167,7 @@ describe('in Dutch', () => {
     expect(linkPriceLine(plan({ state: 'active', interval: 'month' }), TZ, 'nl-NL')).toContain(
       '€2,50 per maand',
     );
-    expect(whombatLinkText('nl-NL').trialFull).toContain('2 Whombats');
+    expect(whombatLinkText('nl-NL').trialFull).toContain(`${LINK_TRIAL_BOXES_MAX} Whombats`);
     expect(whombatLinkText('nl-NL').errors.failed).not.toBe(T.errors.failed);
   });
 });

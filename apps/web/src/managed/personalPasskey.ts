@@ -94,6 +94,10 @@ export function usePersonalPasskeySetup(input: {
     setBusy(true);
     setProblem(null);
     try {
+      const pageRpId =
+        typeof window !== 'undefined'
+          ? (personalPasskeyRpIdFor(window.location.hostname) ?? undefined)
+          : undefined;
       const done = await setUpPersonalPasskeyHere({
         session,
         platform: PASSKEYS,
@@ -101,6 +105,7 @@ export function usePersonalPasskeySetup(input: {
         endpoint,
         name: browserLabel(),
         armBackups,
+        ...(pageRpId && { rpId: pageRpId }),
         list: PERSONAL_LIST.get(),
         way,
         onPrompt: (step) => setPrompt(PROMPTS[step]()),

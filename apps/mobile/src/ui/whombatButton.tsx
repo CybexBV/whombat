@@ -6,6 +6,8 @@
  * joined with an account or without one (a community box lists the Whombats this phone joined); not in the demo world.
  */
 import { switcherCopy } from '@whombat/client/managed';
+import { type BurrowAccent, burrowAccentOf } from '@whombat/core';
+import type { NativeTheme } from '@whombat/tokens';
 import { useEffect, useState } from 'react';
 import { useWindowDimensions, View } from 'react-native';
 import { useBurrowName } from '../data/BurrowProvider';
@@ -49,6 +51,8 @@ function Button() {
   }, [own, nameSeen]);
   if (!managed) return null;
   const name = (managed.community ? (own ?? listed) : (listed ?? own)) || managed.applianceId;
+  const currentKnown = managed.whombats.known(managed.applianceId);
+  const currentAccent = currentKnown?.purpose || currentKnown?.accent ? burrowAccentOf(currentKnown) : null;
   const compact = page.right - page.left < NARROW_PAGE || fontScale > LARGE_TEXT;
   const waiting = elsewhere.total;
   const label = switcherCopy(rawLocale).label(name);
@@ -81,7 +85,7 @@ function Button() {
             backgroundColor: compact ? undefined : theme.colors.sf2,
           }}
         >
-          <Mark name={name} />
+          <Mark name={name} accent={currentAccent} />
           {compact ? null : (
             <>
               <Text
@@ -105,16 +109,44 @@ function Button() {
         whombats={managed.whombats}
         waiting={elsewhere.of}
         onAll={() => managed.switchAppliance()}
+        {...(managed.openUnified && { onUnified: () => managed.openUnified?.() })}
         onClose={() => setOpen(false)}
       />
     </>
   );
 }
 
-/** The Whombat's first letter in a round mark (`btn` with `btnfg`), as in the switcher's rows. */
-export function Mark({ name, size = 26 }: { name: string; size?: number }) {
+/** Maps a Whombat's purpose accent to its theme token colour (no hex literals). */
+export function whombatAccentColor(accent: BurrowAccent | null | undefined, theme: NativeTheme): string {
+  switch (accent) {
+    case 'green':
+      return theme.colors.ok;
+    case 'blue':
+      return theme.chart.chart1;
+    case 'amber':
+      return theme.colors.warn;
+    case 'purple':
+      return theme.chart.chart4;
+    case 'teal':
+      return theme.chart.chart3;
+    default:
+      return theme.colors.btn;
+  }
+}
+
+/** The Whombat's first letter in a round mark tinted with its purpose accent colour (or `btn` when unset). */
+export function Mark({
+  name,
+  accent,
+  size = 26,
+}: {
+  name: string;
+  accent?: BurrowAccent | null;
+  size?: number;
+}) {
   const theme = useTheme();
   const letter = [...name.replace(/^wb-/i, '')][0]?.toLocaleUpperCase() ?? 'W';
+  const fill = whombatAccentColor(accent, theme);
   return (
     <View
       accessibilityElementsHidden
@@ -125,7 +157,7 @@ export function Mark({ name, size = 26 }: { name: string; size?: number }) {
         borderRadius: size / 2,
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: theme.colors.btn,
+        backgroundColor: fill,
       }}
     >
       <Text size={size * 0.46} weight={700} color={theme.colors.btnfg} maxFontSizeMultiplier={1}>

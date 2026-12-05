@@ -29,19 +29,23 @@ import { queryKeys } from '@whombat/client/query';
 import {
   useAheadFeedback,
   useAnswerFromInbox,
+  useBootstrap,
   useBringBackWatch,
   useDiscussNeedsYou,
   useHandleLook,
   useHomeOverview,
   useIgnoreNeedsYou,
+  useMyRole,
   usePromoteAhead,
+  useSessionProtocol,
+  useSetBurrowPurpose,
   useStartChat,
   useStopWatchingNeedsYou,
   useTheAgent,
   useUpdateLooksAhead,
 } from '@whombat/client/react';
 import { type AheadNamedSource, thingId } from '@whombat/core';
-import { isBackupPasskeyHref } from '@whombat/protocol/session';
+import { isBackupPasskeyHref, protocolAtLeast, UNIFIED_APP_MINOR } from '@whombat/protocol/session';
 import {
   ArrowUp,
   Calendar,
@@ -61,6 +65,7 @@ import {
   TriangleAlert,
 } from 'lucide-react';
 import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from 'react';
+import { useAppServices } from '../../app/providers';
 import { useNavigateHref, useSearchUpdate } from '../../app/routing/navigation';
 import { LoadErrorNote } from '../../app/runtime';
 import { cx } from '../../components/cx';
@@ -83,6 +88,7 @@ import { useBurrowContext, useNow } from '../messaging/useRoom';
 import { MenuButton } from '../things/manage/MenuButton';
 import { useThingLinkProps } from '../things/prefetch';
 import { useThingCard } from '../things/useKnownThings';
+import { PurposePromptBanner } from '../unified/PurposePicker';
 import styles from './NeedsYouScreen.module.css';
 
 export interface NeedsYouScreenProps {
@@ -117,6 +123,28 @@ export function NeedsYouScreen({ burrow }: NeedsYouScreenProps) {
   const { timeZone } = useBurrowContext(burrow);
   const now = useNow(60_000);
   const { data, error, refetch, isRefetchError } = useHomeOverview({ params: { burrow } });
+  const { managed } = useAppServices();
+  const myRole = useMyRole(burrow);
+  const protocol = useSessionProtocol();
+  const { data: bootstrap } = useBootstrap({ params: { burrow } });
+  const setPurposeMut = useSetBurrowPurpose(burrow);
+  const promptKey = `whombat:purpose-prompt:${managed?.applianceId ?? 'local'}:${bootstrap?.burrow.id ?? burrow}`;
+  const [purposeDismissed, setPurposeDismissed] = useState(false);
+  useEffect(() => {
+    try {
+      setPurposeDismissed(window.localStorage.getItem(promptKey) === 'dismissed');
+    } catch {
+      setPurposeDismissed(false);
+    }
+  }, [promptKey]);
+  const showPurposePrompt =
+    Boolean(managed) &&
+    protocolAtLeast(protocol, UNIFIED_APP_MINOR) &&
+    !purposeDismissed &&
+    bootstrap?.burrow != null &&
+    bootstrap.burrow.purpose == null &&
+    myRole.known &&
+    myRole.role === 'owner';
   const navigateHref = useNavigateHref();
   const { words } = useTheAgent(burrow);
   const thingCard = useThingCard(burrow);
@@ -147,6 +175,26 @@ export function NeedsYouScreen({ burrow }: NeedsYouScreenProps) {
             <h1>{NEEDS_YOU_WORDS.title}</h1>
             <p>{NEEDS_YOU_WORDS.subtitle(words)}</p>
           </div>
+          {showPurposePrompt && bootstrap?.burrow && (
+            <PurposePromptBanner
+              name={bootstrap.burrow.name}
+              onSave={async ({ purpose, accent, applyDefaults }) => {
+                await setPurposeMut.mutateAsync({
+                  params: { burrow },
+                  body: { purpose, accent, applyDefaults },
+                });
+                managed?.onPurposeChanged?.({ purpose, accent });
+              }}
+              onDismiss={() => {
+                setPurposeDismissed(true);
+                try {
+                  window.localStorage.setItem(promptKey, 'dismissed');
+                } catch {
+                  // ignore
+                }
+              }}
+            />
+          )}
           {error && !data ? (
             error instanceof NeedsNewerAppError ? (
               <LoadErrorNote error={error} message={NEEDS_YOU_WORDS.readFailed} />

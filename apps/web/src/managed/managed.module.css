@@ -611,3 +611,21 @@
 .getsMark {
   color: var(--ok);
 }
+
+/* Full-viewport column so the claimed-box handoff banner sits cleanly above the app without pushing content past 100vh. */
+.boxHandoffWrap {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.boxHandoffBody {
+  --shell-height: 100%;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+}

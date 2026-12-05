@@ -165,14 +165,23 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * (`FINANCE_NO_DRAFT_REASON_MINOR`), omitted below it;
  * minor 86 (`FINANCE_PAYMENT_PAIRS_MINOR`) is a payment and the one invoice it pays booked in one tap:
  * `finance.bookPair`, and To do's `pair` and `paidFrom`; minor 87 (`SCREENS_IN_APP_MINOR`) is *Screens in the app*:
- * `desk.screens.update` and `inApp` on `desk.screens`.
+ * `desk.screens.update` and `inApp` on `desk.screens`; minor 88 (`UNIFIED_APP_MINOR`) is the unified
+ * `app.whombat.com` entry point and Whombat purpose/accent identity (`burrows.setPurpose`, `Burrow.purpose`/`accent`,
+ * `app.whombat.com` door/passkey origins).
  *
  * Retired: minors 42, 46 to 51, 53, 55 to 60, 63, 64, 69 and 76 to 85 were Whombat House's, whose Beta trial ended. Its
  * ops, events and fields are gone and an app that asks for one gets `unknown_op`; the numbers stay used, so the major
  * stays 5 and no new feature takes them. Only Beta boxes and the apps talking to them ever spoke them.
  */
+/**
+ * Session protocol minor (major 5) for the unified `app.whombat.com` entry point and Whombat purpose/accent identity
+ * (`burrows.setPurpose`, `Burrow.purpose`/`accent`, `app.whombat.com` door/passkey origins). Older boxes stay usable
+ * without purpose metadata and keep working on their own pages.
+ */
+export const UNIFIED_APP_MINOR = 88;
+
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 87 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 88 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's

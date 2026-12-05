@@ -130,7 +130,7 @@ decision gets a row in the section it belongs to.
 | PK-* | **Passkeys** open a Whombat on a new device, verified by the Whombat itself. (`passkeys.md`) |
 | OWA-* | **Own address**: each Whombat's page at its own address, TLS on the box. (`own-address.md`) |
 | SPK-01…SPK-08 | One shared passkey signs in, opens every Whombat of the person and unlocks the backups. (`shared-passkey.md`) |
-| OPK-01…OPK-17 | Your own passkey under whombat.app opens every Whombat you own or joined; each checks it itself, and it holds the backup key. (`one-passkey.md`) |
+| OPK-01…OPK-17 | Your own passkey under app.whombat.com (keeping whombat.app for older passkeys) opens every Whombat you own or joined; each checks it itself, and holds the backup key. (`one-passkey.md`) |
 | RH-* | **Remote help** is the person's to grant and stop; every step lands in their record. (`remote-help.md`) |
 | DK-101…DK-125 | The desk screen is a calm glance the person shapes. (`desk-display.md`) |
 | DK-126…DK-150 | Every screen is a grid of widgets the person arranges. (`desk-display.md`) |
@@ -428,3 +428,4 @@ decision gets a row in the section it belongs to.
 | US-01…US-04 | Small pull requests run only the unit tests their change reaches. (`ci-selection.md`) |
 | RTC-01…RTC-04 | CI runs the CLI's database tests and the Hermes plugin's tests on the pin. (`runtime-ci.md`) |
 | FKC-01…FKC-02 | Fakes keep to the contract: a test fails when the app left part of a fake's answer out. (`fake-contracts.md`) |
+| UNI-01…UNI-09 | `app.whombat.com` unifies multiple purpose-built Whombats over each box's encrypted door, with shared sockets and unified Inbox/Chat. (`unified-app.md`) |

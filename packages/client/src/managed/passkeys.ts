@@ -583,9 +583,13 @@ export async function passkeySignIn(
   try {
     session = await deps.control.passkeyAuthenticateVerify(prepared.challengeId, response);
   } catch (error) {
-    // Control doesn't know it: its Whombat is gone. The browser or phone stops offering it.
+    // Control doesn't know it: its Whombat is gone. Never forget an owner personal passkey (shared `app.whombat.com`
+    // RP ID) because it still opens the person's Whombats and holds their backup key even when Control doesn't hold it.
     if (passkeyErrorOf(error) === 'gone') {
-      await quietly(deps.platform.forget?.(response.id));
+      const handle = response.response.userHandle;
+      if (!(handle && ownerPublicKey(handle))) {
+        await quietly(deps.platform.forget?.(response.id));
+      }
       throw new PasskeyError('gone');
     }
     throw error;

@@ -151,6 +151,10 @@ export interface ManagedContext {
   switchAppliance(): void;
   /** The burrow name's menu (whombat-switcher.md AP-3080): the organization's Whombats, and opening another one. */
   whombats?: ManagedWhombats;
+  /** True when mounted inside UnifiedApp's outer Whombat rail (hides the redundant inner Whombat switcher). */
+  unifiedRail?: boolean;
+  /** Called when the user edits this Whombat's purpose or accent colour so the outer rail updates immediately. */
+  onPurposeChanged?: (update: { purpose: string | null; accent: string | null }) => void;
   /** Browser notifications through control (MA-18). */
   push?: ManagedWebPush;
   /** Control (the cloud account's session) and this appliance's organization: organization invitations (G-01). */

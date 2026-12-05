@@ -36,7 +36,7 @@ import {
 } from '@whombat/client/managed';
 import { useOnePasskeySetup } from '@whombat/client/managed/react';
 import { refetchOwedReads } from '@whombat/client/query';
-import { useMe, useWhombat, WhombatClientProvider } from '@whombat/client/react';
+import { useMe, useSessionProtocol, useWhombat, WhombatClientProvider } from '@whombat/client/react';
 import {
   type ApplianceSession,
   type ConnectionState,
@@ -50,8 +50,14 @@ import {
   scopeKey,
   sessionOps,
 } from '@whombat/client/session';
+import type { BurrowAccent, BurrowPurpose } from '@whombat/core';
 import { api, DEFAULT_AGENT_NAME, ONBOARDING_STEP_COUNT } from '@whombat/core';
-import type { DirectAddresses, ReachGetOutput } from '@whombat/protocol/session';
+import {
+  type DirectAddresses,
+  protocolAtLeast,
+  type ReachGetOutput,
+  UNIFIED_APP_MINOR,
+} from '@whombat/protocol/session';
 import {
   type ReactNode,
   useCallback,
@@ -64,7 +70,7 @@ import {
 import { AppState, Linking, View } from 'react-native';
 import type { Sha256 } from '../../modules/whombat-crypto';
 import { WhombatLive } from '../../modules/whombat-live';
-import { BurrowProvider } from '../data/BurrowProvider';
+import { BurrowProvider, useBurrow } from '../data/BurrowProvider';
 import { pickBurrow } from '../data/config';
 import { MemberBurrow } from '../data/MemberBurrow';
 import { roleOfMe } from '../data/memberApp';
@@ -108,11 +114,13 @@ import {
   ManagedContext,
   type ManagedContextValue,
   type PushTaps,
+  useManaged,
 } from './context';
 import { managedCopy } from './copy';
 import { type EndpointKey, type ManagedEnvironment, phoneClient, phoneLabel } from './env';
 import { expoFileApi } from './expoFiles';
 import { clearResourceFiles } from './files';
+import { MobilePurposePicker } from './MobileUnifiedHost';
 import { type RoleGate, withMemberGate } from './memberGate';
 import { checkedNativeSha256 } from './nativeCrypto';
 import { PASSKEY_NUDGE, PASSKEYS } from './passkeyEnv';
@@ -300,6 +308,10 @@ export interface ApplianceRootProps {
   onOwnAddress?: (url: string) => void;
   /** The box's own name, when it differs from the one this phone keeps. */
   onName?: (name: string) => void;
+  /** Opens the native All Whombats (Unified Inbox & Chat) view when >1 Whombat is enrolled. */
+  onUnified?: () => void;
+  /** Persists purpose and accent updates seen from bootstrap or Settings into this phone's registry. */
+  onPurpose?: (update: { purpose: BurrowPurpose | null; accent: BurrowAccent | null }) => void;
   /** Other Whombats this phone knows (they'll ask to let it in again too). */
   hasOthers: boolean;
   /** Switch Whombat's sheet (whombat-switcher.md AP-3084). */
@@ -580,10 +592,12 @@ function Shell({
   cb.current = props;
   const hasKit = !!props.onKit;
   const hasBringBack = !!props.onBringBack;
+  const hasUnified = !!props.onUnified;
   const actions = useMemo(
     () => ({
       ...(hasKit && { onKit: () => cb.current.onKit?.() }),
       ...(hasBringBack && { onBringBack: (later: boolean) => cb.current.onBringBack?.(later) }),
+      ...(hasUnified && { openUnified: () => cb.current.onUnified?.() }),
       switchAppliance: () => cb.current.onSwitch(),
       whombats: {
         list: () => cb.current.whombats.list(),
@@ -602,8 +616,11 @@ function Shell({
       nameSeen: (name: string) => {
         if (name !== cb.current.appliance.name) cb.current.onName?.(name);
       },
+      purposeSeen: (u: { purpose: BurrowPurpose | null; accent: BurrowAccent | null }) => {
+        cb.current.onPurpose?.(u);
+      },
     }),
-    [hasKit, hasBringBack, keepOwnAddress],
+    [hasKit, hasBringBack, hasUnified, keepOwnAddress],
   );
   const { appliance, keyPair, email, taps } = props;
   const [note, setNote] = useState<string | null>(null);
@@ -799,6 +816,7 @@ function ManagedBurrow({
           >
             <LiveActivityBridge />
             <StatusWidgetBridge />
+            <PurposeSyncBridge />
             {children}
           </BurrowProvider>
         )}
@@ -818,18 +836,40 @@ function RoleProvider({ role, access, admin, children }: RoleView & { children: 
  * steps — Set up your AI, Meet your agent — are the web's, Whombat one-agent.md OA-13; app AP-4963), starting with the
  * organization's name (AP-75). The tip is the agent's, Dusty until the Whombat exists.
  */
+/** Syncs `bootstrap.burrow.purpose` and `accent` into the phone's appliance registry so the switcher reflects them. */
+function PurposeSyncBridge() {
+  const managed = useManaged();
+  const { bootstrap } = useBurrow();
+  const purpose = bootstrap.burrow.purpose ?? null;
+  const accent = bootstrap.burrow.accent ?? null;
+  const seen = managed?.purposeSeen;
+  useEffect(() => {
+    seen?.({ purpose, accent });
+  }, [seen, purpose, accent]);
+  return null;
+}
+
 function FirstBurrow({ suggestedName, onCreated }: { suggestedName: string | null; onCreated: () => void }) {
   const { tClient } = useI18n();
   const { t: tMobile } = useMobileT();
   const { client } = useWhombat();
+  const protocol = useSessionProtocol();
+  const purposeSupported = protocolAtLeast(protocol, UNIFIED_APP_MINOR);
   const [name, setName] = useState(suggestedName?.trim() ?? '');
+  const [purpose, setPurpose] = useState<BurrowPurpose | null>(null);
+  const [accent, setAccent] = useState<BurrowAccent | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const create = async () => {
     setBusy(true);
     setError(null);
     try {
-      await client.burrows.create({ body: { name: name.trim() } });
+      await client.burrows.create({
+        body: {
+          name: name.trim(),
+          ...(purposeSupported && purpose ? { purpose, ...(accent ? { accent } : {}) } : {}),
+        },
+      });
       onCreated();
     } catch (e) {
       const status = (e as { status?: number }).status;
@@ -853,6 +893,17 @@ function FirstBurrow({ suggestedName, onCreated }: { suggestedName: string | nul
         autoCapitalize="words"
         maxLength={60}
       />
+      {purposeSupported ? (
+        <MobilePurposePicker
+          value={purpose}
+          accent={accent}
+          onChange={(next) => {
+            setPurpose(next.purpose);
+            setAccent(next.accent);
+          }}
+          disabled={busy}
+        />
+      ) : null}
       <ErrorLine text={error} />
       <Button
         label={tClient('connectAi.continue')}

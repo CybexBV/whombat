@@ -8,6 +8,8 @@
 import { randomBytes } from 'node:crypto';
 import { KIT_PRF_SALT_V2_B64 } from '@whombat/core/backup';
 import {
+  HOSTED_APP_ORIGIN,
+  HOSTED_APP_RP_ID,
   newPasskeyOwner,
   type OwnerPasskeyRecord,
   PASSKEY_ANDROID_ORIGINS,
@@ -778,5 +780,221 @@ describe('members', () => {
     });
     // And it signs her in from then on.
     expect(await join(squatted)).toMatchObject({ t: 'result', output: { accountId: mara.accountId } });
+  });
+});
+
+describe('app.whombat.com personal passkey', () => {
+  const APP_DOOR: SessionTransport = {
+    via: 'direct',
+    network: 'door',
+    tls: true,
+    page: { origin: HOSTED_APP_ORIGIN, secureContext: true },
+    host: HOST,
+  };
+  const appKey = owned();
+
+  it('registers, signs in, and rejects other origins under app.whombat.com', async () => {
+    const appDoor = await m.client(mara, { transport: APP_DOOR });
+    try {
+      const b = await begin(appDoor);
+      expect(b.rpId).toBe(HOSTED_APP_RP_ID);
+      const response = appKey.auth.create({
+        rpId: HOSTED_APP_RP_ID,
+        origin: HOSTED_APP_ORIGIN,
+        challenge: personalPasskeyRegisterChallengeBase64url({
+          nonce: b.nonce,
+          appliance: m.appliance.peerId,
+          endpoint: mara.peerId,
+        }),
+        userId: appKey.owner.userHandle,
+      });
+      const registered = await appDoor.request('personalPasskey.register', {
+        nonce: b.nonce,
+        response,
+        record: appKey.list({ appliances: [m.appliance.peerId] }),
+        name: 'App passkey',
+        places: [],
+      });
+      expect(registered).toMatchObject({
+        t: 'result',
+        output: { id: appKey.auth.id, rpId: HOSTED_APP_RP_ID },
+      });
+      expect(await rowOf(appKey.auth.id)).toMatchObject({ rpId: HOSTED_APP_RP_ID });
+      // Joins over the door from app.whombat.com and via native app enroll.passkey.
+      expect(await join(appKey, { origin: HOSTED_APP_ORIGIN, transport: APP_DOOR })).toMatchObject({
+        t: 'result',
+        output: { accountId: mara.accountId },
+      });
+      expect(await appSignIn(appKey, HOSTED_APP_ORIGIN, HOSTED_APP_RP_ID)).toMatchObject({
+        t: 'result',
+        output: { accountId: mara.accountId },
+      });
+      // Refuses assertions from another box, arbitrary origin, or cross-RP-ID origins.
+      expect(codeOf(await join(appKey, { origin: OTHER_BOX_ORIGIN, transport: APP_DOOR }))).toBe(
+        'passkey_invalid',
+      );
+      expect(codeOf(await join(appKey, { origin: 'https://evil.example', transport: APP_DOOR }))).toBe(
+        'passkey_invalid',
+      );
+      // An app.whombat.com passkey must NEVER accept https://whombat.app as its origin (native or door).
+      expect(codeOf(await join(appKey, { origin: PERSONAL_PASSKEY_IOS_ORIGIN, transport: APP_DOOR }))).toBe(
+        'passkey_invalid',
+      );
+      expect(codeOf(await appSignIn(appKey, PERSONAL_PASSKEY_IOS_ORIGIN, HOSTED_APP_RP_ID))).toBe(
+        'passkey_invalid',
+      );
+      // A legacy whombat.app passkey must NEVER accept https://app.whombat.com as its origin.
+      const legacyKey = owned();
+      const legacyReg = await register(owner, mara.peerId, legacyKey);
+      expect(legacyReg).toMatchObject({ t: 'result' });
+      expect(codeOf(await appSignIn(legacyKey, HOSTED_APP_ORIGIN, PERSONAL_PASSKEY_RP_ID))).toBe(
+        'passkey_invalid',
+      );
+      // A browser page cannot call native-only `enroll.passkey` to bypass `boxPasskey.enroll` join rules.
+      const browserId = testIdentity();
+      const browserClient = await m.client(browserId, { transport: APP_DOOR });
+      try {
+        const nonce = hex32();
+        const browserResp = appKey.auth.get({
+          rpId: HOSTED_APP_RP_ID,
+          origin: HOSTED_APP_ORIGIN,
+          challenge: passkeyEnrollChallengeBase64url({ nonce, endpoint: browserId.peerId }),
+          userHandle: appKey.owner.userHandle,
+        });
+        const refused = (await browserClient.request('enroll.passkey', {
+          nonce,
+          response: browserResp,
+          endpoint: { label: 'Browser', platform: 'web' },
+        })) as Answer;
+        expect(codeOf(refused)).toBe('passkey_invalid');
+      } finally {
+        browserClient.close();
+      }
+    } finally {
+      appDoor.close();
+    }
+  });
+
+  it('registers and signs in under app.whombat.com over relay when requested explicitly', async () => {
+    const relayKey = owned();
+    const relayClient = await m.client(mara);
+    try {
+      const b = out<{ nonce: string; rpId: string; host: string; user: { name: string } }>(
+        await relayClient.request('personalPasskey.begin', { rpId: HOSTED_APP_RP_ID }),
+      );
+      expect(b.rpId).toBe(HOSTED_APP_RP_ID);
+      expect(b.user.name).toContain(' · Whombats');
+      const response = relayKey.auth.create({
+        rpId: HOSTED_APP_RP_ID,
+        origin: HOSTED_APP_ORIGIN,
+        challenge: personalPasskeyRegisterChallengeBase64url({
+          nonce: b.nonce,
+          appliance: m.appliance.peerId,
+          endpoint: mara.peerId,
+        }),
+        userId: relayKey.owner.userHandle,
+      });
+      const registered = await relayClient.request('personalPasskey.register', {
+        nonce: b.nonce,
+        response,
+        record: relayKey.list({ appliances: [m.appliance.peerId] }),
+        name: 'Relay app passkey',
+        places: [],
+      });
+      expect(registered).toMatchObject({
+        t: 'result',
+        output: { id: relayKey.auth.id, rpId: HOSTED_APP_RP_ID },
+      });
+      expect(await join(relayKey, { origin: HOSTED_APP_ORIGIN, transport: APP_DOOR })).toMatchObject({
+        t: 'result',
+        output: { accountId: mara.accountId },
+      });
+    } finally {
+      relayClient.close();
+    }
+  });
+
+  it('refuses remote-help dialog downgrade on app.whombat.com when only an earlier whombat.app passkey exists', async () => {
+    const choice = { level: 'look' as const, duration: 'hour' as const };
+    await m.t.services.db.delete(appliancePasskeys);
+    const prevRemoteHelp = m.runtime.dispatcher.remoteHelp;
+    m.manager.setLink('on');
+    const support = new FakeSupport(() => m.t.services.clock().getTime(), { visitAfterMs: null });
+    const remoteHelp = new RemoteHelpService(m.t.services, support, {
+      ...remoteHelpPasskeys(m.runtime.trust),
+      waitS: 0,
+    });
+    m.runtime.dispatcher.remoteHelp = remoteHelp;
+    const appDoor = await m.client(mara, { transport: APP_DOOR });
+    try {
+      // Register ONLY an earlier `whombat.app` personal passkey.
+      const legacy = owned();
+      expect(await register(owner, mara.peerId, legacy)).toMatchObject({ t: 'result' });
+
+      // On app.whombat.com without an app.whombat.com passkey, remoteHelp MUST NOT downgrade to dialog-only.
+      expect(codeOf(await appDoor.request('remoteHelp.confirmBegin', choice))).toBe('passkey_required');
+      expect(codeOf(await appDoor.request('remoteHelp.start', choice))).toBe('passkey_required');
+
+      // Over a non-browser relay session (phone app), a whombat.app personal passkey does not lock out dialog step-up.
+      const relayClient = await m.client(mara);
+      try {
+        expect(out(await relayClient.request('remoteHelp.confirmBegin', choice))).toEqual({
+          nonce: null,
+          options: null,
+        });
+      } finally {
+        relayClient.close();
+      }
+
+      // Once an app.whombat.com passkey is registered, confirmBegin returns app.whombat.com options and start verifies it.
+      const appKey = owned();
+      const b = out<{ nonce: string; rpId: string }>(await appDoor.request('personalPasskey.begin', {}));
+      expect(b.rpId).toBe(HOSTED_APP_RP_ID);
+      const regResp = appKey.auth.create({
+        rpId: HOSTED_APP_RP_ID,
+        origin: HOSTED_APP_ORIGIN,
+        challenge: personalPasskeyRegisterChallengeBase64url({
+          nonce: b.nonce,
+          appliance: m.appliance.peerId,
+          endpoint: mara.peerId,
+        }),
+        userId: appKey.owner.userHandle,
+      });
+      expect(
+        await appDoor.request('personalPasskey.register', {
+          nonce: b.nonce,
+          response: regResp,
+          record: appKey.list({ appliances: [m.appliance.peerId] }),
+          name: 'App step-up key',
+          places: [],
+        }),
+      ).toMatchObject({ t: 'result' });
+
+      const begun = out<{ nonce: string; options: { rpId: string; challenge: string } }>(
+        await appDoor.request('remoteHelp.confirmBegin', choice),
+      );
+      expect(begun.options.rpId).toBe(HOSTED_APP_RP_ID);
+      const signed = appKey.auth.get({
+        rpId: HOSTED_APP_RP_ID,
+        origin: HOSTED_APP_ORIGIN,
+        challenge: begun.options.challenge,
+        userHandle: appKey.owner.userHandle,
+      });
+      expect(await appDoor.request('remoteHelp.start', { ...choice, passkey: signed })).toMatchObject({
+        t: 'result',
+        output: { grant: { level: 'look' } },
+      });
+      await appDoor.request('remoteHelp.stop', {});
+
+      // Symmetric no-downgrade: removing the whombat.app passkey leaves only the app.whombat.com passkey; on the box's
+      // own page, remoteHelp MUST NOT downgrade to dialog-only either.
+      await m.t.services.db.delete(appliancePasskeys).where(eq(appliancePasskeys.id, legacy.auth.id));
+      expect(codeOf(await owner.request('remoteHelp.confirmBegin', choice))).toBe('passkey_required');
+      expect(codeOf(await owner.request('remoteHelp.start', choice))).toBe('passkey_required');
+    } finally {
+      appDoor.close();
+      m.runtime.dispatcher.remoteHelp = prevRemoteHelp;
+      m.manager.setLink('off');
+    }
   });
 });
