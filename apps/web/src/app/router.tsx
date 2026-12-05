@@ -134,8 +134,6 @@ import {
   FinanceFilesScreen,
   FinanceScreen,
   FixtureScreenMode,
-  HousePageScreen,
-  HouseSetupScreen,
   MobileInfoPage,
   NeedsYouScreen,
   NewTeamReportScreen,
@@ -408,13 +406,11 @@ const oldFormRoute = createRoute({
 });
 
 /**
- * The addresses a member may open (members-channels.md): the channels, their own settings, the legal pages, a chat
- * address, which a link to a channel names and which opens the channels, and House, which says when the owner hasn't
- * shared it with them (docs/decisions/house-members.md).
+ * The addresses a member may open (members-channels.md): the channels, their own settings, the legal pages, and a chat
+ * address, which a link to a channel names and which opens the channels.
  */
 function memberPath(pathname: string): boolean {
   return (
-    pathname === '/house' ||
     pathname === '/channels' ||
     pathname.startsWith('/channels/') ||
     pathname.startsWith('/chats/') ||
@@ -1229,29 +1225,26 @@ const financeDossierRoute = createRoute({
   }),
 });
 
+/**
+ * Whombat House's old addresses (`/house`, `/house/setup`, a room's `?room=`): House is gone, and its old links and
+ * bookmarks open the Inbox.
+ */
 const houseRoute = createRoute({
   getParentRoute: () => burrowRoute,
   path: 'house',
-  validateSearch: (raw: Record<string, unknown>): { room?: string; sheet?: 'settings' | 'tech' | 'pick' } => {
-    const room = typeof raw.room === 'string' && raw.room.trim() ? raw.room : undefined;
-    const sheet =
-      raw.sheet === 'settings' || raw.sheet === 'tech' || raw.sheet === 'pick' ? raw.sheet : undefined;
-    return { ...(room ? { room } : {}), ...(sheet ? { sheet } : {}) };
+  beforeLoad: () => {
+    throw redirect({ href: INBOX_PATH, replace: true });
   },
-  component: withScreens([HousePageScreen], function HouseRoute() {
-    const burrow = useOpenBurrow();
-    const search = houseRoute.useSearch();
-    return <HousePageScreen burrow={burrow} initialRoom={search.room} initialSheet={search.sheet} />;
-  }),
+  component: () => null,
 });
 
 const houseSetupRoute = createRoute({
   getParentRoute: () => burrowRoute,
   path: 'house/setup',
-  component: withScreens([HouseSetupScreen], function HouseSetupRoute() {
-    const burrow = useOpenBurrow();
-    return <HouseSetupScreen burrow={burrow} />;
-  }),
+  beforeLoad: () => {
+    throw redirect({ href: INBOX_PATH, replace: true });
+  },
+  component: () => null,
 });
 
 // Reports to the Whombat Team (Whombat team-reports.md): the list, a new report, one report.

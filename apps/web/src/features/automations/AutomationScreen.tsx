@@ -8,13 +8,11 @@ import {
   SCREEN_NEEDS_NEWER_APP,
 } from '@whombat/client';
 import { useTheAgent } from '@whombat/client/react';
-import {
-  type AutomationDetail,
-  type AutomationFlowIcon,
-  type AutomationFlowItem,
-  type AutomationPlanLine,
-  houseAutomationWhere,
-  houseAutomationWords,
+import type {
+  AutomationDetail,
+  AutomationFlowIcon,
+  AutomationFlowItem,
+  AutomationPlanLine,
 } from '@whombat/core';
 import {
   ArrowUpRight,
@@ -32,7 +30,6 @@ import {
   Play,
   Power,
   Reply,
-  ShieldAlert,
   Zap,
 } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
@@ -52,7 +49,6 @@ import flow from './AutomationFlow.module.css';
 import { follow, RunBars, StateDot } from './AutomationRow';
 import styles from './Automations.module.css';
 import { DeleteAutomationDialog, type DeleteTarget } from './DeleteAutomationDialog';
-import { HouseWatchCard } from './HouseWatchCard';
 import { automationPaths, useAutomation, useAutomationNames, useAutomationRuns } from './hooks';
 import { SourceTile } from './SourceTile';
 import { useStartRun, useSwitch, useTalk } from './useAutomationActions';
@@ -66,8 +62,7 @@ export interface AutomationScreenProps {
  * One automation (docs/app/decisions/automation-page.md AP-6331…AP-6335, AP-6381), read-only, as the phone shows it:
  * its tile and whole name; On or Off with the switch, or what waits for the person; the agent's sentence of what it is
  * for; Try it (or Run now) and Talk about it; what happens step by step (core `automationFlow`); what it asks first, its
- * limits and its recent runs; what the agent is asked, folded; Delete. A house automation also says where it runs and
- * why, and, to its owner, What Whombat watches for every house automation. It changes only by talking to the agent.
+ * limits and its recent runs; what the agent is asked, folded; Delete. It changes only by talking to the agent.
  */
 export function AutomationScreen({ burrow, id }: AutomationScreenProps) {
   const { t } = useWebI18n();
@@ -126,8 +121,6 @@ function AutomationPage({ burrow, detail }: { burrow: string; detail: Automation
   const talk = useTalk(burrow);
   const [deleting, setDeleting] = useState<DeleteTarget | null>(null);
   const page = automationPage(automation, { now: new Date(), timeZone: viewer.timeZone, names, locale: tag });
-  // A house automation says where it runs: in the house, or in Whombat when it needs something only Whombat has.
-  const where = automation.house ? houseAutomationWhere(automation.house, tag, names.agent) : null;
   // Deleted from this page: its own `automation.deleted` frame can land before the answer, which then never reaches
   // the dialog (it closes with the page's deleted state), so the page goes back to the list itself.
   useEffect(() => {
@@ -175,7 +168,6 @@ function AutomationPage({ burrow, detail }: { burrow: string; detail: Automation
         <div className={styles.pageGrid}>
           <StateCard
             page={page}
-            underWay={where?.state ?? null}
             switching={switching.busy === automation.id}
             onSwitch={(on) => switching.set(automation, on)}
             onTalk={() => talk.open(automation)}
@@ -237,13 +229,6 @@ function AutomationPage({ burrow, detail }: { burrow: string; detail: Automation
             ) : null}
           </div>
           <div className={styles.pageSide}>
-            {where ? (
-              <Lines
-                id="automation-where"
-                title={houseAutomationWords(tag).whereTitle}
-                lines={[{ text: where.place, detail: where.reason }]}
-              />
-            ) : null}
             {page.asks.length ? (
               <Lines id="automation-asks" title={AUTOMATION_PAGE_TEXT.asks} lines={page.asks} />
             ) : null}
@@ -251,7 +236,6 @@ function AutomationPage({ burrow, detail }: { burrow: string; detail: Automation
               <Lines id="automation-limits" title={AUTOMATION_PAGE_TEXT.limits} lines={page.limits} />
             ) : null}
             <RecentRuns burrow={burrow} automationId={automation.id} timeZone={viewer.timeZone} />
-            {automation.house ? <HouseWatchCard burrow={burrow} /> : null}
             <button
               type="button"
               className={styles.deleteButton}
@@ -279,18 +263,12 @@ function AutomationPage({ burrow, detail }: { burrow: string; detail: Automation
  */
 function StateCard({
   page,
-  underWay,
   switching,
   onSwitch,
   onTalk,
   onOpen,
 }: {
   page: AutomationPageView;
-  /**
-   * What a house automation waits for, next to its switch: “Turning off…” until the house stopped it, “Waiting for
-   * the house…” until the house took its newest version. Null when nothing is under way.
-   */
-  underWay: string | null;
   switching: boolean;
   onSwitch: (on: boolean) => void;
   onTalk: () => void;
@@ -309,16 +287,14 @@ function StateCard({
     </>
   );
   // What it did and does next; one never on, or off without a run, says that in its own words.
-  const lines = [
-    underWay,
-    ...(state.runs === 'on'
+  const lines =
+    state.runs === 'on'
       ? [state.last, state.next]
       : state.runs === 'off'
         ? [state.line === state.last ? state.last : state.line]
         : waiting
           ? []
-          : [state.line]),
-  ];
+          : [state.line];
   return (
     <div className={cx(styles.card, styles.stateCard)} data-automation-state={state.tone}>
       <div className={styles.stateTop}>
@@ -524,12 +500,6 @@ function Flow({
                   {d}
                 </p>
               ))}
-              {when && item.warning ? (
-                <p className={flow.flowWarning}>
-                  <Icon icon={ShieldAlert} size={16} />
-                  {item.warning}
-                </p>
-              ) : null}
               {!when && item.marks.length ? (
                 <ul className={flow.flowMarks}>
                   {item.marks.map((m) => (

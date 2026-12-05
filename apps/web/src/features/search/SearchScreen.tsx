@@ -2,7 +2,6 @@ import { useQueryClient } from '@tanstack/react-query';
 import { BrandMark } from '@whombat/brand/react';
 import { appPath, hasLooksAhead } from '@whombat/client';
 import { useFinanceStatus } from '@whombat/client/finance/status';
-import { useHouseStatus } from '@whombat/client/house/status';
 import { licenceRefusalText } from '@whombat/client/managed';
 import {
   placeNewsShown,
@@ -28,7 +27,6 @@ import {
   ChartNoAxesColumn,
   ChevronRight,
   Folder,
-  Home,
   Inbox,
   Lock,
   type LucideIcon,
@@ -178,7 +176,6 @@ export function SearchScreen({ burrow, q, type, filters: asked = {}, onChange }:
   const news = placeNewsShown(protocol);
   // Settings → Finance is found by its owner only, as the list shows it only to them.
   const finance = useFinanceStatus(burrow).available;
-  const houseStatus = useHouseStatus(burrow);
   const catalog = useMemo(
     () =>
       searchCatalog({
@@ -188,12 +185,10 @@ export function SearchScreen({ burrow, q, type, filters: asked = {}, onChange }:
           managed: managed !== null,
           looksAhead,
           finance,
-          house: houseStatus.shown,
-          houseSettings: houseStatus.available,
         },
         news,
       }),
-    [home?.things, words.name, managed, looksAhead, news, finance, houseStatus.shown, houseStatus.available],
+    [home?.things, words.name, managed, looksAhead, news, finance],
   );
   const found = useMemo(() => matchCatalog(catalog, q), [catalog, q]);
 
@@ -578,7 +573,6 @@ const PLACE_ICONS: Record<SearchPlace, LucideIcon> = {
   search: SearchIcon,
   chat: MessageCircle,
   inbox: Inbox,
-  house: Home,
   servers: Server,
   connections: Plug,
   automations: Zap,
