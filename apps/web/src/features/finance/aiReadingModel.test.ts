@@ -608,7 +608,7 @@ describe('aiReadingModel', () => {
     }));
     expect([...todoAiHintRows(items, allOn, new Set()).entries()]).toEqual([]);
 
-    // A stopped holding with AI reading off doesn't hold back a waiting document it can't be the buyer of.
+    // A stopped holding with AI reading off doesn't hold back a waiting document dated after it stopped.
     const withHolding = [
       ...allOn,
       { id: 'fad_hold', aiReading: { enabled: false, provider: null, model: null }, endedOn: '2025-06-30' },
@@ -618,9 +618,10 @@ describe('aiReadingModel', () => {
       return { ...item, dossier: item.dossier ? { ...item.dossier, issueDate } : null };
     };
     expect(todoAiHintScope(dated('after', '2026-02-10'), withHolding)).toBeNull();
-    expect(todoAiHintScope(dated('undated', null), withHolding)).toBeNull();
-    // Dated while it still traded, it can be the holding's: the hint stays.
+    // Dated while it still traded, or undated (it may be the holding's last invoice), it can be the holding's: the hint
+    // stays.
     expect(todoAiHintScope(dated('before', '2025-06-30'), withHolding)).toBe(TODO_AI_HINT_STAGING);
+    expect(todoAiHintScope(dated('undated', null), withHolding)).toBe(TODO_AI_HINT_STAGING);
     // A routed document follows its own business only.
     expect(todoAiHintScope(mkItem('routed', 'fad_hold', 'unreadable'), withHolding)).toBe('fad_hold');
   });

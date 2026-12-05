@@ -2411,9 +2411,10 @@ answer, a receipt's `aiPrefilled` and a 409's dossier).
 **Starting a read.** When a receipt photo, a scanned PDF, or a PDF missing any required field (`requiredMissing`,
 checked by `dossierNeedsAutoAiRead`) arrives in, is routed to, or is changed by read-again in a business with AI
 reading on — or arrives from a shared mail folder whose every served business (the businesses the folder serves today,
-as routing reads them, `sourcesToday`) has AI reading on with the exact same provider, model and consented route
-(`sameAiRoute`; a business stopped before the document's day, or stopped at all for an undated one, isn't counted, by
-the one rule `governingAdminIdsOn` that the
+as routing reads them, `sourcesToday`, while its mail source still reads the connection and folder the document came
+from; else the list it came in with) has AI reading on with the exact same provider, model and consented route
+(`sameAiRoute`; a business stopped before the document's known day isn't counted, while an undated document keeps the
+stopped ones, `administrationMayOwnOn`, by the one rule `governingAdminIdsOn` that the
 document's page, Settings' waiting count and every read share) — or the owner clicks
 *Read with AI* (`finance.dossiersReadWithAi`, not offered on a typed receipt), `finance_start_ai_read` records a
 `finance_ai_reads` row (using the routed business, or the canonical first sorted governing business for an unrouted
@@ -2440,7 +2441,8 @@ ask (including `finance.aiReadingReadWaiting`) is refused (`ai_not_yet`), and Se
 
 **Consent at every step** (`consent.ts`, `aiReadRefusal`). The turn's context, each file it fetches
 (`financeReadAttachment`) and its report each check that every governing business (`governingAdminIdsOf`: the routed
-business, or every business the unrouted document's sources serve, a mail folder's as it has them today) still has
+business, or every business the unrouted document's sources serve, a mail folder's as it has them today while its
+source still reads that folder) still has
 the read's choice (on, same model, same route) and that the document is not private, not put aside and not a typed receipt. When the turn is handed to a
 runner and for each file it fetches, the read also goes on only while the dossier is unchanged since the read was asked
 for or still waits for reading (`readStillWanted`), so a read Finance asked for that waited in the queue never takes a
@@ -2451,7 +2453,9 @@ files it already fetched, so a document is never read in part. The AI gateway's 
 consent check against that connection, asked right before it forwards (`financeReadRelayAllowed`), else 403.
 Switching off or changing any governing business's model or route, a move to another business, *Private*, putting the dossier aside, typing
 its receipt, or a UBL file or readable PDF taking over a scan stop its queued and running reads (`stopAiReads`); a
-copy that takes over also clears `aiRead`. Every read that ends without a report ends one way (`endAiReads`): its
+copy that takes over also clears `aiRead`. A waiting document given its first business is no move: when that business
+was one the read went with and still reads with its model and route, the read goes on under it
+(`handWaitingReadsTo` moves `finance_ai_reads.admin_id` before the save stops the others). Every read that ends without a report ends one way (`endAiReads`): its
 live turn is cancelled (a model still working is stopped), the read fails with its reason, its dossier says so, its
 pictures are forgotten and `finance.ai_read_failed` is sent with ids and counts only. A tidy pass each minute
 (`finance_tidy_ai_reads`) ends reads whose turn ended without a report, stayed queued over 60 minutes
@@ -3726,8 +3730,9 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   `beforeStart` groups with *Set aside*; the tab and the overview's bar count each group as one thing to look at
   (`withBeforeStart`), as the box leaves its documents out of its counts.
   From minor 94 (`FINANCE_AI_SHARED_MAIL_MINOR`), To do shows a calm dismissable hint once per business (and once for
-  unrouted staging while any business the document can be for has AI reading off: one stopped before its day, or any
-  stopped one when undated, doesn't count) under the first `unreadable` (`needs_review`) or
+  unrouted staging while any business the document can be for has AI reading off: one stopped before its known day
+  doesn't count, while an undated document keeps the stopped ones, as consent does) under the first `unreadable`
+  (`needs_review`) or
   `check_fields` row whose business has AI reading off, linking to Settings → Finance and keeping dismissals in
   `localStorage`.
 - **Documents**: the list with a filter and search, and uploads by drag and drop, for the business the header picks.

@@ -19,6 +19,7 @@ import {
   governingAdminIdsOn,
   readAskedByOwner,
   readStillWanted,
+  settingAllowsRead,
   waitingCategoryOf,
 } from './consent';
 
@@ -324,10 +325,16 @@ describe('governingAdminIdsOn', () => {
   ]);
   const unrouted = (issueDate: string | null) => ({ adminId: null, fields: { issueDate } });
 
-  it('leaves out a business that stopped before the document’s day, and any stopped one for an undated document', () => {
+  it('leaves out a business that stopped before the document’s known day', () => {
     expect(governingAdminIdsOn(unrouted('2026-02-10'), shared, admins)).toEqual([A, B]);
-    expect(governingAdminIdsOn(unrouted(null), shared, admins)).toEqual([A, B]);
     expect(governingAdminIdsOn(unrouted('2025-06-30'), shared, admins)).toEqual([A, B, HOLDING].sort());
+  });
+
+  it('keeps a stopped business for an undated document: it may be its last invoice', () => {
+    expect(governingAdminIdsOn(unrouted(null), shared, admins)).toEqual([A, B, HOLDING].sort());
+    expect(
+      governingAdminIdsOn(unrouted(null), [{ source: 'mail', sourceRef: { adminIds: [HOLDING] } }], admins),
+    ).toEqual([HOLDING]);
   });
 
   it('keeps the routed business alone, a business it doesn’t know, and nobody when all stopped', () => {
@@ -335,10 +342,14 @@ describe('governingAdminIdsOn', () => {
       HOLDING,
     ]);
     expect(
-      governingAdminIdsOn(unrouted(null), shared, new Map([[HOLDING, { endedOn: '2025-06-30' }]])),
+      governingAdminIdsOn(unrouted('2026-02-10'), shared, new Map([[HOLDING, { endedOn: '2025-06-30' }]])),
     ).toEqual([A, B]);
     expect(
-      governingAdminIdsOn(unrouted(null), [{ source: 'mail', sourceRef: { adminIds: [HOLDING] } }], admins),
+      governingAdminIdsOn(
+        unrouted('2026-02-10'),
+        [{ source: 'mail', sourceRef: { adminIds: [HOLDING] } }],
+        admins,
+      ),
     ).toEqual([]);
   });
 });
@@ -347,10 +358,12 @@ describe('governing businesses of a shared mail folder today', () => {
   const A = 'fad_0000000000000000000000000a';
   const B = 'fad_0000000000000000000000000b';
   const C = 'fad_0000000000000000000000000c';
+  const read = { connectionId: 'con_gmail', folderId: 'Label_invoices' };
   const came = [
-    { source: 'mail', sourceRef: { mailSourceId: 'fml_shared', adminIds: [A, B] } },
-    { source: 'mail', sourceRef: { mailSourceId: 'fml_gone', adminIds: [B] } },
+    { source: 'mail', sourceRef: { mailSourceId: 'fml_shared', ...read, adminIds: [A, B] } },
+    { source: 'mail', sourceRef: { mailSourceId: 'fml_gone', ...read, adminIds: [B] } },
   ];
+  const folders = (adminIds: string[], where = read) => new Map([['fml_shared', { ...where, adminIds }]]);
   const admins = new Map([
     [A, { endedOn: null }],
     [B, { endedOn: null }],
@@ -359,26 +372,62 @@ describe('governing businesses of a shared mail folder today', () => {
   const unrouted = (issueDate: string | null) => ({ adminId: null, fields: { issueDate } });
 
   it('counts a business added to the folder after the document came in, as routing does', () => {
-    const today = withFolderBusinesses(came, new Map([['fml_shared', [A, B, C]]]));
+    const today = withFolderBusinesses(came, folders([A, B, C]));
     expect(today[0]?.sourceRef.adminIds).toEqual([A, B, C]);
     // A folder Finance no longer reads keeps the list the document came in with.
     expect(today[1]?.sourceRef.adminIds).toEqual([B]);
     expect(governingAdminIdsOn(unrouted('2025-03-01'), today, admins)).toEqual([A, B, C]);
   });
 
+  it('keeps the list a document came in with once its mail source reads another folder or mailbox', () => {
+    for (const elsewhere of [
+      { ...read, folderId: 'Label_other' },
+      { ...read, connectionId: 'con_outlook' },
+    ]) {
+      const today = withFolderBusinesses(came, folders([A], elsewhere));
+      expect(today[0]?.sourceRef.adminIds).toEqual([A, B]);
+      expect(governingAdminIdsOn(unrouted('2026-02-10'), today, admins)).toEqual([A, B]);
+    }
+    // Mail stored without saying which folder it came from can't be matched to the folder now.
+    const unsaid = [{ source: 'mail', sourceRef: { mailSourceId: 'fml_shared', adminIds: [A, B] } }];
+    expect(withFolderBusinesses(unsaid, folders([A]))[0]?.sourceRef.adminIds).toEqual([A, B]);
+  });
+
   it('still leaves out a business added to the folder that stopped before the document’s day', () => {
-    const today = withFolderBusinesses(came, new Map([['fml_shared', [A, B, C]]]));
+    const today = withFolderBusinesses(came, folders([A, B, C]));
     expect(governingAdminIdsOn(unrouted('2026-02-10'), today, admins)).toEqual([A, B]);
-    expect(governingAdminIdsOn(unrouted(null), today, admins)).toEqual([A, B]);
   });
 
   it('leaves uploads and mail without a folder as they came', () => {
-    const upload = { source: 'upload', sourceRef: { administrationId: A, mailSourceId: 'fml_shared' } };
+    const upload = {
+      source: 'upload',
+      sourceRef: { administrationId: A, mailSourceId: 'fml_shared', ...read },
+    };
     const noFolder = { source: 'mail', sourceRef: { adminIds: [B] } };
-    expect(withFolderBusinesses([upload, noFolder], new Map([['fml_shared', [C]]]))).toEqual([
-      upload,
-      noFolder,
-    ]);
+    expect(withFolderBusinesses([upload, noFolder], folders([C]))).toEqual([upload, noFolder]);
+  });
+});
+
+describe('settingAllowsRead', () => {
+  const route: FinanceAiModelWhere = { kind: 'local', label: 'Studio', host: 'http://10.100.0.12:11434/v1' };
+  const read = { provider: 'local', model: 'qwen2.5-vl-7b', route } as const;
+  const on: FinanceAiReadingSetting = {
+    enabled: true,
+    provider: 'local',
+    model: 'qwen2.5-vl-7b',
+    where: route,
+  };
+
+  it('allows a read only with AI reading on, the read’s provider and model, and the place it goes', () => {
+    expect(settingAllowsRead(on, read)).toBe(true);
+    expect(settingAllowsRead({ ...on, enabled: false }, read)).toBe(false);
+    expect(settingAllowsRead({ ...on, model: 'llava' }, read)).toBe(false);
+    expect(settingAllowsRead({ ...on, provider: 'claude' }, read)).toBe(false);
+    expect(settingAllowsRead({ ...on, where: { ...route, host: 'http://10.100.0.13:11434/v1' } }, read)).toBe(
+      false,
+    );
+    expect(settingAllowsRead(on, { ...read, route: null })).toBe(false);
+    expect(settingAllowsRead(null, read)).toBe(false);
   });
 });
 

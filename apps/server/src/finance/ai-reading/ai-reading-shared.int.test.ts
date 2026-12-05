@@ -50,6 +50,7 @@ import { minimalPdfPages } from '../../test/pdf';
 import { addPersonalAgent } from '../../test/personal';
 import { sessionFor } from '../../test/tokens';
 import { financeArchive, storeDocument } from '../archive';
+import { sourcesToday } from '../documents/sources-today';
 import { financeCommand } from '../module';
 import { startFinance } from '../start';
 import { financeUploadTarget } from '../uploads';
@@ -189,6 +190,7 @@ async function mailed(
   bytes: Uint8Array,
   adminIds: string[],
   mailSourceId = 'fml_shared_test',
+  readFrom: { connectionId: string; folderId: string } | null = null,
 ): Promise<FinanceDossier> {
   const staged = await financeArchive(t.services).stage([bytes], name);
   const result = await t.commit(IDS.mara, storeMailed, {
@@ -197,6 +199,7 @@ async function mailed(
     name,
     ref: {
       mailSourceId,
+      ...readFrom,
       messageId: `msg_${name}`,
       sender: 'billing@example.com',
       subject: name,
@@ -255,6 +258,18 @@ async function getDossier(id: string): Promise<FinanceDossier> {
   const res = await call('GET', `/dossiers/${id}`);
   expect(res.statusCode, res.body).toBe(200);
   return res.json().dossier as FinanceDossier;
+}
+
+/** Gives a scan the day nobody could read from it, as the owner would type it. */
+async function dateDossier(id: string, issueDate: string): Promise<void> {
+  const [row] = await db()
+    .select({ fields: financeDossiers.fields })
+    .from(financeDossiers)
+    .where(eq(financeDossiers.id, id));
+  await db()
+    .update(financeDossiers)
+    .set({ fields: { ...must(row, 'dossier').fields, issueDate } })
+    .where(eq(financeDossiers.id, id));
 }
 
 async function adminOf(id: string): Promise<FinanceAdministration> {
@@ -837,24 +852,24 @@ describe('Finance shared-source AI reading and waiting tap', () => {
     expect(modelsDone.waiting).toEqual({ total: 0, unreadable: 0, noSupplier: 0, missingFields: 0 });
     expect(modelsDone.sharedBlocked).toEqual([]);
   });
-  it('leaves a business that stopped before the document out of the consent of a shared source', async () => {
-    const scan = await mailed('shared-stopped.pdf', scannedPdf('shared-stopped'), [
-      adminAId,
-      adminBId,
-      adminCId,
-    ]);
+  it('leaves a business that stopped before the document’s known day out of the consent of a shared source', async () => {
+    const all = [adminAId, adminBId, adminCId].sort();
+    const scan = await mailed('shared-stopped.pdf', scannedPdf('shared-stopped'), all);
     try {
-      expect(await governingAdminIdsOf(db(), { id: scan.id, adminId: null })).toEqual(
-        [adminAId, adminBId, adminCId].sort(),
-      );
-      // A scan has no day read, so a stopped business can't be its buyer.
+      expect(await governingAdminIdsOf(db(), { id: scan.id, adminId: null })).toEqual(all);
+      // A scan has no day read: it may be the stopped business's last invoice, so that business must agree too.
       await db()
         .update(financeAdministrations)
         .set({ endedOn: '2025-12-31' })
         .where(eq(financeAdministrations.id, adminCId));
+      expect(await governingAdminIdsOf(db(), { id: scan.id, adminId: null })).toEqual(all);
+      // Dated after it stopped, it can't be that business's.
+      await dateDossier(scan.id, '2026-02-10');
       expect(await governingAdminIdsOf(db(), { id: scan.id, adminId: null })).toEqual(
         [adminAId, adminBId].sort(),
       );
+      await dateDossier(scan.id, '2025-12-31');
+      expect(await governingAdminIdsOf(db(), { id: scan.id, adminId: null })).toEqual(all);
     } finally {
       await db()
         .update(financeAdministrations)
@@ -875,23 +890,31 @@ describe('Finance shared-source AI reading and waiting tap', () => {
     const three = [adminAId, adminBId, adminCId].sort();
     // The folder as the owner set it up, for A and B (not read here: its connection is a stand-in).
     const folderId = newId('financeMailSource');
-    await db().insert(financeMailSources).values({
-      id: folderId,
-      burrowId: TEST_BURROW_ID,
-      connectionId: 'con_folder_today',
-      provider: 'google',
-      folderId: 'Label_folder_today',
-      folderName: 'Invoices',
-      adminIds: two,
-      activeFrom: '2026-01-01',
-      enabled: false,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    });
+    const readFrom = { connectionId: 'con_folder_today', folderId: 'Label_folder_today' };
+    await db()
+      .insert(financeMailSources)
+      .values({
+        id: folderId,
+        burrowId: TEST_BURROW_ID,
+        ...readFrom,
+        provider: 'google',
+        folderName: 'Invoices',
+        adminIds: two,
+        activeFrom: '2026-01-01',
+        enabled: false,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
     const created: string[] = [];
     try {
       // A scan comes in while the folder serves A and B, who agree: Finance reads it.
-      const queued = await mailed('folder-today-1.pdf', scannedPdf('folder-today-1'), two, folderId);
+      const queued = await mailed(
+        'folder-today-1.pdf',
+        scannedPdf('folder-today-1'),
+        two,
+        folderId,
+        readFrom,
+      );
       created.push(queued.id);
       expect(queued.aiRead?.status).toBe('reading');
       const { read, dispatch } = await readOf(queued.id);
@@ -911,7 +934,13 @@ describe('Finance shared-source AI reading and waiting tap', () => {
       expect((await getDossier(queued.id)).aiRead).toMatchObject({ status: 'failed', problem: 'stopped' });
 
       // Mail that came in before the change, as the folder had it then, isn't read on arrival either.
-      const waiting = await mailed('folder-today-2.pdf', scannedPdf('folder-today-2'), two, folderId);
+      const waiting = await mailed(
+        'folder-today-2.pdf',
+        scannedPdf('folder-today-2'),
+        two,
+        folderId,
+        readFrom,
+      );
       created.push(waiting.id);
       expect(waiting.aiRead ?? null).toBeNull();
       const page = await apiAt<{ aiConsent?: FinanceDossierAiConsent }>(
@@ -972,11 +1001,34 @@ describe('Finance shared-source AI reading and waiting tap', () => {
         },
       );
 
-      // The holding stopped before the (undated) scan: the page, Settings and the tap all leave it out.
+      // The holding stopped, yet nobody could read the scan's day: it may be the holding's last invoice, so the page,
+      // Settings and the tap still hold it back.
       await db()
         .update(financeAdministrations)
         .set({ endedOn: '2025-12-31' })
         .where(eq(financeAdministrations.id, adminCId));
+      const undated = await apiAt<{ aiConsent?: FinanceDossierAiConsent }>(
+        'finance.dossiersGet',
+        FINANCE_AI_SHARED_MAIL_MINOR,
+        { params: { dossierId: scan.id } },
+      );
+      expect(undated.body.aiConsent).toEqual({
+        status: 'off',
+        administrationIds: allThree,
+        offAdministrationIds: [adminCId],
+      });
+      const stillBlocked = (await call('GET', '/ai-reading/models')).json() as {
+        sharedBlocked: FinanceAiSharedBlocked[];
+      };
+      expect(stillBlocked.sharedBlocked.some((g) => g.administrationIds.join() === allThree.join())).toBe(
+        true,
+      );
+      const held = await call('POST', '/ai-reading/read-waiting', {});
+      expect(held.statusCode, held.body).toBe(200);
+      expect((held.json() as { dossierIds: string[] }).dossierIds).not.toContain(scan.id);
+
+      // Dated after the holding stopped: the page, Settings and the tap all leave it out.
+      await dateDossier(scan.id, '2026-02-10');
       const page = await apiAt<{ aiConsent?: FinanceDossierAiConsent }>(
         'finance.dossiersGet',
         FINANCE_AI_SHARED_MAIL_MINOR,
@@ -1055,6 +1107,142 @@ describe('Finance shared-source AI reading and waiting tap', () => {
         .update(financeDossiers)
         .set({ setAsideAt: new Date() })
         .where(eq(financeDossiers.id, scan.id));
+    }
+  });
+
+  it('keeps the businesses a scan came in with once its mail source reads another folder', async () => {
+    await setAiReading(adminAId, { enabled: true, ...LOCAL });
+    await setAiReading(adminBId, { enabled: false, ...LOCAL });
+    const two = [adminAId, adminBId].sort();
+    const sourceId = newId('financeMailSource');
+    const folderOne = { connectionId: 'con_repointed', folderId: 'Label_repointed_one' };
+    await db()
+      .insert(financeMailSources)
+      .values({
+        id: sourceId,
+        burrowId: TEST_BURROW_ID,
+        ...folderOne,
+        provider: 'google',
+        folderName: 'Invoices',
+        adminIds: two,
+        activeFrom: '2026-01-01',
+        enabled: false,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+    const scan = await mailed('repointed-1.pdf', scannedPdf('repointed-1'), two, sourceId, folderOne);
+    try {
+      expect(scan.aiRead ?? null).toBeNull();
+      // The owner points the same source at another folder, for A alone (who agreed).
+      await db()
+        .update(financeMailSources)
+        .set({ folderId: 'Label_repointed_two', adminIds: [adminAId] })
+        .where(eq(financeMailSources.id, sourceId));
+      // The scan from the first folder still needs B, for routing too.
+      expect((await sourcesToday(db(), scan.id)).map((s) => s.sourceRef.adminIds)).toEqual([two]);
+      expect(await governingAdminIdsOf(db(), { id: scan.id, adminId: null })).toEqual(two);
+      const page = await apiAt<{ aiConsent?: FinanceDossierAiConsent }>(
+        'finance.dossiersGet',
+        FINANCE_AI_SHARED_MAIL_MINOR,
+        { params: { dossierId: scan.id } },
+      );
+      expect(page.body.aiConsent).toEqual({
+        status: 'off',
+        administrationIds: two,
+        offAdministrationIds: [adminBId],
+      });
+      const own = await call('POST', `/dossiers/${scan.id}/ai-read`, {
+        expectedVersion: (await getDossier(scan.id)).version,
+      });
+      expect(own.statusCode).toBe(409);
+      const tap = await call('POST', '/ai-reading/read-waiting', {});
+      expect(tap.statusCode, tap.body).toBe(200);
+      expect((tap.json() as { dossierIds: string[] }).dossierIds).not.toContain(scan.id);
+      // The same through another mailbox.
+      await db()
+        .update(financeMailSources)
+        .set({ connectionId: 'con_repointed_other', folderId: folderOne.folderId })
+        .where(eq(financeMailSources.id, sourceId));
+      expect(await governingAdminIdsOf(db(), { id: scan.id, adminId: null })).toEqual(two);
+
+      // Back on the folder it came from, the folder's businesses today count again.
+      await db().update(financeMailSources).set(folderOne).where(eq(financeMailSources.id, sourceId));
+      expect(await governingAdminIdsOf(db(), { id: scan.id, adminId: null })).toEqual([adminAId]);
+    } finally {
+      await setAiReading(adminAId, { enabled: false, ...LOCAL });
+      await db()
+        .update(financeDossiers)
+        .set({ setAsideAt: new Date() })
+        .where(eq(financeDossiers.id, scan.id));
+      await db().delete(financeMailSources).where(eq(financeMailSources.id, sourceId));
+    }
+  });
+
+  it('hands a shared read to the business the scan is given when that business agreed to the same read', async () => {
+    for (const id of [adminAId, adminBId, adminCId]) await setAiReading(id, { enabled: true, ...LOCAL });
+    const two = [adminAId, adminBId].sort();
+    const first = must(two[0]);
+    const second = must(two[1]);
+    const created: string[] = [];
+    const routeTo = async (dossierId: string, administrationId: string) => {
+      const res = await call('POST', `/dossiers/${dossierId}/route`, {
+        expectedVersion: (await getDossier(dossierId)).version,
+        administrationId,
+      });
+      expect(res.statusCode, res.body).toBe(200);
+      await t.services.background.settle();
+    };
+    const dispatchState = async (id: string) =>
+      (await db().select().from(dispatches).where(eq(dispatches.id, id)))[0]?.state;
+    // The read itself: once one stops, the business the scan went to may start its own.
+    const readById = async (id: string) =>
+      (await db().select().from(financeAiReads).where(eq(financeAiReads.id, id)))[0];
+    try {
+      // A shared scan both businesses agreed to reads under the first of them.
+      const scan = await mailed('hand-over-1.pdf', scannedPdf('hand-over-1'), two);
+      created.push(scan.id);
+      expect(scan.aiRead?.status).toBe('reading');
+      const { read, dispatch } = await readOf(scan.id);
+      expect(read.adminId).toBe(first);
+
+      // Given to the second, which agreed to the same model and place, the read goes on under it.
+      await routeTo(scan.id, second);
+      expect((await readOf(scan.id)).read).toMatchObject({ id: read.id, state: 'reading', adminId: second });
+      expect(await dispatchState(dispatch.id)).not.toBe('cancelled');
+      expect((await getDossier(scan.id)).aiRead?.status).toBe('reading');
+      expect(
+        await financeReadAttachment(t.services, dispatch, financeReadOriginalAttId(read.id)),
+      ).not.toBeNull();
+      const rep = await report(dispatch.id, {
+        fields: { invoiceNumber: 'HO-2026-01', currency: 'EUR', supplier: { name: 'Drukkerij Voorbeeld' } },
+      });
+      expect(rep.isError).toBe(false);
+      expect((await getDossier(scan.id)).aiRead?.status).toBe('done');
+
+      // Moved again between two businesses, its read stops, also when the other one agreed.
+      const moved = await mailed('hand-over-2.pdf', scannedPdf('hand-over-2'), two);
+      created.push(moved.id);
+      const movedRead = await readOf(moved.id);
+      await routeTo(moved.id, second);
+      expect((await readOf(moved.id)).read).toMatchObject({ state: 'reading', adminId: second });
+      await routeTo(moved.id, first);
+      expect(await readById(movedRead.read.id)).toMatchObject({ state: 'failed', problem: 'stopped' });
+      expect(await dispatchState(movedRead.dispatch.id)).toBe('cancelled');
+
+      // A business the folder doesn't serve never agreed to the read: given the scan, the read stops.
+      const elsewhere = await mailed('hand-over-3.pdf', scannedPdf('hand-over-3'), two);
+      created.push(elsewhere.id);
+      const elsewhereRead = await readOf(elsewhere.id);
+      await routeTo(elsewhere.id, adminCId);
+      expect(await readById(elsewhereRead.read.id)).toMatchObject({ state: 'failed', problem: 'stopped' });
+      expect(await dispatchState(elsewhereRead.dispatch.id)).toBe('cancelled');
+    } finally {
+      for (const id of [adminAId, adminBId, adminCId]) await setAiReading(id, { enabled: false, ...LOCAL });
+      if (created.length > 0)
+        await db()
+          .update(financeDossiers)
+          .set({ setAsideAt: new Date() })
+          .where(inArray(financeDossiers.id, created));
     }
   });
 });

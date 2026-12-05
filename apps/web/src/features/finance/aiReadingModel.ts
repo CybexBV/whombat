@@ -14,7 +14,7 @@ import {
   sameAiRoute,
 } from '@whombat/core';
 import {
-  administrationActiveOn,
+  administrationMayOwnOn,
   applyAiSuggestions,
   currencyExponent,
   hasUnconfirmedAiFields,
@@ -535,8 +535,8 @@ export function isTodoAiHintItem(item: Pick<FinanceTodoItem, 'question' | 'dossi
 /**
  * The business (or `'staging'`) a To do item's calm AI-reading hint belongs to when AI reading is off, or null when
  * AI reading is already on or the item isn't one AI reading helps with. A document waiting for its business counts only
- * the businesses it can be for: one that stopped before its day (any stopped one, for an undated document) can't be its
- * buyer, so its AI reading being off doesn't hold the document back.
+ * the businesses it can be for, as the box's consent does: one that stopped before its known day can't be its buyer, so
+ * its AI reading being off doesn't hold the document back; an undated one may be a stopped business's last invoice.
  */
 export function todoAiHintScope(
   item: Pick<FinanceTodoItem, 'administrationId' | 'question' | 'dossier'>,
@@ -549,7 +549,7 @@ export function todoAiHintScope(
     return admin.id;
   }
   const day = item.dossier?.issueDate ?? null;
-  const candidates = admins.filter((a) => administrationActiveOn(a, day));
+  const candidates = admins.filter((a) => administrationMayOwnOn(a, day));
   if (candidates.length === 0 || candidates.every((a) => a.aiReading?.enabled === true)) return null;
   return TODO_AI_HINT_STAGING;
 }
