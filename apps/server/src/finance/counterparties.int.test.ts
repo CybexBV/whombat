@@ -15,7 +15,9 @@ import { nameCounterpartiesAgain } from './counterparty-names';
 
 const t = useTestServer({ seed: true });
 const kit = financeVatKit(t);
-const ctx = () => ({ burrow: { id: TEST_BURROW_ID } as never, now: new Date() });
+// Each sighting a second after the one before: two rows made in one millisecond have no oldest.
+let clock = Date.now();
+const ctx = () => ({ burrow: { id: TEST_BURROW_ID } as never, now: new Date((clock += 1000)) });
 const sighting = (facts: CounterpartyFacts) =>
   t.services.db.transaction((tx) => findOrCreateCounterparty(tx, ctx(), facts));
 const rowOf = async (id: string) =>
