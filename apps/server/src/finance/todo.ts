@@ -327,6 +327,15 @@ async function gather(db: Reader, burrowId: string, query: TodoQuery) {
   };
 }
 
+/** Whether a document is dated before its business's books begin: never booked there, so no payment pairs with it. */
+function beforeTheBooks(
+  d: { administrationId: string | null; issueDate: string | null },
+  boundsByAdmin: ReadonlyMap<string, { startDate: string }>,
+): boolean {
+  const bounds = d.administrationId ? boundsByAdmin.get(d.administrationId) : undefined;
+  return bounds !== undefined && isDateBeforeStart(d.issueDate, bounds.startDate);
+}
+
 /** What may pay what: invoices and bank lines filed by business, amount and currency, the only ones that can pair. */
 const amountKey = (adminId: string | null, amount: number, currency: string | null) =>
   `${adminId ?? ''}|${Math.abs(amount)}|${(currency ?? '').toUpperCase()}`;
@@ -850,9 +859,11 @@ export async function financeTodo(
     const toBookViews = lineViews.filter((l) => l.status === 'new' && !l.proposalId);
 
     // A bank line to book pays an invoice that waits when exactly one fits: the invoice is opened first. Lines naming
-    // another of the business's own bank accounts, or before the first day / in a closed month, never pair.
-    const invoicesByAmount = byAmount(gathered.dossiers, (d) =>
-      d.totalGross === null ? null : amountKey(d.administrationId, d.totalGross, d.currency),
+    // another of the business's own bank accounts, or before the first day / in a closed month, never pair, and nor do
+    // documents from before the books: Whombat never books those, so a payment waiting for one would wait for good.
+    const invoicesByAmount = byAmount(
+      gathered.dossiers.filter((d) => !beforeTheBooks(d, boundsByAdmin)),
+      (d) => (d.totalGross === null ? null : amountKey(d.administrationId, d.totalGross, d.currency)),
     );
     const relatedDossierOf = new Map<string, string>();
     const blockedBankLineIds = new Set<string>();
@@ -1190,7 +1201,7 @@ async function fill(
   for (const place of places) {
     if (place.kind !== 'dossier' && place.kind !== 'question') continue;
     const dossier = place.dossierId ? dossierOf.get(place.dossierId) : undefined;
-    if (!dossier || dossier.totalGross === null) continue;
+    if (!dossier || dossier.totalGross === null || beforeTheBooks(dossier, ctx.boundsByAdmin)) continue;
     const pays = relatedPayment(
       dossier,
       linesByAmount.get(amountKey(dossier.administrationId, dossier.totalGross, dossier.currency)) ??

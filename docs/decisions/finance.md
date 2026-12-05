@@ -1397,6 +1397,7 @@ One business had no bank statements at all and another's stopped in early Decemb
 | FIN-2269 | **A stopped business's setup list follows its stop day:** statements are needed only up to `endedOn` within the next return's period, and once it stopped with no return left to file only its unsettled earlier returns are asked. | Its books end on that day; asking for statements or an opening balance of a business that no longer trades is noise. |
 | FIN-2270 | **Beside the filter to a period, a supplier's card shows only when an invoice it stands for books in that period:** one it covers while it waits for the first choice, or, once chosen, one of that supplier's drafts in the business that Whombat made from the choice. | A card of spring invoices isn't what the autumn return needs; once chosen, its invoices are rows again and the card goes with them. |
 | FIN-2271 | **The documents from before the books don't show beside the filter to a period.** | They book in none of the books' returns, so they are never what a return needs. |
+| FIN-2273 | **A bank line never waits for a document from before the books:** To do relates a payment only to documents dated from its business's first day, both ways (the line's row and the invoice's payment). | Whombat never books those documents (FIN-2283), so a payment held behind one in *Needs a look* would wait for good; it is a choice of its own like any other payment. |
 
 ## Foreign receipt rates and pre-start documents
 

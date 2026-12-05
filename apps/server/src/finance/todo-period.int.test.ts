@@ -5,7 +5,8 @@
  * - documents from before the books (their own group) never show beside it;
  * - a payment waits under its invoice only when the period holds the invoice, else it has a row of its own there, and
  *   the next return's line counts it so;
- * - an invoice a card covers counts once on that line, also when a question about it is a row of the list.
+ * - an invoice a card covers counts once on that line, also when a question about it is a row of the list;
+ * - a payment of an invoice from before the books never waits for that invoice.
  * Needs Postgres: the cards, the drafts the commit pipeline made, the documents' booking days and the payments' pairs
  * are read together in To do's one snapshot.
  */
@@ -186,5 +187,60 @@ describe('the next return’s line', () => {
     expect(list.supplierCards?.find((c) => c.counterpartyId === cloud)?.documents).toBe(1);
     expect(list.items.filter((i) => i.dossier?.id === asked)).toHaveLength(1);
     expect(list.vatLines?.find((l) => l.administrationId === admin)?.documents).toBe(1);
+  });
+});
+
+async function bankAccount(adminId: string, iban: string) {
+  const made = await apiCall('finance.bankAccountsUpsert', {
+    params: { administrationId: adminId },
+    body: { iban, name: 'Checking', currency: 'EUR', accountCode: '1100' },
+  });
+  return made.bankAccount.id as string;
+}
+
+describe('a payment of an invoice from before the books', () => {
+  it('is a choice of its own, not waiting for an invoice Whombat never books', async () => {
+    const admin = await business('BeforePaid');
+    const party = await seedParty(admin, 'Voorbeeld Leverancier B.V.');
+    // The books start on 1 January; a December invoice paid on 3 January.
+    const invoice = await seedDossier({
+      adminId: admin,
+      counterpartyId: party,
+      issueDate: '2025-12-20',
+      invoiceNumber: 'DEC-1',
+      net: 10_000,
+      vat: 2_100,
+      vatRate: '21',
+    });
+    await db().update(financeDossiers).set({ status: 'needs_review' }).where(eq(financeDossiers.id, invoice));
+    const payment = await seedBankLine({
+      adminId: admin,
+      bankAccountId: await bankAccount(admin, 'NL02ABNA0123456789'),
+      amount: -12_100,
+      bookingDate: '2026-01-03',
+      counterpartyName: 'Voorbeeld Leverancier B.V.',
+      description: 'Factuur DEC-1',
+    });
+
+    const all = await todo(admin);
+    expect(all.beforeStart?.map((g) => g.count)).toEqual([1]);
+    const row = all.items.find((i) => i.key === `b:${payment}`);
+    expect(row).toMatchObject({ group: 'choice', related: null });
+
+    // Where the invoice is a row of its own (an Inbox item's filter), it names no payment either.
+    await db()
+      .insert(financeQuestions)
+      .values({
+        id: newId('financeQuestion'),
+        burrowId: TEST_BURROW_ID,
+        dossierId: invoice,
+        adminId: admin,
+        reason: 'amounts_mismatch',
+        status: 'open',
+        dossierVersion: 1,
+        createdAt: new Date(),
+      });
+    const asked = await todo(admin, { reason: 'amounts_mismatch' });
+    expect(asked.items.find((i) => i.dossier?.id === invoice)?.related).toBeNull();
   });
 });

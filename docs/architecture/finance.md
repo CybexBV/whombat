@@ -2557,7 +2557,8 @@ excluding edited, person or assistant drafts) are grouped once per business
 under `beforeStart` (up to 100 summaries oldest first) with one-tap `finance.dossiersSetAsideBeforeStart`. A bank line and a document
 relate when the line doesn't name another of the business's own bank accounts and core's `scoreBankMatch` finds the exact
 amount and one more sign (an invoice number, payment reference, IBAN or name) in the same business, and exactly one
-fits. From `FINANCE_TODO_SETUP_MINOR` (92) a bank line whose only wait is that document (`relatedDossierOf`) leaves To
+fits; a document dated before its business's `startDate` relates to no line either way, as Whombat never books it, so a
+payment of one is a choice of its own rather than waiting in *Needs a look*. From `FINANCE_TODO_SETUP_MINOR` (92) a bank line whose only wait is that document (`relatedDossierOf`) leaves To
 do while the document's own item is in it (beside `period`, while that period holds the item): that item carries
 `paymentsHere` (how many such lines wait under it), and the line comes back once the document is booked, set aside or
 otherwise leaves To do. The bank lines' own list (`only: 'bank'`, which the Bank tab reads for its hints) keeps every
