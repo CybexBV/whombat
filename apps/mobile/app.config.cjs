@@ -23,6 +23,7 @@ const {
   NSPhotoLibraryUsageDescription: PHOTO_TEXT,
   NSLocationWhenInUseUsageDescription: LOCATION_TEXT,
   NSLocationAlwaysAndWhenInUseUsageDescription: LOCATION_ALWAYS_TEXT,
+  NSMotionUsageDescription: MOTION_TEXT,
 } = permissions;
 // Burrow pages of the hosted UI without a burrow in the path (AP-360, AP-367) that the phone has a screen for: they open
 // in the Whombat last used (`?burrow=` picks the burrow). Settings and canvases stay in the browser.
@@ -298,8 +299,9 @@ module.exports = {
         locationWhenInUsePermission: LOCATION_TEXT,
         locationAlwaysAndWhenInUsePermission: LOCATION_ALWAYS_TEXT,
         locationAlwaysPermission: LOCATION_ALWAYS_TEXT,
-        // Home or Away reads no motion: without this the plugin adds a stock motion prompt text to the iPhone app.
-        motionUsagePermission: false,
+        // Home or Away reads no motion, but the location library's code could, so Apple refuses the iPhone app without a
+        // motion text: ours says it isn't read (rather than the plugin's stock text).
+        motionUsagePermission: MOTION_TEXT,
         isIosBackgroundLocationEnabled: true,
         isAndroidBackgroundLocationEnabled: true,
         isAndroidForegroundServiceEnabled: false,
