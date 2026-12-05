@@ -3,8 +3,9 @@
  * - the Inbox source for Finance's questions;
  * - the listener that reads each stored document into a dossier, the round that reads what a restart left unread, the
  *   round that reads again what an older PDF reader read and nobody touched, the one that routes again the
- *   documents that wait for a business (after an update, routing may place more), and the one that plans Finance's own
- *   copies again (an update may tell more of them apart);
+ *   documents that wait for a business (after an update, routing may place more), the one that plans Finance's own
+ *   copies again (an update may tell more of them apart), and the one that gives suppliers and customers the name their
+ *   documents give;
  * - the cleanup of files abandoned uploads leave beside the archive;
  * - the mail intake, which reads the folders the owner picked;
  * - the bank link's reader, which reads the owner's bank link after each of the provider's fetches from the bank;
@@ -28,6 +29,7 @@ import { draftStrandedDossiers, listenForReadyDossiers } from './booking/dossier
 import { listenForBookedItems } from './booking/items-booked';
 import { redraftForLearnedDefaultsOnce } from './booking/learned-update-redraft';
 import { redraftForVatSchemesOnce } from './booking/vat-update-redraft';
+import { nameCounterpartiesAgain } from './counterparty-names';
 import { planCopiesAgain } from './documents/copies-again';
 import { sweepFinanceUploads } from './documents/leftovers';
 import { readStoredDocument, readWaitingDocuments } from './documents/process';
@@ -71,6 +73,12 @@ export function startFinance(services: Services, deps: ReadDeps = {}): () => voi
       'finance copies planned again',
       FINANCE_ROUND_MS,
       (signal) => planCopiesAgain(services, signal),
+      { first: 'tick' },
+    ),
+    services.housekeeping.add(
+      'finance names from documents',
+      FINANCE_ROUND_MS,
+      (signal) => nameCounterpartiesAgain(services, signal),
       { first: 'tick' },
     ),
     services.housekeeping.add('finance leftover uploads', FINANCE_ROUND_MS, () =>
