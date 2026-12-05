@@ -123,6 +123,7 @@ import {
 } from './session';
 import { type ConnectionViewer, connectionRow, requireRoom, visibleConnection } from './store';
 import { syncTools } from './sync';
+import { revokeT3CodeSignIn } from './t3code-revoke';
 import { type CatalogConnectionRow, ConnectionAuthError } from './types';
 import { removeUptimeCheck, syncUptimeCheck, withUptimeCheck } from './uptime';
 
@@ -1583,7 +1584,6 @@ async function signInAgain(
     ['secret'],
   );
   await emitConnectionLifecycle(services, { type: 'credential', connectionId: row.id });
-  // The sign-in it replaces is ended there, so a copy of its token can't keep it going.
   services.guides.track('connection revoke', () => revokeConnectionTokens(services, row));
   return { row: await syncAndRecord(services, res.row, checks), eventId: res.eventId };
 }
@@ -1808,28 +1808,8 @@ export async function disconnectConnection(
   return { eventId, notice };
 }
 
-/** Ends a T3 Code sign-in at T3 Code (`/oauth/mcp/revoke`, RFC 7009; best effort, never throws). */
-async function revokeT3CodeSignIn(services: Services, row: CatalogConnectionRow): Promise<void> {
-  try {
-    const token = openConnectionSecret(services.custody, row.id, 'secret', row.secretEnc as string);
-    await connectionFetch(
-      services,
-      new URL('/oauth/mcp/revoke', row.baseUrl).toString(),
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ token, token_type_hint: 'access_token' }).toString(),
-      },
-      { effect: 'connections.revoke', ...pinOf(row) },
-    );
-  } catch {
-    // Unreachable or refused: it ends by itself 30 days after its last use, or in T3 Code's Sharing & access.
-  }
-}
-
-/** Revokes a removed connection's OAuth tokens where the service has a way to (best effort, never throws). */
+/** Revokes a removed connection's tokens where the service has a way to (best effort, never throws). */
 export async function revokeConnectionTokens(services: Services, row: CatalogConnectionRow): Promise<void> {
-  // T3 Code's sign-in is the stored token itself, and a link's stays while anyone uses it (t3code.md T3-73).
   if (row.catalogId === 't3code' && row.secretEnc) return revokeT3CodeSignIn(services, row);
   if (!row.refreshTokenEnc && !row.accessTokenEnc) return;
   // A session is signed out (CM-11): Pi-hole keeps a few seats.

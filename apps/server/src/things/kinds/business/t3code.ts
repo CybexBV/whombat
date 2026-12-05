@@ -25,7 +25,6 @@ import {
 } from '@whombat/core';
 import { externalEffect } from '../../../commit/scope';
 import { ConnectionChangedError } from '../../../connections/call-target';
-import { LINKS_OFF_TEXT } from '../../../connections/checks';
 import { connectionsFor, signedInUntil } from '../../../connections/pool';
 import type { CatalogConnectionRow } from '../../../connections/types';
 import { ApiError, conflict, forbidden } from '../../../lib/errors';
@@ -69,6 +68,7 @@ import {
   viewOrProblem,
   webUrl,
 } from './common';
+import { LINKS_OFF_TEXT, linksOff, SIGNED_OUT, signedOut } from './t3code-signin';
 import { weekCounts, withStat } from './week';
 
 const NAME = 'T3 Code';
@@ -599,13 +599,6 @@ function failureOf(text: string): T3Failure {
   }
 }
 
-/** Whombat's sign-in there was refused or ended (ended in Sharing & access, or 30 days unused). */
-const signedOut = (err: unknown) =>
-  err instanceof VaultCallError &&
-  (err.status === 401 || err.status === 403 || err.message === 'needs_reauth');
-
-const SIGNED_OUT = 'Whombat’s sign-in to T3 Code has ended. Sign in again with a new pairing code.';
-
 /**
  * One tool call on the connection's MCP server: its JSON answer, or T3 Code's refusal as a `T3Failure`. A read
  * (`things.read`) may be made again; a button's call (`things.action`) is reported once and never resent. The watcher of
@@ -646,8 +639,7 @@ export async function callT3(
 /** A read's failure in words for the page. */
 function readProblem(err: unknown): ReadProblem {
   if (err instanceof ReadProblem) return err;
-  // T3 Code answers 403 only to a link while its Linked environments is off: the sign-in itself is still good.
-  if (err instanceof VaultCallError && err.status === 403) return new ReadProblem(LINKS_OFF_TEXT);
+  if (linksOff(err)) return new ReadProblem(LINKS_OFF_TEXT);
   if (signedOut(err)) return new ReadProblem(SIGNED_OUT, true);
   if (err instanceof T3Failure) return new ReadProblem(`${NAME} answered with an error.`);
   return problemOf(err, NAME);
@@ -1656,7 +1648,7 @@ async function t3Page(ctx: KindCtx): Promise<KindView> {
 /** A button's call failed: plain words for the toast, never T3 Code's own. */
 function actProblem(err: unknown): ApiError {
   if (err instanceof ApiError) return err;
-  if (err instanceof VaultCallError && err.status === 403) return conflict(LINKS_OFF_TEXT);
+  if (linksOff(err)) return conflict(LINKS_OFF_TEXT);
   if (signedOut(err)) return conflict(`${NAME} needs you to sign in again first.`);
   if (err instanceof T3Failure) {
     switch (err.code) {

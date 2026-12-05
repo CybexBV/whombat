@@ -365,7 +365,7 @@ describe('removing T3 Code (T3-73)', () => {
   it('ends its sign-in in T3 Code, so a link can’t stay', async () => {
     const row = await rowOf(lookId);
     const token = openConnectionSecret(t.services.custody, row.id, 'secret', row.secretEnc as string);
-    const res = await call(api.connections.remove, { connectionId: lookId });
+    const res = await call(api.connections.disconnect, { connectionId: lookId });
     expect(res.status).toBeLessThan(300);
     await t.services.guides.settle();
     expect(t3.revoked).toContain(token);
