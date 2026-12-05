@@ -236,8 +236,10 @@ A stale `expectedVersion` gets the object as it is now in `details.current`.
   another legal form's, `otherForm`; the words name them and say to clear them in Reports → For your accountant first):
   the answers are stored per fiscal year, their amounts in the books' currency. Moving the start date earlier clears the looked-at mark on eligible `new` bank lines in the newly
   open range (those with no rejected, posted or live draft) and hands them to matching in the same command
-  (`reopenBankLinesForMatching`), and re-queues eligible `ready` dossiers in the newly open range for drafting
-  (`reopenDossiersForDrafting`). The start date also stays while an opening import (`xaf` or `opening_csv`) hasn't
+  (`reopenBankLinesForMatching`), re-queues eligible `ready` dossiers in the newly open range for drafting
+  (`reopenDossiersForDrafting`), and brings back the documents set aside as before the books that are dated on or after
+  the new first day (`reopenBeforeStartDossiers`): the mark goes and each is planned again as on arrival, so one with
+  nothing missing is `ready` and drafted like the others, and one that needs the owner waits in *Needs a look*. The start date also stays while an opening import (`xaf` or `opening_csv`) hasn't
   finished: one running, or a part of the opening (its balances or its open items) an import posted only partly
   (`import_unfinished`, with the `part`; see Imports). A base currency, like a bank account's, must be one whose
   decimals core knows (`KnownCurrencyCode`).
@@ -762,7 +764,9 @@ The owner answers through three commands (`documents/commands.ts`), each against
   leaf by leaf, an address as one value in one key order. Each value the assistant sets names one of the dossier's
   documents and the words there, and the words must be on the page it names (`documents/field-sources.ts`).
 - `dossiersRoute` sets the administration (routing rule `person`). A copy is refused (`not_ready`): it is where its
-  copy rules put it until it is reopened.
+  copy rules put it until it is reopened. So is a document set aside as before the books (`before_start_at` set;
+  `not_ready` with `reason: 'before_start'`): moved, it would stay set aside in a business whose books may hold it, and
+  its page shows no Business card until *Reopen*, as for one set aside.
 - `dossiersAct` marks it ready, not an invoice, private, a duplicate of another, not a duplicate, linked to another, or
   reopened. *Duplicate* answers the copy question, or keeps the person's word as an answered one when none was open.
   A duplicate is of a dossier in the same business (or in staging), or of the one in another business Finance asks it
@@ -3017,7 +3021,8 @@ pages, read on the day core's `VAT_FILING_FACTS_READ_ON` names.
   booked yet whose booking day falls in the period (`documents.ts`: their draft's day, or the rule's when they have
   none or the draft waits on the day they arrived: the invoice date, the day a late purchase arrived, the arrival of
   one without an invoice date; not booked, a duplicate, not an invoice, set aside or private; one whose arrival the
-  owner still gives counts while its days may fall in the period), lines the return waits on, and the accounts the
+  owner still gives counts while its days may fall in the period; one dated before the business's `startDate` never
+  counts, also with a draft someone made, as it can't be booked in these books), lines the return waits on, and the accounts the
   settlement needs. Statements cover days as the Bank tab orders them (`bank/order.ts`): overlapping or nested
   statements together, by the bank's times and then balances; two of one day whose times show one ending before the
   other starts follow each other and must meet by balance, also on the period's first and last day; days between two are quiet when the second opens at the

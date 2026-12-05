@@ -9,6 +9,7 @@ import {
   AccountantReportItem,
   FinanceBankAnswers,
   FinanceBusinessFigures,
+  newId,
   type ProposalLine,
 } from '@whombat/core';
 import { addDays, betalingskenmerkCheckDigit, VAT_NL_RUBRIC_COVERAGE } from '@whombat/core/finance';
@@ -21,7 +22,7 @@ import {
   financeProposals,
   financeVatFilings,
 } from '../../db/schema/index';
-import { IDS } from '../../seed/test-world';
+import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
 import {
   baseOf,
   draftDay,
@@ -409,6 +410,43 @@ describe('late purchase invoices', () => {
       arrivedOn: '2025-04-05',
       entryDate: '2025-04-05',
     });
+  });
+
+  it('leaves an invoice from before the books out of the return it arrived in, also with a draft someone made', async () => {
+    // The books start on 1 April: a 28 March invoice that came in on 5 April can never be booked in them.
+    const { admin } = await covered('Started BV', { startDate: '2025-04-01' });
+    const mailed = new Date('2025-04-05T08:00:00Z');
+    const early = await purchaseDossier(admin, '2025-03-28', mailed, 'ready', mailed);
+    expect((await view(admin, '2025-Q2')).blocks).toEqual([]);
+
+    // A draft the owner made before booking refused such documents keeps it waiting; it holds nothing up all the same.
+    await db()
+      .insert(financeProposals)
+      .values({
+        id: newId('financeProposal'),
+        burrowId: TEST_BURROW_ID,
+        adminId: admin,
+        kind: 'purchase',
+        status: 'draft',
+        version: 1,
+        entryDate: '2025-04-05',
+        description: 'Early invoice',
+        lines: [
+          line('4200', 100_000, 0, vat('nl_high', 100_000)),
+          line('1520', 21_000, 0, vat('nl_high', 100_000)),
+          line('1600', 0, 121_000),
+        ],
+        madeBy: 'person',
+        edited: true,
+        dossierId: early,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+    expect((await view(admin, '2025-Q2')).blocks).toEqual([]);
+
+    // One dated on the books' first day still waits to be booked.
+    await purchaseDossier(admin, '2025-04-01', mailed, 'ready', mailed);
+    expect((await view(admin, '2025-Q2')).blocks).toEqual([{ kind: 'documents', count: 1 }]);
   });
 
   it('asks the day a catch-up upload arrived, and drafts it meanwhile on the day it was stored', async () => {
