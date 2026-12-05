@@ -663,6 +663,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Software development (docs/decisions/software.md): burrows.software (boolean, not null, default false), whether coding jobs take Settings → Software development, set on where projects were on, and burrows.software_setup (jsonb, nullable; null is all Default). The release before it reads and writes past them, and its burrow inserts take the default (off). Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0109_delegation_work_kind": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "A checklist task's kind of work (docs/decisions/software-development.md): delegation_tasks.work_kind (text, nullable), which picks the reviewers its thread starts. The release before it reads and writes past it, leaving it null, and a null kind has no reviewers. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

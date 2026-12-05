@@ -719,7 +719,7 @@ describe('who builds a stage', () => {
 
   it('launches the lead and its reviewer as the milestone’s copy of Settings names them', async () => {
     const { projectId } = await aProject({
-      software: { backend: kind({ builder: sol, reviewers: [opus] }) },
+      software: { backend: kind({ builder: sol, reviewers: [opus, { ...sol, effort: 'high' }] }) },
     });
     await projectsPass(t.services);
     const lead = await thread(projectId, 'lead');
@@ -730,10 +730,11 @@ describe('who builds a stage', () => {
     });
     await hand(projectId, 'backend', await push());
     const review = await thread(projectId, 'review');
-    expect((await launchOf(review))?.args.modelSelection).toMatchObject({
-      instanceId: 'claudeAgent',
-      model: 'claude-opus-5-5',
-    });
+    const call = await launchOf(review);
+    expect(call?.args.modelSelection).toMatchObject({ instanceId: 'claudeAgent', model: 'claude-opus-5-5' });
+    // The first reviewer starts the others, and passes only when every one of them does.
+    expect(String(call?.args.message)).toContain('"providerInstanceId":"codex","model":"gpt-6.1-sol"');
+    expect(String(call?.args.message)).not.toContain('"model":"claude-opus-5-5"');
   });
 
   it('builds with the fallback when the builder can’t run, and says so', async () => {

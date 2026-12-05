@@ -72,7 +72,7 @@ export function codeLines(ctx: Connections): string[] {
       : ' When woken with a plan that waits, tell the person the plan in a few short lines and ask, ending with `REPLIES: Go ahead | Change something`; never send it on in that turn, as their answer is their own turn.';
   // Software development: Whombat picks who builds from the job's kind of work and says who in the call's answer.
   const kind = ctx.softwareDevelopment
-    ? ` Every t3_thread_launch names its kind of work as workKind (and every task you offer with delegate_offer or add with delegate_update as kind): "design", "contract" (an API or protocol), "backend", "frontend", "optimisation", "bugfix" or "research" (looking into something, no change). Whombat picks the AI that builds it from Settings → Software development, unless the person named one for this job (then pass it as modelSelection), and its answer says which: name that AI in your one line.`
+    ? ` Every t3_thread_launch names its kind of work as workKind (and every task you offer with delegate_offer or add with delegate_update as kind): "design", "contract" (an API or protocol), "backend", "frontend", "optimisation", "bugfix" or "research" (looking into something, no change). Whombat picks the AI that builds it from Settings → Software development, unless the person named one for this job (then pass it as modelSelection), and its answer says which: name that AI in your one line. Whombat also writes the kind’s reviewers into the brief; name reviewers yourself only when the person asked for them for this job.`
     : '';
   const threads = (ctx.t3Handoffs ?? []).filter((h) => h.connection === t3.handle);
   return [

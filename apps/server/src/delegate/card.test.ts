@@ -66,6 +66,7 @@ const task = (id: string, position: number, over: Partial<DelegationTaskRow> = {
   modelLabel: null,
   options: null,
   areas: [],
+  workKind: null,
   state: 'queued',
   attempt: 0,
   groupId: null,
