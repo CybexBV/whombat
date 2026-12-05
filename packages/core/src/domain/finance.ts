@@ -16,8 +16,8 @@ import { KorEndedNoVatReason, KorThresholdCrossedReason, RevenueKind } from './f
 import { FinanceNoDraftReason } from './finance-no-draft.js';
 import { SamePurchaseReason } from './finance-pairs.js';
 import { FinanceItemAsk, FinanceReceiptFacts } from './finance-receipt-types.js';
-import { FinanceWhoFrom } from './finance-supplier-hint.js';
 import { FinanceSureAnswer } from './finance-same-way.js';
+import { FinanceWhoFrom } from './finance-supplier-hint.js';
 import {
   CountryCode,
   CurrencyCode,
