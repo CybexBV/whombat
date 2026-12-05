@@ -40,9 +40,17 @@ export function wakeEvents(
     // A stage that passed its review and checks (and the person's approval): the moment for a council it names.
     else if (AT_WORK.includes(m.state))
       for (const st of m.stages) if (stageDone(m, st)) add(m, `woke:stage:${st}`);
-    if (m.state === 'running')
-      for (const [st, count] of Object.entries(m.fails))
-        if (typeof count === 'number' && count > 0) add(m, `woke:failed:${st}:${count}`);
+    if (m.state === 'running' && !waitsOnPerson(project)) {
+      const st = m.stage ?? m.stages[0] ?? 'backend';
+      const count = m.fails[st];
+      if (typeof count === 'number' && count > 0 && !stageDone(m, st)) {
+        const key = `woke:failed:${st}:${count}`;
+        const legacy = `woke:failed:${count}`;
+        // Projects started before per-stage wake keys recorded woke:failed:<count>; skip re-waking that try on upgrade.
+        if (!m.handoffs[key] && !(Object.keys(m.fails).length === 1 && m.handoffs[legacy]))
+          events.push({ stepId: m.stepId, key });
+      }
+    }
     const since = typeof m.handoffs.eventAt === 'string' ? m.handoffs.eventAt : null;
     const stalled = !!since && now.getTime() - Date.parse(since) >= STALL_MS;
     if (
