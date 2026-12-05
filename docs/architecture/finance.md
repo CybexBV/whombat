@@ -779,7 +779,7 @@ The owner answers through three commands (`documents/commands.ts`), each against
   `fxSource: 'manual'`). `finance.dossiersSetAsideBeforeStart` (`documents/before-start.ts`, minor 92) sets aside a
   business's eligible pre-start documents in one transaction (`before_start_at`, `status: 'not_invoice'`, superseding
   untouched rule drafts, and the payment of a receipt's bank line that waited for one (`followReceiptPayment`), while
-  leaving edited, person or assistant drafts untouched). The assistant's card for
+  leaving edited, person or assistant drafts untouched; event `finance.before_start_set_aside` with counts only). The assistant's card for
   it refuses a rate that isn't above zero, names the rate in what the yes does, and the draft its yes makes is the
   assistant's (`madeBy`).
 
