@@ -524,8 +524,9 @@ upload meant for an import.
   when it is read: a `not_invoice` dossier with `set_aside_at` (and `private_at` for a private one), kind `other`,
   without business, supplier or questions, before any routing (`finance_store_extraction`).
 - The owner's dossier action **`private`** says an invoice is for none of the businesses: it is put aside the same way,
-  with `private_at`, its questions answered, and its supplier (a purchase's counterparty, or an unknown kind's) gets
-  `finance_counterparties.private_at`. Only a supplier Finance could tell is remembered, never a sender's address.
+  with `private_at`, its questions answered, out of the business it was in (if any), and its supplier (a purchase's
+  counterparty, or an unknown kind's) gets `finance_counterparties.private_at`. Only a supplier Finance could tell is
+  remembered, never a sender's address.
 - Lists leave what is put aside out except with `aside` (`counts.aside`, each with its mail's `sender` and `fileName`,
   and `private` for a private one); the owner's reopen clears the marks, the supplier's too for a private one, and
   works the dossier out as below. From then on its sender is known.
@@ -751,8 +752,12 @@ The owner answers through three commands (`documents/commands.ts`), each against
 
 A change to a dossier with a live draft booking deals with the draft in the same transaction: a draft Whombat made by
 itself (`rule`) is superseded, and booking drafts again once the dossier is ready; a draft the owner or the assistant
-made refuses the change with `has_draft` until they reject it. *Not an invoice* and *duplicate* are refused with
-`has_draft` while the dossier is `proposed`.
+made refuses the change with `has_draft` until they reject it (`letDraftGo`). *Private*, *Not an invoice* and
+*duplicate* do the same, and a booked dossier refuses them.
+
+**Payment on the document's page.** From session minor 89 (`FINANCE_BUSINESS_GROUPS_MINOR`) `dossiersGet` carries
+`paidFrom` (the business and its bank line) for a dossier whose `choose_administration` question is open and whose one
+payment To do knows (`todo-pairs.ts` `paymentOfDossier`, the same pairing as To do's). It is evidence only.
 
 **The same answer for the supplier's other invoices** (`documents/same-supplier.ts`). When the owner's `dossiersRoute`,
 or `dossiersAct` with `private`, answers a dossier bought from a supplier (a purchase invoice, credit note or receipt,
@@ -783,6 +788,25 @@ it back. One placed, set aside or booked since the offer stays as it is, and one
 since) is not touched. The answer says how many it did and how many still wait (`{ done, left, next }`), with `next` the
 box's new offer for those, for another yes. Nothing is remembered as a rule, and the assistant answers one invoice at a
 time on its card.
+
+**“Which business?” in groups** (`documents/which-business.ts`, core's `finance/which-business.ts`). From session minor
+89 To do's first page (everything, or that question's own list) carries `businessGroups`: the questions one answer can
+settle. Only what waits as nobody answered it is grouped, read as the same supplier's offer reads it (bought, in no
+business with routing asking, not set aside, private, a duplicate or booked, the question open and never answered, no
+field the assistant set), oldest first up to 5,000. Core's `whichBusinessGroups` groups them first by the person they
+are billed to (`personAddressee`: a buyer with a name and an address, no VAT id, KVK number or legal form and no
+business's legal, former or trade name; the name without salutations, case or dots, at the same postcode and house
+number with its letter, else street, number and city), then the rest by supplier (counterparty). A group holds two or
+more, a document is in one at most, and one with neither stays single. Each group (at most 50, largest first) has its
+key (`addressee:<name>|<address>` or `supplier:<counterparty>`), the name most of its documents write
+(`groupName`), how many wait, and its documents (at most 200, oldest first) with id, version, supplier, number, day,
+total and the business whose account paid it when To do knows its one payment. The questions stay rows in *Your
+choice* too. The owner's answer is `dossiersAnswerGroup` (`{ by, key, answer, dossiers: [{ id, version }] }`): one
+`finance_answer_group` command, the owner's only. Under the box's write lock, each listed document still at that
+version, still waiting and still in that group (its key worked out again) is answered as alone: `finance_route_dossier`,
+or `putAsidePrivate` without marking its supplier. *Private* for a supplier's group then marks the supplier
+(`markPrivate`) when none of its documents waits for the question any more; a person's group never marks one. The
+answer says `{ done, changed, supplierPrivate }`.
 
 `dossiersList` lists dossiers newest first, staging included (`staging=true`). It takes *To do* (`todo`: not booked,
 not “not an invoice”, not a duplicate) and what the owner typed (`q`: the name the list shows, the invoice number, or
@@ -2495,6 +2519,10 @@ must take exactly what is open. The tap's key books the invoice under `<key>-inv
 the same tap again answers the first one (`replay`). The web offers *Book invoice and payment* (or *Book payment*) as
 the row's first, highlighted button; *Book all* books the draft alone, and the payment then pairs with its item.
 
+From `FINANCE_BUSINESS_GROUPS_MINOR` (89), the first page of everything (no business, or only what waits for one) or
+of only “Which business?” questions also carries `businessGroups`, the questions one answer can settle (Dossiers,
+“Which business?” in groups); To do reads its pairs for their payments then too.
+
 From `FINANCE_YEAR_END_MINOR` (48), outside staging, To do also returns `yearEnd`: one row per business (narrowed to the
 query's) and fiscal year whose year-end checklist is open and not yet handed to the accountant, with how many of its
 questions are answered (`reports/year-end.ts`, `yearEndTodo`). A checklist opens on the first day of its fiscal year's
@@ -3453,6 +3481,12 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   did, or asks again with the box's `next` offer for what still waits, under “Done for 3 invoices.”, or, when none was
   done (the listed ones were answered elsewhere), under “Nothing left to do: they were answered already.”; a refusal
   (the invoice changed since) shows in its place; *No* only closes it. A newer answer in another row replaces it.
+  From minor 89, with no filter or only “Which business?”, a card per `businessGroups` group sits above the sections
+  (`BusinessGroups.tsx`, `whichBusinessModel.ts`): “23 invoices are addressed to Sam de Vries, not to a business” with
+  its suppliers, or “Example Webshop B.V. · 12 invoices”; three invoices that open to all with ticks (*Leave some out*),
+  a line on what *Private* does there, and a button per business (the one whose account paid most first, highlighted,
+  with how many it paid) and *Private*. A tap sends the ticked ones at their versions to `finance.dossiersAnswerGroup`;
+  a toast says how many it did and how many had changed, and a refusal shows in the card.
   From minor 44, without such a filter, a *Year end* section (`YearEndTodo.tsx`) lists To do's `yearEnd` rows: the
   year, the business and how many questions are answered, with *Open* leading to Reports → For your accountant for that
   fiscal year.
@@ -3470,7 +3504,11 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   reason is shown; any live `look` reason shows in a warning notice directly below the title row; the line under it names
   the kind and the business. Beside the original it shows the business choice first while it is asked (on a box at session minor 34
   with *Private, not for a business* last, the `private` action; from minor 74 the same offer as To do's takes its place
-  once the answer carries `sameSupplier`), then *What gets booked*:
+  once the answer carries `sameSupplier`). From minor 89 the choice says the payment (`paidFrom`: “Paid from
+  {business}’s account on {day}.”) with that business first among the choices, and for a conflict which business each
+  of the buyer's name, VAT id and KVK number points to (`buyerPointers`); *Private* is offered beside Whombat's own
+  draft too, and when choosing another business for an invoice in one (“It leaves {business} and stays out of the
+  books.”). Then *What gets booked*:
   who made the draft and when, whether its month is open, each line by its account's name and the open item last as
   “To pay {party}” or “To receive from {party}” (`bookedLines` in `pageModel.ts`), or why there is no draft (a
   document to check has *Looks right*). Under it a payment the box found for the document (`payment`): “Already paid
