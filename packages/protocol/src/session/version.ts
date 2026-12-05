@@ -273,7 +273,8 @@ export const HOUSE_IMPORT_LEFTOVERS_MINOR = 84;
  */
 export const HOUSE_SETUP_FIRST_MINOR = 85;
 
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: HOUSE_SETUP_FIRST_MINOR };
+// Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 85 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
