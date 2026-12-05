@@ -3653,6 +3653,9 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   a line on what *Private* does there, and a button per business (the one whose account paid most first, highlighted,
   with how many it paid) and *Private*. A tap sends the ticked ones at their versions to `finance.dossiersAnswerGroup`;
   a toast says how many it did and how many had changed, and a refusal shows in the card.
+  From minor 92, without a filter, *Before your books start* (`BeforeStartTodo.tsx`) shows each of To do's
+  `beforeStart` groups with *Set aside*; the tab and the overview's bar count each group as one thing to look at
+  (`withBeforeStart`), as the box leaves its documents out of its counts.
   From minor 93 (`FINANCE_AI_SHARED_MAIL_MINOR`), To do shows a calm dismissable hint once per business (and once for
   unrouted staging while any business has AI reading off) under the first `unreadable` (`needs_review`) or
   `check_fields` row whose business has AI reading off, linking to Settings → Finance and keeping dismissals in
