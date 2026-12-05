@@ -167,7 +167,9 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * `finance.bookPair`, and To do's `pair` and `paidFrom`; minor 87 (`SCREENS_IN_APP_MINOR`) is *Screens in the app*:
  * `desk.screens.update` and `inApp` on `desk.screens`; minor 88 (`UNIFIED_APP_MINOR`) is the unified
  * `app.whombat.com` entry point and Whombat purpose/accent identity (`burrows.setPurpose`, `Burrow.purpose`/`accent`,
- * `app.whombat.com` door/passkey origins).
+ * `app.whombat.com` door/passkey origins); minor 89 (`HOSTED_PASSKEY_ENROLL_MINOR`, `BOX_WEBPUSH_MINOR`) accepts
+ * one-touch `app.whombat.com` personal-passkey `enroll.passkey` from the hosted app and box-proxied `webpush` tokens
+ * in `push.token.set`.
  *
  * Retired: minors 42, 46 to 51, 53, 55 to 60, 63, 64, 69 and 76 to 85 were Whombat House's, whose Beta trial ended. Its
  * ops, events and fields are gone and an app that asks for one gets `unknown_op`; the numbers stay used, so the major
@@ -180,8 +182,21 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  */
 export const UNIFIED_APP_MINOR = 88;
 
+/**
+ * Session protocol minor (major 5) whose box accepts one-touch `app.whombat.com` personal-passkey `enroll.passkey`
+ * over the door from the hosted web app (`https://app.whombat.com`). Older boxes fall back to per-box
+ * `boxPasskey.enroll`.
+ */
+export const HOSTED_PASSKEY_ENROLL_MINOR = 89;
+
+/**
+ * Session protocol minor (major 5) whose box accepts `platform: 'webpush'` tokens in `push.token.set`, proxying
+ * browser Web Push registration through Whombat Link without requiring a cloud account session.
+ */
+export const BOX_WEBPUSH_MINOR = 89;
+
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 88 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 89 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's

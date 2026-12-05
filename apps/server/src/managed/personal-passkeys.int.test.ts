@@ -850,7 +850,8 @@ describe('app.whombat.com personal passkey', () => {
       expect(codeOf(await appSignIn(legacyKey, HOSTED_APP_ORIGIN, PERSONAL_PASSKEY_RP_ID))).toBe(
         'passkey_invalid',
       );
-      // A browser page cannot call native-only `enroll.passkey` to bypass `boxPasskey.enroll` join rules.
+      // The hosted unified app (`app.whombat.com`) can enroll with one touch via `enroll.passkey` for an
+      // `app.whombat.com` personal passkey, while `whombat.app` passkeys and box-page transports are still refused.
       const browserId = testIdentity();
       const browserClient = await m.client(browserId, { transport: APP_DOOR });
       try {
@@ -861,14 +862,55 @@ describe('app.whombat.com personal passkey', () => {
           challenge: passkeyEnrollChallengeBase64url({ nonce, endpoint: browserId.peerId }),
           userHandle: appKey.owner.userHandle,
         });
-        const refused = (await browserClient.request('enroll.passkey', {
+        expect(
+          await browserClient.request('enroll.passkey', {
+            nonce,
+            response: browserResp,
+            endpoint: { label: 'Browser', platform: 'web' },
+          }),
+        ).toMatchObject({ t: 'result', output: { accountId: mara.accountId } });
+      } finally {
+        browserClient.close();
+      }
+      // `whombat.app` personal passkeys are still refused on `enroll.passkey` from a browser page.
+      const legacyBrowserId = testIdentity();
+      const legacyBrowserClient = await m.client(legacyBrowserId, { transport: APP_DOOR });
+      try {
+        const nonce = hex32();
+        const legacyResp = legacyKey.auth.get({
+          rpId: PERSONAL_PASSKEY_RP_ID,
+          origin: ORIGIN,
+          challenge: passkeyEnrollChallengeBase64url({ nonce, endpoint: legacyBrowserId.peerId }),
+          userHandle: legacyKey.owner.userHandle,
+        });
+        const refused = (await legacyBrowserClient.request('enroll.passkey', {
           nonce,
-          response: browserResp,
+          response: legacyResp,
           endpoint: { label: 'Browser', platform: 'web' },
         })) as Answer;
         expect(codeOf(refused)).toBe('passkey_invalid');
       } finally {
-        browserClient.close();
+        legacyBrowserClient.close();
+      }
+      // A non-hosted box page (`DOOR`) cannot call `enroll.passkey` even with an `app.whombat.com` assertion.
+      const boxPageId = testIdentity();
+      const boxPageClient = await m.client(boxPageId, { transport: DOOR });
+      try {
+        const nonce = hex32();
+        const appResp = appKey.auth.get({
+          rpId: HOSTED_APP_RP_ID,
+          origin: HOSTED_APP_ORIGIN,
+          challenge: passkeyEnrollChallengeBase64url({ nonce, endpoint: boxPageId.peerId }),
+          userHandle: appKey.owner.userHandle,
+        });
+        const refused = (await boxPageClient.request('enroll.passkey', {
+          nonce,
+          response: appResp,
+          endpoint: { label: 'Browser', platform: 'web' },
+        })) as Answer;
+        expect(codeOf(refused)).toBe('passkey_invalid');
+      } finally {
+        boxPageClient.close();
       }
     } finally {
       appDoor.close();

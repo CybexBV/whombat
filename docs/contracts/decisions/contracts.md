@@ -12571,7 +12571,7 @@ taken away; the session goes from minor 25 to 85, every step optional for older 
 - **CT-1813** Also since 4.20.0: `UpdateFacts.rollout` (a `window` wait only the rollout's start holds), key ids that
   never find an inherited value in either language, and a link code that folds only `a–z`.
 
-## CT-1814…CT-1816 Whombat House removed — the next contracts release (2026-12-05; unreleased)
+## CT-1814…CT-1819 Whombat House removed, unified passkey sign-in and box-proxied webpush — contracts 4.22.0 (2026-12-05)
 
 Whombat House is removed (Whombat house-removed.md HRM-01…HRM-21). Taking its operations away is, by rule 1 of
 `docs/contracts/publishing.md`, a new major; the session stays on major 5 instead, as an exception (CT-1816).
@@ -12596,3 +12596,15 @@ Whombat House is removed (Whombat house-removed.md HRM-01…HRM-21). Taking its 
   each other with `unsupported_version` until both update, and would mean deleting all 91 minor gates (about 285
   files), as the move to major 5 did (report-trackers.md TA-79). The session runs at the lower of the two minors, so an installed app keeps doing what
   it did; an older Beta app that asks for House gets readable refusals, and its session stays open.
+- **CT-1817** Control: `PersonalPasskeyOptionsBody` takes an optional `rpId` (`app.whombat.com` or `whombat.app`,
+  defaulting to `whombat.app`), and `auth.passkeySignIn` (`POST /v1/auth/passkeys/sign-in`, body
+  `PasskeyAuthenticateVerify`) resolves one passkey touch under control's RP ID (`app.whombat.com`) to either
+  `{kind: 'account', session: CloudSession}` or `{kind: 'personal', list: PersonalPasskeyList}` (`PasskeySignInResult`).
+- **CT-1818** `NativePushToken` (`@whombat/protocol`) accepts `platform: 'webpush'` with optional `webPush`
+  (`WebPushKeys`: `p256dh`, `auth`, `expirationTime`), validated by `nativePushTokenComplete`. A box on session minor 89
+  (`BOX_WEBPUSH_MINOR`) accepts `webpush` in `push.token.set` and registers it at control through `push.register`, so
+  desktop browsers signed in without a Link account session receive multi-Whombat Web Push.
+- **CT-1819** Session minor 89 (`HOSTED_PASSKEY_ENROLL_MINOR`): a box accepts `enroll.passkey` over a direct browser
+  page transport strictly when the credential's `rpId` is `app.whombat.com` and the page origin is the hosted app
+  (`https://app.whombat.com` or configured dev `WHOMBAT_APP_URL`), still enforcing `joinsAllowed` and refusing
+  `whombat.app` passkeys on browser pages.

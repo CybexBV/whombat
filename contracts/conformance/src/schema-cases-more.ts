@@ -45,4 +45,26 @@ const URGENT_PUSH_CASES: Case[] = [
   { schema: 'PushSendRequest', name: 'urgent false', valid: false, value: { ...pushRequest, urgent: false } },
 ];
 
-export const SCHEMA_CASES: Case[] = [...BASE_SCHEMA_CASES, ...PERSONAL_PASSKEY_CASES, ...URGENT_PUSH_CASES];
+/** Box-proxied Web Push registration through Whombat Link (4.22). */
+const BOX_WEBPUSH_CASES: Case[] = [
+  {
+    schema: 'PushRegisterRequest',
+    name: 'Web Push through the box',
+    valid: true,
+    value: {
+      token: {
+        platform: 'webpush',
+        token: 'https://push.example/sub/abcdef0123456789',
+        appId: 'webpush',
+        webPush: { p256dh: 'B'.repeat(87), auth: 'A'.repeat(22), expirationTime: null },
+      },
+    },
+  },
+];
+
+export const SCHEMA_CASES: Case[] = [
+  ...BASE_SCHEMA_CASES,
+  ...PERSONAL_PASSKEY_CASES,
+  ...URGENT_PUSH_CASES,
+  ...BOX_WEBPUSH_CASES,
+];

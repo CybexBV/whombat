@@ -4870,7 +4870,7 @@ export const BASE_SCHEMA_CASES: Case[] = [
   ]),
   ...cases('PushRegisterRequest', { token: pushToken }, [
     ['FCM', { token: { ...pushToken, platform: 'fcm', appId: 'whombat-mobile' } }, true],
-    ['Web Push is not through the box', { token: { ...pushToken, platform: 'webpush' } }, false],
+    ['unknown platform', { token: { ...pushToken, platform: 'sms' } }, false],
     ['a short token', { token: { ...pushToken, token: 'abc' } }, false],
     ['a space in the token', { token: { ...pushToken, token: `${'f'.repeat(20)} x` } }, false],
     ['the token at the top level', pushToken, false],

@@ -3,6 +3,7 @@ import {
   OwnerPasskeyHandle,
   OwnerPasskeyRecord,
   PasskeyNonce,
+  PERSONAL_PASSKEY_RP_IDS,
   PeerIdString,
   PersonalPasskeyList,
 } from '@whombat/protocol/session';
@@ -137,11 +138,15 @@ export const PasskeyAuthenticateOptions = z.object({
 export type PasskeyAuthenticateOptions = z.infer<typeof PasskeyAuthenticateOptions>;
 
 /**
- * Your passkey (4.20; Whombat one-passkey.md OPK-09): sign-in options for this device's key under `whombat.app`.
- * `options.challenge` = `passkeyEnrollChallengeBase64url({nonce, endpoint})`, user verification required, no
- * `allowCredentials` (a discoverable credential), so the same touch then lets this device in at every Whombat of the list.
+ * Your passkey (4.20; 4.22 adds optional `rpId` for `app.whombat.com`): sign-in options for this device's key under
+ * `whombat.app` (default) or `app.whombat.com`. `options.challenge` = `passkeyEnrollChallengeBase64url({nonce,
+ * endpoint})`, user verification required, no `allowCredentials` (a discoverable credential), so the same touch then
+ * lets this device in at every Whombat of the list.
  */
-export const PersonalPasskeyOptionsBody = z.strictObject({ endpoint: PeerIdString });
+export const PersonalPasskeyOptionsBody = z.strictObject({
+  endpoint: PeerIdString,
+  rpId: z.enum(PERSONAL_PASSKEY_RP_IDS).optional(),
+});
 export const PersonalPasskeyOptions = z.object({
   challengeId: z.string().min(1).max(64),
   nonce: PasskeyNonce,
@@ -171,6 +176,16 @@ export const PasskeyAuthenticateVerify = z.strictObject({
   challengeId: z.string().min(1).max(64),
   response: WebAuthnJson,
 });
+
+/**
+ * Unified passkey sign-in result (4.22): one touch under control's RP ID (`app.whombat.com`) resolves either to an
+ * account session (`kind: 'account'`) or to the owner-signed Whombat list of a personal passkey (`kind: 'personal'`).
+ */
+export const PasskeySignInResult = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('account'), session: CloudSession }),
+  z.object({ kind: z.literal('personal'), list: PersonalPasskeyList }),
+]);
+export type PasskeySignInResult = z.infer<typeof PasskeySignInResult>;
 
 /**
  * Typed confirmation for deleting the cloud account (0.10): the account's email address, compared
@@ -382,13 +397,23 @@ export const authApi = {
     body: PasskeyAuthenticateVerify,
     response: CloudSession,
   }),
+  passkeySignIn: controlEndpoint({
+    id: 'auth.passkeySignIn',
+    method: 'POST',
+    path: '/auth/passkeys/sign-in',
+    auth: 'none',
+    summary:
+      'Sign in with any passkey under control’s RP ID (`app.whombat.com`): answers a cloud session for an account passkey or the owner-signed Whombat list for a personal passkey (`PasskeySignInResult`).',
+    body: PasskeyAuthenticateVerify,
+    response: PasskeySignInResult,
+  }),
   personalPasskeyOptions: controlEndpoint({
     id: 'auth.personalPasskeyOptions',
     method: 'POST',
     path: '/auth/personal-passkey/options',
     auth: 'none',
     summary:
-      'Sign-in options for your passkey (4.20, RP ID `whombat.app`), bound to the new device’s key (`PersonalPasskeyOptionsBody`).',
+      'Sign-in options for your passkey (`whombat.app` by default, or `app.whombat.com` when `rpId` requests it), bound to the new device’s key (`PersonalPasskeyOptionsBody`).',
     body: PersonalPasskeyOptionsBody,
     response: PersonalPasskeyOptions,
   }),

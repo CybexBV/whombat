@@ -153,5 +153,12 @@ export class PushTokens {
 }
 
 function sameToken(a: NativePushToken, b: NativePushToken): boolean {
-  return a.platform === b.platform && a.token === b.token && a.appId === b.appId;
+  if (a.platform !== b.platform || a.token !== b.token || a.appId !== b.appId) return false;
+  if (!a.webPush && !b.webPush) return true;
+  if (!a.webPush || !b.webPush) return false;
+  return (
+    a.webPush.p256dh === b.webPush.p256dh &&
+    a.webPush.auth === b.webPush.auth &&
+    a.webPush.expirationTime === b.webPush.expirationTime
+  );
 }

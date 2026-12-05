@@ -87,11 +87,23 @@ export const LinkPageUrl = z
   .regex(/^https:[/][/][\x21-\x7e]+$/);
 
 /**
- * A phone app's push token as the phone hands it to its box: APNs or FCM, the token, and the app it belongs to
- * (the APNs topic or the FCM project). The box registers it at control (`push.register`) and keeps the handle.
+ * A browser's Web Push keys (RFC 8291, Push API `PushSubscription.toJSON()`), carried inside `NativePushToken.webPush`
+ * when `platform === 'webpush'` so a box can register browser notifications through Link without a cloud session.
+ */
+export const WebPushKeys = z.strictObject({
+  p256dh: z.string().regex(/^[A-Za-z0-9_-]{87}$/),
+  auth: z.string().regex(/^[A-Za-z0-9_-]{22}$/),
+  expirationTime: z.number().int().min(0).max(4_102_444_800_000).nullable(),
+});
+export type WebPushKeys = z.infer<typeof WebPushKeys>;
+
+/**
+ * A device's push token handed to its box (`push.token.set`): APNs, FCM, or a browser's Web Push endpoint + keys
+ * (`platform: 'webpush'`, `token` the HTTPS push endpoint, `appId: 'webpush'`, `webPush` its keys). Kept as one flat
+ * shape so the manager's Go passes it straight through to control (`push.register`).
  */
 export const NativePushToken = z.strictObject({
-  platform: z.enum(['apns', 'fcm']),
+  platform: z.enum(['apns', 'fcm', 'webpush']),
   token: z
     .string()
     .min(16)
@@ -102,5 +114,18 @@ export const NativePushToken = z.strictObject({
     .min(1)
     .max(200)
     .regex(/^[A-Za-z0-9._:-]+$/),
+  webPush: WebPushKeys.optional(),
 });
 export type NativePushToken = z.infer<typeof NativePushToken>;
+
+const WEB_PUSH_ENDPOINT_RE = /^https:[/][/][\x21-\x7e]+$/;
+
+/** Whether `token` carries the fields its platform requires (`webPush` and an HTTPS endpoint iff `webpush`). */
+export function nativePushTokenComplete(token: NativePushToken): boolean {
+  if (token.platform === 'webpush') {
+    return (
+      token.webPush !== undefined && token.token.length <= 2_048 && WEB_PUSH_ENDPOINT_RE.test(token.token)
+    );
+  }
+  return token.webPush === undefined;
+}

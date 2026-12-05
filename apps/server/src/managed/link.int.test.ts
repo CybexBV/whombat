@@ -324,6 +324,38 @@ describe('reach and Link', () => {
       manager.pushRegister = original;
     }
   });
+
+  it('registers box-proxied webpush tokens and refuses incomplete ones', async () => {
+    m.manager.setLink('on', { label: 'quiet-otter-lamp' });
+    await m.runtime.link.refresh();
+    const webPush = {
+      platform: 'webpush' as const,
+      token: 'https://push.example/sub/browser-desktop-1',
+      appId: 'webpush',
+      webPush: { p256dh: 'B'.repeat(87), auth: 'A'.repeat(22), expirationTime: null },
+    };
+    expect(
+      await op('push.token.set', {
+        token: { platform: 'webpush', token: webPush.token, appId: 'webpush' },
+      }),
+    ).toMatchObject({ type: 'error', code: 'bad_request' });
+    expect(
+      await op('push.token.set', {
+        token: { ...webPush, token: 'http://insecure.example/sub/12345' },
+      }),
+    ).toMatchObject({ type: 'error', code: 'bad_request' });
+    expect(await op('push.token.set', { token: webPush })).toMatchObject({
+      type: 'result',
+      output: { registered: true },
+    });
+    const [row] = await m.t.services.db
+      .select({ handle: applianceEndpoints.pushTokenHandle, token: applianceEndpoints.pushToken })
+      .from(applianceEndpoints)
+      .where(eq(applianceEndpoints.id, maraEndpoint));
+    expect(row?.handle).toMatch(/^box-/);
+    expect(row?.token).toEqual(webPush);
+    expect(m.manager.pushHandles.get(row?.handle as string)).toEqual(webPush);
+  });
 });
 
 describe('the update channel', () => {
