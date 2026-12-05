@@ -25,6 +25,7 @@ import { PERSONAL_PASSKEY_WORDS } from './personalPasskey';
 import { KIT_BACKUP_WORDS } from './recovery';
 import { REMOTE_HELP_CLIENT_WORDS } from './remoteHelp';
 import { HERMES_WORDS_TREE, THIS_WHOMBAT_WORDS, WHOMBAT_NAME_WORDS } from './thisWhombat';
+import { UNIFIED_WORDS } from './unified';
 import { VAULT_ROW_WORDS } from './vaultRow';
 
 const AREAS = [
@@ -51,6 +52,7 @@ const AREAS = [
   GITHUB_SIGNIN_WORDS,
   HOST_OPTION_WORDS,
   VAULT_ROW_WORDS,
+  UNIFIED_WORDS,
   ...CHAT_WORK_AREAS,
   ...CONNECTIONS_HOSTS_AREAS,
   ...HOST_MANAGED_AREAS,

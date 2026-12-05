@@ -16,7 +16,7 @@ import { messages } from '../db/schema/index';
 import { ApiError } from '../lib/errors';
 import type { ToolContext, ToolHandler } from '../mcp/tools';
 import { projectOfChatThread } from '../projects/context';
-import { councilLinked, projectCouncilFor } from '../projects/councils';
+import { projectCouncilFor } from '../projects/councils';
 import { loadPrincipalRow } from '../read/principals';
 import { turnRuntime } from '../runtime/turn-runtime';
 import { PERSONS_TURN } from '../t3code/brief';
@@ -101,14 +101,20 @@ const councilStart: ToolHandler<'council_start'> = async (ctx, input) => {
     );
   const threadRootId = await threadOf(ctx);
   // A project's own wake starts only a council its approved roadmap names for the step at work: that was the ask.
-  let forProject: { projectId: string; stepId: string } | null = null;
-  if (ctx.dispatch.trigger === 'project') {
-    const project = await projectOfChatThread(
-      services.db,
-      ctx.burrowId,
-      ctx.dispatch.conversationId,
-      threadRootId,
-    );
+  let forProject: { projectId: string; stepId: string; question: string } | null = null;
+  // A council's own wake in an open project's thread is the project's too: it can't start a council of its own.
+  const wokenProject =
+    ctx.dispatch.trigger === 'project' || ctx.dispatch.trigger === 'council'
+      ? await projectOfChatThread(services.db, ctx.burrowId, ctx.dispatch.conversationId, threadRootId)
+      : null;
+  if (ctx.dispatch.trigger === 'project' || wokenProject) {
+    // It decides what the roadmap asked; the project's own lead builds what it decided.
+    if (input.kind === 'improve')
+      return refuse(
+        'limit',
+        'A project’s council decides the question the roadmap names; it builds nothing itself.',
+      );
+    const project = wokenProject;
     const found = await projectCouncilFor(services.db, {
       burrowId: ctx.burrowId,
       projectId: project?.id ?? null,
@@ -118,6 +124,8 @@ const councilStart: ToolHandler<'council_start'> = async (ctx, input) => {
     if (!found.ok) return refuse('limit', found.message);
     forProject = found;
   }
+  // A project's council asks the roadmap's question as the person approved it.
+  const question = forProject?.question ?? input.question;
   const here = await councilOfThread(services.db, ctx.burrowId, ctx.dispatch.conversationId, threadRootId);
   if (here?.state === 'active')
     return refuse('busy', 'A council is already at work in this thread: finish or stop it first.');
@@ -163,7 +171,7 @@ const councilStart: ToolHandler<'council_start'> = async (ctx, input) => {
       project,
       kind: input.kind,
       title: input.title,
-      question: input.question,
+      question,
       intro: input.intro,
       seatNotes: seats.notes,
       seats: seats.seats,
@@ -173,17 +181,14 @@ const councilStart: ToolHandler<'council_start'> = async (ctx, input) => {
       target: made.target,
       roundsMax: made.roundsMax,
       goAllTheWay: input.goAllTheWay ?? false,
+      forProject: forProject
+        ? { projectId: forProject.projectId, stepId: forProject.stepId, title: input.title }
+        : null,
     },
     opts(ctx),
   );
   if (res.status !== 'ok') return refuse('unavailable', res.message);
   const { council, lead } = res.result;
-  if (forProject)
-    await services.pipeline.commit(
-      councilLinked,
-      { ...forProject, title: input.title, councilId: council.id },
-      { burrowId: ctx.burrowId, actorId: ctx.agentId },
-    );
   // The tool's answer tells the agent how the start went: no wake for a lead that couldn't start.
   const started = await launchLead(services, council, lead, await personWords(ctx));
   const names = council.seats.map((seat) => seat.label);

@@ -17,7 +17,7 @@ const RECEIPTS_ONLY = new Set(['receipt', 'typeFirst', 'waitsFor', 'bookAfter', 
  * whether it is typed first, an own-money origin, what a draft waits for, the receipt holding a line) is left out below
  * the receipts minor, a cost answer's origin (*Receipt lost*, *No receipt for this kind*) below the double check's,
  * what came with AI reading (a read, a receipt typed with AI's help) below its minor, a business's stop day below minor
- * 90, and `beforeStart` / `suggestedRate` below minor 92, as in every other answer.
+ * 91, and `beforeStart` / `suggestedRate` below minor 93, as in every other answer.
  */
 export function detailsForMinor(details: JsonValue, protocolMinor?: number): JsonValue {
   if (protocolMinor === undefined || protocolMinor >= FINANCE_RATES_BEFORE_START_MINOR) return details;

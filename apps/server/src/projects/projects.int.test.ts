@@ -117,7 +117,14 @@ async function aProject(steps = 2) {
   if (plan.status !== 'ok') throw new Error('no plan');
   const [planRow] = await db().select().from(plans).where(eq(plans.id, plan.result.planId));
   const milestones = (planRow?.steps ?? []).map((s) =>
-    newMilestone({ stepId: s.id, stages: ['backend'], doneCheck: 'It works' }),
+    // At work, as an approved roadmap's milestones are once Whombat started them: only those launch.
+    newMilestone({
+      stepId: s.id,
+      stages: ['backend'],
+      doneCheck: 'It works',
+      state: 'running',
+      stage: 'backend',
+    }),
   );
   await db()
     .update(projects)
@@ -129,6 +136,8 @@ async function aProject(steps = 2) {
       state: 'running',
       brief: { goal: SECRET_GOAL },
       milestones,
+      fingerprint: 'fp',
+      approval: { fingerprint: 'fp', at: t.services.clock().toISOString(), by: IDS.mara },
     })
     .where(eq(projects.id, made.result.projectId));
   const [project] = await db().select().from(projects).where(eq(projects.id, made.result.projectId));
@@ -299,9 +308,16 @@ describe('the project’s threads are Whombat’s', () => {
 
 describe('followed until the project ends', () => {
   it('checks a 31-day-old milestone’s landing and follows it into this box’s build', async () => {
-    const { project, stepIds } = await aProject(1);
+    const { project, stepIds, planId } = await aProject(1);
     const step = stepIds[0] as string;
-    const approved = await fake().simulateCommitOn({ repo: REPO, branch: 'main', message: 'Merge branch x' });
+    // It changes the runtime, so it must reach this box's build before it counts as done.
+    const [seen] = await fake().listCommits(REPO, { limit: 1 });
+    const approved = await fake().simulateCommitOn({
+      repo: REPO,
+      branch: 'main',
+      message: 'Merge branch x',
+      files: ['apps/server/src/invoices.ts'],
+    });
     const monthAgo = new Date(t.services.clock().getTime() - 31 * 86_400_000).toISOString();
     await db()
       .update(projects)
@@ -314,7 +330,7 @@ describe('followed until the project ends', () => {
           runtime: true,
           checkedAt: monthAgo,
           // The lead was told a month ago and said it landed exactly the approved commit.
-          handoffs: { landTold: approved, landedReport: approved },
+          handoffs: { landTold: approved, landedReport: approved, mainSeen: seen?.sha ?? null },
         })),
       })
       .where(eq(projects.id, project.id));
@@ -360,6 +376,9 @@ describe('followed until the project ends', () => {
     m = (await reload(project.id)).milestones[0];
     expect(m?.state).toBe('in_beta');
     expect(m?.inBetaAt).not.toBeNull();
+    // The plan card shows it too.
+    const [card] = await db().select().from(plans).where(eq(plans.id, planId));
+    expect(card?.steps.find((s) => s.id === step)?.state).toBe('done');
   });
 });
 

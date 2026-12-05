@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { FinanceDossierSummary } from './finance.js';
 import { FinanceAdministrationId, FinanceDate } from './finance-types.js';
 
-/** Documents dated before a business's first day, grouped once per business in To do (from minor 92). */
+/** Documents dated before a business's first day, grouped once per business in To do (from minor 93). */
 export const FinanceTodoBeforeStart = z.object({
   administrationId: FinanceAdministrationId,
   startDate: FinanceDate,

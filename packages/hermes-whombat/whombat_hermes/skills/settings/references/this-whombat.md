@@ -157,6 +157,7 @@ The version and updates, When to update, When it may restart, Ask before updatin
 - Check for updates now — `appliance.update.check` · change
 - Install an update that waits for the owner — `appliance.update.install` · theirs: send them there
 - Choose when this Whombat installs its own updates — `appliance.update.window` · change, always asks
+- Set what this Whombat is for and pick its accent colour — `burrows.setPurpose` · theirs: send them there
 - Read the quiet hours for updates and restarts — `changeWindow.get` · read
 - Change the quiet hours for updates and restarts — `changeWindow.set` · change, always asks
 - Read which updates this Whombat takes — `updates.channel.get` · read

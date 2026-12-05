@@ -775,7 +775,7 @@ export async function readyDossierTodoDetails(
     const chart = charts.get(dossier.adminId);
     const built = await buildDossierDraft(db, ctx, dossier, 'rule', null, { chart });
     if ('missing' in built) {
-      // Pre-start dossiers are grouped apart at minor 92+ and carry no unknown noDraftReason code on older apps.
+      // Pre-start dossiers are grouped apart at minor 93+ and carry no unknown noDraftReason code on older apps.
       if (built.missing.includes('before_start')) continue;
       reasons.set(dossier.id, noDraftReasonFromMissing(built, dossier.fields.currency));
       if (

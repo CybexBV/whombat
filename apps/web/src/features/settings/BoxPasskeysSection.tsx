@@ -22,7 +22,7 @@ import {
   type PasskeysList,
   sessionOps,
 } from '@whombat/client/session';
-import { useCallback, useEffect, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { useAppServices } from '../../app/providers';
 import { Button } from '../../components/Button';
 import { Icon } from '../../components/Icon';
@@ -33,10 +33,54 @@ import { browserLabel } from '../../managed/keys';
 import { goToNewAddress } from '../../managed/MovedBanner';
 import { PASSKEYS, webAuthnExists } from '../../managed/passkeyEnv';
 import styles from './SettingsScreen.module.css';
-import { myPersonalPasskeys, usePersonalPasskeyPage, YourPasskeyRows } from './YourPasskeySection';
+import {
+  myPersonalPasskeys,
+  usePersonalPasskeyPage,
+  YourPasskeyRows,
+  YourPasskeySection,
+} from './YourPasskeySection';
 
 /** A member's PASSKEYS on the box's own page, beside the Whombat's own person's. */
-export { YourPasskeySection } from './YourPasskeySection';
+export { usePersonalPasskeyPage, YourPasskeySection } from './YourPasskeySection';
+
+/** Renders the right passkey section for DevicesTab across box pages, app.whombat.com, and legacy org boxes. */
+export function DevicesPasskeysArea({
+  member,
+  own,
+  fallback,
+  onChanged,
+}: {
+  member: boolean;
+  own: OwnAddressSummary | null;
+  fallback: ReactNode;
+  onChanged?: () => void;
+}) {
+  const { managed } = useAppServices();
+  const personalPage = usePersonalPasskeyPage();
+  const onOwnOrApp = Boolean(managed?.page || personalPage);
+  const hostedOrg = Boolean(managed?.control && managed.orgId);
+  if (member) {
+    return onOwnOrApp ? <YourPasskeySection member onChanged={onChanged} /> : null;
+  }
+  if (hostedOrg) {
+    return (
+      <>
+        {personalPage && <YourPasskeySection member={false} {...(onChanged && { onChanged })} />}
+        {fallback}
+      </>
+    );
+  }
+  if (own) {
+    return <BoxPasskeysSection own={own} {...(onChanged && { onChanged })} />;
+  }
+  if (managed?.page) {
+    return fallback;
+  }
+  if (personalPage) {
+    return <YourPasskeySection member={false} {...(onChanged && { onChanged })} />;
+  }
+  return null;
+}
 
 const T = OWN_ADDRESS_TEXT.settings;
 

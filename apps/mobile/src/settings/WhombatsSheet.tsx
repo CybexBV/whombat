@@ -7,6 +7,8 @@
  * directory loads or can't be read, the rows wait and All Whombats stays.
  */
 import { type ManagedWhombats, type SwitcherRow, switcherCopy, switcherRows } from '@whombat/client/managed';
+import { unifiedWords } from '@whombat/client/unified';
+import { burrowAccentOf } from '@whombat/core';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, ScrollView, View } from 'react-native';
 import { useI18n, useMobileT } from '../i18n';
@@ -24,6 +26,7 @@ export function WhombatsSheet({
   whombats,
   waiting,
   onAll,
+  onUnified,
   onClose,
 }: {
   visible: boolean;
@@ -34,11 +37,14 @@ export function WhombatsSheet({
   waiting?: (device: string) => Waiting | null;
   /** All Whombats: the list. */
   onAll: () => void;
+  /** Optional Unified Inbox & Chat view across all Whombats on the phone. */
+  onUnified?: () => void;
   onClose: () => void;
 }) {
   const theme = useTheme();
   const { rawLocale } = useI18n();
   const copy = switcherCopy(rawLocale);
+  const unifiedCopy = unifiedWords(rawLocale);
   const { t } = useMobileT();
   const [rows, setRows] = useState<SwitcherRow[] | null>(null);
   useEffect(() => {
@@ -85,12 +91,16 @@ export function WhombatsSheet({
           </View>
         ) : (
           rows.map((r) => {
+            const known = whombats.known(r.device);
+            const accent = known?.purpose || known?.accent ? burrowAccentOf(known) : null;
+            const purposeLabel = known?.purpose ? unifiedCopy.purposes[known.purpose].label : null;
             const waits = r.here ? null : (waiting?.(r.device) ?? null);
-            const meta = waits
+            const baseMeta = waits
               ? waits.approval
                 ? t('whombats.approval')
                 : t('whombats.waiting', { count: waits.count })
               : r.meta;
+            const meta = purposeLabel ? `${purposeLabel} · ${baseMeta}` : baseMeta;
             return (
               <Touchable
                 key={r.device}
@@ -106,7 +116,7 @@ export function WhombatsSheet({
                 testID={`whombat-${r.device}`}
                 style={row}
               >
-                <Mark name={r.name} size={34} />
+                <Mark name={r.name} accent={accent} size={34} />
                 <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                   <Text size={15.5} weight={r.here ? 600 : 500} numberOfLines={1}>
                     {r.name}
@@ -127,6 +137,14 @@ export function WhombatsSheet({
             );
           })
         )}
+        {onUnified ? (
+          <Touchable onPress={() => go(onUnified)} feedback="wash" accessibilityRole="button" style={row}>
+            <LayoutGrid size={18} color={theme.colors.brand} />
+            <Text size={15.5} weight={600} color={theme.colors.ink}>
+              {unifiedCopy.inbox.title}
+            </Text>
+          </Touchable>
+        ) : null}
         <Touchable onPress={() => go(onAll)} feedback="wash" accessibilityRole="button" style={row}>
           <LayoutGrid size={18} color={theme.colors.mut} />
           <Text size={15.5} color={theme.colors.ink2}>

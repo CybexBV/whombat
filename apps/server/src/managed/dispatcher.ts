@@ -293,7 +293,7 @@ export const SESSION_HANDLERS: Readonly<Record<string, SessionHandler>> = {
   'recovery.kit.confirm': (c, i) => c.trust.kitConfirm(c.principal, i),
   'recovery.enroll': (c, i) => c.trust.recoveryEnroll(identityOf(c.principal), i),
   // Passkeys that open this Whombat (docs/decisions/passkeys.md PK-05…PK-08).
-  'enroll.passkey': (c, i) => c.trust.passkeys.enroll(identityOf(c.principal), i),
+  'enroll.passkey': (c, i) => c.trust.passkeys.enroll(identityOf(c.principal), i, c.session?.transport),
   'passkey.register.begin': (c, i) => c.trust.passkeys.registerBegin(c.principal, c.session, i),
   'passkey.link': (c, i) => c.trust.passkeys.link(c.principal, c.session, i),
   'passkey.register': (c, i) => c.trust.passkeys.register(c.principal, c.session, i),

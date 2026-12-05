@@ -99,6 +99,8 @@ declare const URL: new (input: string) => { readonly origin: string };
 
 /** A box's direct socket on its Tailscale name (`wss://<box>.<tailnet>.ts.net:<port>/v1/direct`, CT-1252). */
 export const TAILSCALE_SOCKETS = 'wss://*.ts.net:*';
+/** A Link box's direct socket on its own address (`wss://<name>.whombat.app/v1/direct`, covering legacy `*.box.whombat.app` too). */
+export const OWN_ADDRESS_SOCKETS = 'wss://*.whombat.app';
 
 /** What the app's page policy depends on: where the hosted app talks to, or that it is a box's own page. */
 export interface AppPagePolicyOptions {
@@ -115,7 +117,9 @@ export interface AppPagePolicyOptions {
  * can't carry.
  */
 export function contentSecurityPolicy(o: AppPagePolicyOptions, forHeader: boolean): string {
-  const connect = o.box ? ["'self'"] : [new URL(o.controlUrl).origin, ...o.relayOrigins, TAILSCALE_SOCKETS];
+  const connect = o.box
+    ? ["'self'"]
+    : [new URL(o.controlUrl).origin, ...o.relayOrigins, TAILSCALE_SOCKETS, OWN_ADDRESS_SOCKETS];
   const directives = [
     "default-src 'none'",
     "script-src 'self'",

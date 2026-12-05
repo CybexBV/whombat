@@ -754,22 +754,29 @@
     {
       "idx": 107,
       "version": "7",
-      "when": 1796479451647,
-      "tag": "0107_finance_home_setup",
+      "when": 1796479528971,
+      "tag": "0107_burrow_purpose",
       "breakpoints": true
     },
     {
       "idx": 108,
       "version": "7",
-      "when": 1796480189439,
-      "tag": "0108_finance_setup_dismissals",
+      "when": 1796485719271,
+      "tag": "0108_finance_home_setup",
       "breakpoints": true
     },
     {
       "idx": 109,
       "version": "7",
-      "when": 1796481122469,
-      "tag": "0109_finance_before_start",
+      "when": 1796485721730,
+      "tag": "0109_finance_setup_dismissals",
+      "breakpoints": true
+    },
+    {
+      "idx": 110,
+      "version": "7",
+      "when": 1796485724296,
+      "tag": "0110_finance_before_start",
       "breakpoints": true
     }
   ]

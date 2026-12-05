@@ -82,6 +82,7 @@ import {
   SESSION_PROTOCOL,
   SOFTWARE_PAGE_MINOR,
   T3_REVIEW_MORE_ROUNDS_MINOR,
+  UNIFIED_APP_MINOR,
   VERSION_REFUSAL_COPY,
   VIEWING_MINOR,
   WINDOWS_MINOR,
@@ -150,13 +151,14 @@ describe('session codec', () => {
 describe('version negotiation', () => {
   it('speaks one major: the box’s, at the lower minor, or nothing (CT-1260, CT-1432, CT-1540, report trackers)', () => {
     expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: FINANCE_ARRIVAL_LOOKUP_MINOR });
-    expect(FINANCE_ARRIVAL_LOOKUP_MINOR).toBe(94);
-    expect(FINANCE_BUSINESS_GROUPS_MINOR).toBe(89);
-    expect(FINANCE_SUPPLIER_CHOICE_MINOR).toBe(88);
-    expect(FINANCE_AI_SHARED_MAIL_MINOR).toBe(93);
-    expect(FINANCE_BUSINESS_STOP_MINOR).toBe(90);
-    expect(FINANCE_TODO_SETUP_MINOR).toBe(91);
-    expect(FINANCE_RATES_BEFORE_START_MINOR).toBe(92);
+    expect(UNIFIED_APP_MINOR).toBe(88);
+    expect(FINANCE_SUPPLIER_CHOICE_MINOR).toBe(89);
+    expect(FINANCE_BUSINESS_GROUPS_MINOR).toBe(90);
+    expect(FINANCE_BUSINESS_STOP_MINOR).toBe(91);
+    expect(FINANCE_TODO_SETUP_MINOR).toBe(92);
+    expect(FINANCE_RATES_BEFORE_START_MINOR).toBe(93);
+    expect(FINANCE_AI_SHARED_MAIL_MINOR).toBe(94);
+    expect(FINANCE_ARRIVAL_LOOKUP_MINOR).toBe(95);
     expect(SCREENS_IN_APP_MINOR).toBe(87);
     // 76 to 85 were Whombat House's, retired with it.
     expect(FINANCE_PAYMENT_PAIRS_MINOR).toBe(86);

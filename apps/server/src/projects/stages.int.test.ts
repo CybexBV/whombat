@@ -8,7 +8,7 @@
 import { api, buildPath, type ProjectStage } from '@whombat/core';
 import { and, eq, isNull } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { createPlan, startPlanStep } from '../commands/plans';
+import { createPlan, startPlanStep, updatePlanStep } from '../commands/plans';
 import { startT3Code, type T3CodeStub } from '../connections/testing/t3code-stub';
 import { sweepCouncils } from '../council/run';
 import {
@@ -29,7 +29,7 @@ import { useTestServer } from '../test/harness';
 import { mcpClient } from '../test/mcp';
 import { agentTokenFor, sessionFor } from '../test/tokens';
 import { useVaultNetForTests } from '../vault/net';
-import { createProject } from './commands';
+import { createProject, pauseProject, resumeProject } from './commands';
 import { newMilestone } from './record';
 import { projectsPass } from './sweep';
 
@@ -176,9 +176,14 @@ async function launchOf(threadId: string) {
 }
 
 /** A commit the lead pushed on its branch. */
-const push = async (files = ['apps/web/src/export.tsx']) => {
+const push = async (files = ['apps/web/src/export.tsx'], on?: string) => {
   const [head] = await fake().listCommits(REPO, { limit: 1 });
-  return fake().simulateCommitOn({ repo: REPO, branch: `lead-${Math.random()}`, parent: head?.sha, files });
+  return fake().simulateCommitOn({
+    repo: REPO,
+    branch: `lead-${Math.random()}`,
+    parent: on ?? head?.sha,
+    files,
+  });
 };
 
 /** The lead ends its run with a stage handed on; the pass reads it and starts the stage's review. */
@@ -221,11 +226,13 @@ describe('the order of stages', () => {
 
     // The lead jumps ahead while the person hasn't approved: refused, and the stage at work keeps its commit.
     const early = await push();
+    t3.runAgain(lead);
     await hand(projectId, then, early);
     ({ m } = await milestone(projectId));
     expect(m.stage).toBe(first);
     expect(m.handoffs[`${then}Commit`]).toBeUndefined();
     expect(m.handoffs[`${first}Commit`]).toBe(c1);
+    expect(m.fails[first] ?? 0).toBe(0);
     expect(sends(lead)).toEqual([]);
 
     // Only the person's Go ahead approves it: then the same lead goes on, against that commit.
@@ -242,7 +249,7 @@ describe('the order of stages', () => {
     expect(sends(lead)[0]).toContain(c1);
 
     // The last stage passes its review and checks: the milestone goes to the gate with its commit.
-    const c2 = await push();
+    const c2 = await push(undefined, c1);
     await hand(projectId, then, c2);
     await reviewed(projectId, c2);
     ({ m } = await milestone(projectId));
@@ -341,6 +348,250 @@ describe('the second reviewer', () => {
   });
 });
 
+describe('the checks', () => {
+  it('fails a stage on a failing commit status, also with no check runs', async () => {
+    const { projectId } = await aProject({ stages: ['backend'] });
+    await projectsPass(t.services);
+    const b1 = await push();
+    await hand(projectId, 'backend', b1);
+    await fake().simulateCommitStatus({ repo: REPO, sha: b1, context: 'ci/legacy', state: 'failure' });
+    t3.finish(await thread(projectId, 'review'), 'Fine.\n[whombat: review passed]');
+    await projectsPass(t.services);
+    const { m } = await milestone(projectId);
+    expect(m).toMatchObject({ state: 'running', fails: { backend: 1 } });
+  });
+
+  /** Moves when the lead handed the stage on `minutes` back. */
+  async function handedAgo(projectId: string, minutes: number) {
+    const [r] = await db().select().from(projects).where(eq(projects.id, projectId));
+    const at = new Date(t.services.clock().getTime() - minutes * 60_000).toISOString();
+    await db()
+      .update(projects)
+      .set({
+        milestones: (r?.milestones ?? []).map((x) => ({ ...x, handoffs: { ...x.handoffs, backendAt: at } })),
+      })
+      .where(eq(projects.id, projectId));
+  }
+
+  it('waits for a check the default branch requires past the half hour, as one may run hourly', async () => {
+    fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: ['ci/required'] });
+    try {
+      const { projectId } = await aProject({ stages: ['backend'] });
+      await projectsPass(t.services);
+      const b1 = await push();
+      await hand(projectId, 'backend', b1);
+      // A green check beside it isn't the required one.
+      await reviewed(projectId, b1);
+      await handedAgo(projectId, 31);
+      await projectsPass(t.services);
+      let { m } = await milestone(projectId);
+      expect(m).toMatchObject({ state: 'running', fails: {} });
+      expect(m.handoffs.backendChecked ?? null).toBeNull();
+      // It reports after 45 minutes: the stage passes.
+      await handedAgo(projectId, 45);
+      await fake().simulateCheckRun({ repo: REPO, sha: b1, name: 'ci/required', conclusion: 'success' });
+      await projectsPass(t.services);
+      ({ m } = await milestone(projectId));
+      expect(m.fails).toEqual({});
+      expect(m.handoffs.backendChecked).toBe(b1);
+    } finally {
+      fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: [] });
+    }
+  });
+
+  it('fails the stage when a check the default branch requires never runs', async () => {
+    fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: ['ci/required'] });
+    try {
+      const { projectId } = await aProject({ stages: ['backend'] });
+      await projectsPass(t.services);
+      const b1 = await push();
+      await hand(projectId, 'backend', b1);
+      await reviewed(projectId, b1);
+      await handedAgo(projectId, 181);
+      await projectsPass(t.services);
+      expect((await milestone(projectId)).m.fails).toEqual({ backend: 1 });
+    } finally {
+      fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: [] });
+    }
+  });
+
+  it('keeps a commit the lead named by its short id as GitHub has it', async () => {
+    const { projectId } = await aProject({ stages: ['backend'] });
+    await projectsPass(t.services);
+    const b1 = await push();
+    await hand(projectId, 'backend', b1.slice(0, 12));
+    const { m } = await milestone(projectId);
+    expect(m.handoffs.backendCommit).toBe(b1);
+  });
+});
+
+describe('reviews', () => {
+  it('counts a review T3 Code refuses as a failed try, and starts the next one for the same commit', async () => {
+    const { projectId } = await aProject({ stages: ['backend'] });
+    await projectsPass(t.services);
+    const b1 = await push();
+    t3.knobs.missingBases = [b1];
+    try {
+      await hand(projectId, 'backend', b1);
+      const { m } = await milestone(projectId);
+      expect(m).toMatchObject({ state: 'running', fails: { backend: 1 } });
+      expect(m.handoffs.backendCommit).toBe(b1);
+    } finally {
+      t3.knobs.missingBases = [];
+    }
+    await projectsPass(t.services);
+    const review = await thread(projectId, 'review');
+    expect((await launchOf(review))?.args.workspaceStrategy).toMatchObject({ baseRef: b1 });
+    expect((await milestone(projectId)).m.fails).toEqual({ backend: 1 });
+  });
+});
+
+describe('a roadmap approved again', () => {
+  it('sends a milestone whose lead wasn’t told to land yet through the gate again', async () => {
+    const ready = await push();
+    const { projectId, planId, stepId } = await aProject({
+      state: 'landing',
+      stage: 'backend',
+      approvedCommit: ready,
+      handoffs: { ready, backendDone: ready },
+    });
+    // The roadmap changed while the word to land hadn't gone out: it waits for Go ahead again.
+    await db()
+      .update(projects)
+      .set({
+        state: 'roadmap',
+        approval: null,
+        fingerprint: 'fp2',
+        ask: {
+          kind: 'roadmap',
+          stepId,
+          fingerprint: 'fp2',
+          commit: null,
+          at: t.services.clock().toISOString(),
+        },
+      })
+      .where(eq(projects.id, projectId));
+    expect((await t.commit(IDS.mara, startPlanStep, { planId, stepId })).status).toBe('ok');
+    const { m } = await milestone(projectId);
+    expect(m).toMatchObject({ state: 'gate', approvedCommit: null });
+    expect(m.handoffs.ready).toBe(ready);
+  });
+});
+
+describe('paused before Go ahead', () => {
+  it('runs once the person lets it go on, when they approved the roadmap while it was paused', async () => {
+    const { projectId, planId, stepId } = await aProject({ state: 'queued' });
+    await db()
+      .update(projects)
+      .set({
+        state: 'roadmap',
+        approval: null,
+        ask: {
+          kind: 'roadmap',
+          stepId,
+          fingerprint: 'fp',
+          commit: null,
+          at: t.services.clock().toISOString(),
+        },
+      })
+      .where(eq(projects.id, projectId));
+    expect((await t.commit(IDS.mara, pauseProject, { projectId, why: 'person' })).status).toBe('ok');
+    expect((await t.commit(IDS.mara, startPlanStep, { planId, stepId })).status).toBe('ok');
+    expect((await t.commit(IDS.mara, resumeProject, { projectId })).status).toBe('ok');
+    expect((await milestone(projectId)).project.state).toBe('running');
+    await projectsPass(t.services);
+    expect(await thread(projectId, 'lead')).toBeTruthy();
+  });
+  it('stops the milestone at the third refusal and starts the stage over, without the stopped lead’s commit', async () => {
+    const { projectId } = await aProject({ stages: ['backend'], fails: { backend: 2 } });
+    await projectsPass(t.services);
+    const b1 = await push();
+    t3.knobs.missingBases = [b1];
+    try {
+      await hand(projectId, 'backend', b1);
+    } finally {
+      t3.knobs.missingBases = [];
+    }
+    const { project, m } = await milestone(projectId);
+    expect(project).toMatchObject({ state: 'paused', pausedWhy: 'tries' });
+    expect(m).toMatchObject({ state: 'failed', fails: { backend: 3 } });
+    expect(m.handoffs.backendCommit ?? null).toBeNull();
+  });
+});
+
+describe('cancel and go ahead', () => {
+  it('starts the stage under review again, with a new lead and a new review', async () => {
+    const { projectId, planId, stepId } = await aProject({ stages: ['backend'] });
+    await projectsPass(t.services);
+    const b1 = await push();
+    const old = await thread(projectId, 'lead');
+    await hand(projectId, 'backend', b1);
+    await thread(projectId, 'review');
+    expect((await t.commit(IDS.mara, updatePlanStep, { planId, stepId, state: 'cancelled' })).status).toBe(
+      'ok',
+    );
+    await t.services.background.settle();
+    expect((await t.commit(IDS.mara, startPlanStep, { planId, stepId })).status).toBe('ok');
+    // The old lead still works on the word to stop: it is told again, and no second lead starts beside it.
+    await projectsPass(t.services);
+    const leadStates = async () =>
+      (
+        await db()
+          .select()
+          .from(projectLaunches)
+          .where(and(eq(projectLaunches.projectId, projectId), eq(projectLaunches.kind, 'lead')))
+      )
+        .map((l) => l.state)
+        .sort();
+    expect(await leadStates()).toEqual(['ended']);
+    expect(sends(old).length).toBeGreaterThanOrEqual(2);
+    t3.finish(old, 'Stopped: everything is pushed.');
+    await projectsPass(t.services);
+    let { m } = await milestone(projectId);
+    expect(m).toMatchObject({ state: 'running', stage: 'backend' });
+    expect(m.handoffs.backendCommit ?? null).toBeNull();
+    expect(await leadStates()).toEqual(['ended', 'started']);
+    // The new lead hands on: a new review starts on its commit.
+    const b2 = await push();
+    await hand(projectId, 'backend', b2);
+    const review = await thread(projectId, 'review');
+    expect((await launchOf(review))?.args.workspaceStrategy).toMatchObject({ baseRef: b2 });
+    ({ m } = await milestone(projectId));
+    expect(m.handoffs.backendCommit).toBe(b2);
+  });
+});
+
+describe('a lead whose start T3 Code didn’t confirm before Cancel', () => {
+  it('is found again and told to stop before another lead starts', async () => {
+    const { projectId, planId, stepId } = await aProject({ stages: ['backend'] });
+    t3.knobs.loseLaunchAnswers = 1;
+    await projectsPass(t.services);
+    const [sent] = await db()
+      .select()
+      .from(projectLaunches)
+      .where(and(eq(projectLaunches.projectId, projectId), eq(projectLaunches.kind, 'lead')));
+    expect(sent).toMatchObject({ state: 'sent', threadId: null });
+    expect((await t.commit(IDS.mara, updatePlanStep, { planId, stepId, state: 'cancelled' })).status).toBe(
+      'ok',
+    );
+    await t.services.background.settle();
+    expect((await t.commit(IDS.mara, startPlanStep, { planId, stepId })).status).toBe('ok');
+    await projectsPass(t.services);
+    const leads = await db()
+      .select()
+      .from(projectLaunches)
+      .where(and(eq(projectLaunches.projectId, projectId), eq(projectLaunches.kind, 'lead')));
+    // The thread T3 Code started is found under the same id and told to stop; no second lead beside it.
+    expect(leads).toHaveLength(1);
+    const old = leads[0]?.threadId as string;
+    expect(old).toBeTruthy();
+    expect(sends(old).length).toBeGreaterThanOrEqual(1);
+    t3.finish(old, 'Stopped.');
+    await projectsPass(t.services);
+    expect(await thread(projectId, 'lead')).not.toBe(old);
+  });
+});
+
 describe('councils', () => {
   /** A turn of Dusty the project started (its own wake) in Mara's thread. */
   async function wakeTurn() {
@@ -359,6 +610,35 @@ describe('councils', () => {
     };
   }
 
+  it('holds a milestone at the gate until the council the roadmap named for it is done', async () => {
+    const ready = await push();
+    const { projectId } = await aProject({
+      state: 'gate',
+      stage: 'backend',
+      handoffs: { ready, backendDone: ready },
+      councils: [{ title: 'Storage format', question: 'Which storage format?', councilId: null }],
+    });
+    // Not sat yet: the gate waits.
+    await projectsPass(t.services);
+    expect((await milestone(projectId)).m.state).toBe('gate');
+    const x = await wakeTurn();
+    const sat = await x.call('council_start', {
+      kind: 'research',
+      title: 'Storage format',
+      question: 'Which storage format?',
+      intro: 'Asked.',
+    });
+    await x.close();
+    expect(sat).toMatchObject({ status: 'started' });
+    // At work: the gate still waits.
+    await projectsPass(t.services);
+    expect((await milestone(projectId)).m.state).toBe('gate');
+    // Done: the milestone goes on to land.
+    await db().update(councils).set({ state: 'done' }).where(eq(councils.id, sat.councilId));
+    await projectsPass(t.services);
+    expect((await milestone(projectId)).m).toMatchObject({ state: 'landing', approvedCommit: ready });
+  });
+
   it('starts only one the roadmap names, links it, and no council time-out ends it while the project runs', async () => {
     const { projectId } = await aProject({
       state: 'running',
@@ -366,21 +646,26 @@ describe('councils', () => {
       councils: [{ title: 'Storage format', question: 'Which storage format?', councilId: null }],
     });
     const x = await wakeTurn();
-    const start = (title: string) =>
+    const start = (title: string, kind = 'research') =>
       x.call('council_start', {
-        kind: 'research',
+        kind,
         title,
-        question: 'Which storage format?',
+        question: 'Something else entirely?',
         intro: 'Asked.',
       });
     const other = await start('Rewrite the server');
     expect(other).toMatchObject({ status: 'refused' });
     expect(other.message).toContain('Storage format');
+    // It decides; it never builds.
+    expect(await start('Storage format', 'improve')).toMatchObject({ status: 'refused' });
     const named = await start('storage format');
     await x.close();
     expect(named).toMatchObject({ status: 'started' });
     const { project, m } = await milestone(projectId);
     expect(m.councils[0]?.councilId).toBe(named.councilId);
+    // It asks the roadmap's question, as the person approved it.
+    const [sat] = await db().select().from(councils).where(eq(councils.id, named.councilId));
+    expect(sat?.question).toBe('Which storage format?');
     expect(project.day?.councils).toBe(1);
 
     // Quiet for over a week and its lead past its deadline: kept while the project runs.

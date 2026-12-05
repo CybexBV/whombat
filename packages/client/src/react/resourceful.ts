@@ -124,6 +124,11 @@ export function useRenameBurrow(burrow: string) {
   return useWrite(api.burrows.update, (qc, data) => applyBurrow(qc, burrow, data.burrow));
 }
 
+/** Set or change this Whombat's purpose and accent colour (`burrows.setPurpose`, owners). */
+export function useSetBurrowPurpose(burrow: string) {
+  return useWrite(api.burrows.setPurpose, (qc, data) => applyBurrow(qc, burrow, data.burrow));
+}
+
 /* The AI gateway's switches (Whombat ai-gateway.md AIG-05; app AP-1117) ------------------------------------------- */
 
 /**

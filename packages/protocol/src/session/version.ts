@@ -165,23 +165,25 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * (`FINANCE_NO_DRAFT_REASON_MINOR`), omitted below it;
  * minor 86 (`FINANCE_PAYMENT_PAIRS_MINOR`) is a payment and the one invoice it pays booked in one tap:
  * `finance.bookPair`, and To do's `pair` and `paidFrom`; minor 87 (`SCREENS_IN_APP_MINOR`) is *Screens in the app*:
- * `desk.screens.update` and `inApp` on `desk.screens`.
- * Minor 88 (`FINANCE_SUPPLIER_CHOICE_MINOR`) is one plain choice per supplier: `finance.supplierChoice` and To do's
+ * `desk.screens.update` and `inApp` on `desk.screens`; minor 88 (`UNIFIED_APP_MINOR`) is the unified
+ * `app.whombat.com` entry point and Whombat purpose/accent identity (`burrows.setPurpose`, `Burrow.purpose`/`accent`,
+ * `app.whombat.com` door/passkey origins).
+ * Minor 89 (`FINANCE_SUPPLIER_CHOICE_MINOR`) is one plain choice per supplier: `finance.supplierChoice` and To do's
  * `supplierCards`, whose drafts To do then leaves out of its list.
- * Minor 89 (`FINANCE_BUSINESS_GROUPS_MINOR`) is “Which business?” in bulk: To do's `businessGroups`,
+ * Minor 90 (`FINANCE_BUSINESS_GROUPS_MINOR`) is “Which business?” in bulk: To do's `businessGroups`,
  * `finance.dossiersAnswerGroup` and `paidFrom` on a document's page.
- * Minor 90 (`FINANCE_BUSINESS_STOP_MINOR`) is stopping a Finance business from a day (`endedOn` on a business,
+ * Minor 91 (`FINANCE_BUSINESS_STOP_MINOR`) is stopping a Finance business from a day (`endedOn` on a business,
  * omitted below this minor).
- * Minor 91 (`FINANCE_TODO_SETUP_MINOR`) is To do starting with what the next VAT return needs: its `setup` list and
+ * Minor 92 (`FINANCE_TODO_SETUP_MINOR`) is To do starting with what the next VAT return needs: its `setup` list and
  * `finance.setupDismiss`, `vatLines`, the `period` filter, a payment waiting under its invoice (`paymentsHere`) and the
  * overview bank's `withoutStatements`.
- * Minor 92 (`FINANCE_RATES_BEFORE_START_MINOR`) is one-tap rate suggestions on foreign receipts (`suggestedRate` on
+ * Minor 93 (`FINANCE_RATES_BEFORE_START_MINOR`) is one-tap rate suggestions on foreign receipts (`suggestedRate` on
  * To do items and dossier answers) and grouped pre-start documents (`beforeStart` on To do, dossiers and Files, and
  * `finance.dossiersSetAsideBeforeStart`).
- * Minor 93 (`FINANCE_AI_SHARED_MAIL_MINOR`) is AI reading on shared mail folders and reading waiting documents on
+ * Minor 94 (`FINANCE_AI_SHARED_MAIL_MINOR`) is AI reading on shared mail folders and reading waiting documents on
  * tap: `finance.aiReadingReadWaiting`, `waiting` and `sharedBlocked` on `finance.aiReadingModels`, `waiting` on
  * `finance.aiReadingSet`, and `aiConsent` on `finance.dossiersGet`.
- * Minor 94 (`FINANCE_ARRIVAL_LOOKUP_MINOR`) is a purchase whose mail's own date Finance still looks up: `looking_up` on
+ * Minor 95 (`FINANCE_ARRIVAL_LOOKUP_MINOR`) is a purchase whose mail's own date Finance still looks up: `looking_up` on
  * `finance.dossierArrival`, To do's `waitsOn` `arrival_lookup`, and no stored day of a mail offered as the day it
  * arrived.
  *
@@ -189,8 +191,15 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * ops, events and fields are gone and an app that asks for one gets `unknown_op`; the numbers stay used, so the major
  * stays 5 and no new feature takes them. Only Beta boxes and the apps talking to them ever spoke them.
  */
+/**
+ * Session protocol minor (major 5) for the unified `app.whombat.com` entry point and Whombat purpose/accent identity
+ * (`burrows.setPurpose`, `Burrow.purpose`/`accent`, `app.whombat.com` door/passkey origins). Older boxes stay usable
+ * without purpose metadata and keep working on their own pages.
+ */
+export const UNIFIED_APP_MINOR = 88;
+
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 94 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 95 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -439,7 +448,7 @@ export const SCREENS_IN_APP_MINOR = 87;
  * one. From it To do leaves the drafts a card covers out of its list; below it `supplierCards` is left out and those
  * drafts stay in the list, so an older app still reaches them one by one.
  */
-export const FINANCE_SUPPLIER_CHOICE_MINOR = 88;
+export const FINANCE_SUPPLIER_CHOICE_MINOR = 89;
 
 /**
  * Session protocol minor (major 5) for “Which business?” in bulk: To do's `businessGroups` (the questions one answer
@@ -447,13 +456,13 @@ export const FINANCE_SUPPLIER_CHOICE_MINOR = 88;
  * one, and `paidFrom` on a document's page while it waits for that question. Below it the fields are left out and the
  * web offers neither the groups nor *Private* on an invoice in a business or with Whombat's own draft.
  */
-export const FINANCE_BUSINESS_GROUPS_MINOR = 89;
+export const FINANCE_BUSINESS_GROUPS_MINOR = 90;
 
 /**
  * Session protocol minor (major 5) for stopping a Finance business from a day: `endedOn` on a business and its summary
  * (the last day the business trades in Whombat). Below it the field is omitted and the web hides and never sends it.
  */
-export const FINANCE_BUSINESS_STOP_MINOR = 90;
+export const FINANCE_BUSINESS_STOP_MINOR = 91;
 
 /**
  * Session protocol minor (major 5) for To do that starts with what the next VAT return needs: on its first page the
@@ -462,14 +471,14 @@ export const FINANCE_BUSINESS_STOP_MINOR = 90;
  * (`paymentsHere`) instead of a row of its own; and the overview bank's accounts without statements
  * (`withoutStatements`). Below it all are left out and every payment keeps its own row.
  */
-export const FINANCE_TODO_SETUP_MINOR = 91;
+export const FINANCE_TODO_SETUP_MINOR = 92;
 
 /**
  * Session protocol minor (major 5) for foreign-receipt rate suggestions and documents dated before a business's books
  * start: `suggestedRate` on To do items and `finance.dossiersGet`, `beforeStart` on To do, dossiers and Files, and
  * `finance.dossiersSetAsideBeforeStart`. Below it every new field is omitted and the web sends no new op.
  */
-export const FINANCE_RATES_BEFORE_START_MINOR = 92;
+export const FINANCE_RATES_BEFORE_START_MINOR = 93;
 
 /**
  * Session protocol minor (major 5) for Finance AI reading on shared mail folders and reading waiting documents on tap:
@@ -477,7 +486,7 @@ export const FINANCE_RATES_BEFORE_START_MINOR = 92;
  * `finance.aiReadingSet`, and `aiConsent` on `finance.dossiersGet`. Below it the new fields are omitted and the web
  * offers none of them.
  */
-export const FINANCE_AI_SHARED_MAIL_MINOR = 93;
+export const FINANCE_AI_SHARED_MAIL_MINOR = 94;
 
 /**
  * Session protocol minor (major 5) for a purchase whose mail's own date Finance still looks up in the mailbox (mail
@@ -487,7 +496,7 @@ export const FINANCE_AI_SHARED_MAIL_MINOR = 93;
  * box at this minor sends a dossier's documents with the mail's own date (`mailedAt`, null while unknown) at every
  * minor, as an older app drops what it doesn't know; an app reading an older box gets none and shows the stored day.
  */
-export const FINANCE_ARRIVAL_LOOKUP_MINOR = 94;
+export const FINANCE_ARRIVAL_LOOKUP_MINOR = 95;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

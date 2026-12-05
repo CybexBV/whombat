@@ -22,6 +22,10 @@ export const PROJECTS = splitPairs({
     'I paused “{title}”: what landed for step {step} isn’t what I checked. Have a look before I go on.',
     'Ik heb “{title}” gepauzeerd: wat er voor stap {step} is binnengekomen, is niet wat ik heb gecontroleerd. Kijk even voordat ik verder ga.',
   ],
+  'project.paused.landedEarly': [
+    'I paused “{title}”: work for step {step} reached the main branch before I checked it. Have a look, then tell me to go on.',
+    'Ik heb “{title}” gepauzeerd: werk voor stap {step} stond al op de hoofdbranch voordat ik het had gecontroleerd. Kijk even en zeg dan dat ik verder kan.',
+  ],
   'project.bundle.intro': [
     'A few choices for “{title}”. I’ll go with my suggestion unless you say otherwise:',
     'Een paar keuzes voor “{title}”. Ik ga voor mijn voorstel, tenzij je iets anders zegt:',
@@ -41,5 +45,43 @@ export const PROJECTS = splitPairs({
   'project.ask.contract': [
     'The contract for step {step} of “{title}” is ready: {link}. Go ahead on the plan approves it as it is; the backend is built against it.',
     'Het contract voor stap {step} van “{title}” is klaar: {link}. Ga je gang op het plan keurt het goed zoals het is; de backend wordt erop gebouwd.',
+  ],
+  'project.finished': [
+    '“{title}” is finished: every step landed, and what changes Whombat itself is on Beta. Production stays yours to choose.',
+    '“{title}” is klaar: elke stap is binnen, en wat Whombat zelf verandert staat op Beta. Productie blijft jouw keuze.',
+  ],
+  'project.step.queued': ['Queued', 'In de wachtrij'],
+  'project.step.running': ['In progress', 'Bezig'],
+  'project.step.gate': ['Checking', 'Wordt gecontroleerd'],
+  'project.step.landing': ['Landing', 'Wordt binnengehaald'],
+  'project.step.landed': ['Landed', 'Binnen'],
+  'project.step.inBeta': ['In Beta', 'In Beta'],
+  'project.step.done': ['Done', 'Klaar'],
+  'project.step.stopped': ['Stopped', 'Gestopt'],
+  'project.step.cancelled': ['Cancelled', 'Geannuleerd'],
+  'project.stage.design': ['Design', 'Ontwerp'],
+  'project.stage.contract': ['Contract', 'Contract'],
+  'project.stage.backend': ['Backend', 'Backend'],
+  'project.stage.frontend': ['Frontend', 'Frontend'],
+  'project.stage.optimisation': ['Optimisation', 'Optimalisatie'],
+  'project.ask.roadmap.label': ['Needs your go-ahead', 'Wacht op jouw akkoord'],
+  'project.ask.roadmap.note': [
+    'Go ahead approves the whole roadmap.',
+    'Ga je gang keurt het hele stappenplan goed.',
+  ],
+  'project.ask.design.label': ['Approve the design', 'Keur het ontwerp goed'],
+  'project.ask.design.note': [
+    'Go ahead approves the design as committed.',
+    'Ga je gang keurt het ontwerp goed zoals het is vastgelegd.',
+  ],
+  'project.ask.contract.label': ['Approve the contract', 'Keur het contract goed'],
+  'project.ask.contract.note': [
+    'Go ahead approves the contract as committed.',
+    'Ga je gang keurt het contract goed zoals het is vastgelegd.',
+  ],
+  'project.ask.sensitive.label': ['Needs your yes', 'Wacht op jouw ja'],
+  'project.ask.sensitive.note': [
+    'It changes sensitive files. Go ahead lets it land.',
+    'Het verandert gevoelige bestanden. Ga je gang laat het binnenkomen.',
   ],
 });

@@ -18,7 +18,8 @@ import type { PlanRow } from '../domain/plans';
 import { conflict, forbidden } from '../lib/errors';
 import type { Services } from '../services';
 import { callT3 } from '../things/kinds/business/t3code';
-import { projectOfPlan } from './record';
+import { restarted } from './commands';
+import { projectOfPlan, sendRequestId } from './record';
 import { roadmapApproved, syncPlan } from './roadmap';
 
 export const NOT_YOURS = 'Only the person this project is for approves its steps.';
@@ -57,6 +58,22 @@ export async function projectGoAhead(
     if (!project.fingerprint || ask.fingerprint !== project.fingerprint) throw conflict(ROADMAP_CHANGED);
     set.approval = { fingerprint: project.fingerprint, at: ctx.at, by: ctx.actor.id };
     if (project.state === 'roadmap') set.state = 'running';
+    // Approved while paused: it goes on running once the person lets it, not back to waiting for this Go ahead.
+    if (
+      project.state === 'paused' &&
+      (project.pausedFrom === 'roadmap' || project.pausedFrom === 'interview')
+    )
+      set.pausedFrom = 'running';
+    // A milestone Cancel stopped starts again where it was, under the new approval; one whose lead wasn't told to land
+    // yet goes through the gate again, as the roadmap now says (its sensitive files, its councils).
+    milestones = milestones.map((m) =>
+      m.state === 'stopped'
+        ? restarted(m)
+        : m.state === 'landing' && m.handoffs.landTold !== m.approvedCommit
+          ? { ...m, state: 'gate' as const, approvedCommit: null }
+          : m,
+    );
+    set.milestones = milestones;
   } else {
     // A milestone's design, contract or sensitive change, approved as the commit it was offered at.
     milestones = milestones.map((m) =>
@@ -150,7 +167,11 @@ export async function stopThreads(
       services,
       connection as CatalogConnectionRow,
       't3_thread_send',
-      { threadId: l.threadId, message: STOP_AT_SAFE_POINT },
+      {
+        threadId: l.threadId,
+        message: STOP_AT_SAFE_POINT,
+        clientRequestId: sendRequestId(l.requestId, 'stop'),
+      },
       'things.action',
     ).catch((err: unknown) =>
       services.log.warn(

@@ -434,7 +434,7 @@ export const FinanceArchiveEntry = z.object({
   /** Who the invoice is from or to, and its number, when Finance knows them. */
   counterpartyName: z.string().max(200).nullable(),
   invoiceNumber: z.string().max(80).nullable(),
-  /** Set aside as dated before the business's books start; kept in Files with this mark (from minor 92). */
+  /** Set aside as dated before the business's books start; kept in Files with this mark (from minor 93). */
   beforeStart: z.boolean().optional(),
 });
 export type FinanceArchiveEntry = z.infer<typeof FinanceArchiveEntry>;
@@ -1472,7 +1472,7 @@ export const financeEndpoints = {
   // The same answer for a supplier's other invoices that wait for “Which business?” (session minor 74).
   ...financeSameSupplierEndpoints,
   ...financeWhichBusinessEndpoints,
-  // Setting aside documents dated before a business's first day in one tap (session minor 92).
+  // Setting aside documents dated before a business's first day in one tap (session minor 93).
   ...financeBeforeStartEndpoints,
 } as const;
 

@@ -1,5 +1,5 @@
 /**
- * Setting aside documents dated before a business's first day (`FINANCE_RATES_BEFORE_START_MINOR`, session minor 92):
+ * Setting aside documents dated before a business's first day (`FINANCE_RATES_BEFORE_START_MINOR`, session minor 93):
  * To do groups waiting documents dated before the business's `startDate` once per business with *Set aside*, which
  * sets aside every eligible one in one tap (and supersedes any untouched rule-made draft of it, while leaving edited,
  * person-made or assistant-made drafts untouched). They stay in the archive and Files, marked as before the books.

@@ -25,6 +25,7 @@ export function createOpening(input: {
       channel: 'app',
       key: input.keyPair,
       direct: input.direct,
+      ownAddress: () => input.appliance.ownAddress,
     }),
     client: WEB_CLIENT,
   });

@@ -5,7 +5,7 @@
  */
 
 import { coreTranslator, interpolate } from '@whombat/core/i18n';
-import { personalPasskeyRpIdFor } from '@whombat/protocol/session';
+import { PERSONAL_PASSKEY_RP_ID, personalPasskeyRpIdFor } from '@whombat/protocol/session';
 import { clientTree } from '../i18n/catalog';
 import { HOME_WORDS } from '../i18n/messages/hostManaged/home';
 import type { ApplianceSummary, LinkAccount, LinkedBox } from './control';
@@ -165,7 +165,7 @@ export function whombatUrl(host: string | null): string | null {
 /** A Whombat's own address (`https://<host>/`) with `#passkey`; any other address as it is. */
 export function withPasskeyAsk(url: string): string {
   const host = /^https:\/\/([a-z0-9.-]+)\/$/.exec(url)?.[1];
-  return host && personalPasskeyRpIdFor(host) ? `${url}#passkey` : url;
+  return host && personalPasskeyRpIdFor(host) === PERSONAL_PASSKEY_RP_ID ? `${url}#passkey` : url;
 }
 
 /** A row of the home page. */

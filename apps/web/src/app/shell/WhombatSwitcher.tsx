@@ -58,7 +58,8 @@ function OrgSwitcher({ burrowName }: { burrowName: string }) {
       <span className={styles.burrow}>{burrowName}</span>
     </>
   );
-  if (!whombats || !managed || !showsSwitcher(rows)) return <div className={styles.brand}>{brand}</div>;
+  if (!whombats || !managed || managed.unifiedRail || !showsSwitcher(rows))
+    return <div className={styles.brand}>{brand}</div>;
 
   const toggle = () => {
     if (!open) void directory.refetch();

@@ -77,6 +77,8 @@ const TABLE = {
   'burrows.update': RECEIPT,
   // 0.44 (RA-41): opening or closing the LAN to the agent's commands; the next command follows it.
   'burrows.setAgentsReachLan': RECEIPT,
+  // Whombat purpose and accent colour (docs/decisions/unified-app.md): reversible, receipt-covered.
+  'burrows.setPurpose': RECEIPT,
   // 0.76 (AIG-05): a switch of the AI gateway; turns that start afterwards follow it.
   'burrows.setAiGateway': RECEIPT,
   // Switch for starting new private chats on Digger; reversible and covered by its commit receipt.
@@ -979,7 +981,7 @@ const TABLE = {
   // The same answer for a supplier's other waiting invoices (session minor 74).
   'finance.dossiersSameSupplier': NEVER,
   'finance.dossiersAnswerGroup': NEVER,
-  // Setting aside documents dated before a business's first day in one tap (session minor 92).
+  // Setting aside documents dated before a business's first day in one tap (session minor 93).
   'finance.dossiersSetAsideBeforeStart': NEVER,
   'finance.questionsList': READ,
   // To do and the figures read what the other reads read (session minor 33).
@@ -1002,9 +1004,9 @@ const TABLE = {
   'finance.bankPayItems': READ,
   'finance.bankPayItem': NEVER,
   'finance.bookPair': NEVER,
-  // One supplier's choice of account makes its waiting drafts again (session minor 88).
+  // One supplier's choice of account makes its waiting drafts again (session minor 89).
   'finance.supplierChoice': NEVER,
-  // Leaves a setup fact out of To do for good (session minor 91).
+  // Leaves a setup fact out of To do for good (session minor 92).
   'finance.setupDismiss': NEVER,
   'finance.bankAnswers': READ,
   'finance.bankAnswer': NEVER,

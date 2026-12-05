@@ -19,6 +19,13 @@ import {
 
 const SHA = 'ab12cd34ef56ab12cd34ef56ab12cd34ef56ab12';
 
+describe('a reviewer’s verdict', () => {
+  it('reads it with markdown around it', () => {
+    expect(reviewOf('Looks right.\n**`[whombat: review passed]`**').passed).toBe(true);
+    expect(reviewOf('Missing tests.\n`[whombat: review failed]`.').passed).toBe(false);
+  });
+});
+
 describe('a lead’s report', () => {
   it('reads the last mark on a line of its own', () => {
     expect(leadReportOf(`Done.\n[whombat: stage contract done ${SHA}]`)).toEqual({
@@ -108,11 +115,17 @@ describe('stages', () => {
 });
 
 describe('what a landing may add', () => {
-  it('is What’s new and translations only', () => {
+  it('is What’s new, the translations’ hashes and the lockfile only', () => {
     expect(
-      onlyLandingFiles(['docs/changelog.md', 'docs/changelog.d/x.md', 'scripts/i18n/source-hashes.json']),
+      onlyLandingFiles([
+        'docs/changelog.md',
+        'docs/changelog.d/x.md',
+        'scripts/i18n/source-hashes.json',
+        'pnpm-lock.yaml',
+      ]),
     ).toBe(true);
-    expect(onlyLandingFiles(['packages/client/src/i18n/messages/chat.ts'])).toBe(true);
+    // A catalog is code a landing step never writes: it must have been checked.
+    expect(onlyLandingFiles(['packages/client/src/i18n/messages/chat.ts'])).toBe(false);
     expect(onlyLandingFiles(['docs/changelog.md', 'apps/server/src/x.ts'])).toBe(false);
   });
 });

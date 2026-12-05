@@ -1,5 +1,5 @@
 /**
- * To do → Suppliers (session minor 88): one card per supplier and business whose invoices wait on the suspense account
+ * To do → Suppliers (session minor 89): one card per supplier and business whose invoices wait on the suspense account
  * because Finance doesn't know what they are for, instead of one row per invoice. The card offers a few plain choices,
  * *Something else…* (an account of the chart) and *Let my accountant decide*, and says what the choice does before it
  * is used. A choice made for the same supplier in another business starts selected, but only the owner's press uses it.

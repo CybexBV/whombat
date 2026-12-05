@@ -4,6 +4,7 @@
  * — over plain HTTP on the local network (not a secure context), over HTTPS on the Tailscale name, or on loopback in
  * development. The server answers what a page can't do there honestly instead of starting a ceremony that can only fail.
  */
+import { HOSTED_APP_ORIGIN } from '@whombat/protocol/session';
 import type { DirectNetwork } from './network';
 
 export type SessionTransport =
@@ -99,10 +100,18 @@ export function stepUpPasskeysHere(
   transport: SessionTransport | undefined,
   relyingParty: { origins: readonly string[] } | null,
   ownHosts: readonly string[],
+  hostedOrigin: string = HOSTED_APP_ORIGIN,
 ): 'hosted' | 'box' | null {
   if (passkeysWorkHere(transport, relyingParty)) return 'hosted';
   const page = transport?.via === 'direct' ? transport.page : null;
-  if (page?.secureContext && ownHosts.some((h) => page.origin === `https://${h}`)) return 'box';
+  if (
+    page?.secureContext &&
+    ownHosts.length > 0 &&
+    (ownHosts.some((h) => page.origin === `https://${h}`) ||
+      page.origin === HOSTED_APP_ORIGIN ||
+      page.origin === hostedOrigin)
+  )
+    return 'box';
   return null;
 }
 

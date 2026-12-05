@@ -911,6 +911,27 @@ export class FakeGitHub implements GitHubAdapter {
           };
         });
     }
+    // A commit's id (or its start) lists from that commit, as GitHub does: here just the commit itself.
+    if (opts.sha && /^[0-9a-f]{7,40}$/i.test(opts.sha) && !r.branches.has(opts.sha)) {
+      const full = [...r.shas].find((x) => x.startsWith(opts.sha?.toLowerCase() ?? ''));
+      if (!full) return [];
+      const known = r.commits.get(full);
+      const at = known?.at ?? new Date().toISOString();
+      return [
+        known
+          ? { ...known, fullMessage: known.message, committedAt: known.committedAt ?? known.at }
+          : {
+              sha: full,
+              message: '',
+              fullMessage: '',
+              authorName: this.login,
+              authorEmail: null,
+              authorLogin: this.login,
+              at,
+              committedAt: at,
+            },
+      ].map(({ branch: _b, ...c }: GhCommit & { branch?: string }) => c);
+    }
     const sinceMs = opts.since ? Date.parse(opts.since) : Number.NaN;
     return this.branchCommits(r, branch)
       .reverse()
@@ -995,9 +1016,19 @@ export class FakeGitHub implements GitHubAdapter {
     }
     const knows = (sha: string) => [...r.shas].some((s) => sameSha(s, sha));
     if (!knows(base) || !knows(head)) return 'unknown';
+    // Over every parent, so a commit a merge brought in counts as reached.
     const reaches = (from: string, to: string) => {
-      for (let sha: string | undefined = from; sha; sha = r.parents.get(sha))
+      const todo = [from];
+      const seen = new Set<string>();
+      while (todo.length) {
+        const sha = todo.pop() as string;
         if (sameSha(sha, to)) return true;
+        if (seen.has(sha)) continue;
+        seen.add(sha);
+        const first = r.parents.get(sha);
+        if (first) todo.push(first);
+        todo.push(...(r.mergeParents.get(sha) ?? []));
+      }
       return false;
     };
     if (reaches(head, base)) return 'ahead';
@@ -1555,6 +1586,28 @@ export class FakeGitHub implements GitHubAdapter {
     if (f.parent) r.parents.set(f.sha, f.parent);
   }
 
+  /** A commit status reports on a commit (CI of the older kind); one of the same context is replaced. */
+  async simulateCommitStatus(c: {
+    repo: string;
+    sha: string;
+    context: string;
+    state: string;
+  }): Promise<void> {
+    await this.ready();
+    const r = this.repo(c.repo);
+    const at = new Date().toISOString();
+    const list = (r.statuses.get(c.sha) ?? []).filter((x) => x.context !== c.context);
+    list.push({
+      id: this.nextId++,
+      context: c.context,
+      state: c.state,
+      createdAt: at,
+      updatedAt: at,
+      url: null,
+    });
+    r.statuses.set(c.sha, list);
+  }
+
   /** A check run reports on a commit (CI); a run of the same name on that commit is replaced. */
   async simulateCheckRun(c: {
     repo: string;
@@ -1844,6 +1897,39 @@ export class FakeGitHub implements GitHubAdapter {
     }
     if (c.files) r.changedFiles.set(sha, [...c.files]);
     return sha;
+  }
+
+  /** The checks `branch`'s protection requires before a merge. */
+  simulateRequiredChecks(c: { repo: string; branch: string; checks: string[] }): void {
+    this.repo(c.repo).requiredChecks.set(c.branch, [...c.checks]);
+  }
+
+  /** A push that fast-forwards `branch` to `to` (in-memory repos): the commits from its head up to `to` become its own. */
+  async simulateFastForward(c: { repo: string; branch: string; to: string }): Promise<void> {
+    await this.ready();
+    const r = this.repo(c.repo);
+    const head = r.branches.get(c.branch);
+    const path: string[] = [];
+    for (let sha: string | undefined = c.to; sha && sha !== head; sha = r.parents.get(sha)) path.unshift(sha);
+    const at = new Date().toISOString();
+    for (const sha of path) {
+      const known = r.commits.get(sha);
+      r.commits.delete(sha);
+      r.commits.set(sha, {
+        ...(known ?? {
+          sha,
+          message: 'Work',
+          fullMessage: 'Work',
+          authorName: this.login,
+          authorEmail: null,
+          authorLogin: this.login,
+          at,
+          committedAt: at,
+        }),
+        branch: c.branch,
+      });
+    }
+    r.branches.set(c.branch, c.to);
   }
 
   async simulateReopen(c: { repo: string; number: number }): Promise<void> {

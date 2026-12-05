@@ -1,5 +1,5 @@
 /**
- * What To do shows above its groups (session minor 91, `FINANCE_TODO_SETUP_MINOR`; Whombat finance.md, “To do and the
+ * What To do shows above its groups (session minor 92, `FINANCE_TODO_SETUP_MINOR`; Whombat finance.md, “To do and the
  * overview”): the setup list, facts about a business's books that stand in the way of its next VAT return or of a
  * true balance (a bank account without statements, statements that stop before the return's period ends, no opening
  * balance, earlier returns nobody said were filed), each with one action and a way to leave it out for good; and the

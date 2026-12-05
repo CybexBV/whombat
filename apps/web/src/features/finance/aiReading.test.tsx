@@ -750,7 +750,7 @@ describe('Finance shared-source AI reading, waiting tap, and To do hint', () => 
     expect(document.querySelector('[data-ai-reading-shared-blocked]')).toBeNull();
   });
 
-  it('shows shared-source notice on an unrouted document page until every business matches, gated by minor 93', async () => {
+  it('shows shared-source notice on an unrouted document page until every business matches, gated by minor 94', async () => {
     // One business on, one off -> names the off business and hides Read with AI.
     const servicesOff = fixtureServices({ finance: 'seeded', financeAiShared: true });
     await setAi(servicesOff, HOLD, 1, true, 'local', 'qwen2.5-vl-7b');
@@ -778,7 +778,7 @@ describe('Finance shared-source AI reading, waiting tap, and To do hint', () => 
     expect(document.querySelector('[data-ai-shared-notice]')).toBeNull();
     v3.unmount();
 
-    // Below minor 93 -> notice stays hidden.
+    // Below minor 94 -> notice stays hidden.
     const servicesOld = withProtocolMinor(
       fixtureServices({ finance: 'seeded', financeAiShared: true }),
       FINANCE_AI_SHARED_MAIL_MINOR - 1,
@@ -790,7 +790,7 @@ describe('Finance shared-source AI reading, waiting tap, and To do hint', () => 
     v4.unmount();
   });
 
-  it('shows a calm dismissable To do AI hint once per business when off, hides when on, and gates by minor 93', async () => {
+  it('shows a calm dismissable To do AI hint once per business when off, hides when on, and gates by minor 94', async () => {
     const user = userEvent.setup();
     window.localStorage.removeItem(`${TODO_AI_HINT_STORAGE_PREFIX}burrow-hq`);
     try {
@@ -818,7 +818,7 @@ describe('Finance shared-source AI reading, waiting tap, and To do hint', () => 
       expect(document.querySelector(`[data-todo-ai-hint="${HOLD}"]`)).toBeNull();
       v2.unmount();
 
-      // Below minor 93 -> no To do AI hints render.
+      // Below minor 94 -> no To do AI hints render.
       window.localStorage.removeItem(`${TODO_AI_HINT_STORAGE_PREFIX}burrow-hq`);
       const oldServices = withProtocolMinor(
         fixtureServices({ finance: 'seeded', financeAiShared: true }),

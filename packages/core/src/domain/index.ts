@@ -96,6 +96,7 @@ export * from './prompts.js';
 export * from './protected.js';
 export * from './providers.js';
 export * from './ps5.js';
+export * from './purpose.js';
 export * from './quiet.js';
 export * from './remote-help.js';
 export * from './repo.js';

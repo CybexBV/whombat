@@ -5,7 +5,7 @@ import {
   asServerNote,
   foundServerSearch,
 } from '@whombat/client/connections';
-import { useCatalogConnections, useConnectionsCatalog } from '@whombat/client/react';
+import { useBootstrap, useCatalogConnections, useConnectionsCatalog } from '@whombat/client/react';
 import {
   type CatalogEntry,
   type ConnectionAccessLevel,
@@ -20,6 +20,7 @@ import { CATALOG_REASON_TEXT } from '../../i18n/clientWords';
 import { liveT } from '../../i18n/live';
 import { GitHubNotice } from '../github/GitHubNotice';
 import styles from '../settings/SettingsScreen.module.css';
+import { SplitNudgeBanner } from '../unified/PurposePicker';
 import { AppOAuthSetup } from './AppOAuthSetup';
 import { CatalogHeader } from './CatalogHeader';
 import c from './Connectors.module.css';
@@ -67,6 +68,7 @@ export function ConnectPage({
   const returnTo = initialReturnTo ?? searchReturnTo;
   const server = asServerNote(entry, url);
   const list = useCatalogConnections({ params: { burrow } });
+  const { data: bootstrap } = useBootstrap({ params: { burrow } });
   const status = catalog.data?.entries.find((e) => e.catalogId === entry.id);
   const [notice, setNotice] = useState<string | null>(null);
   const seen = useRef(false);
@@ -88,6 +90,13 @@ export function ConnectPage({
 
   return (
     <>
+      {bootstrap?.burrow && (
+        <SplitNudgeBanner
+          currentPurpose={bootstrap.burrow.purpose}
+          currentName={bootstrap.burrow.name}
+          target={{ catalogId: entry.id }}
+        />
+      )}
       <CatalogHeader entry={entry} back="add" />
       {appMethod && status?.app && <AppOAuthSetup entry={entry} method={appMethod} app={status.app} />}
       <section className={styles.section} aria-labelledby="connect-title">

@@ -15,7 +15,7 @@ import {
   useFinancePeriods,
 } from '@whombat/client/finance/react';
 import { useFinanceStatus } from '@whombat/client/finance/status';
-import { useConnectors, useSessionProtocol } from '@whombat/client/react';
+import { useBootstrap, useConnectors, useSessionProtocol } from '@whombat/client/react';
 import type {
   FinanceAdministration,
   FinanceBankAccount,
@@ -31,6 +31,7 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { Toggle } from '../../components/Toggle';
 import { useNow } from '../messaging/useRoom';
+import { SplitNudgeBanner } from '../unified/PurposePicker';
 import { AiReadingSection } from './AiReadingSection';
 import { BankLinkSettings } from './BankLink';
 import { BusinessForm } from './BusinessForm';
@@ -68,6 +69,7 @@ function FinanceSettings({ burrow }: { burrow: string }) {
   const fmt = useFinanceFormat();
   const { t } = fmt;
   const status = useFinanceStatus(burrow);
+  const { data: bootstrap } = useBootstrap({ params: { burrow } });
   const protocol = useSessionProtocol();
   const aiReadingOn = protocolAtLeast(protocol, FINANCE_AI_READING_MINOR);
   const toggle = useFinanceChange(burrow, f.setEnabled);
@@ -77,6 +79,13 @@ function FinanceSettings({ burrow }: { burrow: string }) {
   const list = admins.data?.administrations ?? [];
   return (
     <div className={fin.settings} data-finance-settings="">
+      {!enabled && bootstrap?.burrow && (
+        <SplitNudgeBanner
+          currentPurpose={bootstrap.burrow.purpose}
+          currentName={bootstrap.burrow.name}
+          target={{ feature: 'finance' }}
+        />
+      )}
       <section className={fin.card}>
         <div className={cx(fin.row, fin.first)}>
           <div className={fin.tx}>

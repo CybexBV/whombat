@@ -48,6 +48,7 @@ import {
   whombatNameError,
 } from '@whombat/client/managed';
 import { type ApplianceSession, OperationError, sessionOps } from '@whombat/client/session';
+import { unifiedWords } from '@whombat/client/unified';
 import type { SignupMode } from '@whombat/control-contracts';
 import { ArrowRight } from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
@@ -69,6 +70,7 @@ import {
 import { COPY, pairingOffText } from '../i18n/managed';
 import { currentLocale, useWebI18n } from '../i18n/provider';
 import { saveBlob } from '../lib/saveBlob';
+import { ConnectionGate } from './ConnectionGate';
 import { KeepWayBack, type KitChoices, KitPrintSheet, startingKitChoices } from './KitScreen';
 import { browserLabel } from './keys';
 import { noteKitSaved } from './kitRecord';
@@ -130,6 +132,7 @@ export function SignInScreen({
   passkey,
   onLookAround,
   onAdd,
+  onDirect,
 }: {
   onSend: (email: string) => Promise<void>;
   /** A line under the form (`/signup` with an invite code: it is kept, AP-125). */
@@ -145,7 +148,11 @@ export function SignInScreen({
   onLookAround?: () => void;
   /** Someone new starts with the code on their Whombat's screen; the account is made on the way. */
   onAdd?: () => void;
+  /** Open a Whombat directly without a Link billing account (invited members and passkey owners). */
+  onDirect?: () => void;
 }) {
+  const { locale } = useWebI18n();
+  const unifiedSignIn = unifiedWords(locale).signIn;
   const gated = mode !== 'open';
   const [email, setEmail] = useState('');
   const [sent, setSent] = useState<string | null>(null);
@@ -278,11 +285,18 @@ export function SignInScreen({
           </div>
         </>
       )}
-      {onLookAround && (
+      {(onDirect || onLookAround) && (
         <div className={styles.actions}>
-          <Button variant="link" onClick={onLookAround}>
-            {COPY.lookAround.open}
-          </Button>
+          {onDirect && (
+            <Button variant="link" onClick={onDirect}>
+              {unifiedSignIn.noAccount}
+            </Button>
+          )}
+          {onLookAround && (
+            <Button variant="link" onClick={onLookAround}>
+              {COPY.lookAround.open}
+            </Button>
+          )}
         </div>
       )}
     </AuthLayout>
@@ -1750,24 +1764,4 @@ export function DeleteAccountScreen({
   );
 }
 
-/* Connection gate (terminal states) ----------------------------------------------------------------------- */
-
-export function ConnectionGate({
-  title,
-  text,
-  actions,
-}: {
-  title: string;
-  text: string;
-  actions: ReactNode;
-}) {
-  return (
-    <main className={styles.gate}>
-      <div className={styles.gateCard} role="alert">
-        <h1 className={styles.gateTitle}>{title}</h1>
-        <p className={styles.gateText}>{text}</p>
-        <div className={styles.actions}>{actions}</div>
-      </div>
-    </main>
-  );
-}
+export { ConnectionGate } from './ConnectionGate';

@@ -18,7 +18,7 @@
  */
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
-import { assistantStates, connectionFoundState, messages } from '../db/schema/index';
+import { assistantStates, burrows, connectionFoundState, messages } from '../db/schema/index';
 import { personPlaces } from '../desk/person';
 import { loadDeskRow } from '../desk/store';
 import { personalPlace } from '../guides/place';
@@ -140,6 +140,11 @@ export async function claimFoundTold(tx: Tx, burrowId: string, now: Date): Promi
  * found so far is only part of it.
  */
 export async function foundNowFor(services: Services, burrowId: string, personId: string): Promise<FoundNow> {
+  const [burrow] = await services.db
+    .select({ agentsReachLan: burrows.agentsReachLan })
+    .from(burrows)
+    .where(eq(burrows.id, burrowId));
+  if (burrow?.agentsReachLan === false) return { finds: [], looking: false };
   const state = await foundStateOf(services.db, burrowId);
   const looking = foundScansFor(services).started && state.putAwayAt === null && state.firstScanAt === null;
   const viewer = await foundViewerOf(services.db, personId);
@@ -266,19 +271,30 @@ export class FoundScans {
     const db = this.services.db;
     const places = await personPlaces(db);
     if (places.size === 0) return;
+    const ids = [...places.keys()];
+    const isolated = new Set(
+      (
+        await db
+          .select({ id: burrows.id, agentsReachLan: burrows.agentsReachLan })
+          .from(burrows)
+          .where(inArray(burrows.id, ids))
+      )
+        .filter((r) => r.agentsReachLan === false)
+        .map((r) => r.id),
+    );
     const away = new Set(
       (
         await db
           .select({ burrowId: connectionFoundState.burrowId, putAwayAt: connectionFoundState.putAwayAt })
           .from(connectionFoundState)
-          .where(inArray(connectionFoundState.burrowId, [...places.keys()]))
+          .where(inArray(connectionFoundState.burrowId, ids))
       )
         .filter((r) => r.putAwayAt !== null)
         .map((r) => r.burrowId),
     );
     const now = this.services.clock().getTime();
     for (const burrowId of places.keys()) {
-      if (away.has(burrowId) || this.#scans.has(burrowId)) continue;
+      if (isolated.has(burrowId) || away.has(burrowId) || this.#scans.has(burrowId)) continue;
       const due = this.#dueAt.get(burrowId);
       if (due !== undefined && now < due) continue;
       this.#dueAt.set(burrowId, now + FOUND_EVERY_MS);

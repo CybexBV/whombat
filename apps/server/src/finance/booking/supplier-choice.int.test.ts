@@ -1,7 +1,7 @@
 /**
  * One plain choice per supplier, end to end through the commit pipeline:
- * - a supplier whose invoices wait on the suspense account gets one card in To do (from session minor 88), and the
- *   drafts it covers leave the list; below minor 88 there is no card and the drafts stay;
+ * - a supplier whose invoices wait on the suspense account gets one card in To do (from session minor 89), and the
+ *   drafts it covers leave the list; below minor 89 there is no card and the drafts stay;
  * - the choice teaches the supplier's account, VAT and reverse-charge rate, redrafts its untouched drafts at once and
  *   they are ready to book; an edited draft is left alone;
  * - the card keeps the choice, can change it until something is booked with it, and refuses a stale press;
@@ -135,7 +135,7 @@ describe('a supplier card', () => {
     });
     expect(edited.status).toBe('ok');
 
-    // From minor 88 one card covers the two untouched drafts; below it they stay in the list as they were.
+    // From minor 89 one card covers the two untouched drafts; below it they stay in the list as they were.
     const before = await todo(admin);
     const card = before.supplierCards?.find((c) => c.counterpartyId === cloud);
     expect(card).toMatchObject({ administrationId: admin, documents: 2, chosen: null, suggested: null });

@@ -17,9 +17,11 @@ import {
 } from '../db/schema/index';
 import { ApiError } from '../lib/errors';
 import type { Services } from '../services';
+import { waitOf } from '../t3code/threads';
 import { callT3, T3Failure } from '../things/kinds/business/t3code';
 import { signedOut } from '../things/kinds/business/t3code-signin';
 import { rec, str } from '../things/words';
+import { stopThreads } from './approvals';
 import { type LaunchVerdict, launchAnswered, launchSent, pauseProject } from './commands';
 
 /** What became of a launch, for the caller. */
@@ -50,7 +52,7 @@ async function connectionOf(services: Services, id: string): Promise<CatalogConn
 }
 
 /** Sends a written launch's call and keeps T3 Code's answer. */
-async function send(
+export async function send(
   services: Services,
   project: ProjectRow,
   connectionId: string,
@@ -96,7 +98,16 @@ async function send(
     return { status: 'unanswered', requestId };
   }
   if (!threadId) return { status: 'unanswered', requestId };
-  await services.pipeline.commit(launchAnswered, { requestId, threadId }, projectCommit(project));
+  const answered = await services.pipeline.commit(
+    launchAnswered,
+    { requestId, threadId },
+    projectCommit(project),
+  );
+  // Withdrawn while the call was out: the thread T3 Code started is told to stop at once.
+  if (answered.status === 'ok' && answered.result.state === 'stop') {
+    await stopThreads(services, project, [{ threadId, requestId }]);
+    return { status: 'ended', requestId };
+  }
   return { status: 'started', requestId, threadId };
 }
 
@@ -164,4 +175,29 @@ export async function reconcileLaunches(services: Services, on: ReadonlySet<stri
       );
     }
   }
+}
+
+/** How long a pass waits to hear whether a thread's delegated work or background commands are still going. */
+const SETTLE_PROBE_MS = 1000;
+
+/**
+ * Whether a thread whose run ended still has work going on (a helper it delegated, a command it waits for): its
+ * result comes in a run of its own, so the run's end isn't its answer yet. A T3 Code without that wait says no.
+ */
+export async function stillWorking(
+  services: Services,
+  connection: CatalogConnectionRow,
+  threadId: string,
+): Promise<boolean> {
+  const settled = await callT3(
+    services,
+    connection,
+    't3_thread_wait',
+    { threadId, timeoutMs: SETTLE_PROBE_MS, untilDelegatedWorkSettled: true },
+    'things.read',
+  ).then(waitOf, (err: unknown) => {
+    if (err instanceof T3Failure) return null;
+    throw err;
+  });
+  return settled?.timedOut === true;
 }

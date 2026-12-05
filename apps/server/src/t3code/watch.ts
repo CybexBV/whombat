@@ -43,7 +43,7 @@ import {
   type T3ThreadQuestion,
   type T3ThreadUpdate,
 } from '@whombat/core';
-import { and, asc, eq, gt, isNull, lt, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, isNull, lt, notInArray, or, sql } from 'drizzle-orm';
 import type { CatalogConnectionRow } from '../connections/types';
 import { builderStep, memberEnded } from '../council/commands';
 import { sweepCouncils, syncCouncilNow } from '../council/run';
@@ -72,6 +72,7 @@ import { isFinal } from '../delegate/state';
 import { verificationOf } from '../delegate/verification';
 import { verifyFinal } from '../delegate/verify-final';
 import { githubScope } from '../managed/providers/github-adapter';
+import { projectCouncilIds } from '../projects/councils';
 import { projectsPass } from '../projects/sweep';
 import type { Services } from '../services';
 import { rarelyRead, webUrl } from '../things/kinds/business/common';
@@ -289,6 +290,11 @@ export class T3Watcher {
       ),
     );
     const now = this.services.clock().getTime();
+    // A council a running project asked for is watched as long as the project is open: no time limit ends it.
+    const kept = await projectCouncilIds(db);
+    const notKept = kept.length
+      ? or(isNull(t3Watches.councilId), notInArray(t3Watches.councilId, kept))
+      : undefined;
     // A task still at work keeps its watch however long it runs: its list can't end without hearing from it. A job
     // whose plan waits for the person's go-ahead keeps it too: it isn't over.
     await dbWrite(db, (w) =>
@@ -301,13 +307,16 @@ export class T3Watcher {
             lt(t3Watches.armedAt, new Date(now - T3_WATCH_DAYS * DAY)),
             isNull(t3Watches.goAheadSince),
             sql`not exists (select 1 from ${delegationTasks} where ${delegationTasks.id} = ${t3Watches.delegationTaskId} and ${delegationTasks.state} = 'working')`,
+            notKept,
           ),
         ),
     );
     await dbWrite(db, (w) =>
       w
         .delete(t3Watches)
-        .where(and(eq(t3Watches.state, 'idle'), lt(t3Watches.armedAt, new Date(now - KEEP_DAYS * DAY)))),
+        .where(
+          and(eq(t3Watches.state, 'idle'), lt(t3Watches.armedAt, new Date(now - KEEP_DAYS * DAY)), notKept),
+        ),
     );
     const rows = await db
       .select({ watch: t3WatchColumns, connection: catalogConnections })

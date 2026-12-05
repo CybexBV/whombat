@@ -1,5 +1,5 @@
 /**
- * One plain choice per supplier (session minor 88, `FINANCE_SUPPLIER_CHOICE_MINOR`): when a supplier's invoices wait on
+ * One plain choice per supplier (session minor 89, `FINANCE_SUPPLIER_CHOICE_MINOR`): when a supplier's invoices wait on
  * the suspense account because Finance doesn't know what they are for, To do shows one card for that supplier in that
  * business with a few plain choices instead of one draft row per invoice. Each choice carries an account of the
  * business's chart and a VAT rule (`finance/supplier-choice.ts`); the owner's choice is learned for that supplier at

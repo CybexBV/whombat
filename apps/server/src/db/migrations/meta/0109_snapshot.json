@@ -1,6 +1,6 @@
 {
-  "id": "dbdd6b96-a347-4b9b-9fd2-f5e1929ca022",
-  "prevId": "0e7d9033-04f1-41b9-864b-f99807fef6e9",
+  "id": "cb260d9f-3e23-4875-9693-d3e223646ccb",
+  "prevId": "f8d56717-9bdc-42f4-a8bb-8746b287de47",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -16364,12 +16364,6 @@
         },
         "private_at": {
           "name": "private_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "before_start_at": {
-          "name": "before_start_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
@@ -37406,6 +37400,18 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "purpose": {
+          "name": "purpose",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "accent": {
+          "name": "accent",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "projects": {
           "name": "projects",

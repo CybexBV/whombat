@@ -27,7 +27,7 @@ describe('a refusal’s details as an older app reads them', () => {
     expect(detailsForMinor(details, FINANCE_REMATCH_MINOR)).toEqual(details);
   });
 
-  it('drops beforeStart and suggestedRate below minor 92, keeping the rest', () => {
+  it('drops beforeStart and suggestedRate below minor 93, keeping the rest', () => {
     const details: JsonValue = {
       code: 'stale',
       current: {
@@ -43,7 +43,7 @@ describe('a refusal’s details as an older app reads them', () => {
     });
   });
 
-  it('drops a business’s stop day below minor 90, keeping the day KOR ended in a reason', () => {
+  it('drops a business’s stop day below minor 91, keeping the day KOR ended in a reason', () => {
     const details: JsonValue = {
       code: 'stale',
       current: { id: 'fad_1', legalName: 'Voorbeeld B.V.', startDate: '2025-01-01', endedOn: '2025-09-30' },

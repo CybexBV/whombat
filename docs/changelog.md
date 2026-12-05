@@ -5,6 +5,15 @@ them once they have been tried on Beta.
 
 ## 5 December 2026
 
+- Projects (Beta): what landed is always read from your repository's main branch, and a step cancelled before T3 Code
+  confirmed its start can't leave a second worker running.
+- Projects (Beta): a step waits for the checks your repository requires, a new lead never starts while the cancelled
+  one still works, a landing that dropped reviewed work is caught, and a roadmap with a speed target can be redrafted.
+- Projects (Beta): a paused project no longer moves on behind your back, Go ahead after Cancel starts the stopped work
+  again, and a landing is checked more carefully before it counts.
+- Open all of your Whombat Link Whombats in one place at app.whombat.com, with an All Whombats Inbox and Chat across every Whombat and an editable purpose and colour for each one (Home, Homelab, Helpdesk, Software development, Finance, or General).
+- If you already set up a passkey earlier on your Whombat’s own page, it keeps working to sign in — open Settings → Devices on app.whombat.com (or in the phone app) to add your passkey for app.whombat.com too.
+- Projects (Beta) stop when work reaches the main branch before Whombat checked it, ask for your Go ahead again when the brief changes, finish by themselves, and pause or go on when you tell Dusty.
 - Projects (Beta, off unless you switch them on) run each step in stages: a second reviewer checks every stage, you
   approve the design and the contract before they are built on, and an optimisation must reach its target.
 - A project Whombat runs for you keeps its decisions, and sends you the choices only you can make together, at most
@@ -13,8 +22,6 @@ them once they have been tried on Beta.
   you want, drafts a roadmap, and starts only when you tap Go ahead (Settings → your assistant).
 - A project Whombat runs for you goes step by step: it lands nothing that touches sensitive files without your yes,
   checks that what landed is what it checked, and stops and tells you when something goes wrong.
-- On a Whombat that gets Beta updates, you can let Whombat run a large project for you through T3 Code: it asks what
-  you want, drafts a roadmap, and starts only when you tap Go ahead (Settings → your assistant).
 - The Software page's council card keeps every reviewer at the table until the round is over, also the one that
   answers first, and calls GPT Sol “Sol”.
 - Finance's To do no longer suggests booking a payment with an invoice when it came from an account several suppliers

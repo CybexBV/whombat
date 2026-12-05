@@ -104,7 +104,10 @@ export interface RemoteHelpBegin {
 export type StepUpKind = 'hosted' | 'box';
 
 /** One kind of passkey's step-up: the hosted app's (`PasskeyService`) or the box's own (`BoxPasskeyService`). */
-export type StepUpPasskeys = Pick<PasskeyService, 'hasPasskey' | 'stepUpOptions' | 'confirm'>;
+export type StepUpPasskeys = Pick<PasskeyService, 'hasPasskey' | 'stepUpOptions' | 'confirm'> & {
+  /** True when the account has a passkey on this box that cannot run on this origin (preventing dialog downgrade). */
+  hasOtherPasskey?(accountId: string, onBrowserPage?: boolean): Promise<boolean>;
+};
 
 /** A begin lives this long in the session (`REMOTE_HELP_CONFIRM_TTL_S`, as a passkey registration's, PK-06). */
 export const REMOTE_HELP_BEGIN_TTL_MS = REMOTE_HELP_CONFIRM_TTL_S * 1000;
@@ -753,7 +756,13 @@ export class RemoteHelpService {
     session.remoteHelpBegin = null;
     const kind = this.#passkeysHere(session);
     const passkeys = this.#stepUp(kind, session);
-    if (!kind || !passkeys || !(await passkeys.hasPasskey(account.id))) return { nonce: null, options: null };
+    const onBrowserPage = Boolean(session?.transport?.via === 'direct' && session.transport.page !== null);
+    if (!kind || !passkeys) return { nonce: null, options: null };
+    if (!(await passkeys.hasPasskey(account.id))) {
+      if (await passkeys.hasOtherPasskey?.(account.id, onBrowserPage))
+        throw remoteHelpRefusal('passkey_required');
+      return { nonce: null, options: null };
+    }
     const nonce = randomBytes(32).toString('hex');
     const challenge = passkeyRemoteHelpChallengeBase64url({
       nonce,
@@ -814,9 +823,16 @@ export class RemoteHelpService {
       );
       if (!confirmed) throw remoteHelpRefusal('passkey_failed');
     } else {
-      // Someone with a passkey that works where they are confirms with it; someone with none that does, in the dialog.
+      // Someone with a passkey that works where they are confirms with it; someone whose passkey only works on the
+      // box's own page is refused instead of silently downgraded to the dialog.
       const passkeys = this.#stepUp(this.#passkeysHere(session), session);
-      if (passkeys && (await passkeys.hasPasskey(account.id))) throw remoteHelpRefusal('passkey_required');
+      const onBrowserPage = Boolean(session?.transport?.via === 'direct' && session.transport.page !== null);
+      if (
+        passkeys &&
+        ((await passkeys.hasPasskey(account.id)) ||
+          (await passkeys.hasOtherPasskey?.(account.id, onBrowserPage)))
+      )
+        throw remoteHelpRefusal('passkey_required');
     }
     try {
       // The service opens the box to support (CS-01): not idempotent; a refusal or a socket nobody listens on did
@@ -951,13 +967,20 @@ interface RemoteHelpOpContext {
  * and which of them a session can use (the box's own only on a page at one of its own hosts).
  */
 export function remoteHelpPasskeys(
-  trust: Pick<TrustService, 'passkeys' | 'boxPasskeys' | 'relyingParty' | 'ownAddress'>,
+  trust: Pick<TrustService, 'passkeys' | 'boxPasskeys' | 'relyingParty' | 'ownAddress'> & {
+    hostedAppOrigin?: () => string;
+  },
 ): Pick<RemoteHelpOptions, 'passkeys' | 'boxPasskeys' | 'passkeysHere'> {
   return {
     passkeys: trust.passkeys,
     boxPasskeys: (session) => trust.boxPasskeys.at(session?.transport),
     passkeysHere: (session) =>
-      stepUpPasskeysHere(session?.transport, trust.relyingParty(), trust.ownAddress?.hosts() ?? []),
+      stepUpPasskeysHere(
+        session?.transport,
+        trust.relyingParty(),
+        trust.ownAddress?.hosts() ?? [],
+        trust.hostedAppOrigin?.(),
+      ),
   };
 }
 

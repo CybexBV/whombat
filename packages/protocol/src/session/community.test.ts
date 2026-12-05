@@ -97,6 +97,7 @@ import {
   SESSION_PROTOCOL,
   SOFTWARE_PAGE_MINOR,
   T3_REVIEW_MORE_ROUNDS_MINOR,
+  UNIFIED_APP_MINOR,
   UPDATE_WINDOW_MINOR,
   VIEWING_MINOR,
   WINDOWS_MINOR,
@@ -134,13 +135,14 @@ describe('the edition (CT-1300, CT-1301)', () => {
 
   it('counts the additions in the session minor: 1 is the local claim’s proof round, 2 the hello’s claim link, 3 mail automations, 4 Find My, 5 its timeline, 6 own names, 7 account pages, 8 the 1Password sync', () => {
     expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: FINANCE_ARRIVAL_LOOKUP_MINOR });
-    expect(FINANCE_ARRIVAL_LOOKUP_MINOR).toBe(94);
-    expect(FINANCE_BUSINESS_GROUPS_MINOR).toBe(89);
-    expect(FINANCE_SUPPLIER_CHOICE_MINOR).toBe(88);
-    expect(FINANCE_AI_SHARED_MAIL_MINOR).toBe(93);
-    expect(FINANCE_BUSINESS_STOP_MINOR).toBe(90);
-    expect(FINANCE_TODO_SETUP_MINOR).toBe(91);
-    expect(FINANCE_RATES_BEFORE_START_MINOR).toBe(92);
+    expect(UNIFIED_APP_MINOR).toBe(88);
+    expect(FINANCE_SUPPLIER_CHOICE_MINOR).toBe(89);
+    expect(FINANCE_BUSINESS_GROUPS_MINOR).toBe(90);
+    expect(FINANCE_BUSINESS_STOP_MINOR).toBe(91);
+    expect(FINANCE_TODO_SETUP_MINOR).toBe(92);
+    expect(FINANCE_RATES_BEFORE_START_MINOR).toBe(93);
+    expect(FINANCE_AI_SHARED_MAIL_MINOR).toBe(94);
+    expect(FINANCE_ARRIVAL_LOOKUP_MINOR).toBe(95);
     expect(SCREENS_IN_APP_MINOR).toBe(87);
     // 76 to 85 were Whombat House's, retired with it.
     expect(FINANCE_PAYMENT_PAIRS_MINOR).toBe(86);

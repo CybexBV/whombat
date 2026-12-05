@@ -4,7 +4,7 @@
  * (`stages.ts`), a milestone at the gate or landing moves on, the next milestone starts when the one before it landed, and the milestone at work gets its lead. Only while projects
  * are on and the project runs; the daily cap, the tries and the person's yes are the record's to enforce.
  */
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import type { CatalogConnectionRow } from '../connections/types';
 import { leadName, placeArgs } from '../council/run';
 import {
@@ -15,24 +15,30 @@ import {
   plans,
   projectLaunches,
 } from '../db/schema/index';
+import { githubScope } from '../managed/providers/github-adapter';
 import type { Services } from '../services';
 import { readLastAnswer } from '../t3code/answer';
 import { isOwnRepository } from '../t3code/finish';
 import { launchTitle, needsOf, stateArgs, threadStateOf } from '../t3code/threads';
 import { callT3 } from '../things/kinds/business/t3code';
 import { signedOut } from '../things/kinds/business/t3code-signin';
+import { stopThreads } from './approvals';
 import {
+  attemptOf,
+  launchRefused,
   leadActive,
   leadReported,
   nextMilestone,
   pauseProject,
-  sendBundle,
   startMilestone,
 } from './commands';
-import { followLanding, runGate } from './gate';
-import { launchProjectThread, projectCommit } from './launch';
+import { councilsPending } from './councils';
+import { followLanding, landingOnMain, runGate } from './gate';
+import { launchProjectThread, projectCommit, send, stillWorking } from './launch';
+import { sendBundle } from './questions';
 import { leadReportOf, loadProject, milestoneOf, sensitiveOf, stageDone } from './record';
-import { driveStage, stageLine, stageWork } from './stages';
+import { roadmapApproved } from './roadmap';
+import { driveStage, previousDone, stageLine, stageWork } from './stages';
 import { stepNumber } from './tell';
 import { wakeFor } from './wake';
 
@@ -80,6 +86,7 @@ export function leadBrief(
     '',
     'Rules:',
     '- Work in this worktree on its own branch. Commit, and push the branch to GitHub.',
+    '- Open one draft pull request for the branch after the first push, so the repository’s checks run on each commit. Never merge it.',
     '- One stage at a time. After each, push and stop: a second reviewer looks at that commit, Whombat reads its checks and asks the person where a stage needs their approval, then tells you to go on or what to fix.',
     '- Never land, merge or push to the default branch yourself: Whombat reads the whole branch first and tells you when to land.',
     ...(sensitive.length
@@ -92,6 +99,40 @@ export function leadBrief(
     `Start with this stage. ${stageWork(m, stage)}`,
     `When it is pushed, stop and end with a line of its own: ${stageLine(stage)}`,
   ].join('\n');
+}
+
+/** The commit that brought `commit` to the default branch, else null. */
+async function landedHead(
+  services: Services,
+  project: ProjectRow,
+  commit: string,
+  mainSeen: string | null,
+): Promise<string | null> {
+  const adapter = services.github.adapter;
+  const repo = project.repo;
+  if (!adapter || !repo) return null;
+  return githubScope.run({ burrowId: project.burrowId }, async () => {
+    const [head] = await adapter.listCommits(repo, { limit: 1 });
+    return head ? landingOnMain(adapter, repo, commit, head.sha, mainSeen) : null;
+  });
+}
+
+/**
+ * The full id of a commit a lead named by a short one, as GitHub has it; the id as named when GitHub doesn't have it
+ * (its check says so), and null when GitHub didn't answer: the report is read again on the next pass.
+ */
+async function fullSha(services: Services, project: ProjectRow, commit: string): Promise<string | null> {
+  const adapter = services.github.adapter;
+  const repo = project.repo;
+  if (!adapter || !repo || commit.length >= 40) return commit;
+  try {
+    const [c] = await githubScope.run({ burrowId: project.burrowId }, () =>
+      adapter.listCommits(repo, { sha: commit, limit: 1 }),
+    );
+    return c?.sha.toLowerCase().startsWith(commit) ? c.sha.toLowerCase() : commit;
+  } catch {
+    return null;
+  }
 }
 
 /** Reads a lead's thread; once a run ended, its report goes to the record (each run once). */
@@ -121,10 +162,26 @@ async function readLead(
   }
   const runId = needs.runId ?? '-';
   if (m.handoffs.leadRun === runId) return;
+  // A lead waiting on its own tests or helpers hasn't answered yet: its report comes in the run they start.
+  if (await stillWorking(services, connection, launch.threadId)) return;
   const answer = await readLastAnswer(services, connection, launch.threadId, state.items);
+  let report = leadReportOf(answer);
+  // Told to land, it didn't say what landed: when the default branch holds the approved commit, it landed all the
+  // same, and what landed is checked rather than the work done again.
+  if (report.kind === 'none' && m.state === 'landing' && m.approvedCommit) {
+    const seen = typeof m.handoffs.mainSeen === 'string' ? m.handoffs.mainSeen : null;
+    const head = await landedHead(services, project, m.approvedCommit, seen);
+    if (head) report = { kind: 'landed', commit: head };
+  }
+  // GitHub answers some reads only for the full id, so a short one is kept as GitHub has it.
+  if (report.kind !== 'none') {
+    const full = await fullSha(services, project, report.commit);
+    if (!full) return;
+    report = { ...report, commit: full };
+  }
   await services.pipeline.commit(
     leadReported,
-    { projectId: project.id, stepId: m.stepId, runId, report: leadReportOf(answer) },
+    { projectId: project.id, stepId: m.stepId, runId, report },
     projectCommit(project),
   );
 }
@@ -140,8 +197,52 @@ async function stepTitles(services: Services, project: ProjectRow): Promise<Map<
   return titles;
 }
 
+/**
+ * Whether an earlier lead of the milestone still works (Cancel told it to stop, but the word may not have reached it):
+ * it is told again, under the same request id, and the next lead waits for it to settle.
+ */
+async function earlierLeadWorks(
+  services: Services,
+  connection: CatalogConnectionRow,
+  project: ProjectRow,
+  m: ProjectMilestone,
+): Promise<boolean> {
+  const [prev] = await services.db
+    .select()
+    .from(projectLaunches)
+    .where(
+      and(
+        eq(projectLaunches.projectId, project.id),
+        eq(projectLaunches.milestoneId, m.stepId),
+        eq(projectLaunches.kind, 'lead'),
+        eq(projectLaunches.state, 'ended'),
+      ),
+    )
+    .orderBy(desc(projectLaunches.sentAt))
+    .limit(1);
+  if (!prev) return false;
+  if (!prev.threadId) {
+    // Cancel ended it before T3 Code answered: it may have started all the same. Asked again under the same id, T3
+    // Code gives back that thread (which is told to stop) or says it started none; the next lead waits until it knows.
+    // Only on the sign-in it went out on: on another, T3 Code doesn't know the id and would start it anew.
+    if (prev.answeredAt || !project.connectionId || prev.credentialVersion !== connection.credentialVersion)
+      return false;
+    const out = await send(services, project, project.connectionId, prev.requestId, prev.call);
+    return out.status !== 'refused';
+  }
+  // T3 Code not reachable now: wait rather than start a lead beside one that may still work.
+  if (!(await stillWorking(services, connection, prev.threadId).catch(() => true))) return false;
+  await stopThreads(services, project, [prev]);
+  return true;
+}
+
 /** Starts the lead of the milestone at work when it has none. */
-async function lead(services: Services, project: ProjectRow, m: ProjectMilestone): Promise<void> {
+async function lead(
+  services: Services,
+  connection: CatalogConnectionRow,
+  project: ProjectRow,
+  m: ProjectMilestone,
+): Promise<void> {
   if (!project.t3ProjectId) return;
   const [live] = await services.db
     .select({ requestId: projectLaunches.requestId })
@@ -155,21 +256,34 @@ async function lead(services: Services, project: ProjectRow, m: ProjectMilestone
     )
     .limit(1);
   if (live) return;
-  const attempt = typeof m.handoffs.attempt === 'number' ? m.handoffs.attempt : 1;
+  if (await earlierLeadWorks(services, connection, project, m)) return;
+  const attempt = Math.max(1, attemptOf(m));
   const title = (await stepTitles(services, project)).get(m.stepId) ?? project.title;
-  await launchProjectThread(services, project, {
+  const out = await launchProjectThread(services, project, {
     milestoneId: m.stepId,
     stage: m.stage ?? m.stages[0] ?? 'backend',
     attempt,
     kind: 'lead',
     call: {
-      ...placeArgs({ kind: 'worktree', projectId: project.t3ProjectId, baseRef: 'origin/HEAD' }),
+      // A new try starts from what already passed, so approved work is never left behind.
+      ...placeArgs({
+        kind: 'worktree',
+        projectId: project.t3ProjectId,
+        baseRef: (m.stage && previousDone(m, m.stage)) || 'origin/HEAD',
+      }),
       title: launchTitle(await leadName(services.db, project.agentId), title),
       message: leadBrief(project, m, title, attempt),
       // Nobody is there to approve its commands: a narrower mode stalls on the first one.
       runtimeMode: 'full-access',
     },
   });
+  // T3 Code said no: a failed try, and the next lead goes out under a new id.
+  if (out.status === 'refused')
+    await services.pipeline.commit(
+      launchRefused,
+      { projectId: project.id, stepId: m.stepId, kind: 'lead' },
+      projectCommit(project),
+    );
 }
 
 /** One pass over one running project. */
@@ -198,12 +312,18 @@ async function driveOne(services: Services, start: ProjectRow): Promise<void> {
       );
     for (const l of leads) await readLead(services, connection, start, l);
     let project = await reload();
-    if (project?.state !== 'running') return;
+    // Nothing starts or goes on without the roadmap's approval as it stands now.
+    if (project?.state !== 'running' || !roadmapApproved(project)) return;
     const titles = await stepTitles(services, project);
     for (const m of project.milestones) {
       if (m.state === 'running')
         await driveStage(services, connection, project, m, titles.get(m.stepId) ?? project.title);
-      else if (m.state === 'gate' && typeof m.handoffs.ready === 'string' && project.ask?.stepId !== m.stepId)
+      else if (
+        m.state === 'gate' &&
+        typeof m.handoffs.ready === 'string' &&
+        project.ask?.stepId !== m.stepId &&
+        !(await councilsPending(services.db, m))
+      )
         await runGate(services, connection, project, m);
       else if (m.state === 'landing') await followLanding(services, connection, project, m);
     }
@@ -220,7 +340,7 @@ async function driveOne(services: Services, start: ProjectRow): Promise<void> {
       if (project?.state !== 'running') return;
     }
     const atWork = project.milestones.find((m) => m.state === 'running');
-    if (atWork) await lead(services, project, atWork);
+    if (atWork) await lead(services, connection, project, atWork);
     // Questions for the person go out together, at most once a day; then the agent hears of what happened.
     if (project.questions.some((q) => q.bundle === null && q.answer === null))
       await services.pipeline.commit(sendBundle, { projectId: project.id }, projectCommit(project));

@@ -107,7 +107,7 @@ import { AgentUpdatesSection, AgentUpdatesSwitch } from './AgentUpdatesSwitch';
 import { BackupOffsiteSection } from './BackupOffsite';
 import { BackupOverview, useBackupOptionsShown } from './BackupOverview';
 import { BackupPlacesSection, CurrentPlaceRow } from './BackupPlaces';
-import { BoxPasskeysSection, YourPasskeySection } from './BoxPasskeysSection';
+import { DevicesPasskeysArea } from './BoxPasskeysSection';
 import dv from './Devices.module.css';
 import { LinkQr } from './LinkQr';
 import { BackupActions } from './ManagedAccounts';
@@ -1026,7 +1026,7 @@ export function DevicesTab({
   onChanged?: () => void;
   member?: boolean;
 } = {}) {
-  const { session, managed } = useAppServices();
+  const { session } = useAppServices();
   // A community box adds a device with a QR code it makes; there's no hosted app to link to (CT-1305, AP-5424). So does
   // a box with its own address: it may take no code pairing (own-address.md), and its links carry the address. A
   // member's session may make such a link and nothing else of the owner's (no passkeys, address or code pairing).
@@ -1311,14 +1311,12 @@ export function DevicesTab({
           </div>
         )}
       </Section>
-      {/* On the box's own pages, a box with its own address has passkeys of its own; a member sees only theirs. */}
-      {member ? (
-        managed?.page && <YourPasskeySection />
-      ) : own && managed?.page ? (
-        <BoxPasskeysSection own={own} {...(onChanged && { onChanged })} />
-      ) : (
-        <PasskeysSection bringBack={bringBack} onChanged={onChanged} />
-      )}
+      <DevicesPasskeysArea
+        member={Boolean(member)}
+        own={own}
+        fallback={<PasskeysSection bringBack={bringBack} onChanged={onChanged} />}
+        {...(onChanged && { onChanged })}
+      />
     </>
   );
 }

@@ -130,7 +130,7 @@ decision gets a row in the section it belongs to.
 | PK-* | **Passkeys** open a Whombat on a new device, verified by the Whombat itself. (`passkeys.md`) |
 | OWA-* | **Own address**: each Whombat's page at its own address, TLS on the box. (`own-address.md`) |
 | SPK-01…SPK-08 | One shared passkey signs in, opens every Whombat of the person and unlocks the backups. (`shared-passkey.md`) |
-| OPK-01…OPK-17 | Your own passkey under whombat.app opens every Whombat you own or joined; each checks it itself, and it holds the backup key. (`one-passkey.md`) |
+| OPK-01…OPK-17 | Your own passkey under app.whombat.com (keeping whombat.app for older passkeys) opens every Whombat you own or joined; each checks it itself, and holds the backup key. (`one-passkey.md`) |
 | RH-* | **Remote help** is the person's to grant and stop; every step lands in their record. (`remote-help.md`) |
 | DK-101…DK-125 | The desk screen is a calm glance the person shapes. (`desk-display.md`) |
 | DK-126…DK-150 | Every screen is a grid of widgets the person arranges. (`desk-display.md`) |
@@ -157,7 +157,7 @@ decision gets a row in the section it belongs to.
 | FIN-2200…FIN-2214 | One plain choice per supplier in To do teaches its account and VAT at once and drafts its waiting invoices again. (`finance.md`) |
 | FIN-2215 | An invoice's own Dutch rate beats a learned Dutch rate; against a learned VAT-free or reverse-charge code it still asks. (`finance.md`) |
 | FIN-2290…FIN-2294 | Shared-source AI reading needs every served business on one model and route; waiting documents read only on tap, and not once filled in meanwhile; To do hints calmly. (`finance.md`) |
-| FIN-2240 | A business stops trading on `endedOn` (never deleted), recorded in settings history and gated at minor 90; clearing it undoes it. (`finance.md`) |
+| FIN-2240 | A business stops trading on `endedOn` (never deleted), recorded in settings history and gated at minor 91; clearing it undoes it. (`finance.md`) |
 | FIN-2241 | Routing ignores a stopped business for undated or post-end documents and re-routes untouched rule-routed ones while keeping owner answers. (`finance.md`) |
 | FIN-2242 | Bank-line matching, To do, deadlines, VAT periods and year-end stop after the stop period while keeping the final return, final year-end and later settlements. (`finance.md`) |
 | FIN-2243 | Overview shows a stopped business calmly without post-stop alarms and hides the VAT tile once its final return is done; mail sources keep listing it. (`finance.md`) |
@@ -285,7 +285,7 @@ decision gets a row in the section it belongs to.
 | CODE-01…CODE-45 | One Chat: software work stays in Chat, and there is no separate Code place. (`one-chat.md`) |
 | FT-01…FT-24 | Work is tested with `fast-test`; Repositories and the build servers are gone. (`fast-testing.md`) |
 | FAC-01…FAC-11 | Whombat is the foreman of software work in T3 Code: a finish line per job it checks itself, and a big plan waits for the person. (`factory.md`) |
-| PRJ-01…PRJ-27 | A project is a record tied to one plan, behind a Beta switch; Whombat runs its approved milestones in T3 Code, gates each landing, wakes its agent and pauses on a brake. (`projects.md`) |
+| PRJ-01…PRJ-42 | A project is a record tied to one plan, behind a Beta switch; Whombat runs its approved milestones in T3 Code, gates each landing, wakes its agent and pauses on a brake. (`projects.md`) |
 | CM-01…CM-13 | A live council's or checklist's card moves to its thread's end with its next news. (`card-moves.md`) |
 | CTC-01…CTC-17 | Chat rows, threads and cards follow the final design. (`chat-threads-cards.md`) |
 | AGH-* | **The agent's `gh` is run by Whombat for it**; the token never reaches the agent. (`agent-gh.md`) |
@@ -443,3 +443,4 @@ decision gets a row in the section it belongs to.
 | US-01…US-04 | Small pull requests run only the unit tests their change reaches. (`ci-selection.md`) |
 | RTC-01…RTC-04 | CI runs the CLI's database tests and the Hermes plugin's tests on the pin. (`runtime-ci.md`) |
 | FKC-01…FKC-02 | Fakes keep to the contract: a test fails when the app left part of a fake's answer out. (`fake-contracts.md`) |
+| UNI-01…UNI-09 | `app.whombat.com` unifies multiple purpose-built Whombats over each box's encrypted door, with shared sockets and unified Inbox/Chat. (`unified-app.md`) |
