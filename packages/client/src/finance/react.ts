@@ -26,6 +26,7 @@ import {
   type AnyEndpoint,
   api,
   type FinanceArchiveFolder,
+  type FinanceBookPairBody,
   FinanceDocumentStored,
   type FinanceProposalPosted,
   type FinanceUploadPurpose,
@@ -479,6 +480,38 @@ export function useApproveProposal(burrow: string) {
         putFinanceCurrent(qc, burrow, f.proposalsApprove.id, refusal.current);
       // A refusal is final for this attempt: the next press is a new attempt.
       if (refusal) keys.done();
+    },
+    onSettled: () => invalidateFinance(qc),
+  });
+}
+
+/**
+ * Book a payment and the one invoice it pays in one tap (`finance.bookPair`, from session minor 86): the invoice's
+ * draft first when it isn't booked, then the payment. A key per attempt, as approving has.
+ */
+export type BookPairInput = { bankLineId: string } & Pick<FinanceBookPairBody, 'proposal' | 'item'>;
+
+export function useBookPair(burrow: string) {
+  const { client } = useWhombat();
+  const qc = useQueryClient();
+  const keys = useRef(attemptKeys()).current;
+  return useMutation<ResponseData<typeof f.bookPair>, Error, BookPairInput>({
+    mutationFn: async ({ bankLineId, proposal, item }) => {
+      const idempotencyKey = keys.for(
+        `${bankLineId}:${proposal ? `${proposal.id}:${proposal.expectedVersion}` : `${item?.itemRef}:${item?.open}`}`,
+      );
+      const answer = okOrThrow(
+        await client.request(f.bookPair, {
+          params: { burrow, bankLineId },
+          body: { proposal, item, idempotencyKey },
+        }),
+      );
+      keys.done();
+      return answer;
+    },
+    onError: (error) => {
+      // A refusal is final for this attempt: the next press is a new attempt.
+      if (financeRefusal(error)) keys.done();
     },
     onSettled: () => invalidateFinance(qc),
   });

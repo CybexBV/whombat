@@ -84,6 +84,7 @@ import { BurrowParam, endpoint, limitQuery, QueryBool } from './endpoint.js';
 import { financeAiReadingEndpoints } from './finance-ai-reading.js';
 import { FinanceBankAnswerBody, financeAnswerEndpoints } from './finance-answers.js';
 import { financeBankLinkEndpoints } from './finance-bank-link.js';
+import { financeBookPairEndpoints } from './finance-book-pair.js';
 import { financeDeadlineEndpoints } from './finance-deadlines.js';
 import { financeIcpEndpoints } from './finance-icp-kor.js';
 import { financeMailEndpoints } from './finance-mail.js';
@@ -1291,6 +1292,7 @@ export const financeEndpoints = {
     response: FinanceBankActAnswer,
   }),
   ...financePaysItemEndpoints,
+  ...financeBookPairEndpoints,
   ...financeReceiptEndpoints,
   ...financePairEndpoints,
   ...financeAnswerEndpoints,

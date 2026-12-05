@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 5 December 2026
 
+- Finance's To do pairs a bank payment with the one invoice it pays (same amount, same supplier or customer): one tap
+  books both. “Which business?” also says whose bank account paid an invoice and suggests that business.
+- After you book a payment, Finance remembers the supplier's account number, so their next payment is matched by it.
 - On the Software page, tapping a server card opens its detail screen, token streams fade smoothly in and out, thinking
   council seats draw straight into the council card instead of Whombat, and screens that support it enable adaptive
   sync automatically.

@@ -29,7 +29,7 @@ import { openItems, postingBounds } from '../booking/facts';
 import { loadLookSnapshot } from '../booking/look';
 import { computeCanPaysItem, readBankPayItems } from '../booking/pays-item';
 import { proposalView, withProblems } from '../booking/proposals';
-import { financeBankAct, financeBankAnswer, financeBankPayItem } from '../commands/booking';
+import { financeBankAct, financeBankAnswer, financeBankPayItem, financeBookPair } from '../commands/booking';
 import { afterPage, encodePage } from '../imports/paging';
 import { inSnapshot } from '../ledger/snapshot';
 import { financeRoute } from '../module';
@@ -40,6 +40,7 @@ import {
   readsFinanceCostAnswers,
   readsFinanceGuards,
   readsFinancePaysItem,
+  toFinanceProposal,
 } from '../views';
 
 const F = api.finance;
@@ -388,6 +389,20 @@ export const financeBankRoutes: RouteDef[] = [
         proposal,
       };
     });
+  }),
+
+  financeRoute(F.bookPair, async (ctx) => {
+    const out = await commitAs(ctx, financeBookPair, {
+      bankLineId: ctx.params.bankLineId,
+      ...ctx.body,
+      ...(ctx.protocolMinor !== undefined ? { protocolMinor: ctx.protocolMinor } : {}),
+    });
+    // Both are booked: nothing is left in their way, and the line waits for nothing any more.
+    return {
+      invoice: out.invoice ? toFinanceProposal(out.invoice, [], ctx.protocolMinor) : null,
+      payment: toFinanceProposal(out.payment, [], ctx.protocolMinor),
+      line: toFinanceBankLine(out.line, ctx.protocolMinor, []),
+    };
   }),
 
   financeRoute(F.bankAnswers, async ({ access, services, params, protocolMinor }) =>

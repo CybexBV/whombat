@@ -1,0 +1,133 @@
+import { describe, expect, it } from 'vitest';
+import {
+  collectedByProvider,
+  type PairInvoiceFacts,
+  type PairPaymentFacts,
+  paymentFits,
+  paymentPairs,
+} from './payment-pairs.js';
+
+const payment = (over: Partial<PairPaymentFacts> = {}): PairPaymentFacts => ({
+  id: 'fbl_1',
+  administrationId: 'fad_a',
+  amount: -11858,
+  currency: 'EUR',
+  bookingDate: '2027-05-18',
+  counterpartyName: 'Paperclip Supplies B.V. via Stichting Mollie Payments',
+  counterpartyIban: 'NL91ABNA0417164300',
+  description: '8294c15e 8152855046825808 Order 462457',
+  endToEndId: null,
+  ...over,
+});
+
+const invoice = (over: Partial<PairInvoiceFacts> = {}): PairInvoiceFacts => ({
+  id: 'fds_1',
+  administrationId: 'fad_a',
+  kind: 'purchase_invoice',
+  amount: 11858,
+  currency: 'EUR',
+  date: '2027-05-18',
+  counterpartyId: 'fcp_1',
+  counterpartyName: 'Paperclip Supplies BV',
+  counterpartyIbans: [],
+  invoiceNumber: 'F-77001',
+  paymentReference: null,
+  ...over,
+});
+
+describe('paymentFits', () => {
+  it('fits a payment of exactly the invoice by the same party’s name', () => {
+    expect(paymentFits(payment(), invoice())).toBe(true);
+  });
+
+  it('needs the exact amount, the right way and in the same currency', () => {
+    expect(paymentFits(payment({ amount: -11857 }), invoice())).toBe(false);
+    expect(paymentFits(payment({ amount: 11858 }), invoice())).toBe(false);
+    expect(paymentFits(payment({ currency: 'USD' }), invoice())).toBe(false);
+  });
+
+  it('turns the money around for credit notes, sales and an invoice for less than nothing', () => {
+    expect(paymentFits(payment({ amount: 11858 }), invoice({ kind: 'purchase_credit_note' }))).toBe(true);
+    expect(paymentFits(payment({ amount: 11858 }), invoice({ kind: 'sales_invoice' }))).toBe(true);
+    expect(paymentFits(payment(), invoice({ kind: 'sales_credit_note' }))).toBe(true);
+    expect(paymentFits(payment({ amount: 11858 }), invoice({ amount: -11858 }))).toBe(true);
+  });
+
+  it('never pairs a receipt', () => {
+    expect(paymentFits(payment(), invoice({ kind: 'receipt' }))).toBe(false);
+  });
+
+  it('takes the payment from two weeks before to sixty days after the invoice’s date, and needs that date', () => {
+    expect(paymentFits(payment({ bookingDate: '2027-05-04' }), invoice())).toBe(true);
+    expect(paymentFits(payment({ bookingDate: '2027-05-03' }), invoice())).toBe(false);
+    expect(paymentFits(payment({ bookingDate: '2027-07-17' }), invoice())).toBe(true);
+    expect(paymentFits(payment({ bookingDate: '2027-07-18' }), invoice())).toBe(false);
+    expect(paymentFits(payment(), invoice({ date: null }))).toBe(false);
+  });
+
+  it('needs the same party: another name or another known account never fits on the amount alone', () => {
+    expect(paymentFits(payment({ counterpartyName: 'Gemeente Voorbeeld' }), invoice())).toBe(false);
+    expect(paymentFits(payment({ counterpartyName: null }), invoice())).toBe(false);
+    expect(
+      paymentFits(
+        payment({ counterpartyName: 'Someone Else', counterpartyIban: 'NL91ABNA0417164300' }),
+        invoice({ counterpartyIbans: ['NL91ABNA0417164300'] }),
+      ),
+    ).toBe(true);
+    // The invoice's number in full fits whatever name a payment provider collects under.
+    expect(
+      paymentFits(
+        payment({ counterpartyName: 'Stichting Mollie Payments', description: 'Order F-77001' }),
+        invoice(),
+      ),
+    ).toBe(true);
+    // An account another supplier is known by is another supplier, whatever the words say.
+    expect(paymentFits(payment({ ibanHolderIds: ['fcp_2'] }), invoice())).toBe(false);
+  });
+
+  it('keeps a business’s payment to its own invoices, and lets an invoice in no business take any', () => {
+    expect(paymentFits(payment({ administrationId: 'fad_b' }), invoice())).toBe(false);
+    expect(paymentFits(payment({ administrationId: 'fad_b' }), invoice({ administrationId: null }))).toBe(
+      true,
+    );
+  });
+});
+
+describe('paymentPairs', () => {
+  it('pairs a payment and an invoice that fit each other only', () => {
+    const pairs = paymentPairs([payment()], [invoice()]);
+    expect(pairs.invoiceOf.get('fbl_1')).toBe('fds_1');
+    expect(pairs.paymentOf.get('fds_1')).toBe('fbl_1');
+  });
+
+  it('pairs nothing when two invoices of the same price could be the one', () => {
+    const pairs = paymentPairs([payment()], [invoice(), invoice({ id: 'fds_2', invoiceNumber: 'F-77002' })]);
+    expect(pairs.invoiceOf.size).toBe(0);
+    expect(pairs.paymentOf.size).toBe(0);
+  });
+
+  it('pairs nothing when two payments could be the one, and leaves other pairs as they are', () => {
+    const pairs = paymentPairs(
+      [payment(), payment({ id: 'fbl_2' }), payment({ id: 'fbl_3', amount: -3835 })],
+      [invoice(), invoice({ id: 'fds_3', amount: 3835, invoiceNumber: 'F-77003' })],
+    );
+    expect([...pairs.invoiceOf]).toEqual([['fbl_3', 'fds_3']]);
+  });
+
+  it('counts an invoice in no business against every business’s payments', () => {
+    const pairs = paymentPairs(
+      [payment(), payment({ id: 'fbl_2', administrationId: 'fad_b' })],
+      [invoice({ administrationId: null })],
+    );
+    expect(pairs.paymentOf.size).toBe(0);
+  });
+});
+
+describe('collectedByProvider', () => {
+  it('tells a payment provider collecting for a shop from the shop itself', () => {
+    expect(collectedByProvider('Paperclip Supplies B.V. via Stichting Mollie Payments')).toBe(true);
+    expect(collectedByProvider('Stripe Technology Europe Ltd')).toBe(true);
+    expect(collectedByProvider('Paperclip Supplies B.V.')).toBe(false);
+    expect(collectedByProvider(null)).toBe(false);
+  });
+});

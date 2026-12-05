@@ -10,7 +10,12 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useSearch } from '@tanstack/react-router';
 import { financeRefusal, newBookAllPressId } from '@whombat/client/finance';
-import { useApproveProposal, useFinanceChart, useFinancePages } from '@whombat/client/finance/react';
+import {
+  useApproveProposal,
+  useBookPair,
+  useFinanceChart,
+  useFinancePages,
+} from '@whombat/client/finance/react';
 import { invalidateFinance, queryKeys } from '@whombat/client/query';
 import { useSessionProtocol, useTheAgent, useWhombat } from '@whombat/client/react';
 import type {
@@ -667,6 +672,7 @@ function useTodoAnswer(burrow: string, guardsOn: boolean, onSame: (ask: SameSupp
   const sameOn = useSameSupplierOn();
   const qc = useQueryClient();
   const approve = useApproveProposal(burrow);
+  const bookPair = useBookPair(burrow);
   const toast = useToast();
   const { t } = useWebI18n();
   const [pending, setPending] = useState(false);
@@ -682,6 +688,9 @@ function useTodoAnswer(burrow: string, guardsOn: boolean, onSame: (ask: SameSupp
     switch (a.kind) {
       case 'book':
         await approve.mutateAsync(a.proposal);
+        return;
+      case 'book_pair':
+        await bookPair.mutateAsync({ bankLineId: a.bankLineId, proposal: a.proposal, item: a.item });
         return;
       case 'route': {
         const reply = ok(
@@ -851,6 +860,8 @@ function TodoRowView({
         return t(a.answer === 'same' ? 'fin.pair.same' : 'fin.pair.different');
       case 'book':
         return t('fin.todo.book');
+      case 'book_pair':
+        return t(a.proposal ? 'fin.todo.bookPair' : 'fin.todo.bookPayment');
       case 'reject':
         return t('fin.todo.reject');
       case 'route':
@@ -900,6 +911,8 @@ function TodoRowView({
           fin.btn,
           fin.small,
           a.kind === 'route' && a.suggested && fin.suggested,
+          // A payment with its one invoice is the likely answer: it stands out as a suggested business does.
+          a.kind === 'book_pair' && fin.suggested,
           // Private is the quiet answer beside the businesses, like Not an invoice beside Approve.
           a.kind === 'private' && pg.ghost,
         )}

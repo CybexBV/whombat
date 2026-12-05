@@ -244,7 +244,9 @@ export const HOUSE_SWITCH_OFF_MINOR = 76;
  * group `checks` in `HouseHaSummaryCondition`;
  * minor 85 (`HOUSE_SETUP_FIRST_MINOR`) makes House setup native-first: `house.preview` lists running native
  * integrations (`nativeSources`) and their rooms first and marks catalog connections (Home Assistant, Victron,
- * Protect) as optional imports (`selected: false`), while older sessions keep the previous catalog-only preview.
+ * Protect) as optional imports (`selected: false`), while older sessions keep the previous catalog-only preview;
+ * minor 86 (`FINANCE_PAYMENT_PAIRS_MINOR`) is a payment and the one invoice it pays booked in one tap:
+ * `finance.bookPair`, and To do's `pair` and `paidFrom`.
  */
 export const HOUSE_WIRING_MINOR = 77;
 
@@ -274,7 +276,7 @@ export const HOUSE_IMPORT_LEFTOVERS_MINOR = 84;
 export const HOUSE_SETUP_FIRST_MINOR = 85;
 
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 85 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 86 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -622,6 +624,14 @@ export const FINANCE_SAME_SUPPLIER_MINOR = 74;
  * saying a check failed. Omitted below this minor so older apps keep their existing line.
  */
 export const FINANCE_NO_DRAFT_REASON_MINOR = 75;
+
+/**
+ * Session protocol minor (major 5) for a payment and the one invoice it pays, booked in one tap: To do's `pair` (on a
+ * ready invoice draft and on its payment, or on a payment of an invoice booked already), `paidFrom` on “Which
+ * business?” for an invoice one business's account paid, and `finance.bookPair`. Below it both fields are left out and
+ * the web offers nothing new.
+ */
+export const FINANCE_PAYMENT_PAIRS_MINOR = 86;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

@@ -12,6 +12,7 @@ import type {
   FinanceArchiveFolder,
   FinanceBankAccount,
   FinanceBankPayItemBody,
+  FinanceBookPairBody,
   FinanceDeadlineFilerSetBody,
   FinanceDeadlineSetBody,
   FinanceDocument,
@@ -1176,6 +1177,37 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
         l.status = 'proposed';
         l.proposalId = proposal.id;
         return json({ line: { ...l, canPaysItem: false }, proposal });
+      }
+      case f.bookPair.id: {
+        // A payment and the one invoice it pays, booked together: the invoice's draft first, then the payment in full.
+        const l = world.lines.find((x) => x.id === params.bankLineId);
+        if (!l) return notFound();
+        const b = await body<FinanceBookPairBody>(req);
+        if (l.status !== 'new' || l.proposalId) return stale({ line: l, proposal: null });
+        const invoice = b.proposal ? proposalOf(b.proposal.id) : null;
+        if (b.proposal && !invoice) return notFound();
+        if (invoice && invoice.version !== b.proposal?.expectedVersion) return stale(invoice);
+        if (invoice) post(invoice);
+        const itemRef = b.item?.itemRef ?? invoice?.lines.find((x) => x.itemRef)?.itemRef ?? null;
+        const number = invoice?.invoiceNumber ?? itemRef?.slice(itemRef.indexOf(':') + 1) ?? '';
+        const payment = addProposal(
+          world,
+          l.administrationId,
+          'bank',
+          l.bookingDate,
+          `${l.counterpartyName ?? ''} · ${number}`,
+          [
+            { ...line('1100', l.amount), bankLineId: l.id },
+            { ...line(l.amount < 0 ? '1600' : '1300', -l.amount), itemRef, bankLineId: l.id },
+          ],
+        );
+        payment.bankLineId = l.id;
+        payment.madeBy = 'person';
+        payment.origin = { kind: 'pays_item' };
+        payment.problems = problemsOf(payment.lines);
+        post(payment);
+        l.proposalId = payment.id;
+        return json({ invoice, payment, line: l });
       }
       case f.bankAnswers.id: {
         const res = fixtureBankAnswers(world, params.bankLineId as string);

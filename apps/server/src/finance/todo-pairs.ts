@@ -1,0 +1,422 @@
+/**
+ * To do's payment pairs (docs/architecture/finance.md, To do): the waiting payments and the invoices that fit each
+ * other only (core's `paymentPairs`), so To do can offer the two booked in one tap (`finance.bookPair`) and “Which
+ * business?” can name the business whose account paid.
+ *
+ * A payment waits when its line is `new` without a draft or an open question, on a day its business's books take, in
+ * the books' own currency, one payment rather than a batch, and not to another of the business's own accounts. Its
+ * invoices are the documents not booked yet (read, waiting for a look, a choice or their draft; not set aside) and what
+ * is still open on the ones booked (after what pending drafts take), receipts left out. To do reads its scope only, so
+ * a business's To do also weighs the invoices that wait for “Which business?” (any business's payment fits them), and
+ * “Which business?”'s own To do reads every business's waiting payments and what they could pay.
+ */
+import type { DossierKind, DossierStatus, FinanceProposal } from '@whombat/core';
+import {
+  isPaymentPairKind,
+  normalizeIban,
+  openAmountOf,
+  type PairInvoiceFacts,
+  type PairPaymentFacts,
+  paymentPairs,
+} from '@whombat/core/finance';
+import { and, asc, eq, gte, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
+import type { Db, Tx } from '../db/client';
+import {
+  financeAdministrations,
+  financeBankLines,
+  financeCounterparties,
+  financeDossiers,
+  financeQuestions,
+} from '../db/schema/index';
+import { isOwnAccountLine, type OwnBankAccount, ownBankAccounts } from './bank/own-accounts';
+import type { BankLineRow } from './bank/views';
+import {
+  counterpartiesByIbans,
+  dayBlockedReason,
+  type OpenItemRow,
+  openItems,
+  type PostingBounds,
+  postingBounds,
+} from './booking/facts';
+import { itemReservationKey, type ReservationResult } from './booking/reservations';
+import { SALES_KINDS } from './documents/views';
+
+type Reader = Db | Tx;
+
+/** An invoice not booked yet, as a payment of it is weighed. */
+export interface PairDossier {
+  id: string;
+  administrationId: string | null;
+  status: DossierStatus;
+  kind: DossierKind;
+  setAside: boolean;
+  totalGross: number | null;
+  currency: string | null;
+  issueDate: string | null;
+  createdAt: string;
+  counterpartyId: string | null;
+  counterpartyName: string | null;
+  counterpartyIbans: readonly string[];
+  invoiceNumber: string | null;
+  paymentReference: string | null;
+}
+
+/** A booked invoice a payment can settle in full, with what is open on it now. */
+export interface PairItem {
+  administrationId: string;
+  itemRef: string;
+  side: 'receivable' | 'payable';
+  /** What is open after pending drafts, the way it is owed. */
+  open: number;
+  dossierId: string | null;
+}
+
+/** What a payment's row offers: its invoice's draft and payment booked together, or the payment of a booked one. */
+export type LinePair = { kind: 'dossier'; dossierId: string } | ({ kind: 'item' } & PairItem);
+
+export interface DossierPayment {
+  bankLineId: string;
+  administrationId: string;
+  amount: number;
+}
+
+export interface TodoPairs {
+  /** By bank line id: the one invoice it pays. */
+  ofLine: ReadonlyMap<string, LinePair>;
+  /** By dossier id: the one waiting payment of it, with that payment's business and money. */
+  paymentOfDossier: ReadonlyMap<string, DossierPayment>;
+}
+
+export const NO_PAIRS: TodoPairs = { ofLine: new Map(), paymentOfDossier: new Map() };
+
+/** Dossiers that are an invoice not booked yet: read, waiting for a look, a choice or their draft. */
+const UNBOOKED: ReadonlySet<DossierStatus> = new Set(['needs_review', 'ready', 'proposed']);
+
+/** Everything a pair is weighed against, read in To do's snapshot. */
+export interface PairWorld {
+  /** Bank lines `new` without a draft, before the waiting filter (`waitingPayments`). */
+  lines: readonly BankLineRow[];
+  dossiers: readonly PairDossier[];
+  items: readonly OpenItemRow[];
+  reservations: ReservationResult | undefined;
+  ownAccounts: ReadonlyMap<string, readonly OwnBankAccount[]>;
+  bounds: ReadonlyMap<string, PostingBounds>;
+  baseCurrency: ReadonlyMap<string, string>;
+  /** Lines with an open question: the question is their row. */
+  askedLineIds: ReadonlySet<string>;
+  /** By normalized IBAN: the counterparties known to hold it. */
+  ibanHolders: ReadonlyMap<string, readonly string[]>;
+}
+
+/** The lines of `world` that are waiting payments (see the header). Pure. */
+export function waitingPayments(
+  world: Omit<PairWorld, 'dossiers' | 'items' | 'reservations'>,
+): BankLineRow[] {
+  return world.lines.filter((l) => {
+    if (l.status !== 'new' || l.proposalId !== null || l.amount === 0) return false;
+    if (world.askedLineIds.has(l.id) || (l.transactionCount ?? 1) > 1) return false;
+    const base = world.baseCurrency.get(l.adminId);
+    if (!base || base.toUpperCase() !== l.currency.toUpperCase()) return false;
+    const bounds = world.bounds.get(l.adminId);
+    if (!bounds || dayBlockedReason(l.bookingDate, bounds) !== null) return false;
+    return !isOwnAccountLine(l, world.ownAccounts);
+  });
+}
+
+const itemKey = (i: Pick<PairItem, 'administrationId' | 'side' | 'itemRef'>) =>
+  `item\u0000${itemReservationKey(i.administrationId, i.side, i.itemRef)}`;
+
+/** The pairs among the waiting payments and the invoices of `world` (see the header). Pure. */
+export function findTodoPairs(world: PairWorld): TodoPairs {
+  const lines = waitingPayments(world);
+  if (lines.length === 0) return NO_PAIRS;
+  const payments = lines.map((l): PairPaymentFacts => {
+    const iban = normalizeIban(l.counterpartyIban);
+    return {
+      id: l.id,
+      administrationId: l.adminId,
+      amount: l.amount,
+      currency: l.currency,
+      bookingDate: l.bookingDate,
+      counterpartyName: l.counterpartyName,
+      counterpartyIban: l.counterpartyIban,
+      description: l.description,
+      endToEndId: l.endToEndId,
+      ibanHolderIds: (iban && world.ibanHolders.get(iban)) || [],
+    };
+  });
+  const items = new Map<string, PairItem & { documentCount: number }>();
+  const invoices: PairInvoiceFacts[] = [];
+  for (const d of world.dossiers) {
+    if (!UNBOOKED.has(d.status) || d.setAside || !isPaymentPairKind(d.kind)) continue;
+    invoices.push({
+      id: d.id,
+      administrationId: d.administrationId,
+      kind: d.kind,
+      amount: d.totalGross,
+      currency: d.currency,
+      // A document's own date, else the day it arrived.
+      date: d.issueDate ?? d.createdAt.slice(0, 10),
+      counterpartyId: d.counterpartyId,
+      counterpartyName: d.counterpartyName,
+      counterpartyIbans: d.counterpartyIbans,
+      invoiceNumber: d.invoiceNumber,
+      paymentReference: d.paymentReference,
+    });
+  }
+  for (const i of world.items) {
+    if (i.documentKind === 'receipt') continue;
+    const open =
+      world.reservations?.byItem.get(itemReservationKey(i.administrationId, i.side, i.itemRef))?.remaining ??
+      i.open;
+    if (open === 0) continue;
+    const item = {
+      administrationId: i.administrationId,
+      itemRef: i.itemRef,
+      side: i.side,
+      open,
+      dossierId: i.dossierId,
+      documentCount: i.documentCount,
+    };
+    const id = itemKey(item);
+    items.set(id, item);
+    // What is open the way it is owed: a payable's money goes out as a purchase invoice's does, a receivable's comes in.
+    invoices.push({
+      id,
+      administrationId: i.administrationId,
+      kind: i.side === 'payable' ? 'purchase_invoice' : 'sales_invoice',
+      amount: open,
+      currency: i.currency,
+      date: i.documentDate ?? i.entryDate,
+      counterpartyId: i.counterpartyId,
+      counterpartyName: i.counterpartyName,
+      counterpartyIbans: i.counterpartyIbans ?? [],
+      invoiceNumber: i.invoiceNumber,
+      paymentReference: i.paymentReference ?? null,
+    });
+  }
+
+  const pairs = paymentPairs(payments, invoices);
+  const ofLine = new Map<string, LinePair>();
+  const paymentOfDossier = new Map<string, DossierPayment>();
+  const lineOf = new Map(lines.map((l) => [l.id, l]));
+  for (const [lineId, invoiceId] of pairs.invoiceOf) {
+    const item = items.get(invoiceId);
+    if (item) {
+      // An item two documents share is paid in full only by asking which one.
+      if (item.documentCount <= 1) {
+        const { documentCount: _, ...rest } = item;
+        ofLine.set(lineId, { kind: 'item', ...rest });
+      }
+      continue;
+    }
+    const line = lineOf.get(lineId);
+    if (!line) continue;
+    ofLine.set(lineId, { kind: 'dossier', dossierId: invoiceId });
+    paymentOfDossier.set(invoiceId, {
+      bankLineId: lineId,
+      administrationId: line.adminId,
+      amount: line.amount,
+    });
+  }
+  return { ofLine, paymentOfDossier };
+}
+
+/**
+ * Whether booking an invoice's `draft` leaves one open item that a payment of `amount` settles exactly: only then does
+ * the tap book both. Pure.
+ */
+export function draftSettledBy(
+  draft: Pick<FinanceProposal, 'lines' | 'bankLineId'>,
+  kind: DossierKind,
+  amount: number,
+): boolean {
+  if (draft.bankLineId || !isPaymentPairKind(kind)) return false;
+  const refs = new Set(draft.lines.flatMap((l) => (l.itemRef ? [l.itemRef] : [])));
+  if (refs.size !== 1) return false;
+  const side = kind.startsWith('sales_') ? 'receivable' : 'payable';
+  const open = openAmountOf(
+    side,
+    draft.lines.filter((l) => l.itemRef !== null),
+  );
+  return open !== 0 && open === (side === 'receivable' ? amount : -amount);
+}
+
+const f = financeDossiers.fields;
+
+/** What a payment's match reads of a dossier: its kind, money, date and party, nothing of its lines or text. */
+export const PAIR_DOSSIER_COLUMNS = {
+  id: financeDossiers.id,
+  adminId: financeDossiers.adminId,
+  status: financeDossiers.status,
+  kind: financeDossiers.kind,
+  setAsideAt: financeDossiers.setAsideAt,
+  createdAt: financeDossiers.createdAt,
+  counterpartyId: financeDossiers.counterpartyId,
+  issueDate: sql<string | null>`${f}->>'issueDate'`,
+  invoiceNumber: sql<string | null>`${f}->>'invoiceNumber'`,
+  currency: sql<string | null>`${f}->>'currency'`,
+  paymentReference: sql<string | null>`${f}->>'paymentReference'`,
+  total: sql<string | null>`coalesce(${f}->>'totalGross', ${f}->>'amountDue')`,
+  buyer: sql<string | null>`${f}->'buyer'->>'name'`,
+  supplier: sql<string | null>`${f}->'supplier'->>'name'`,
+  party: financeCounterparties.name,
+  ibans: financeCounterparties.ibans,
+};
+
+/** A dossier row as read for To do into what a pair weighs. */
+export function toPairDossier(d: {
+  id: string;
+  adminId: string | null;
+  status: string;
+  kind: string;
+  setAsideAt: Date | null;
+  createdAt: Date;
+  counterpartyId: string | null;
+  issueDate: string | null;
+  invoiceNumber: string | null;
+  currency: string | null;
+  paymentReference: string | null;
+  total: string | null;
+  buyer: string | null;
+  supplier: string | null;
+  party: string | null;
+  ibans: string[] | null;
+}): PairDossier {
+  const total = d.total !== null && /^-?\d+$/.test(d.total) ? Number(d.total) : null;
+  return {
+    id: d.id,
+    administrationId: d.adminId,
+    status: d.status as DossierStatus,
+    kind: d.kind as DossierKind,
+    setAside: d.setAsideAt !== null,
+    totalGross: total !== null && Number.isSafeInteger(total) ? total : null,
+    currency: d.currency,
+    issueDate: d.issueDate && /^\d{4}-\d{2}-\d{2}$/.test(d.issueDate) ? d.issueDate : null,
+    createdAt: d.createdAt.toISOString(),
+    counterpartyId: d.counterpartyId,
+    counterpartyName: d.party ?? (SALES_KINDS.has(d.kind) ? d.buyer : d.supplier),
+    counterpartyIbans: d.ibans ?? [],
+    invoiceNumber: d.invoiceNumber,
+    paymentReference: d.paymentReference,
+  };
+}
+
+async function unbookedDossiers(
+  db: Reader,
+  burrowId: string,
+  where: 'staging' | 'filed',
+  scan: number,
+): Promise<PairDossier[]> {
+  const rows = await db
+    .select(PAIR_DOSSIER_COLUMNS)
+    .from(financeDossiers)
+    .leftJoin(financeCounterparties, eq(financeCounterparties.id, financeDossiers.counterpartyId))
+    .where(
+      and(
+        eq(financeDossiers.burrowId, burrowId),
+        where === 'staging' ? isNull(financeDossiers.adminId) : isNotNull(financeDossiers.adminId),
+        inArray(financeDossiers.status, [...UNBOOKED]),
+        isNull(financeDossiers.setAsideAt),
+        inArray(financeDossiers.kind, [
+          'purchase_invoice',
+          'purchase_credit_note',
+          'sales_invoice',
+          'sales_credit_note',
+        ]),
+      ),
+    )
+    .orderBy(asc(financeDossiers.createdAt), asc(financeDossiers.id))
+    .limit(scan);
+  return rows.map(toPairDossier);
+}
+
+/** Every business's payments that wait, with no open question: “Which business?”'s To do reads no bank lines itself. */
+async function waitingLinesOfAll(db: Reader, burrowId: string, scan: number): Promise<BankLineRow[]> {
+  const rows = await db
+    .select({ line: financeBankLines })
+    .from(financeBankLines)
+    .innerJoin(financeAdministrations, eq(financeAdministrations.id, financeBankLines.adminId))
+    .where(
+      and(
+        eq(financeBankLines.burrowId, burrowId),
+        eq(financeBankLines.status, 'new'),
+        isNull(financeBankLines.proposalId),
+        gte(financeBankLines.bookingDate, financeAdministrations.startDate),
+        sql`not exists (select 1 from ${financeQuestions} q where q.bank_line_id = ${financeBankLines.id} and q.status = 'open')`,
+      ),
+    )
+    .orderBy(asc(financeBankLines.bookingDate), asc(financeBankLines.id))
+    .limit(scan);
+  return rows.map((r) => r.line);
+}
+
+/** What To do read already, which the pairs reuse. */
+export interface PairPreloaded {
+  lines: readonly BankLineRow[];
+  dossiers: readonly PairDossier[];
+  items: readonly OpenItemRow[];
+  reservations: ReservationResult | undefined;
+  ownAccounts: ReadonlyMap<string, readonly OwnBankAccount[]>;
+  bounds: ReadonlyMap<string, PostingBounds>;
+  askedLineIds: ReadonlySet<string>;
+}
+
+/**
+ * The pairs of To do's scope, reading what its own read left out: a business's To do also reads the invoices that wait
+ * for “Which business?”, and that To do every business's waiting payments with what they could pay (their open items
+ * without the drafts' reservations: an item a draft took counts as open, which only ever pairs less).
+ */
+export async function loadTodoPairs(
+  db: Reader,
+  burrowId: string,
+  scope: { administrationId?: string | undefined; staging?: boolean | undefined },
+  pre: PairPreloaded,
+  scan: number,
+): Promise<TodoPairs> {
+  let world: Omit<PairWorld, 'baseCurrency' | 'ibanHolders'> = pre;
+  if (scope.staging) {
+    const lines = await waitingLinesOfAll(db, burrowId, scan);
+    if (lines.length === 0) return NO_PAIRS;
+    const adminIds = [...new Set(lines.map((l) => l.adminId))];
+    const [filed, items, ownAccounts, bounds] = await Promise.all([
+      unbookedDossiers(db, burrowId, 'filed', scan),
+      openItems(db, adminIds),
+      ownBankAccounts(db, adminIds),
+      postingBounds(db, adminIds),
+    ]);
+    world = {
+      lines,
+      dossiers: [...pre.dossiers, ...filed],
+      items,
+      reservations: undefined,
+      ownAccounts,
+      bounds,
+      askedLineIds: new Set(),
+    };
+  } else if (scope.administrationId) {
+    if (pre.lines.length === 0) return NO_PAIRS;
+    world = {
+      ...pre,
+      dossiers: [...pre.dossiers, ...(await unbookedDossiers(db, burrowId, 'staging', scan))],
+    };
+  }
+  const adminIds = [...new Set(world.lines.map((l) => l.adminId))];
+  if (adminIds.length === 0) return NO_PAIRS;
+  const [currencies, holders] = await Promise.all([
+    db
+      .select({ id: financeAdministrations.id, baseCurrency: financeAdministrations.baseCurrency })
+      .from(financeAdministrations)
+      .where(inArray(financeAdministrations.id, adminIds)),
+    counterpartiesByIbans(
+      db,
+      burrowId,
+      world.lines.map((l) => l.counterpartyIban),
+    ),
+  ]);
+  return findTodoPairs({
+    ...world,
+    baseCurrency: new Map(currencies.map((c) => [c.id, c.baseCurrency])),
+    ibanHolders: new Map([...holders].map(([iban, list]) => [iban, list.map((h) => h.id)])),
+  });
+}

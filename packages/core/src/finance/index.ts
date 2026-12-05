@@ -21,6 +21,7 @@ export * from './mail.js';
 export * from './money.js';
 export * from './overview.js';
 export * from './pairs.js';
+export * from './payment-pairs.js';
 export * from './periods.js';
 export * from './receipts.js';
 export * from './revenue-accounts.js';

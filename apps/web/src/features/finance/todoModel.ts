@@ -72,6 +72,13 @@ export type TodoAction =
       reason: SamePurchaseReason;
     }
   | { kind: 'book'; proposal: Pick<FinanceProposal, 'id' | 'version'> }
+  /** A payment and the one invoice it pays, booked in one tap: the invoice's draft first when it isn't booked. */
+  | {
+      kind: 'book_pair';
+      bankLineId: string;
+      proposal: { id: string; expectedVersion: number } | null;
+      item: { itemRef: string; side: 'receivable' | 'payable'; open: number } | null;
+    }
   | { kind: 'reject'; proposal: Pick<FinanceProposal, 'id' | 'version'> }
   | { kind: 'route'; dossierId: string; administrationId: string; label: string; suggested: boolean }
   | { kind: 'private'; dossierId: string }
@@ -151,6 +158,12 @@ export function todoChip(item: FinanceTodoItem): TodoChip {
   if (item.dossier) return KIND_CHIP[item.dossier.kind] ?? 'document';
   if (item.bankLine) return 'bank';
   return 'booking';
+}
+
+/** The invoice number in an open item's key (`<counterparty>:<number>`); none for one booked without a number. */
+function itemNumber(itemRef: string | null | undefined): string {
+  const number = itemRef?.slice(itemRef.indexOf(':') + 1) ?? '';
+  return number.startsWith('~') ? '' : number;
 }
 
 function target(item: FinanceTodoItem): TodoTarget | null {
@@ -239,6 +252,19 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
   const dossierTitle = (d: FinanceDossierSummary) =>
     [d.counterpartyName ?? t('fin.docs.unnamed'), d.invoiceNumber].filter(Boolean).join(' · ');
   const day = (date: string | null | undefined) => (date ? ctx.dayShort(date) : '');
+  const pair = item.pair;
+  const pairAction: TodoAction | null = pair
+    ? {
+        kind: 'book_pair',
+        bankLineId: pair.bankLine.id,
+        proposal: pair.proposal ? { id: pair.proposal.id, expectedVersion: pair.proposal.version } : null,
+        item: pair.item,
+      }
+    : null;
+  // The invoice a pair's payment pays, as its row names it: its number, else its party, else the number it was booked on.
+  const pairNumber = pair
+    ? (pair.dossier?.invoiceNumber ?? pair.dossier?.counterpartyName ?? itemNumber(pair.item?.itemRef))
+    : '';
   const open = target(item);
   const openAction: TodoAction[] = open ? [{ kind: 'open', target: open }] : [];
   const p = item.proposal;
@@ -509,8 +535,10 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
             : t('fin.todo.madeBy.whombat');
       line = `${day(p.entryDate)} · ${by}`;
     }
-    const fullLine = [line, ...readyNotes].filter(Boolean).join(' · ');
+    const paidOn = pair ? t('fin.todo.pairPaid', { day: day(pair.bankLine.bookingDate) }) : null;
+    const fullLine = [line, paidOn, ...readyNotes].filter(Boolean).join(' · ');
     return row(fullLine, [
+      ...(pairAction ? [pairAction] : []),
       ...withReceipt(paysAction),
       { kind: 'book', proposal: { id: p.id, version: p.version } },
     ]);
@@ -521,9 +549,17 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
     const d = item.dossier;
     if (q.reason === 'choose_administration') {
       const suggested = admin(item.suggestedAdministrationId);
-      const line = suggested
-        ? `${t('fin.q.choose_administration')} ${t('fin.todo.probably', { business: suggested.name })}`
-        : t('fin.q.choose_administration');
+      // The business whose account paid it says the most: named once, it needs no “Probably”.
+      const payer = item.paidFrom ? admin(item.paidFrom.administrationId) : undefined;
+      const line = [
+        t('fin.q.choose_administration'),
+        payer && item.paidFrom
+          ? t('fin.todo.paidFrom', { business: payer.name, day: day(item.paidFrom.bankLine.bookingDate) })
+          : null,
+        suggested && suggested.id !== payer?.id ? t('fin.todo.probably', { business: suggested.name }) : null,
+      ]
+        .filter(Boolean)
+        .join(' ');
       const routes: TodoAction[] = [...ctx.admins]
         .sort((a, b) => a.name.localeCompare(b.name))
         .map((a) => ({
@@ -649,6 +685,15 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
       ctx.paysItemOn && line.canPaysItem
         ? { kind: 'pays_item', bankLine: line, relatedDossier: invoice ?? null }
         : null;
+    // Its invoice's draft is ready: the two are booked in one tap.
+    if (pairAction && pair?.proposal) {
+      return row(
+        [t('fin.todo.pairDraft', { day: day(line.bookingDate), number: pairNumber }), ...extraNotes].join(
+          ' · ',
+        ),
+        [pairAction, ...openAction],
+      );
+    }
     if (invoice) {
       const base = t(ctx.paysItemOn ? 'fin.todo.probablyInvoicePays' : 'fin.todo.probablyInvoice', {
         day: day(line.bookingDate),
@@ -664,10 +709,16 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
       ? [{ kind: 'own_transfer', bankLineId: line.id, expectedDraft: null }]
       : [];
     const ignoreAction: TodoAction = { kind: 'ignore', bankLineId: line.id };
+    // A payment of a booked invoice in full is booked in one tap, before the other answers.
+    const pairText = pair?.item
+      ? t('fin.todo.pairItem', { day: day(line.bookingDate), number: pairNumber })
+      : null;
     const text =
-      extraNotes.length > 0
-        ? [day(line.bookingDate), ...extraNotes].filter(Boolean).join(' · ')
+      pairText || extraNotes.length > 0
+        ? [pairText ?? day(line.bookingDate), ...extraNotes].filter(Boolean).join(' · ')
         : t('fin.todo.noMatch', { day: day(line.bookingDate) });
+    const bankRow = (words: string, actions: TodoAction[]) =>
+      row(words, pairAction && pair?.item ? [pairAction, ...actions] : actions);
     // *Pays an invoice* comes first where the line can pay one; own-account lines never can.
     const paysActions = withReceipt(paysAction);
 
@@ -681,23 +732,23 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
         expectedDraft: null,
       };
       if (alreadyBooked) {
-        return row(text, [ignoreAction, ...ownAction, suspenseAction]);
+        return bankRow(text, [ignoreAction, ...ownAction, suspenseAction]);
       }
       if (ownTransfer) {
-        return row(text, [...ownAction, ignoreAction, suspenseAction]);
+        return bankRow(text, [...ownAction, ignoreAction, suspenseAction]);
       }
       const quickAction: TodoAction = { kind: 'quick_answer', bankLine: line };
-      return row(text, [...paysActions, quickAction, suspenseAction, ignoreAction]);
+      return bankRow(text, [...paysActions, quickAction, suspenseAction, ignoreAction]);
     }
 
     const proposeAction: TodoAction[] = foreign ? openAction : [{ kind: 'propose', bankLineId: line.id }];
     if (alreadyBooked) {
-      return row(text, [ignoreAction, ...ownAction, ...paysActions, ...proposeAction]);
+      return bankRow(text, [ignoreAction, ...ownAction, ...paysActions, ...proposeAction]);
     }
     if (ownTransfer) {
-      return row(text, [...ownAction, ignoreAction, ...paysActions, ...proposeAction]);
+      return bankRow(text, [...ownAction, ignoreAction, ...paysActions, ...proposeAction]);
     }
-    return row(text, [...paysActions, ...proposeAction, ...ownAction, ignoreAction]);
+    return bankRow(text, [...paysActions, ...proposeAction, ...ownAction, ignoreAction]);
   }
   if (item.difference) {
     const d = item.difference;

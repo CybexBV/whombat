@@ -74,6 +74,7 @@ import {
 import { openItems } from './facts';
 import { keptFxDate, keptFxFrom, linesAtOwnersRate } from './fx-change';
 import { FX_CHANGE_WORDS } from './fx-refusal';
+import { learnPaymentIban } from './learn-iban';
 import {
   evaluateDraftLook,
   type LookSnapshot,
@@ -787,6 +788,8 @@ export async function afterPosting(
       );
   }
   const learned = await learnDefaults(tx, ctx, proposal);
+  // A payment of one party's invoice teaches its account, so its next payment pairs by the account too.
+  await learnPaymentIban(tx, ctx, proposal);
   if (bookedDossier) {
     // Its credit notes' drafts follow how it was booked now (and any defaults just learned).
     await redraftCreditNotesOf(tx, ctx, ownerId, bookedDossier);

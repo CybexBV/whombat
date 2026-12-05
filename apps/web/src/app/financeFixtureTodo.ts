@@ -13,6 +13,7 @@ import type {
   FinanceOverdueInvoice,
   FinanceTodoCounts,
   FinanceTodoItem,
+  FinanceTodoPair,
   FinanceTodoStrip,
   OpenItem,
   TodoGroup,
@@ -24,6 +25,7 @@ import {
   isNoVatScheme,
   isOverdueSalesInvoice,
   overdueInvoiceTodoKey,
+  paymentPairs,
   periodRange,
   placeTodo,
   profitAndLoss,
@@ -104,6 +106,35 @@ export function fixtureCanPaysItem(world: World, l: FinanceBankLine): boolean {
   const p = l.proposalId ? world.proposals.find((x) => x.id === l.proposalId && x.status === 'draft') : null;
   if (!p || p.edited || p.version !== 1) return false;
   return p.origin?.kind === 'fallback' || p.origin?.kind === 'answer';
+}
+
+/**
+ * The waiting payments and the invoices not booked yet that fit each other only, as the box pairs them (core's
+ * `paymentPairs`); the fixture world's booked invoices aren't weighed.
+ */
+function fixturePairs(world: World) {
+  const asked = new Set(openQuestions(world).flatMap((q) => (q.bankLineId ? [q.bankLineId] : [])));
+  const waiting = world.lines.filter(
+    (l) => l.status === 'new' && !l.proposalId && !asked.has(l.id) && fixtureCanPaysItem(world, l),
+  );
+  return paymentPairs(
+    waiting,
+    world.dossiers
+      .filter((d) => ['needs_review', 'ready', 'proposed'].includes(d.status) && !d.setAside)
+      .map((d) => ({
+        id: d.id,
+        administrationId: d.administrationId,
+        kind: d.kind,
+        amount: d.fields.totalGross,
+        currency: d.fields.currency,
+        date: d.fields.issueDate ?? d.createdAt.slice(0, 10),
+        counterpartyId: d.counterpartyId,
+        counterpartyName: d.kind.startsWith('sales_') ? d.fields.buyer.name : d.fields.supplier.name,
+        counterpartyIbans: [],
+        invoiceNumber: d.fields.invoiceNumber,
+        paymentReference: d.fields.paymentReference,
+      })),
+  );
 }
 
 /**
@@ -197,6 +228,34 @@ export function todoItems(
     deadlines: deadlineInputs,
     relatedDossierOf,
   });
+  const pairs = fixturePairs(world);
+  const readyDraftOf = new Map(
+    placed.items.flatMap((i) =>
+      i.kind === 'draft' && i.group === 'ready' && i.dossierId && i.proposalId && !i.bankLineId
+        ? [[i.dossierId, i.proposalId] as const]
+        : [],
+    ),
+  );
+  // A ready invoice draft and its one payment, booked in one tap; on the payment's row too.
+  const pairOf = (place: (typeof placed.items)[number]): FinanceTodoPair | null => {
+    const dossierId =
+      place.kind === 'draft' && place.group === 'ready' && !place.bankLineId
+        ? place.dossierId
+        : place.kind === 'bank_line' && place.bankLineId
+          ? (pairs.invoiceOf.get(place.bankLineId) ?? null)
+          : null;
+    const lineId = dossierId ? pairs.paymentOf.get(dossierId) : undefined;
+    const draft = dossierId ? world.proposals.find((x) => x.id === readyDraftOf.get(dossierId)) : undefined;
+    const dossier = world.dossiers.find((x) => x.id === dossierId);
+    const payment = world.lines.find((l) => l.id === lineId);
+    if (!draft || !dossier || !payment) return null;
+    return {
+      bankLine: payment,
+      dossier: summary(dossier),
+      proposal: { id: draft.id, version: draft.version },
+      item: null,
+    };
+  };
   return placed.items.map((place) => {
     const q = questions.find((x) => x.id === place.questionId) ?? null;
     const d = world.dossiers.find((x) => x.id === place.dossierId);
@@ -206,6 +265,12 @@ export function todoItems(
       ? world.dossiers.find((x) => x.id === place.relatedDossierId)
       : undefined;
     const paidBy = d && place.kind === 'question' ? lineFor(world, d) : null;
+    const pair = pairOf(place);
+    // “Which business?” names the business whose account paid it.
+    const payerLine =
+      q?.reason === 'choose_administration' && d
+        ? world.lines.find((l) => l.id === pairs.paymentOf.get(d.id))
+        : undefined;
     // A payment of an invoice says which: the fixtures read it from the line's words, as the box reads its lines.
     const paid =
       p && line && !p.invoiceNumber
@@ -239,8 +304,9 @@ export function todoItems(
       checksOk: d ? d.checks.every((c) => c.ok) : null,
       draftAccount,
       // The fixture's lean: Example Print's invoices went to Trading before.
-      suggestedAdministrationId:
-        q?.reason === 'choose_administration' && d?.fields.supplier.name === 'Example Print B.V.'
+      suggestedAdministrationId: payerLine
+        ? payerLine.administrationId
+        : q?.reason === 'choose_administration' && d?.fields.supplier.name === 'Example Print B.V.'
           ? TRADE
           : null,
       // The copy it may be: the one booked before it (a made-up dossier in the fixtures).
@@ -259,6 +325,10 @@ export function todoItems(
         : paidBy
           ? { dossier: null, bankLine: paidBy }
           : null,
+      ...(pair ? { pair } : {}),
+      ...(payerLine
+        ? { paidFrom: { administrationId: payerLine.administrationId, bankLine: payerLine } }
+        : {}),
       ...(place.kind === 'overdue_invoice' ? { overdueInvoice: overdueByKey.get(place.key) ?? null } : {}),
       ...(place.kind === 'deadline' ? { deadline: deadlineByKey.get(place.key) ?? null } : {}),
     });

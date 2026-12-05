@@ -190,6 +190,7 @@ export const SECRET_OPS = [
   'finance.bankLinkRead',
   'finance.bankLinkRemove',
   'finance.bankLinkSave',
+  'finance.bookPair',
   'finance.deadlineFilerSet',
   'finance.deadlinesSet',
   'finance.differencesExplain',
