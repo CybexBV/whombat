@@ -4,7 +4,8 @@
  * aside every eligible pre-start document in that business (`status = 'not_invoice'`, `before_start_at = now`,
  * `set_aside_at = null` so they stay in the archive and Files marked as before the books) and supersedes any untouched
  * rule-made draft of them, while leaving any edited, person-made or assistant-made draft untouched. A receipt's payment
- * that waited for such a draft goes with it, as when any change lets a draft go.
+ * that waited for such a draft goes with it, as when any change lets a draft go. When the business's first day moves
+ * earlier, those now inside the books come back by themselves (`reopenBeforeStartDossiers`).
  */
 import {
   FINANCE_BEFORE_START_MAX,
@@ -12,8 +13,10 @@ import {
   type FinanceBeforeStartSetAsideDone,
   FinanceDate,
 } from '@whombat/core';
-import { and, asc, count, eq, inArray, isNull, not, sql } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, isNotNull, isNull, not, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import type { ApplyContext } from '../../commit/types';
+import type { Tx } from '../../db/client';
 import { financeAdministrations, financeDossiers, financeProposals } from '../../db/schema/index';
 import { notFound } from '../../lib/errors';
 import { dayIn } from '../dates';
@@ -216,3 +219,51 @@ export const financeSetAsideBeforeStart = financeCommand({
     return { setAside, supersededDrafts, skippedEdited, remaining };
   },
 });
+
+/**
+ * When a business's first day moves earlier, the documents set aside as before the books that are dated on or after the
+ * new first day come back: the mark goes and each is planned again as on arrival, so one with nothing missing is ready
+ * and booking drafts it as it drafts the others, and one that needs the owner waits in *Needs a look*. Those still
+ * before the new first day stay set aside. Says how many came back.
+ */
+export async function reopenBeforeStartDossiers(
+  tx: Tx,
+  ctx: ApplyContext,
+  ownerId: string,
+  adminId: string,
+  startDate: string,
+): Promise<number> {
+  const rows = await tx
+    .select()
+    .from(financeDossiers)
+    .where(
+      and(
+        eq(financeDossiers.burrowId, ctx.burrow.id),
+        eq(financeDossiers.adminId, adminId),
+        eq(financeDossiers.status, 'not_invoice'),
+        isNotNull(financeDossiers.beforeStartAt),
+        sql`(${financeDossiers.fields}->>'issueDate') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'`,
+        sql`(${financeDossiers.fields}->>'issueDate') >= ${startDate}`,
+      ),
+    )
+    .orderBy(
+      asc(sql`${financeDossiers.fields}->>'issueDate'`),
+      asc(financeDossiers.createdAt),
+      asc(financeDossiers.id),
+    )
+    .for('update');
+  const today = dayIn(ctx.now, ctx.burrow.timeZone);
+  for (const row of rows)
+    await saveDossier(
+      tx,
+      ctx,
+      { ...row, version: row.version + 1, status: 'new', duplicateOf: null, beforeStartAt: null },
+      {
+        ownerId,
+        plan: { today, promote: true, duplicates: 'keep' },
+        settled: { by: null },
+        from: row.adminId,
+      },
+    );
+  return rows.length;
+}

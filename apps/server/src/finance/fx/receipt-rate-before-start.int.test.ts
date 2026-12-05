@@ -11,7 +11,7 @@
  *   eligible ones and supersedes untouched rule drafts while keeping edited/person/assistant drafts untouched.
  * - Set-aside before-start documents stay in Documents and Files marked `beforeStart: true` (in their kind's folder),
  *   can't move to another business until reopened, and moving `startDate` earlier re-queues eligible ready documents
- *   in the newly open span.
+ *   in the newly open span and brings back the set-aside ones dated on or after the new first day.
  * - Below session minor 93, every new field (`suggestedRate`, `beforeStart`) is omitted.
  * Needs Postgres: exercises commit pipeline, stored ECB rates, dossiers, proposals, To do, and Files queries.
  */
@@ -1066,5 +1066,54 @@ describe('documents set aside as before the books', () => {
     const after = await dossierRow(dossierId);
     expect(after).toMatchObject({ adminId: holding, beforeStartAt: null });
     expect(after?.status).not.toBe('not_invoice');
+  });
+
+  it('brings back those inside the books when the first day moves earlier, and drafts them', async () => {
+    const earlier = await business('Earlier', '2026-07-01');
+    const { dossierId: inside } = await seedDossier({
+      adminId: earlier,
+      issueDate: '2026-03-10',
+      number: 'IN-01',
+    });
+    const { dossierId: still } = await seedDossier({
+      adminId: earlier,
+      issueDate: '2025-10-01',
+      number: 'OUT-01',
+    });
+    expect(await setAsideAll(earlier, '2026-07-01')).toMatchObject({ setAside: 2 });
+
+    const stopReady = listenForReadyDossiers();
+    try {
+      const [row] = await db()
+        .select()
+        .from(financeAdministrations)
+        .where(eq(financeAdministrations.id, earlier));
+      const moveStart = await httpCall('PATCH', `/administrations/${earlier}`, {
+        expectedVersion: row?.version,
+        changes: { startDate: '2026-01-01' },
+      });
+      expect(moveStart.statusCode, moveStart.body).toBe(200);
+      await t.services.background.settle();
+    } finally {
+      stopReady();
+    }
+
+    // Inside the books now: the mark goes and booking drafts it like any waiting document.
+    const back = await dossierRow(inside);
+    expect(back?.beforeStartAt).toBeNull();
+    expect(back?.status).not.toBe('not_invoice');
+    const drafts = await db()
+      .select()
+      .from(financeProposals)
+      .where(and(eq(financeProposals.dossierId, inside), eq(financeProposals.status, 'draft')));
+    expect(drafts.map((d) => d.madeBy)).toEqual(['rule']);
+    const page = await apiCall<FinanceDossierAnswer>('finance.dossiersGet', {
+      params: { dossierId: inside },
+    });
+    expect(page.dossier.beforeStart).toBeUndefined();
+
+    // Still before the new first day: it stays set aside.
+    expect(await dossierRow(still)).toMatchObject({ status: 'not_invoice' });
+    expect((await dossierRow(still))?.beforeStartAt).not.toBeNull();
   });
 });

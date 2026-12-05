@@ -236,8 +236,10 @@ A stale `expectedVersion` gets the object as it is now in `details.current`.
   another legal form's, `otherForm`; the words name them and say to clear them in Reports → For your accountant first):
   the answers are stored per fiscal year, their amounts in the books' currency. Moving the start date earlier clears the looked-at mark on eligible `new` bank lines in the newly
   open range (those with no rejected, posted or live draft) and hands them to matching in the same command
-  (`reopenBankLinesForMatching`), and re-queues eligible `ready` dossiers in the newly open range for drafting
-  (`reopenDossiersForDrafting`). The start date also stays while an opening import (`xaf` or `opening_csv`) hasn't
+  (`reopenBankLinesForMatching`), re-queues eligible `ready` dossiers in the newly open range for drafting
+  (`reopenDossiersForDrafting`), and brings back the documents set aside as before the books that are dated on or after
+  the new first day (`reopenBeforeStartDossiers`): the mark goes and each is planned again as on arrival, so one with
+  nothing missing is `ready` and drafted like the others, and one that needs the owner waits in *Needs a look*. The start date also stays while an opening import (`xaf` or `opening_csv`) hasn't
   finished: one running, or a part of the opening (its balances or its open items) an import posted only partly
   (`import_unfinished`, with the `part`; see Imports). A base currency, like a bank account's, must be one whose
   decimals core knows (`KnownCurrencyCode`).
