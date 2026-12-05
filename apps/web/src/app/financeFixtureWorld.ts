@@ -829,6 +829,7 @@ export function addDocument(
   text: string | null,
 ) {
   const id = `fdc_fx${world.next++}`;
+  const receivedAt = new Date().toISOString();
   world.documents.push({
     id,
     sha256: id
@@ -839,8 +840,10 @@ export function addDocument(
     mediaType,
     name,
     source,
-    receivedAt: new Date().toISOString(),
+    receivedAt,
     pageCount: mediaType === 'application/pdf' ? 1 : null,
+    // A mail Finance read as it came in: the mailbox's date is the day it was stored.
+    ...(source === 'mail' ? { mailedAt: receivedAt } : {}),
   });
   if (text) world.texts.set(id, text);
   return id;

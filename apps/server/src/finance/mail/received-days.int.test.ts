@@ -197,6 +197,12 @@ async function todoRow(admin: string, proposalId: string, minor = LOOKUP) {
 const arrival = (dossierId: string, minor = LOOKUP) =>
   apiCall('finance.dossierArrival', { query: { dossierId } }, minor);
 
+/** The mail's own date the document's page shows (`mailedAt` of its first document). */
+async function mailedAt(dossierId: string) {
+  const answer = await apiCall('finance.dossiersGet', { params: { dossierId } });
+  return answer.dossier.documents[0]?.document.mailedAt;
+}
+
 async function approveAt(proposalId: string, minor = LOOKUP) {
   const [p] = await db().select().from(financeProposals).where(eq(financeProposals.id, proposalId));
   return t.commit(IDS.mara, financeApproveProposal, {
@@ -261,6 +267,7 @@ describe('the day stored mail came in', () => {
 
     // Until the mailbox says, nothing asks the owner or offers the day it was stored, and it doesn't book.
     expect(await arrival(dossierId)).toMatchObject({ state: 'looking_up', suggested: null, arrivedOn: null });
+    expect(await mailedAt(dossierId)).toBeNull();
     expect(await todoRow(admin, draftId)).toMatchObject({ group: 'look', waitsOn: 'arrival_lookup' });
     const older = await todoRow(admin, draftId, MINOR);
     expect(older).toMatchObject({ group: 'look' });
@@ -276,6 +283,8 @@ describe('the day stored mail came in', () => {
     expect(await round()).toMatchObject({ dated: 1, missing: 0, redrafted: 1, failed: 0 });
     expect(await refOf(documentId)).toMatchObject({ receivedAt: '2025-02-12T10:00:00.000Z' });
     expect(await arrival(dossierId)).toMatchObject({ state: 'on_time', arrivedOn: '2025-02-12' });
+    // The page dates the mail by the mailbox's day, not the day Whombat stored it.
+    expect(await mailedAt(dossierId)).toBe('2025-02-12T10:00:00.000Z');
     const live = await liveDraft(dossierId);
     expect(live.entryDate).toBe('2025-02-10');
     await placeLines(live.id);

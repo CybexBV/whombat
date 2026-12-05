@@ -229,6 +229,7 @@ export const EN_FINANCE = {
   'fin.dos.back': 'Documents',
   'fin.dos.both': 'e-invoice and PDF',
   'fin.dos.byMail': 'came in by mail, {date}',
+  'fin.dos.byMailSaved': 'saved from mail, {date}',
   'fin.dos.byYou': 'added by you, {date}',
   'fin.dos.byImport': 'imported, {date}',
   'fin.dos.approve': 'Approve and book',

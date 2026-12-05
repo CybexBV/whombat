@@ -978,7 +978,9 @@ It never sends, marks, moves or labels anything.
   that couldn't be asked this round (its mailbox busy or signed out, its folder no longer read) waits for the next.
   The mailbox is waited for as the intake does; a rate limit, a sign-in that went or three failures in a row end the
   round for that mailbox, and the next round goes on. The same command dates Whombat's own drafts of those documents
-  again, as the owner's answer does (`draftFollowsArrival`).
+  again, as the owner's answer does (`draftFollowsArrival`). A dossier's documents carry the mail's own date
+  (`mailedAt`, the earliest of its mail source rows', null while none is known), which the document page's header
+  shows as the day it came in; without it the header says the day Whombat saved it.
 
 Looks ahead leaves out mail Finance takes when it sweeps the inbox, before any triage list, matter or check is made
 (`mail/exclusion.ts`). Mail in a Finance source's own label or folder is left out whole. With the inbox or all

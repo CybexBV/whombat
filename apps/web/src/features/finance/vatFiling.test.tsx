@@ -8,7 +8,8 @@
  * - a filed return stays reachable: the picker offers the periods the box names, and a filed return shows after its
  *   period went over to KOR; a reversed settlement and a gap before the period say what to do;
  * - a purchase invoice that arrived after its period asks the day it arrived, and nothing once booked; one that
- *   arrived in the next fiscal year says the accountant places its VAT;
+ *   arrived in the next fiscal year says the accountant places its VAT; its page's header dates a mail by the mailbox's
+ *   own day, and says the day Whombat saved it while that day is looked up;
  * - the corporate tax year the picker shows is the one it sends.
  */
 import { fireEvent, waitFor, within } from '@testing-library/react';
@@ -16,12 +17,14 @@ import userEvent from '@testing-library/user-event';
 import { FINANCE_VAT_FILED_MINOR } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import type { AppServices } from '../../app/services';
+import { EN_FINANCE } from '../../i18n/en-finance';
 import { EN_FINANCE_VAT_FILING } from '../../i18n/en-finance-vat-filing';
-import { pinMockDate } from '../../test/clock';
+import { MOCK_NOW, pinMockDate } from '../../test/clock';
 import { jsonAnswer, type RecordedCall, recordingWorld } from '../../test/recordingWorld';
 import { mockedServices, renderApp } from '../../test/renderApp';
 import { vpbYearPick } from './BankAnswerModal';
 import { arrivalCard } from './DossierArrival';
+import { dayShort } from './format';
 import { periodsSince } from './model';
 import { lateDocumentLine } from './vatAccountantRows';
 import { wholeEurosInput } from './vatFilingInput';
@@ -192,6 +195,16 @@ function patched(patches: Record<string, (body: Record<string, unknown>, call: R
     if (!hit) return response;
     return jsonAnswer(hit[1](await response.json(), call));
   };
+}
+
+/** A dossier answer whose first document's mail date is `mailedAt` (absent when undefined, as an older box sends). */
+function withMailedAt(body: Record<string, unknown>, mailedAt: string | undefined) {
+  const dossier = body.dossier as { documents: { document: Record<string, unknown> }[] };
+  const [first, ...rest] = dossier.documents;
+  if (!first) return body;
+  const { mailedAt: _, ...document } = first.document;
+  const changed = { ...first, document: mailedAt === undefined ? document : { ...document, mailedAt } };
+  return { ...body, dossier: { ...dossier, documents: [changed, ...rest] } };
 }
 
 const FILED = {
@@ -379,6 +392,51 @@ describe('a purchase invoice that arrived after its period', () => {
     });
     expect(card.querySelector('[data-dossier-arrival-unknown]')).toBeTruthy();
     expect(card.querySelector<HTMLInputElement>('input[type="date"]')?.value).toBe('');
+  });
+
+  it('dates its mail by the mailbox’s day in the header, and by the day it was saved while that is looked up', async () => {
+    const subline = () =>
+      waitFor(() => {
+        const text = document.querySelector<HTMLElement>('[data-dossier-subline]')?.textContent ?? '';
+        expect(text).not.toBe('');
+        return text;
+      });
+    const phrase = (key: 'fin.dos.byMail' | 'fin.dos.byMailSaved') =>
+      EN_FINANCE[key].split('{date}')[0] ?? '';
+    const saved = dayShort(MOCK_NOW.toISOString(), 'en-GB');
+
+    // Backfilled mail: it reached the mailbox months before Whombat saved it.
+    const backfilled = open(
+      '/finance/documents/fds_fxacme',
+      FINANCE_VAT_FILED_MINOR,
+      patched({
+        '/finance/dossiers/fds_fxacme': (body) => withMailedAt(body, '2026-02-12T08:00:00.000Z'),
+      }),
+    );
+    const mailed = await subline();
+    expect(mailed).toContain(phrase('fin.dos.byMail'));
+    expect(mailed).toContain(dayShort('2026-02-12', 'en-GB'));
+    expect(mailed).not.toContain(saved);
+    backfilled.app.unmount();
+
+    // Still looked up in the mailbox: the header says the day it was saved, not that it came in then.
+    const lookingUp = open('/finance/documents/fds_fxenergy');
+    await waitFor(() => expect(document.querySelector('[data-dossier-arrival="looking_up"]')).toBeTruthy());
+    const pending = await subline();
+    expect(pending).toContain(phrase('fin.dos.byMailSaved'));
+    expect(pending).toContain(saved);
+    expect(pending).not.toContain(phrase('fin.dos.byMail'));
+    lookingUp.app.unmount();
+
+    // An older box sends no mail date: the day it was stored, as before.
+    open(
+      '/finance/documents/fds_fxacme',
+      FINANCE_VAT_FILED_MINOR,
+      patched({ '/finance/dossiers/fds_fxacme': (body) => withMailedAt(body, undefined) }),
+    );
+    const older = await subline();
+    expect(older).toContain(phrase('fin.dos.byMail'));
+    expect(older).toContain(saved);
   });
 
   it('says the accountant places the VAT of one that arrived in the next fiscal year', () => {

@@ -228,6 +228,7 @@ export const NL_FINANCE = {
   'fin.dos.back': 'Documenten',
   'fin.dos.both': 'e-factuur en pdf',
   'fin.dos.byMail': 'per mail binnengekomen, {date}',
+  'fin.dos.byMailSaved': 'uit de mail bewaard, {date}',
   'fin.dos.byYou': 'door jou toegevoegd, {date}',
   'fin.dos.byImport': 'geïmporteerd, {date}',
   'fin.dos.approve': 'Goedkeuren en boeken',

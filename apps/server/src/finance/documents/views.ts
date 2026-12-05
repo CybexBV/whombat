@@ -14,6 +14,7 @@ import type {
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import {
+  financeDocumentSources,
   financeDocuments,
   financeDossierDocuments,
   type financeDossiers,
@@ -30,6 +31,20 @@ type Reader = Pick<Db | Tx, 'select'>;
 
 /** How many questions a dossier shows: its open ones, then the latest answered. */
 const QUESTIONS_SHOWN = 20;
+
+/**
+ * The earliest day a document's mails reached the mailbox, as the mailbox dates them; null while none is known. The page
+ * shows it as the day the document came in, rather than the day Whombat stored it.
+ */
+const MAILED_AT = sql<string | null>`(select min(${financeDocumentSources.sourceRef}->>'receivedAt')
+  from ${financeDocumentSources}
+  where ${financeDocumentSources.documentId} = ${financeDocuments.id}
+    and ${financeDocumentSources.source} = 'mail')`;
+
+const isoOrNull = (at: string | null): string | null => {
+  const ms = at ? Date.parse(at) : Number.NaN;
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+};
 
 export function toFinanceQuestion(row: QuestionRow): FinanceQuestion {
   return {
@@ -49,7 +64,7 @@ export function toFinanceQuestion(row: QuestionRow): FinanceQuestion {
 export async function toFinanceDossier(db: Reader, row: DossierRow): Promise<FinanceDossier> {
   const [documents, questions, proposals, typeFirst] = await Promise.all([
     db
-      .select({ document: financeDocuments, role: financeDossierDocuments.role })
+      .select({ document: financeDocuments, role: financeDossierDocuments.role, mailedAt: MAILED_AT })
       .from(financeDossierDocuments)
       .innerJoin(financeDocuments, eq(financeDocuments.id, financeDossierDocuments.documentId))
       .where(eq(financeDossierDocuments.dossierId, row.id))
@@ -91,7 +106,10 @@ export async function toFinanceDossier(db: Reader, row: DossierRow): Promise<Fin
     routing: row.routing,
     relatedDossierId: row.relatedDossierId,
     duplicateOf: row.duplicateOf,
-    documents: documents.map((d) => ({ document: toFinanceDocument(d.document), role: d.role })),
+    documents: documents.map((d) => ({
+      document: toFinanceDocument(d.document, isoOrNull(d.mailedAt)),
+      role: d.role,
+    })),
     questions: questions.map(toFinanceQuestion),
     proposalId: proposals[0]?.id ?? null,
     problem: row.problem ?? null,
