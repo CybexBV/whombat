@@ -1,2 +1,0 @@
-- Open all of your Whombat Link Whombats in one place at app.whombat.com, with an All Whombats Inbox and Chat across every Whombat and an editable purpose and colour for each one (Home, Homelab, Helpdesk, Software development, Finance, or General).
-- If you already set up a passkey earlier on your Whombat’s own page, it keeps working to sign in — open Settings → Devices on app.whombat.com (or in the phone app) to add your passkey for app.whombat.com too.
