@@ -967,14 +967,18 @@ describe('Hermes housekeeping (hermes-native.md HN-K02, HN-K03, HN-K10, HN-K11)'
       await t.services.background.settle();
       expect(asked).toEqual(['person']);
 
-      // Hours later both homes are listed again: the person's and the outsiders'.
+      // Hours later both homes are listed again: the person's and the outsiders'. The runtime's lease sweep waits
+      // meanwhile: by that clock the running turn's lease ran out long ago, and a sweep would take the turn back.
       asked.length = 0;
       const clock = t.services.clock;
+      const sweepMs = t.services.runtime.options.sweepMs;
+      t.services.runtime.options.sweepMs = 3_600_000;
       t.services.clock = () => new Date(clock().getTime() + PRUNE_EVERY_MS + 60_000);
       try {
         await housekeeping.run();
       } finally {
         t.services.clock = clock;
+        t.services.runtime.options.sweepMs = sweepMs;
       }
       expect(asked).toEqual(expect.arrayContaining(['person', 'outside']));
     } finally {
