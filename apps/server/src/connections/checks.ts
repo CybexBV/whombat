@@ -83,7 +83,8 @@ export interface CheckOutcome {
   certificateSha256?: string;
   /**
    * The service refused the call though the sign-in is still good (T3 Code while its Linked environments is off): the
-   * connection stays active, so it is checked again and works once the setting is back, and `message` says what to do.
+   * connection stays active, so it is checked again and works once the setting is back, `message` says what to do, and
+   * Check again keeps nothing of it (a later good check would not clear it).
    */
   stillSignedIn?: true;
   /** The session the check signed in for (`CheckCredential.session`), for the connection to keep (CM-11). */

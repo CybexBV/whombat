@@ -39,6 +39,7 @@ export async function confirmRefusedCredential(services: Services, connectionId:
   if (!outcome.refused) return false;
   return markNeedsReauth(services, row, oauth ? 'revoked' : 'token_invalid', {
     message: outcome.message,
+    credentialVersion: row.credentialVersion,
     ...(oauth ? { refreshTokenEnc: row.refreshTokenEnc } : {}),
   });
 }

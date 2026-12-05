@@ -1724,13 +1724,15 @@ export async function recheckConnection(
     return { row: fresh, checks: fresh.checks };
   }
   // A failed or unseen probe is a check result. The saved connection stays active so its health poll keeps running.
-  if (outcome.uptime !== undefined || outcome.stillSignedIn) {
+  if (outcome.stillSignedIn) return { row, checks: outcome.checks };
+  if (outcome.uptime !== undefined) {
     const recorded = await recordChecks(services, row, outcome.checks);
     return { row: recorded, checks: recorded.checks };
   }
   if (outcome.refused) {
     await markNeedsReauth(services, row, oauth ? 'revoked' : 'token_invalid', {
       message: outcome.message,
+      credentialVersion: row.credentialVersion,
       ...(oauth ? { refreshTokenEnc: row.refreshTokenEnc } : {}),
     });
     const fresh = (await connectionRow(services.db, row.id)) ?? row;

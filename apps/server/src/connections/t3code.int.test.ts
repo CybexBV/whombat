@@ -225,7 +225,8 @@ describe('a link’s sign-in stays while it is used (T3-73)', () => {
       expect(checked.status).toBe(200);
       const row = await rowOf(manageId);
       expect(row.status).toBe('active');
-      expect(JSON.stringify(row.checks)).toContain('Linked environments');
+      expect(JSON.stringify(checked.body)).toContain('Linked environments');
+      expect(JSON.stringify(row.checks)).not.toContain('Linked environments');
       t3.knobs.linksOffNow = false;
       const ok = await tool(mcp, 'connection_call', {
         connection: 't3',
