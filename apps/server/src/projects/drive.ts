@@ -1,7 +1,7 @@
 /**
  * Running an approved project, each watcher pass (docs/decisions/projects.md): the end of each lead's run is read once
- * (its report decides: the gate, the landing check, or a failed try), a milestone at the gate or landing moves on, the
- * next milestone starts when the one before it landed, and the milestone at work gets its lead. Only while projects
+ * (its report decides: a stage's review and checks, the landing check, or a failed try), the stage at work moves on
+ * (`stages.ts`), a milestone at the gate or landing moves on, the next milestone starts when the one before it landed, and the milestone at work gets its lead. Only while projects
  * are on and the project runs; the daily cap, the tries and the person's yes are the record's to enforce.
  */
 import { and, eq, inArray } from 'drizzle-orm';
@@ -31,7 +31,8 @@ import {
 } from './commands';
 import { followLanding, runGate } from './gate';
 import { launchProjectThread, projectCommit } from './launch';
-import { leadReportOf, loadProject, milestoneOf, READY_MARK, sensitiveOf } from './record';
+import { leadReportOf, loadProject, milestoneOf, sensitiveOf, stageDone } from './record';
+import { driveStage, stageLine, stageWork } from './stages';
 import { stepNumber } from './tell';
 import { wakeFor } from './wake';
 
@@ -53,7 +54,7 @@ const BRIEF_LINES: [keyof ProjectRow['brief'], string][] = [
   ['success', 'Success'],
 ];
 
-/** The lead's brief for a milestone: the step, the project's brief and the rules of landing. Pure. */
+/** The lead's brief for a milestone: the step, the project's brief, its stages and the rules of landing. Pure. */
 export function leadBrief(
   project: Pick<ProjectRow, 'title' | 'brief' | 'milestones' | 'sensitive' | 'repo'>,
   m: ProjectMilestone,
@@ -61,11 +62,17 @@ export function leadBrief(
   attempt: number,
 ): string {
   const sensitive = sensitiveOf(project, m, isOwnRepository(project.repo));
+  const stage = m.stage ?? m.stages[0] ?? 'backend';
+  const done = m.stages.flatMap((s) => {
+    const c = stageDone(m, s);
+    return c ? [`${s} (commit ${c})`] : [];
+  });
   return [
     `You lead step ${stepNumber(project, m.stepId)} of “${project.title}”, a project Whombat runs for its person: ${stepTitle}.`,
     `Done when: ${m.doneCheck}`,
     ...(m.uses ? [`Build on: ${m.uses}`] : []),
-    ...(m.stages.length ? [`Stages, in this order: ${m.stages.join(', ')}.`] : []),
+    `Stages, in this order: ${m.stages.join(', ')}.`,
+    ...(done.length ? [`Done already, build on them: ${done.join(', ')}.`] : []),
     ...(attempt > 1 ? [`This is try ${attempt}: an earlier try didn't finish.`] : []),
     '',
     'The project:',
@@ -73,14 +80,17 @@ export function leadBrief(
     '',
     'Rules:',
     '- Work in this worktree on its own branch. Commit, and push the branch to GitHub.',
+    '- One stage at a time. After each, push and stop: a second reviewer looks at that commit, Whombat reads its checks and asks the person where a stage needs their approval, then tells you to go on or what to fix.',
     '- Never land, merge or push to the default branch yourself: Whombat reads the whole branch first and tells you when to land.',
     ...(sensitive.length
       ? [
           `- Changing these needs the person's yes, which Whombat asks for: ${sensitive.join(', ')}. Say what you changed there and why.`,
         ]
       : []),
-    `- When the work is pushed and done, stop and end with a line of its own: ${READY_MARK} <the commit you pushed>]`,
-    "- If you can't finish, say why in a few lines and end without that line.",
+    "- If you can't finish, say why in a few lines and end without a stage line.",
+    '',
+    `Start with this stage. ${stageWork(m, stage)}`,
+    `When it is pushed, stop and end with a line of its own: ${stageLine(stage)}`,
   ].join('\n');
 }
 
@@ -189,8 +199,11 @@ async function driveOne(services: Services, start: ProjectRow): Promise<void> {
     for (const l of leads) await readLead(services, connection, start, l);
     let project = await reload();
     if (project?.state !== 'running') return;
+    const titles = await stepTitles(services, project);
     for (const m of project.milestones) {
-      if (m.state === 'gate' && typeof m.handoffs.ready === 'string' && project.ask?.stepId !== m.stepId)
+      if (m.state === 'running')
+        await driveStage(services, connection, project, m, titles.get(m.stepId) ?? project.title);
+      else if (m.state === 'gate' && typeof m.handoffs.ready === 'string' && project.ask?.stepId !== m.stepId)
         await runGate(services, connection, project, m);
       else if (m.state === 'landing') await followLanding(services, connection, project, m);
     }

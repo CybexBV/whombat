@@ -31,7 +31,11 @@ export function landNow(commit: string): string {
 }
 
 /** The lead thread of a milestone at work, if one is started. */
-async function leadThread(services: Services, project: ProjectRow, stepId: string): Promise<string | null> {
+export async function leadThread(
+  services: Services,
+  project: ProjectRow,
+  stepId: string,
+): Promise<string | null> {
   const [row] = await services.db
     .select({ threadId: projectLaunches.threadId })
     .from(projectLaunches)

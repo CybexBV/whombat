@@ -7,6 +7,7 @@ import { PROJECT_SUMMARY_MAX, type ProjectTurnContext, projectsOn } from '@whomb
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import { burrows, type ProjectRow, plans, projects } from '../db/schema/index';
+import { AT_WORK, stageDone } from './record';
 import { missingOf, roadmapApproved } from './roadmap';
 import { eventOfWake } from './wake';
 
@@ -54,6 +55,20 @@ export function projectSummary(
     project.milestones.forEach((m, i) => {
       const stage = m.stage ? `, ${m.stage}` : '';
       lines.push(`${i + 1}. ${cut(titles.get(m.stepId) ?? '', 80)} — ${m.state}${stage}`);
+      if (!AT_WORK.includes(m.state)) return;
+      // What its stages handed on so far, and the councils the roadmap named for it.
+      const handed = m.stages.flatMap((s) => {
+        const c = stageDone(m, s);
+        if (!c) return [];
+        const numbers =
+          s === 'optimisation' && typeof m.handoffs.optimisationAfter === 'number'
+            ? ` ${m.handoffs.optimisationBefore ?? '?'}→${m.handoffs.optimisationAfter}`
+            : '';
+        return [`${s} ${c.slice(0, 10)}${numbers}`];
+      });
+      if (handed.length) lines.push(`   Handed on: ${handed.join(', ')}`);
+      for (const c of m.councils)
+        lines.push(`   Council “${cut(c.title, 80)}”: ${c.councilId ? 'started' : 'not started'}`);
     });
   }
   if (project.ask) {

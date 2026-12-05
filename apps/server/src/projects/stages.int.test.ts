@@ -1,0 +1,413 @@
+/**
+ * A milestone's stages (docs/decisions/projects.md), against a real Postgres, a stand-in T3 Code and the in-memory
+ * FakeGitHub: the backend never starts before the person approved the contract's commit, nor the frontend before the
+ * design's; an optimisation that misses its target fails and one that meets it hands on its numbers; a failed review
+ * sends the same lead back and the third failed try stops the milestone; and a project's own wake starts only a council
+ * its roadmap names, which no council time-out ends while the project runs. Postgres because each step is a commit.
+ */
+import { api, buildPath, type ProjectStage } from '@whombat/core';
+import { and, eq, isNull } from 'drizzle-orm';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { createPlan, startPlanStep } from '../commands/plans';
+import { startT3Code, type T3CodeStub } from '../connections/testing/t3code-stub';
+import { sweepCouncils } from '../council/run';
+import {
+  burrows,
+  catalogConnections,
+  councilMembers,
+  councils,
+  messages,
+  type ProjectMilestone,
+  plans,
+  projectLaunches,
+  projects,
+  vaultNetworks,
+} from '../db/schema/index';
+import { IDS } from '../seed/test-world';
+import { setConnectionKeys } from '../test/connections';
+import { useTestServer } from '../test/harness';
+import { mcpClient } from '../test/mcp';
+import { agentTokenFor, sessionFor } from '../test/tokens';
+import { useVaultNetForTests } from '../vault/net';
+import { createProject } from './commands';
+import { newMilestone } from './record';
+import { projectsPass } from './sweep';
+
+const t = useTestServer({ seed: true, listen: true, env: { WHOMBAT_GITHUB: 'fake' } });
+
+const HOSTS: Record<string, string> = { 't3.stages.test': '192.168.98.10' };
+const REPO = 'CybexBV/whombat';
+const ROOT = 'msg_dm-mara-1402';
+
+let t3: T3CodeStub;
+let connectionId = '';
+const db = () => t.services.db;
+
+// biome-ignore lint/suspicious/noExplicitAny: untyped tool answers in a test
+type Json = Record<string, any>;
+
+function fake() {
+  const f = t.services.github.fake;
+  if (!f) throw new Error('no FakeGitHub');
+  return f;
+}
+
+beforeAll(async () => {
+  t3 = await startT3Code();
+  useVaultNetForTests(t.services, {
+    resolve: async (host) => {
+      const address = HOSTS[host];
+      if (!address) throw Object.assign(new Error(`getaddrinfo ENOTFOUND ${host}`), { code: 'ENOTFOUND' });
+      return [{ address, family: 4 }];
+    },
+    dialAddress: (address) => (address.startsWith('192.168.98.') ? '127.0.0.1' : address),
+    deadlineMs: 5000,
+  });
+  await db()
+    .insert(vaultNetworks)
+    .values({
+      id: 'vnw_stages_test',
+      cidr: '192.168.98.0/24',
+      ports: [t3.port],
+      note: 'T3',
+      addedAt: t.services.clock(),
+    });
+  const { cookie } = await sessionFor(t.services, IDS.mara);
+  await setConnectionKeys(t.services, IDS.dusty, { read: 'can', write: 'can' });
+  const ep = api.connections.create;
+  const res = await t.api.inject({
+    method: ep.method,
+    url: `${ep.base}${buildPath(ep.path, { burrow: 'burrow-hq' })}`,
+    headers: { cookie },
+    payload: {
+      catalogId: 't3code',
+      signIn: 'password',
+      fields: { url: `http://t3.stages.test:${t3.port}` },
+      login: { password: t3.pairingCode() },
+      access: 'manage',
+    },
+  });
+  expect(res.statusCode).toBe(201);
+  const [row] = await db()
+    .select()
+    .from(catalogConnections)
+    .where(eq(catalogConnections.catalogId, 't3code'));
+  connectionId = row?.id ?? '';
+  await db().update(burrows).set({ projects: true }).where(eq(burrows.id, t.burrowId));
+  await fake().addRepo({ fullName: REPO, defaultBranch: 'main' });
+  await fake().simulateCommitOn({ repo: REPO, branch: 'main', message: 'Start', files: ['README.md'] });
+});
+
+afterEach(async () => {
+  await db()
+    .update(projects)
+    .set({ state: 'withdrawn', endedAt: t.services.clock() })
+    .where(isNull(projects.endedAt));
+});
+
+afterAll(async () => {
+  await t3?.close();
+});
+
+/** A running project in Mara's thread whose roadmap she approved, its one milestone as `m` says. */
+async function aProject(m: Partial<ProjectMilestone>) {
+  const made = await t.commit(IDS.dusty, createProject, {
+    title: 'Invoice export',
+    conversationId: IDS.dmDusty,
+    threadRootId: ROOT,
+  });
+  if (made.status !== 'ok') throw new Error('no project');
+  const plan = await t.commit(IDS.dusty, createPlan, {
+    conversationId: IDS.dmDusty,
+    title: 'Roadmap',
+    steps: [{ title: 'Milestone 1' }],
+  });
+  if (plan.status !== 'ok') throw new Error('no plan');
+  const [planRow] = await db().select().from(plans).where(eq(plans.id, plan.result.planId));
+  const stepId = planRow?.steps[0]?.id as string;
+  await db()
+    .update(projects)
+    .set({
+      planId: plan.result.planId,
+      connectionId,
+      t3ProjectId: 'mcp:project-1',
+      repo: REPO,
+      state: 'running',
+      brief: { goal: 'Export invoices' },
+      milestones: [newMilestone({ stepId, stages: ['backend'], doneCheck: 'It works', ...m })],
+      fingerprint: 'fp',
+      approval: { fingerprint: 'fp', at: t.services.clock().toISOString(), by: IDS.mara },
+    })
+    .where(eq(projects.id, made.result.projectId));
+  return { projectId: made.result.projectId, planId: plan.result.planId, stepId };
+}
+
+async function milestone(id: string) {
+  const [r] = await db().select().from(projects).where(eq(projects.id, id));
+  const m = r?.milestones[0];
+  if (!r || !m) throw new Error('no project');
+  return { project: r, m };
+}
+
+async function thread(projectId: string, kind: 'lead' | 'review') {
+  const [l] = await db()
+    .select()
+    .from(projectLaunches)
+    .where(
+      and(
+        eq(projectLaunches.projectId, projectId),
+        eq(projectLaunches.kind, kind),
+        eq(projectLaunches.state, 'started'),
+      ),
+    );
+  if (!l?.threadId) throw new Error(`no ${kind} at work`);
+  return l.threadId;
+}
+
+const sends = (threadId: string) =>
+  t3.calls
+    .filter((c) => c.name === 't3_thread_send' && c.args.threadId === threadId)
+    .map((c) => String(c.args.message));
+
+/** The launch call that started a thread (by its request id on the record). */
+async function launchOf(threadId: string) {
+  const [l] = await db().select().from(projectLaunches).where(eq(projectLaunches.threadId, threadId));
+  return t3.calls.find((c) => c.name === 't3_thread_launch' && c.args.clientRequestId === l?.requestId);
+}
+
+/** A commit the lead pushed on its branch. */
+const push = async (files = ['apps/web/src/export.tsx']) => {
+  const [head] = await fake().listCommits(REPO, { limit: 1 });
+  return fake().simulateCommitOn({ repo: REPO, branch: `lead-${Math.random()}`, parent: head?.sha, files });
+};
+
+/** The lead ends its run with a stage handed on; the pass reads it and starts the stage's review. */
+async function hand(projectId: string, stage: ProjectStage, commit: string) {
+  t3.finish(await thread(projectId, 'lead'), `Pushed.\n[whombat: stage ${stage} done ${commit}]`);
+  await projectsPass(t.services);
+}
+
+/** The stage's reviewer ends with `answer`; green checks on the commit; the pass reads both. */
+async function reviewed(projectId: string, commit: string, answer = 'Fine.\n[whombat: review passed]') {
+  t3.finish(await thread(projectId, 'review'), answer);
+  await fake().simulateCheckRun({ repo: REPO, sha: commit, name: 'ci', conclusion: 'success' });
+  await projectsPass(t.services);
+}
+
+describe('the order of stages', () => {
+  it.each([
+    ['contract', 'backend'],
+    ['design', 'frontend'],
+  ] as const)('starts the %s’s next stage only after the person approved its commit', async (first, then) => {
+    const { projectId, planId, stepId } = await aProject({ stages: [first, then] });
+    await projectsPass(t.services);
+    const lead = await thread(projectId, 'lead');
+    expect(String((await launchOf(lead))?.args.message)).toContain(`[whombat: stage ${first} done`);
+
+    const c1 = await push([`docs/${first}.md`]);
+    await hand(projectId, first, c1);
+    // The reviewer works on exactly that commit, in a worktree of its own.
+    const review = await thread(projectId, 'review');
+    expect((await launchOf(review))?.args.workspaceStrategy).toMatchObject({ type: 'worktree', baseRef: c1 });
+    await reviewed(projectId, c1);
+    let { project, m } = await milestone(projectId);
+    expect(project.ask).toMatchObject({ kind: first, stepId, commit: c1 });
+    const told = await db()
+      .select({ text: messages.text })
+      .from(messages)
+      .where(and(eq(messages.conversationId, IDS.dmDusty), eq(messages.authorId, IDS.dusty)));
+    expect(told.some((x) => x.text.includes(`github.com/${REPO}/commit/${c1}`))).toBe(true);
+    expect(sends(lead)).toEqual([]);
+
+    // The lead jumps ahead while the person hasn't approved: refused, and the stage at work keeps its commit.
+    const early = await push();
+    await hand(projectId, then, early);
+    ({ m } = await milestone(projectId));
+    expect(m.stage).toBe(first);
+    expect(m.handoffs[`${then}Commit`]).toBeUndefined();
+    expect(m.handoffs[`${first}Commit`]).toBe(c1);
+    expect(sends(lead)).toEqual([]);
+
+    // Only the person's Go ahead approves it: then the same lead goes on, against that commit.
+    expect(String(await t.commit(IDS.dusty, startPlanStep, { planId, stepId }).catch((e) => e))).toMatch(
+      /person|forbidden/i,
+    );
+    expect((await t.commit(IDS.mara, startPlanStep, { planId, stepId })).status).toBe('ok');
+    await projectsPass(t.services);
+    ({ m } = await milestone(projectId));
+    expect(m).toMatchObject({ stage: then, state: 'running' });
+    expect(m.handoffs).toMatchObject({ [`${first}Done`]: c1, [`${first}Approved`]: c1 });
+    expect(sends(lead)).toHaveLength(1);
+    expect(sends(lead)[0]).toContain(`[whombat: stage ${then} done`);
+    expect(sends(lead)[0]).toContain(c1);
+
+    // The last stage passes its review and checks: the milestone goes to the gate with its commit.
+    const c2 = await push();
+    await hand(projectId, then, c2);
+    await reviewed(projectId, c2);
+    ({ m } = await milestone(projectId));
+    expect(m).toMatchObject({ state: 'gate', handoffs: { ready: c2, [`${then}Done`]: c2 } });
+  });
+});
+
+describe('optimisation', () => {
+  it('fails a missed target, and hands on the numbers before and after once it is met', async () => {
+    const { projectId } = await aProject({
+      stages: ['optimisation'],
+      check: { name: 'bundle-size', target: 100, better: 'lower' },
+    });
+    const [head] = await fake().listCommits(REPO, { limit: 1 });
+    await fake().simulateCheckRun({
+      repo: REPO,
+      sha: head?.sha as string,
+      name: 'bundle-size',
+      conclusion: 'success',
+      summary: 'Bundle: 130 kB (target 100)',
+    });
+    await projectsPass(t.services);
+    const lead = await thread(projectId, 'lead');
+
+    const o1 = await push();
+    await hand(projectId, 'optimisation', o1);
+    await fake().simulateCheckRun({
+      repo: REPO,
+      sha: o1,
+      name: 'bundle-size',
+      conclusion: 'success',
+      summary: 'Bundle: 120 kB (target 100)',
+    });
+    await reviewed(projectId, o1);
+    let { m } = await milestone(projectId);
+    expect(m).toMatchObject({ state: 'running', fails: { optimisation: 1 } });
+    expect(m.handoffs).toMatchObject({
+      optimisationAfter: 120,
+      optimisationBefore: 130,
+      optimisationCommit: null,
+    });
+    await projectsPass(t.services);
+    expect(sends(lead)).toHaveLength(1);
+    expect(sends(lead)[0]).toContain('target');
+
+    const o2 = await push();
+    await hand(projectId, 'optimisation', o2);
+    await fake().simulateCheckRun({
+      repo: REPO,
+      sha: o2,
+      name: 'bundle-size',
+      conclusion: 'success',
+      summary: 'Bundle: 95 kB (target 100)',
+    });
+    await reviewed(projectId, o2);
+    ({ m } = await milestone(projectId));
+    expect(m).toMatchObject({
+      state: 'gate',
+      handoffs: { ready: o2, optimisationBefore: 130, optimisationAfter: 95 },
+    });
+  });
+});
+
+describe('the second reviewer', () => {
+  it('sends the same lead back when it fails, counts a verdict without its line as failed, and stops at three', async () => {
+    const { projectId } = await aProject({ stages: ['backend'] });
+    await projectsPass(t.services);
+    const lead = await thread(projectId, 'lead');
+
+    const b1 = await push();
+    await hand(projectId, 'backend', b1);
+    await reviewed(projectId, b1, '- The export has no tests.\n[whombat: review failed]');
+    let { project, m } = await milestone(projectId);
+    expect(m).toMatchObject({ state: 'running', fails: { backend: 1 } });
+    await projectsPass(t.services);
+    expect(sends(lead)).toHaveLength(1);
+    expect(sends(lead)[0]).toContain('The export has no tests.');
+
+    const b2 = await push();
+    await hand(projectId, 'backend', b2);
+    await reviewed(projectId, b2, 'Looks fine to me.');
+    ({ m } = await milestone(projectId));
+    expect(m).toMatchObject({ state: 'running', fails: { backend: 2 } });
+    await projectsPass(t.services);
+
+    const b3 = await push();
+    await hand(projectId, 'backend', b3);
+    await reviewed(projectId, b3, '[whombat: review failed]');
+    ({ project, m } = await milestone(projectId));
+    expect(m).toMatchObject({ state: 'failed', fails: { backend: 3 } });
+    expect(project).toMatchObject({ state: 'paused', pausedWhy: 'tries' });
+    // One lead the whole time; a review per commit, each ended once its verdict was in.
+    const all = await db().select().from(projectLaunches).where(eq(projectLaunches.projectId, projectId));
+    expect(all.filter((l) => l.kind === 'lead')).toHaveLength(1);
+    expect(all.filter((l) => l.kind === 'review').map((l) => l.state)).toEqual(['ended', 'ended', 'ended']);
+  });
+});
+
+describe('councils', () => {
+  /** A turn of Dusty the project started (its own wake) in Mara's thread. */
+  async function wakeTurn() {
+    const d = await agentTokenFor(t.services, t.burrowId, IDS.dusty, IDS.dmDusty, {
+      threadRootId: ROOT,
+      trigger: 'project',
+    });
+    const mcp = await mcpClient(t.baseUrl, d.token);
+    return {
+      async call(tool: string, args: Record<string, unknown>): Promise<Json> {
+        const res = await mcp.client.callTool({ name: tool, arguments: args });
+        if (res.isError) return { error: (res.content as { text: string }[])[0]?.text ?? '' };
+        return (res.structuredContent ?? {}) as Json;
+      },
+      close: () => mcp.close(),
+    };
+  }
+
+  it('starts only one the roadmap names, links it, and no council time-out ends it while the project runs', async () => {
+    const { projectId } = await aProject({
+      state: 'running',
+      stage: 'backend',
+      councils: [{ title: 'Storage format', question: 'Which storage format?', councilId: null }],
+    });
+    const x = await wakeTurn();
+    const start = (title: string) =>
+      x.call('council_start', {
+        kind: 'research',
+        title,
+        question: 'Which storage format?',
+        intro: 'Asked.',
+      });
+    const other = await start('Rewrite the server');
+    expect(other).toMatchObject({ status: 'refused' });
+    expect(other.message).toContain('Storage format');
+    const named = await start('storage format');
+    await x.close();
+    expect(named).toMatchObject({ status: 'started' });
+    const { project, m } = await milestone(projectId);
+    expect(m.councils[0]?.councilId).toBe(named.councilId);
+    expect(project.day?.councils).toBe(1);
+
+    // Quiet for over a week and its lead past its deadline: kept while the project runs.
+    const old = new Date(t.services.clock().getTime() - 8 * 86_400_000);
+    await db().update(councils).set({ updatedAt: old }).where(eq(councils.id, named.councilId));
+    await db()
+      .update(councilMembers)
+      .set({ deadline: old })
+      .where(eq(councilMembers.councilId, named.councilId));
+    await sweepCouncils(t.services);
+    const [kept] = await db().select().from(councils).where(eq(councils.id, named.councilId));
+    expect(kept?.state).toBe('active');
+    const lead = async () =>
+      (
+        await db()
+          .select({ state: councilMembers.state })
+          .from(councilMembers)
+          .where(and(eq(councilMembers.councilId, named.councilId), eq(councilMembers.role, 'builder')))
+      )[0]?.state;
+    expect(await lead()).toBe('working');
+
+    // Once the project ended, the ordinary limits apply again.
+    await db()
+      .update(projects)
+      .set({ state: 'finished', endedAt: t.services.clock() })
+      .where(eq(projects.id, projectId));
+    await sweepCouncils(t.services);
+    expect(await lead()).not.toBe('working');
+  });
+});

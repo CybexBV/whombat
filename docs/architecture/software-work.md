@@ -83,29 +83,27 @@ project lines.
 Once approved, the watcher pass runs the project (`projects/drive.ts`, only with the switch on and the project
 running): it reads the end of each lead's run once and passes its report line to `project.lead_report`, starts the next
 milestone when the one before it landed (`project.milestone_start`) and launches its lead with a brief made from the
-record. A lead's “ready” commit goes through the gate (`projects/gate.ts`): GitHub's compare of the whole branch with
-the default branch, sensitive files waiting for the person's Go ahead on that commit (`project.gate`), then the lead is
-told to land exactly it. Its “landed” commit is checked by walking first parents down to the approved one
+record. The lead works through the milestone's stages in order and stops after each, naming the commit it pushed
+(`projects/stages.ts`): a second T3 Code thread reviews that commit in a worktree of its own (`project.review_report`),
+the pass reads GitHub's checks on it, or for the optimisation stage the named check's number before and after against
+the target (`project.stage_check`), and a design or contract waits for the person's Go ahead on exactly that commit.
+`project.stage_advance` then keeps the commit as the stage's and the same lead is told to go on (`project.lead_told`);
+the backend only after the contract's approval, the frontend only after the design's. A failed review or check sends
+the lead back with what was wrong and counts as a failed try. The last stage's commit goes through the gate
+(`projects/gate.ts`): GitHub's compare of the whole branch with the default branch, sensitive files waiting for the
+person's Go ahead on that commit (`project.gate`), then the lead is told to land exactly it. Its “landed” commit is checked by walking first parents down to the approved one
 (`landedAsApproved`): merges of what the default branch held before, and What's new and translations, are all that may
 come along (`project.landed_check`). Failed tries, the day's caps (`ProjectDay`) and an ended sign-in pause the project,
 and `projects/tell.ts` says why in its thread.
 
 The agent keeps the project's decisions with their level and queues product choices for the person (`project_decide`,
 `project_ask`, `project_answer`); the pass sends queued questions together, at most once a day (`project.bundle`).
-It wakes the agent with a turn of its own (trigger `project`, `projects/wake.ts`) when a milestone landed, a try
-failed or it stalled; the event's key on the milestone holds the turn it started, so the same event wakes once, and
-the turn reads the event in `DispatchContext.project.event`. A person's message in a running project's thread that
+It wakes the agent with a turn of its own (trigger `project`, `projects/wake.ts`) when a milestone landed, a stage
+passed, a try failed or it stalled; the event's key on the milestone holds the turn it started, so the same event
+wakes once, and the turn reads the event in `DispatchContext.project.event`. In that turn `council_start` takes only a council the
+roadmap named for the milestone at work (`projects/councils.ts`), two a day; it is linked to the milestone, and the
+council sweep's quiet end and lead deadline leave it alone while the project is open. A person's message in a running project's thread that
 Whombat didn't wait for counts as a nudge (`projects/nudges.ts`).
-
-Projects are switched on per Whombat (`burrows.projects`, Beta only); off, nothing below runs. The interview happens in
-the person's own turns through the agent's project tools (`projects/tools.ts`): `project_start` opens the record in the
-thread, `project_brief` fills the brief and picks the T3 Code project and its repository, and `project_roadmap`
-(refused while anything is missing) drafts the plan, one step per milestone, and fingerprints it
-(`projects/roadmap.ts`). The one step waiting for the person shows as a gate; Go ahead on it (`plan.start_step`) goes to
-`projects/approvals.ts`, which stores the approval in the record and posts nothing, and Cancel on any step withdraws
-the approval, ends launches not started and tells a lead at work to stop. Every turn in the project's thread carries a
-short summary of the record (`projects/context.ts`, `DispatchContext.project`), which the persona turns into its
-project lines.
 
 ## GitHub (`apps/server/src/github/`)
 

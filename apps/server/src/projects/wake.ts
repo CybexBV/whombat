@@ -1,7 +1,7 @@
 /**
- * What wakes a project's agent (docs/decisions/projects.md): a milestone landed, a try of it failed, or it stalled (no
- * job event for six hours while at work, and not waiting for the person). Each event has a key kept on its milestone,
- * so the same event wakes the agent once whatever runs twice; nothing wakes a paused project. Whombat starts the leads
+ * What wakes a project's agent (docs/decisions/projects.md): a milestone landed, a stage of it passed, a try of it
+ * failed, or it stalled (no job event for six hours while at work, and not waiting for the person). Each event has a
+ * key kept on its milestone, so the same event wakes the agent once whatever runs twice; nothing wakes a paused project. Whombat starts the leads
  * itself: a wake is for what only the agent does (decisions, questions for the person, a word to them).
  */
 import type { ProjectMilestone, ProjectRow } from '../db/schema/index';
@@ -9,14 +9,11 @@ import type { Services } from '../services';
 import { wakeProject } from './commands';
 import { projectCommit } from './launch';
 import { waitsOnPerson } from './nudges';
-import { triesOf } from './record';
+import { AT_WORK, LANDED, stageDone, triesOf } from './record';
 import { stepNumber } from './tell';
 
 /** No job event this long while a milestone is at work is a stall. */
 export const STALL_MS = 6 * 3600_000;
-
-const AT_WORK: readonly string[] = ['running', 'gate', 'landing'];
-const LANDED: readonly string[] = ['landed', 'in_beta', 'done'];
 
 export interface WakeEvent {
   stepId: string;
@@ -35,6 +32,9 @@ export function wakeEvents(
   };
   for (const m of project.milestones) {
     if (LANDED.includes(m.state)) add(m, 'woke:landed');
+    // A stage that passed its review and checks (and the person's approval): the moment for a council it names.
+    else if (AT_WORK.includes(m.state))
+      for (const st of m.stages) if (stageDone(m, st)) add(m, `woke:stage:${st}`);
     const tries = triesOf(m);
     if (tries > 0 && m.state === 'running') add(m, `woke:failed:${tries}`);
     const since = typeof m.handoffs.eventAt === 'string' ? m.handoffs.eventAt : null;
@@ -54,6 +54,8 @@ export function wakeEvents(
 export function wakeLine(project: Pick<ProjectRow, 'milestones'>, stepId: string, key: string): string {
   const n = stepNumber(project, stepId);
   if (key === 'woke:landed') return `Step ${n} landed.`;
+  if (key.startsWith('woke:stage:'))
+    return `Step ${n}: its ${key.slice('woke:stage:'.length)} stage passed its review and checks.`;
   if (key.startsWith('woke:failed:'))
     return `Try ${key.slice('woke:failed:'.length)} of step ${n} failed; Whombat starts the next one.`;
   if (key.startsWith('woke:stall:')) return `Step ${n} has had no news for six hours.`;

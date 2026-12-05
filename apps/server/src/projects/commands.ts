@@ -14,6 +14,7 @@ import {
   type ProjectAsk,
   type ProjectMilestone,
   type ProjectRow,
+  type ProjectStage,
   type ProjectState,
   projectLaunches,
   projects,
@@ -25,12 +26,17 @@ import { ApiError, conflict, forbidden, notFound } from '../lib/errors';
 import { loadConversationRow } from '../read/conversations';
 import { loadPrincipalRow } from '../read/principals';
 import {
+  AT_WORK,
+  LANDED,
   MAX_TRIES,
   milestoneOf,
   newMilestone,
   PROJECT_ENDED,
   projectRequestId,
   spendDay,
+  stageKey,
+  stageMayStart,
+  stageWaits,
   triesOf,
 } from './record';
 import {
@@ -500,11 +506,6 @@ async function endLeads(tx: Tx, ctx: ApplyContext, projectId: string, stepId: st
     );
 }
 
-/** States in which a milestone is at work: one at a time. */
-const AT_WORK: readonly string[] = ['running', 'gate', 'landing'];
-/** States after which the next milestone may start. */
-const LANDED: readonly string[] = ['landed', 'in_beta', 'done'];
-
 /** The milestone that may start now: the first queued one whose milestone before it landed. Pure. */
 export function nextMilestone(project: Pick<ProjectRow, 'milestones'>): ProjectMilestone | null {
   if (project.milestones.some((m) => AT_WORK.includes(m.state))) return null;
@@ -531,11 +532,13 @@ async function failTry(
     state: stopped ? 'failed' : 'running',
     approvedCommit: null,
     handoffs: {
-      ...m.handoffs,
+      ...clearStage(m, stage),
       attempt: triesOf({ fails }) + 1,
       ready: null,
       landTold: null,
       landedReport: null,
+      tell: null,
+      told: null,
     },
   };
   const saved = await saveMilestones(
@@ -580,9 +583,67 @@ export const startMilestone = defineCommand({
 
 const Commit = z.string().regex(/^[0-9a-f]{7,64}$/i);
 
+/** A milestone with one change, saved; returns the project as saved. */
+async function saveOne(tx: Tx, ctx: ApplyContext, project: ProjectRow, next: ProjectMilestone, more = {}) {
+  return saveMilestones(
+    tx,
+    ctx,
+    project,
+    project.milestones.map((x) => (x.stepId === next.stepId ? next : x)),
+    more,
+  );
+}
+
+/** The stage's own handoffs cleared for another go: its commit and what passed on it. Pure. */
+const clearStage = (m: ProjectMilestone, s: ProjectStage): ProjectMilestone['handoffs'] => ({
+  ...m.handoffs,
+  [stageKey(s, 'Commit')]: null,
+  [stageKey(s, 'Reviewed')]: null,
+  [stageKey(s, 'Checked')]: null,
+  [stageKey(s, 'Done')]: null,
+});
+
+/** Why a stage didn't pass, as the lead is told. */
+export type StageFail = 'order' | 'review' | 'ci' | 'target' | 'no_number' | 'no_check' | 'unknown';
+
 /**
- * What a lead's run ended with, read once per run: its work is ready to land (to the gate), it landed (to the landing
- * check), or neither, which is a failed try.
+ * A stage that didn't pass (a failed review, red checks, a missed target, a commit GitHub doesn't have, a stage
+ * reported out of order): counted as a failed try; its lead, still the same thread, is told what to fix. The third
+ * failed try stops the milestone and pauses the project for the person.
+ */
+async function failStage(
+  tx: Tx,
+  ctx: ApplyContext,
+  project: ProjectRow,
+  m: ProjectMilestone,
+  why: StageFail,
+  detail: string | null,
+): Promise<'fix' | 'stopped'> {
+  const s = m.stage ?? m.stages[0] ?? 'backend';
+  const fails = { ...m.fails, [s]: (m.fails[s] ?? 0) + 1 };
+  const stopped = triesOf({ fails }) >= MAX_TRIES;
+  if (stopped) await endLeads(tx, ctx, project.id, m.stepId);
+  await endReviews(tx, ctx, project.id, m.stepId, s);
+  const next: ProjectMilestone = {
+    ...m,
+    fails,
+    state: stopped ? 'failed' : 'running',
+    handoffs: {
+      ...clearStage(m, s),
+      tell: stopped ? null : `fix:${s}:${triesOf({ fails })}`,
+      fixWhy: why,
+      fixDetail: detail ? detail.slice(0, 2000) : null,
+    },
+  };
+  const saved = await saveOne(tx, ctx, project, next);
+  if (stopped) await pause(tx, ctx, saved, 'tries', m.stepId);
+  return stopped ? 'stopped' : 'fix';
+}
+
+/**
+ * What a lead's run ended with, read once per run: a stage done (to its review and checks), it landed (to the landing
+ * check), or neither while its stage was at work, which is a failed try. A stage reported before its turn is refused
+ * and counted as a failed one.
  */
 export const leadReported = defineCommand({
   name: 'project.lead_report',
@@ -591,50 +652,222 @@ export const leadReported = defineCommand({
     stepId: Id,
     runId: z.string().min(1).max(300),
     report: z.discriminatedUnion('kind', [
-      z.object({ kind: z.enum(['ready', 'landed']), commit: Commit }),
+      z.object({ kind: z.literal('stage'), stage: Stage, commit: Commit }),
+      z.object({ kind: z.literal('landed'), commit: Commit }),
       z.object({ kind: z.literal('none') }),
     ]),
   }),
-  async apply(tx, ctx, input): Promise<{ next: 'seen' | 'gate' | 'check' | 'retry' | 'stopped' }> {
+  async apply(tx, ctx, input): Promise<{ next: 'seen' | 'review' | 'check' | 'fix' | 'retry' | 'stopped' }> {
     asWhombat(ctx);
     const project = await lockProject(tx, ctx, input.projectId);
     const m = milestoneOf(project, input.stepId);
     if (!m || m.handoffs.leadRun === input.runId || isEnded(project)) return { next: 'seen' };
-    const seen = { ...m, handoffs: { ...m.handoffs, leadRun: input.runId } };
-    const r = input.report;
-    if (r.kind === 'ready' && (m.state === 'running' || m.state === 'gate')) {
-      const next: ProjectMilestone = {
-        ...seen,
-        state: 'gate',
-        handoffs: { ...seen.handoffs, ready: r.commit.toLowerCase() },
-      };
-      await saveMilestones(
-        tx,
-        ctx,
-        project,
-        project.milestones.map((x) => (x.stepId === m.stepId ? next : x)),
-      );
-      return { next: 'gate' };
-    }
-    if (r.kind === 'landed' && m.state === 'landing') {
-      const next: ProjectMilestone = {
-        ...seen,
-        handoffs: { ...seen.handoffs, landedReport: r.commit.toLowerCase() },
-      };
-      await saveMilestones(
-        tx,
-        ctx,
-        project,
-        project.milestones.map((x) => (x.stepId === m.stepId ? next : x)),
-      );
-      return { next: 'check' };
-    }
-    if (!AT_WORK.includes(m.state)) return { next: 'seen' };
+    const seen: ProjectMilestone = { ...m, handoffs: { ...m.handoffs, leadRun: input.runId } };
     const withSeen = {
       ...project,
       milestones: project.milestones.map((x) => (x.stepId === m.stepId ? seen : x)),
     };
+    const r = input.report;
+    if (r.kind === 'stage' && m.state === 'running') {
+      const s = m.stage;
+      // Only the stage at work, once it may start: the backend never before the contract's approval, and so on.
+      if (!s || r.stage !== s || !stageMayStart(m, s) || stageWaits(m) !== 'work')
+        return { next: await failStage(tx, ctx, withSeen, seen, 'order', r.stage) };
+      const round =
+        (typeof m.handoffs[stageKey(s, 'Round')] === 'number'
+          ? Number(m.handoffs[stageKey(s, 'Round')])
+          : 0) + 1;
+      await saveOne(tx, ctx, project, {
+        ...seen,
+        handoffs: {
+          ...seen.handoffs,
+          [stageKey(s, 'Commit')]: r.commit.toLowerCase(),
+          [stageKey(s, 'Round')]: round,
+          [stageKey(s, 'At')]: ctx.at,
+        },
+      });
+      return { next: 'review' };
+    }
+    if (r.kind === 'landed' && m.state === 'landing') {
+      await saveOne(tx, ctx, project, {
+        ...seen,
+        handoffs: { ...seen.handoffs, landedReport: r.commit.toLowerCase() },
+      });
+      return { next: 'check' };
+    }
+    // A run that ended while its stage waits on Whombat or the person (someone wrote in its thread) is no failed try.
+    if (m.state !== 'running' || stageWaits(m) !== 'work') {
+      await saveOne(tx, ctx, project, seen);
+      return { next: 'seen' };
+    }
     return { next: await failTry(tx, ctx, withSeen, seen) };
+  },
+});
+
+/** Whether a result is for the stage at work, on the commit its lead handed on. */
+function current(m: ProjectMilestone | null, stage: ProjectStage, commit: string): m is ProjectMilestone {
+  return (
+    m?.state === 'running' &&
+    m.stage === stage &&
+    m.handoffs[stageKey(stage, 'Commit')] === commit.toLowerCase()
+  );
+}
+
+/** Ends a stage's review launches still started: their verdict is in. */
+async function endReviews(tx: Tx, ctx: ApplyContext, projectId: string, stepId: string, stage: ProjectStage) {
+  await tx
+    .update(projectLaunches)
+    .set({ state: 'ended', endedAt: ctx.now })
+    .where(
+      and(
+        eq(projectLaunches.projectId, projectId),
+        eq(projectLaunches.milestoneId, stepId),
+        eq(projectLaunches.stage, stage),
+        eq(projectLaunches.kind, 'review'),
+        inArray(projectLaunches.state, ['sent', 'started']),
+      ),
+    );
+}
+
+/** The second reviewer's verdict on a stage's commit: passed is kept on the record; failed is a failed try. */
+export const reviewReported = defineCommand({
+  name: 'project.review_report',
+  schema: z.object({
+    projectId: Id,
+    stepId: Id,
+    stage: Stage,
+    commit: Commit,
+    passed: z.boolean(),
+    findings: z.string().max(4000),
+  }),
+  async apply(tx, ctx, input): Promise<{ next: 'stale' | 'passed' | 'fix' | 'stopped' }> {
+    asWhombat(ctx);
+    const project = await lockProject(tx, ctx, input.projectId);
+    const m = milestoneOf(project, input.stepId);
+    await endReviews(tx, ctx, project.id, input.stepId, input.stage);
+    if (!current(m, input.stage, input.commit) || stageWaits(m) !== 'review') return { next: 'stale' };
+    if (!input.passed) return { next: await failStage(tx, ctx, project, m, 'review', input.findings) };
+    await saveOne(tx, ctx, project, {
+      ...m,
+      handoffs: {
+        ...m.handoffs,
+        [stageKey(input.stage, 'Reviewed')]: input.commit.toLowerCase(),
+        [`${input.stage}Review`]: 'passed',
+      },
+    });
+    return { next: 'passed' };
+  },
+});
+
+/**
+ * The repository's checks on a stage's commit, as Whombat read them on GitHub: passed, or why not. An optimisation
+ * stage keeps the named check's number before and after.
+ */
+export const stageChecked = defineCommand({
+  name: 'project.stage_check',
+  schema: z.object({
+    projectId: Id,
+    stepId: Id,
+    stage: Stage,
+    commit: Commit,
+    ok: z.boolean(),
+    why: z.enum(['ci', 'target', 'no_number', 'no_check', 'unknown']).optional(),
+    detail: z.string().max(1000).optional(),
+    before: z.number().nullable().optional(),
+    after: z.number().nullable().optional(),
+  }),
+  async apply(tx, ctx, input): Promise<{ next: 'stale' | 'passed' | 'fix' | 'stopped' }> {
+    asWhombat(ctx);
+    const project = await lockProject(tx, ctx, input.projectId);
+    const m = milestoneOf(project, input.stepId);
+    if (!current(m, input.stage, input.commit)) return { next: 'stale' };
+    const numbers =
+      input.after !== undefined
+        ? { [`${input.stage}Before`]: input.before ?? null, [`${input.stage}After`]: input.after ?? null }
+        : {};
+    if (!input.ok) {
+      const kept = { ...m, handoffs: { ...m.handoffs, ...numbers } };
+      return { next: await failStage(tx, ctx, project, kept, input.why ?? 'ci', input.detail ?? null) };
+    }
+    // The checks may finish before the review does: both are kept on the commit.
+    if (!['review', 'checks'].includes(stageWaits(m))) return { next: 'stale' };
+    await saveOne(tx, ctx, project, {
+      ...m,
+      handoffs: { ...m.handoffs, ...numbers, [stageKey(input.stage, 'Checked')]: input.commit.toLowerCase() },
+    });
+    return { next: 'passed' };
+  },
+});
+
+/**
+ * Moves the stage at work on once it passed: a design or contract first waits for the person's Go ahead on its commit
+ * (they are told, with a link to it); then its commit is kept as the stage's, and the lead goes on with the next stage,
+ * or, after the last, the milestone goes to the gate with that commit. Safe to run on every pass.
+ */
+export const stageAdvance = defineCommand({
+  name: 'project.stage_advance',
+  schema: z.object({ projectId: Id, stepId: Id }),
+  async apply(tx, ctx, input): Promise<{ next: 'stay' | 'ask' | 'stage' | 'gate' }> {
+    asWhombat(ctx);
+    const project = await lockProject(tx, ctx, input.projectId);
+    const m = milestoneOf(project, input.stepId);
+    if (m?.state !== 'running' || !m.stage || project.state !== 'running') return { next: 'stay' };
+    const s = m.stage;
+    const waits = stageWaits(m);
+    const commit = m.handoffs[stageKey(s, 'Commit')] as string | null;
+    if (waits === 'approval' && commit) {
+      if (project.ask?.stepId === m.stepId && project.ask.kind === s && project.ask.commit === commit)
+        return { next: 'ask' };
+      if (project.ask) return { next: 'stay' };
+      const ask: ProjectAsk = {
+        kind: s as 'design' | 'contract',
+        stepId: m.stepId,
+        fingerprint: null,
+        commit,
+        at: ctx.at,
+      };
+      const saved = await saveMilestones(tx, ctx, project, project.milestones, { ask });
+      await tellProject(
+        ctx,
+        saved,
+        s === 'design' ? 'project.ask.design' : 'project.ask.contract',
+        m.stepId,
+        {
+          link: project.repo ? `https://github.com/${project.repo}/commit/${commit}` : commit,
+        },
+      );
+      return { next: 'ask' };
+    }
+    if (waits !== 'passed' || !commit) return { next: 'stay' };
+    const done = { ...m.handoffs, [stageKey(s, 'Done')]: commit };
+    const following = m.stages[m.stages.indexOf(s) + 1];
+    if (following) {
+      const moved: ProjectMilestone = { ...m, stage: following, handoffs: done };
+      // The order is the record's: a stage that may not start yet stays where it is.
+      if (!stageMayStart(moved, following)) return { next: 'stay' };
+      await saveOne(tx, ctx, project, { ...moved, handoffs: { ...done, tell: `go:${following}` } });
+      return { next: 'stage' };
+    }
+    await saveOne(tx, ctx, project, {
+      ...m,
+      state: 'gate',
+      handoffs: { ...done, ready: commit, tell: null },
+    });
+    return { next: 'gate' };
+  },
+});
+
+/** The lead was sent what the record had for it (the next stage, or what to fix). */
+export const leadTold = defineCommand({
+  name: 'project.lead_told',
+  schema: z.object({ projectId: Id, stepId: Id, tell: z.string().min(1).max(80) }),
+  async apply(tx, ctx, input): Promise<{ told: boolean }> {
+    asWhombat(ctx);
+    const project = await lockProject(tx, ctx, input.projectId);
+    const m = milestoneOf(project, input.stepId);
+    if (!m || m.handoffs.tell !== input.tell) return { told: false };
+    await saveOne(tx, ctx, project, { ...m, handoffs: { ...m.handoffs, told: input.tell } });
+    return { told: true };
   },
 });
 

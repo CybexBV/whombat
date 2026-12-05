@@ -2,13 +2,17 @@ import { describe, expect, it } from 'vitest';
 import { nextMilestone } from './commands';
 import { leadBrief } from './drive';
 import {
+  checkNumber,
   DAY_CAPS,
   leadReportOf,
   newMilestone,
   onlyLandingFiles,
-  READY_MARK,
+  reviewOf,
   sensitiveOf,
   spendDay,
+  stageMayStart,
+  stageWaits,
+  targetMet,
   triesOf,
   WHOMBAT_SENSITIVE,
 } from './record';
@@ -17,17 +21,89 @@ const SHA = 'ab12cd34ef56ab12cd34ef56ab12cd34ef56ab12';
 
 describe('a lead’s report', () => {
   it('reads the last mark on a line of its own', () => {
-    expect(leadReportOf(`Done.\n[whombat: ready to land ${SHA}]`)).toEqual({ kind: 'ready', commit: SHA });
-    expect(leadReportOf(`[whombat: ready to land 1234567]\n[whombat: landed ${SHA.toUpperCase()}]`)).toEqual({
+    expect(leadReportOf(`Done.\n[whombat: stage contract done ${SHA}]`)).toEqual({
+      kind: 'stage',
+      stage: 'contract',
+      commit: SHA,
+    });
+    expect(
+      leadReportOf(`[whombat: stage backend done 1234567]\n[whombat: landed ${SHA.toUpperCase()}]`),
+    ).toEqual({
       kind: 'landed',
       commit: SHA,
     });
   });
 
-  it('is none without a mark, or with one inside a sentence', () => {
+  it('is none without a mark, with one inside a sentence, or for a stage there isn’t', () => {
     expect(leadReportOf('I could not finish.')).toEqual({ kind: 'none' });
-    expect(leadReportOf(`I will write [whombat: ready to land ${SHA}] later`)).toEqual({ kind: 'none' });
+    expect(leadReportOf(`I will write [whombat: stage backend done ${SHA}] later`)).toEqual({ kind: 'none' });
+    expect(leadReportOf(`[whombat: stage testing done ${SHA}]`)).toEqual({ kind: 'none' });
     expect(leadReportOf(null)).toEqual({ kind: 'none' });
+  });
+});
+
+describe('a review’s verdict', () => {
+  it('passes only with its line, and keeps what it found', () => {
+    expect(reviewOf('All good.\n[whombat: review passed]')).toEqual({ passed: true, findings: 'All good.' });
+    expect(reviewOf('- No tests.\n[whombat: review failed]')).toEqual({
+      passed: false,
+      findings: '- No tests.',
+    });
+    expect(reviewOf('Looks fine to me.').passed).toBe(false);
+  });
+});
+
+describe('stages', () => {
+  const at = (stages: ('design' | 'contract' | 'backend' | 'frontend' | 'optimisation')[], handoffs = {}) =>
+    newMilestone({ stepId: 'a', stages, doneCheck: 'x', handoffs });
+
+  it('start in order: the backend after the contract’s approval, the frontend after the design’s', () => {
+    expect(stageMayStart(at(['contract', 'backend']), 'contract')).toBe(true);
+    expect(stageMayStart(at(['contract', 'backend']), 'backend')).toBe(false);
+    // Done but approved on another commit: still no.
+    expect(
+      stageMayStart(
+        at(['contract', 'backend'], { contractDone: SHA, contractApproved: '1234567' }),
+        'backend',
+      ),
+    ).toBe(false);
+    expect(
+      stageMayStart(at(['contract', 'backend'], { contractDone: SHA, contractApproved: SHA }), 'backend'),
+    ).toBe(true);
+    expect(stageMayStart(at(['design', 'frontend']), 'frontend')).toBe(false);
+    expect(
+      stageMayStart(at(['design', 'frontend'], { designDone: SHA, designApproved: SHA }), 'frontend'),
+    ).toBe(true);
+    expect(stageMayStart(at(['backend', 'frontend']), 'frontend')).toBe(false);
+    expect(stageMayStart(at(['backend']), 'frontend')).toBe(false);
+  });
+
+  it('wait for the review, then the checks, then the person, on the commit handed on', () => {
+    const m = (handoffs: Record<string, string>, stage: 'contract' | 'backend') => ({
+      ...at([stage], handoffs),
+      stage,
+    });
+    expect(stageWaits(m({}, 'backend'))).toBe('work');
+    expect(stageWaits(m({ backendCommit: SHA }, 'backend'))).toBe('review');
+    expect(stageWaits(m({ backendCommit: SHA, backendReviewed: SHA }, 'backend'))).toBe('checks');
+    expect(stageWaits(m({ backendCommit: SHA, backendReviewed: SHA, backendChecked: SHA }, 'backend'))).toBe(
+      'passed',
+    );
+    expect(stageWaits(m({ contractCommit: SHA, contractReviewed: SHA }, 'contract'))).toBe('approval');
+    expect(
+      stageWaits(m({ contractCommit: SHA, contractReviewed: SHA, contractApproved: SHA }, 'contract')),
+    ).toBe('passed');
+    // A review of an earlier commit doesn't count for this one.
+    expect(stageWaits(m({ backendCommit: SHA, backendReviewed: '1234567' }, 'backend'))).toBe('review');
+  });
+
+  it('read the named check’s number and judge the target', () => {
+    expect(checkNumber('Bundle: 412,5 kB (target 400)')).toBe(412.5);
+    expect(checkNumber('p95 412ms')).toBe(412);
+    expect(checkNumber('no number')).toBeNull();
+    expect(targetMet({ target: 100, better: 'lower' }, 95)).toBe(true);
+    expect(targetMet({ target: 100, better: 'lower' }, 120)).toBe(false);
+    expect(targetMet({ target: 90, better: 'higher' }, 92)).toBe(true);
   });
 });
 
@@ -80,7 +156,7 @@ describe('milestones', () => {
     expect(sensitiveOf({ sensitive: [] }, undefined, false)).toEqual([]);
   });
 
-  it('brief their lead with the step and the mark to end with', () => {
+  it('brief their lead with the step, its first stage and the line to end it with', () => {
     const brief = leadBrief(
       {
         title: 'Export',
@@ -95,7 +171,7 @@ describe('milestones', () => {
     );
     expect(brief).toContain('Build the export');
     expect(brief).toContain('Export invoices');
-    expect(brief).toContain(READY_MARK);
+    expect(brief).toContain('[whombat: stage backend done');
     expect(brief).toContain('try 2');
   });
 });

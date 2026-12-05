@@ -17,7 +17,9 @@ export type ProjectNotice =
   | 'project.paused.launchLost'
   | 'project.paused.tries'
   | 'project.paused.landedDiffers'
-  | 'project.ask.sensitive';
+  | 'project.ask.sensitive'
+  | 'project.ask.design'
+  | 'project.ask.contract';
 
 /** The step's number on the plan, for the person: its place among the milestones. Pure. */
 export const stepNumber = (project: Pick<ProjectRow, 'milestones'>, stepId: string | null | undefined) =>
@@ -29,12 +31,17 @@ export async function tellProject(
   project: Pick<ProjectRow, 'burrowId' | 'conversationId' | 'threadRootId' | 'title' | 'milestones'>,
   notice: ProjectNotice,
   stepId?: string | null,
+  vars: Record<string, string> = {},
 ): Promise<void> {
   const conversation = await loadConversationRow(ctx.tx, project.conversationId);
   const agent = await loadAgentRow(ctx.tx, project.burrowId);
   if (!conversation || !agent) return;
   const locale = await burrowLocale(ctx.services, project.burrowId);
-  const text = tServer(locale, notice, { title: project.title, step: stepNumber(project, stepId) });
+  const text = tServer(locale, notice, {
+    ...vars,
+    title: project.title,
+    step: stepNumber(project, stepId),
+  });
   await postMessage(agentContext(ctx, agent), {
     conversation,
     threadRootId: project.threadRootId,
