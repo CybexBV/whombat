@@ -98,12 +98,20 @@ export function nowSentence(v: DeskFlowsView, fw: FlowWords): string {
   if (waits) parts.push(waits === 1 ? fw.say.waitsOne : fillWords(fw.say.waitsMany, { n: waits }));
   if (v.council)
     parts.push(v.council.round ? fillWords(fw.say.round, { i: v.council.round }) : fw.say.council);
+  const changes = v.ship?.changes;
   const land = v.ship?.land.now;
   const cand = v.ship?.release.candidate;
-  if (land?.state === 'running')
-    parts.push(land.what ? fillWords(fw.say.landing, { what: branch(land.what) }) : fw.say.landingHidden);
-  else if (cand?.state === 'running') parts.push(fillWords(fw.say.toBeta, { what: cand.label }));
-  const tests = (v.ship?.tests ?? []).filter((t) => t.state === 'running').length;
+  // With the changes on their way, the one joining is called by its thread's name.
+  const joinChange = changes?.find((c) => c.stop === 'join' && c.state === 'running');
+  const joining = changes ? !!joinChange : land?.state === 'running';
+  const joiningName = changes ? joinChange?.title : land?.what && branch(land.what);
+  if (joining)
+    parts.push(joiningName ? fillWords(fw.say.landing, { what: joiningName }) : fw.say.landingHidden);
+  else if (cand?.state === 'running')
+    parts.push(changes ? fw.say.releasing : fillWords(fw.say.toBeta, { what: cand.label }));
+  const tests = changes
+    ? changes.filter((c) => c.stop === 'check' && c.state === 'running').length
+    : (v.ship?.tests ?? []).filter((t) => t.state === 'running').length;
   if (tests && parts.length < 4)
     parts.push(tests === 1 ? fw.say.testsOne : fillWords(fw.say.testsMany, { n: tests }));
   return `${parts.length ? sentence(parts, fw.say.and) : fw.say.quiet}.`;

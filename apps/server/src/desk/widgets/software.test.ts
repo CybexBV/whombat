@@ -475,6 +475,57 @@ describe('the threads at work and the council', () => {
     expect(locked.ship?.release.beta?.version).toBe('0.366.0');
     expect(DeskWidgetView.safeParse(locked).success).toBe(true);
   });
+  it('names each change on its way after its thread, keeps the day’s numbers, and hides the names when locked', () => {
+    const view = softwareView('w_soft', {
+      title: 'Software',
+      models: null,
+      modelsMissing: true,
+      modelsDown: false,
+      code: null,
+      codeMissing: true,
+      codeDown: false,
+      whombatCouncil: null,
+      ship: {
+        tests: [{ label: 'The Beast', what: 't3/house-wave-6', state: 'running' }],
+        land: { queue: [] },
+        ci: [],
+        release: {},
+        apps: [],
+        changes: [
+          {
+            id: 'c_house600000',
+            project: 'Whombat',
+            branch: 't3/house-wave-6',
+            stop: 'check',
+            state: 'running',
+          },
+          { id: 'c_notes000000', project: 'Notes', branch: 't3/notes-watch', stop: 'out', state: 'passed' },
+        ],
+        today: { checked: 4, caught: 1, joined: 2, released: 1 },
+        night: { state: 'passed', others: 1 },
+      },
+      branchThreads: new Map([
+        ['t3/house-wave-6', [{ key: 'k_house6', title: 'House wave 6', project: 'Whombat' }]],
+      ]),
+      buildsMissing: false,
+      buildsDown: false,
+      now: NOW,
+      timeZone: 'UTC',
+    }).view;
+    if (view.kind !== 'flows') throw new Error('not flows');
+    expect(view.ship?.changes?.map((c) => [c.title, c.thread])).toEqual([
+      ['House wave 6', 'k_house6'],
+      ['Notes watch', undefined],
+    ]);
+    expect(view.ship?.tests[0]?.what).toBe('House wave 6');
+    expect(view.ship?.today).toEqual({ checked: 4, caught: 1, joined: 2, released: 1 });
+    expect(view.ship?.night).toEqual({ state: 'passed', others: 1 });
+    expect(DeskWidgetView.safeParse(view).success).toBe(true);
+    const locked = lockedFlows(view, 'Unlock to see it');
+    expect(locked.ship?.changes?.every((c) => !c.title && !c.branch && !c.project)).toBe(true);
+    expect(locked.ship?.changes?.[0]).toMatchObject({ thread: 'k_house6', stop: 'check', state: 'running' });
+    expect(DeskWidgetView.safeParse(locked).success).toBe(true);
+  });
 });
 
 describe('a T3 Code council', () => {

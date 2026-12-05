@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FIXTURE_FLOWS_VIEW, FIXTURE_FLOWS_VIEW_OLDER } from './fixtures';
+import { FIXTURE_FLOWS_VIEW, FIXTURE_FLOWS_VIEW_OLDER, FIXTURE_FLOWS_VIEW_PIPELINE } from './fixtures';
 import {
   dashPhase,
   evalCubic,
@@ -201,8 +201,11 @@ describe('the Software page’s top line and ETAs', () => {
 
   it('says what goes on now in one sentence', () => {
     const say = nowSentence(FIXTURE_FLOWS_VIEW, fw);
-    for (const part of ['7', '1', 'round 2', 'finance-receipts']) expect(say).toContain(part);
-    expect(say).not.toContain('t3/');
+    for (const part of ['7', '1', 'round 2', 'Finance books receipts from mail']) expect(say).toContain(part);
+    // An older builds feed's branch, as people say it.
+    const older = nowSentence(FIXTURE_FLOWS_VIEW_PIPELINE, fw);
+    expect(older).toContain('finance-receipts');
+    expect(older).not.toContain('t3/');
     expect(
       nowSentence({ ...FIXTURE_FLOWS_VIEW, threads: [], more: 0, council: undefined, ship: undefined }, fw),
     ).toBe(`${fw.say.quiet}.`);

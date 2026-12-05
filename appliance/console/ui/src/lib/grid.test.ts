@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { constList, deskScreensSource, deskSocketSource, weatherSource } from './contractsSource';
 import {
   DESK_ATTENTION_MAX,
+  DESK_FLOW_CHANGE_STATES,
   DESK_FLOW_ELDERS,
   DESK_FLOW_MACHINE_POINTS,
   DESK_FLOW_MACHINES_MAX,
@@ -19,6 +20,7 @@ import {
   DESK_FLOW_POSES,
   DESK_FLOW_SOURCES,
   DESK_FLOW_STATES,
+  DESK_FLOW_STOPS,
   DESK_FLOW_SUBSCRIPTIONS_MAX,
   DESK_FLOW_THREAD_ID_RE,
   DESK_FLOW_THREADS_MAX,
@@ -700,6 +702,28 @@ describe('the screen of widgets as the page reads it', () => {
           { platform: 'windows', job: { label: 'thetitan', state: 'idle' } },
           { platform: 'ios', version: '3.235.0' },
         ],
+        changes: [
+          {
+            id: 'c_bank00000000',
+            project: 'Whombat',
+            branch: 't3/bank-link',
+            title: 'Bank link',
+            thread: 'k_bank',
+            stop: 'check',
+            state: 'running',
+            done: 2,
+            of: 3,
+            etaS: 95,
+            where: 'thetitan',
+            ships: true,
+            at: '2026-10-27T12:58:00Z',
+          },
+          // A stop the page has no place for, and an id that isn't one.
+          { id: 'c_x0000000000', stop: 'landing', state: 'running' },
+          { id: 'x', stop: 'check', state: 'running' },
+        ],
+        today: { checked: 4, caught: 1, joined: 2, released: 1 },
+        night: { state: 'passed', at: '2026-10-27T02:12:00Z', others: 'two' },
       },
       machines: [
         {
@@ -788,6 +812,25 @@ describe('the screen of widgets as the page reads it', () => {
             job: { label: 'thetitan', state: 'passed' },
           },
         ],
+        changes: [
+          {
+            id: 'c_bank00000000',
+            project: 'Whombat',
+            branch: 't3/bank-link',
+            title: 'Bank link',
+            thread: 'k_bank',
+            stop: 'check',
+            state: 'running',
+            done: 2,
+            of: 3,
+            etaS: 95,
+            where: 'thetitan',
+            ships: true,
+            at: '2026-10-27T12:58:00Z',
+          },
+        ],
+        today: { checked: 4, caught: 1, joined: 2, released: 1 },
+        night: { state: 'passed', at: '2026-10-27T02:12:00Z' },
       },
       machines: [
         {
@@ -1043,6 +1086,8 @@ describe('the copies of the contract', () => {
   it('are the Software page’s in the vendored desk-screens.ts', () => {
     expect([...DESK_FLOW_MAKERS]).toEqual(constList(deskScreensSource, 'DESK_FLOW_MAKERS'));
     expect([...DESK_FLOW_STATES]).toEqual(constList(deskScreensSource, 'DESK_FLOW_STATES'));
+    expect([...DESK_FLOW_STOPS]).toEqual(constList(deskScreensSource, 'DESK_FLOW_STOPS'));
+    expect([...DESK_FLOW_CHANGE_STATES]).toEqual(constList(deskScreensSource, 'DESK_FLOW_CHANGE_STATES'));
     expect([...DESK_FLOW_ELDERS]).toEqual(constList(deskScreensSource, 'DESK_FLOW_ELDERS'));
     expect([...DESK_FLOW_POSES]).toEqual(constList(deskScreensSource, 'DESK_FLOW_POSES'));
     expect([...DESK_FLOW_SOURCES]).toEqual(constList(deskScreensSource, 'DESK_FLOW_SOURCES'));
