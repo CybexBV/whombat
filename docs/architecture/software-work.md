@@ -87,6 +87,11 @@ standing rules too. A council started with no members sits Settings' members, ro
 the milestones not started yet when the person approves the roadmap; its lead and its review launch from that copy
 (`projects/drive.ts`, `projects/stages.ts`), a fallback or a gone model is told once in the project's thread, and a
 stage nothing can build pauses the project (`model`), which takes Settings as they are when the person carries on.
+A job's reviewers are written into its brief (`software/review.ts`): its own thread starts one reviewer thread per
+model in T3 Code with `delegate_task` once its change is ready, and with must-agree goes further only when all pass,
+for at most three rounds, then stops with the plan marker so the agent asks the person; without it, one round of
+points. A checklist task keeps its kind (`delegation_tasks.work_kind`) for this. A project's review thread runs on the
+stage's first reviewer and starts the others, passing only when every one does.
 
 ## Projects (`apps/server/src/projects/`)
 

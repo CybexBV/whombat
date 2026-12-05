@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 5 December 2026
 
+- The reviewers you choose in Settings → Software development now check each coding job before it lands. When they
+  must agree, the work only goes ahead once they all pass, and Whombat asks you after three rounds.
 - Coding work follows Settings → Software development: each job is built by the AI you chose for its kind of work,
   says who builds it, and uses your fallback when that AI can’t run. Projects and councils follow it too.
 - In the phone app, Chat's list of rooms no longer stays pushed a third off the screen after you go back from a

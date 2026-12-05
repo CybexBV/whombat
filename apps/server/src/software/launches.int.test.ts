@@ -12,11 +12,13 @@ import { startT3Code, type T3CodeStub } from '../connections/testing/t3code-stub
 import { councils, delegationTasks, dispatches, t3Watches, vaultNetworks } from '../db/schema/index';
 import { buildDispatchContext } from '../runtime/context';
 import { IDS } from '../seed/test-world';
+import { PLAN_WAIT_MARKER } from '../t3code/brief';
 import { setConnectionKeys } from '../test/connections';
 import { useTestServer } from '../test/harness';
 import { mcpClient } from '../test/mcp';
 import { accountOf, agentTokenFor, sessionFor } from '../test/tokens';
 import { useVaultNetForTests } from '../vault/net';
+import { REVIEWERS_MARK } from './review';
 
 const t = useTestServer({ seed: true, listen: true });
 
@@ -129,7 +131,7 @@ beforeAll(async () => {
   await put(api.software.save, {
     setup: {
       kinds: {
-        backend: { builder: sol, reviewers: [], mustAgree: false, fallback: null },
+        backend: { builder: sol, reviewers: [opus], mustAgree: true, fallback: null },
         frontend: { builder: cursor, reviewers: [], mustAgree: false, fallback: opus },
         design: { builder: cursor, reviewers: [], mustAgree: false, fallback: null },
         optimisation: {
@@ -199,6 +201,12 @@ describe('a hand-over to T3 Code', () => {
     // Whombat's own argument never reaches T3 Code.
     expect(call?.args).not.toHaveProperty('workKind');
     expect(String(call?.args.message)).toContain('Start from the latest code:');
+    // Its reviewer is started by the thread itself once the change is ready, and must agree before it goes further.
+    expect(String(call?.args.message)).toContain(REVIEWERS_MARK);
+    expect(String(call?.args.message)).toContain(
+      '"providerInstanceId":"claudeAgent","model":"claude-opus-5-5"',
+    );
+    expect(String(call?.args.message)).toContain(PLAN_WAIT_MARKER);
     // The agent reads who builds it, to name in its line.
     expect(res.content).toContain('GPT 6.1 Sol at xhigh');
     const threadId = JSON.parse(String(res.content).split('\n\n')[0] as string).threadId as string;
@@ -286,6 +294,24 @@ describe('a checklist’s tasks', () => {
     const byTitle = Object.fromEntries(tasks.map((x) => [x.title, x]));
     expect(byTitle['Faster answers']).toMatchObject({ provider: 'codex', model: 'gpt-6.1-sol' });
     expect(byTitle['Tidier screens']).toMatchObject({ provider: 'claudeAgent', model: 'claude-opus-5-5' });
+    expect(byTitle['Faster answers']?.workKind).toBe('backend');
+
+    // Handed over: the backend task's thread starts its reviewer; the frontend one has none.
+    const before = launches().length;
+    const ep = api.delegations.start;
+    const started = await t.api.inject({
+      method: ep.method,
+      url: `${ep.base}${buildPath(ep.path, { burrow: 'burrow-hq' })}`,
+      headers: { cookie },
+      payload: { delegationId: res.delegationId },
+    });
+    expect(started.statusCode).toBe(200);
+    const sent = launches().slice(before);
+    const backend = sent.find((c) => String(c.args.message).includes('Make the API answer faster.'));
+    const frontend = sent.find((c) => String(c.args.message).includes('Tidy the screens.'));
+    expect(String(backend?.args.message)).toContain(REVIEWERS_MARK);
+    expect(backend?.args.runtimeMode).toBe('full-access');
+    expect(String(frontend?.args.message)).not.toContain(REVIEWERS_MARK);
   });
 });
 

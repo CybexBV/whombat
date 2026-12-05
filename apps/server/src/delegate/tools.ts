@@ -143,6 +143,7 @@ async function specsOf(
           modelLabel: choice.label.slice(0, 60),
           options: choice.selection.options,
           areas: t.areas ?? [],
+          workKind: t.kind ?? null,
         });
         continue;
       }
@@ -160,6 +161,7 @@ async function specsOf(
         modelLabel: builder.label,
         options: builder.options,
         areas: t.areas ?? [],
+        workKind: t.kind ?? null,
       });
       continue;
     }
@@ -189,6 +191,7 @@ async function specsOf(
       modelLabel: seat?.label ?? null,
       options: null,
       areas: t.areas ?? [],
+      workKind: t.kind ?? null,
     });
   }
   return specs;

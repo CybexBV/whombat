@@ -8,6 +8,7 @@
  * task has no time limit: it works until its thread ends, someone stops it, or T3 Code no longer has its thread.
  */
 import { randomBytes } from 'node:crypto';
+import { kindSetupOf } from '@whombat/core';
 import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { externalEffect } from '../commit/scope';
 import type { CommitOptions } from '../commit/types';
@@ -38,8 +39,9 @@ import { GitHubError } from '../github/adapter';
 import { githubRefused } from '../github/service';
 import { githubScope } from '../managed/providers/github-adapter';
 import type { Services } from '../services';
-import { softwareFor } from '../software/choose';
+import { softwareFor, t3Caps } from '../software/choose';
 import { withRules } from '../software/handover';
+import { reviewLines, withReviewers } from '../software/review';
 import { launchTitle } from '../t3code/threads';
 import { callT3, T3Failure } from '../things/kinds/business/t3code';
 import { rec, str } from '../things/words';
@@ -214,11 +216,17 @@ async function launchTask(
         ? { modelSelection: { instanceId: d.aiProvider, model: d.aiModel, options: d.aiOptions ?? [] } }
         : {};
   // Software development's standing rules: full access, and the line to start from the latest code.
-  const standing = (await softwareFor(services, d.burrowId))?.rules ?? null;
+  const software = await softwareFor(services, d.burrowId);
+  const standing = software?.rules ?? null;
+  // Its kind's reviewers check the work before it goes further; Whombat's own check of everything together has none.
+  const reviewers =
+    software && task.workKind && !isFinal(task)
+      ? reviewLines(kindSetupOf(software, task.workKind), await t3Caps(services, d.burrowId), 'job')
+      : null;
   let body: unknown;
   for (const [i, place] of places.entries()) {
     try {
-      const call = { ...placeArgs(place), title, message, ...model };
+      const call = { ...placeArgs(place), title, message: withReviewers(message, reviewers), ...model };
       body = await callT3(
         services,
         connection,

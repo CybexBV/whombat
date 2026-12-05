@@ -764,6 +764,13 @@
       "when": 1796486946757,
       "tag": "0108_software",
       "breakpoints": true
+    },
+    {
+      "idx": 109,
+      "version": "7",
+      "when": 1796488571857,
+      "tag": "0109_delegation_work_kind",
+      "breakpoints": true
     }
   ]
 }

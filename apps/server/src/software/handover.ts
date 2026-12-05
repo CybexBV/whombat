@@ -4,12 +4,13 @@
  * it, keeps the standing rules (pull first, full access) and gives a change without a finish line its repository's
  * usual one. The agent reads who builds in the call's answer and names it in its line.
  */
-import { repoFinishLine, type SoftwareSetup, type T3FinishLine, WorkKind } from '@whombat/core';
+import { kindSetupOf, repoFinishLine, type SoftwareSetup, type T3FinishLine, WorkKind } from '@whombat/core';
 import type { CatalogConnectionRow } from '../connections/types';
 import type { Services } from '../services';
 import { isOwnRepository } from '../t3code/finish';
 import { repoOfProject } from '../t3code/project-repo';
 import { choiceLine, chooseBuilder, KIND_WORDS, modelWords, softwareFor, t3Caps } from './choose';
+import { reviewLines, withReviewers } from './review';
 
 /** Whombat's own arguments to `t3_thread_launch`, taken out before T3 Code sees the call. */
 const OWN_ARGS = ['workKind', 'defaultModel'] as const;
@@ -75,10 +76,12 @@ export async function softwareHandover(
     };
   let out = withRules(args, setup.rules);
   let note: string | null = null;
+  const k = kindSetupOf(setup, kind.data);
+  const caps = k.builder || k.reviewers.length ? await t3Caps(services, call.burrowId) : null;
   // The person named the AI for this job, or chose T3 Code's own: theirs stands.
   const named = !!out.modelSelection || raw.defaultModel === true;
   if (!named) {
-    const choice = chooseBuilder(setup, kind.data, await t3Caps(services, call.burrowId));
+    const choice = chooseBuilder(setup, kind.data, caps);
     if (choice.use === 'wait')
       return {
         ok: false,
@@ -87,6 +90,8 @@ export async function softwareHandover(
     if (choice.use === 'model') out = { ...out, modelSelection: choice.selection };
     note = choiceLine(kind.data, choice);
   }
+  // Its reviewers check the change before it goes further, whoever builds it.
+  out.message = withReviewers(out.message, reviewLines(k, caps, 'job'));
   // A change without a finish line takes its repository's usual one; a look changes nothing, so it has none.
   let line = finishLine;
   if (!line && kind.data !== 'research' && typeof out.projectId === 'string') {
