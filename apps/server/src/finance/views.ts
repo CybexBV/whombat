@@ -47,6 +47,7 @@ import {
   FINANCE_RATES_BEFORE_START_MINOR,
   FINANCE_RECEIPTS_MINOR,
   FINANCE_REMATCH_MINOR,
+  FINANCE_SETUP_LATER_MINOR,
   FINANCE_SUPPLIER_CHOICE_MINOR,
   FINANCE_TODO_SETUP_MINOR,
   FINANCE_VAT_FILED_MINOR,
@@ -176,6 +177,13 @@ export const readsFinanceBusinessStop = (minor: number | undefined): boolean =>
  */
 export const readsFinanceTodoSetup = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_TODO_SETUP_MINOR;
+
+/**
+ * Whether the caller knows *Later* on To do's setup list: the day a fact put off asks again (`until`) and whether a
+ * `statements_stop` fact's period is over (`periodEnded`).
+ */
+export const readsFinanceSetupLater = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_SETUP_LATER_MINOR;
 
 /** Whether the caller reads foreign-receipt rate suggestions (`suggestedRate`) and grouped pre-start documents (`beforeStart`). */
 export const readsFinanceRatesBeforeStart = (minor: number | undefined): boolean =>
