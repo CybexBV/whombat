@@ -692,7 +692,7 @@ export function importSummary(done: Partial<ImportSummary>): ImportSummary {
 
 interface DossierSeed {
   key: string;
-  sup: string;
+  sup: string | null;
   no: string | null;
   date: string;
   gross: number | null;
@@ -704,6 +704,67 @@ interface DossierSeed {
   account?: string;
   /** What the lines are off from the total by (an invoice that doesn't add up). */
   off?: number;
+  problem?: FinanceDossier['problem'];
+}
+
+/**
+ * Extra waiting documents for shared-source AI reading tests and visual checks (`whombat:fixture-finance-ai-shared`):
+ * two unrouted shared-mail documents (an unreadable scan and one without a supplier), one routed unreadable scan for
+ * Holding, and one routed Trading document missing its invoice number.
+ */
+export function seedAiSharedExtras(world: World, now: number) {
+  const today = new Date(now).toISOString().slice(0, 10);
+  const last = addMonths(monthOf(today), -1);
+  const d = (n: number) => dayOf(last, n);
+  const extras: DossierSeed[] = [
+    {
+      key: 'scan_shared',
+      sup: null,
+      no: null,
+      date: d(7),
+      gross: null,
+      rate: null,
+      admin: null,
+      ask: 'unreadable',
+      status: 'needs_review',
+      problem: 'no_text',
+    },
+    {
+      key: 'nosup_shared',
+      sup: null,
+      no: `${last.slice(0, 4)}-8801`,
+      date: d(6),
+      gross: 18150,
+      rate: '21',
+      admin: null,
+      ask: 'check_fields',
+      status: 'needs_review',
+    },
+    {
+      key: 'scan_hold',
+      sup: 'Voorbeeld Bouw B.V.',
+      no: null,
+      date: d(5),
+      gross: null,
+      rate: null,
+      admin: HOLD,
+      ask: 'unreadable',
+      status: 'needs_review',
+      problem: 'no_text',
+    },
+    {
+      key: 'missing_trade',
+      sup: 'Voorbeeld Logistiek B.V.',
+      no: null,
+      date: d(4),
+      gross: 42350,
+      rate: '21',
+      admin: TRADE,
+      ask: 'check_fields',
+      status: 'needs_review',
+    },
+  ];
+  for (const seed of extras) addDossier(world, seed);
 }
 
 interface BankSeed {
@@ -786,29 +847,38 @@ export function addDossier(world: World, seed: DossierSeed) {
     seed.admin === null && seed.ask === 'choose_administration'
       ? 'Voorbeeld B.V.'
       : (buyerAdmin?.legalName ?? null);
+  const noText = seed.problem === 'no_text';
+  const emptyRead = seed.status === 'error' || noText;
   const gross = seed.gross;
   const net = gross === null ? null : Math.round(gross / 1.21);
   const vat = gross === null || net === null ? null : gross - net;
-  const text = [
-    seed.sup,
-    'Voorbeeldstraat 1, 1234 AB Utrecht',
-    `Invoice ${seed.no ?? ''}`,
-    `Date ${seed.date}`,
-    `To ${buyerName ?? ''}`,
-    `Net EUR ${((net ?? 0) / 100).toFixed(2)}`,
-    `VAT 21% EUR ${((vat ?? 0) / 100).toFixed(2)}`,
-    `Total EUR ${((gross ?? 0) / 100).toFixed(2)}`,
-  ].join('\n');
+  const text = noText
+    ? [
+        'Scanned invoice',
+        seed.sup ?? 'Supplier details on scan',
+        `Date ${seed.date}`,
+        '(image-only scan — no embedded text)',
+      ].join('\n')
+    : [
+        seed.sup ?? '',
+        'Voorbeeldstraat 1, 1234 AB Utrecht',
+        `Invoice ${seed.no ?? ''}`,
+        `Date ${seed.date}`,
+        `To ${buyerName ?? ''}`,
+        `Net EUR ${((net ?? 0) / 100).toFixed(2)}`,
+        `VAT 21% EUR ${((vat ?? 0) / 100).toFixed(2)}`,
+        `Total EUR ${((gross ?? 0) / 100).toFixed(2)}`,
+      ].join('\n');
   const docId = addDocument(world, `${seed.key}-${seed.no ?? 'letter'}.pdf`, 'application/pdf', 'mail', text);
   const id = `fds_fx${seed.key}`;
   const fields: InvoiceFields = {
     documentType:
       seed.kind === 'other' ? 'unknown' : seed.kind?.includes('credit') ? 'credit_note' : 'invoice',
     invoiceNumber: seed.no,
-    issueDate: seed.status === 'error' ? null : seed.date,
-    dueDate: seed.status === 'error' ? null : addDays(seed.date, 30),
+    issueDate: emptyRead ? null : seed.date,
+    dueDate: emptyRead ? null : addDays(seed.date, 30),
     currency: 'EUR',
-    supplier: { ...PARTY, name: seed.sup, iban: 'NL02RABO0123456789' },
+    supplier: { ...PARTY, name: seed.sup, iban: emptyRead || !seed.sup ? null : 'NL02RABO0123456789' },
     buyer: { ...PARTY, name: buyerName, vatId: buyerAdmin?.vatId ?? null },
     totalNet: net,
     totalVat: vat,
@@ -825,13 +895,24 @@ export function addDossier(world: World, seed: DossierSeed) {
     paymentReference: null,
     creditedInvoiceNumber: null,
   };
-  const ev = (text: string | null) => ({
+  const ev = (val: string | null) => ({
     source: 'pdf_text' as const,
     documentId: docId,
     page: 1,
     path: null,
-    text,
+    text: val,
   });
+  const evidence: FinanceDossier['evidence'] = emptyRead
+    ? {}
+    : {
+        ...(seed.sup ? { 'supplier.name': ev(seed.sup) } : {}),
+        ...(buyerName ? { 'buyer.name': ev(buyerName) } : {}),
+        ...(seed.no ? { invoiceNumber: ev(seed.no) } : {}),
+        issueDate: ev(seed.date),
+        totalNet: ev(net === null ? null : (net / 100).toFixed(2)),
+        totalVat: ev(vat === null ? null : (vat / 100).toFixed(2)),
+        totalGross: ev(gross === null ? null : (gross / 100).toFixed(2)),
+      };
   const at = STAMP(seed.date);
   const question: FinanceQuestion | null = seed.ask
     ? {
@@ -845,6 +926,7 @@ export function addDossier(world: World, seed: DossierSeed) {
         answeredAt: null,
       }
     : null;
+  const requiredOk = !emptyRead && !!seed.sup && !!seed.no && gross !== null;
   world.dossiers.push({
     id,
     administrationId: seed.admin,
@@ -852,23 +934,12 @@ export function addDossier(world: World, seed: DossierSeed) {
     status: seed.status,
     version: 1,
     fields,
-    evidence:
-      seed.status === 'error'
-        ? {}
-        : {
-            'supplier.name': ev(seed.sup),
-            'buyer.name': ev(buyerName),
-            invoiceNumber: ev(seed.no),
-            issueDate: ev(seed.date),
-            totalNet: ev(net === null ? null : (net / 100).toFixed(2)),
-            totalVat: ev(vat === null ? null : (vat / 100).toFixed(2)),
-            totalGross: ev(gross === null ? null : (gross / 100).toFixed(2)),
-          },
+    evidence,
     checks: [
-      { id: 'required', ok: seed.status !== 'error', fields: ['invoiceNumber', 'issueDate'] },
+      { id: 'required', ok: requiredOk, fields: ['invoiceNumber', 'issueDate'] },
       { id: 'sums', ok: !seed.off, fields: ['totalNet', 'totalVat', 'totalGross'] },
       { id: 'vat_per_rate', ok: true, fields: ['vat'] },
-      { id: 'dates', ok: seed.status !== 'error', fields: ['issueDate', 'dueDate'] },
+      { id: 'dates', ok: !emptyRead, fields: ['issueDate', 'dueDate'] },
     ],
     counterpartyId: null,
     routing:
@@ -890,7 +961,7 @@ export function addDossier(world: World, seed: DossierSeed) {
     ],
     questions: question ? [question] : [],
     proposalId: null,
-    problem: seed.status === 'error' ? 'pdf_broken' : null,
+    problem: seed.problem ?? (seed.status === 'error' ? 'pdf_broken' : null),
     createdAt: at,
     updatedAt: at,
   });

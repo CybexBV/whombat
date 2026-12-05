@@ -1008,6 +1008,7 @@ const TABLE = {
   // Opt-in per-business AI reading for receipt photos and unreadable PDFs (session minor 71).
   'finance.aiReadingModels': READ,
   'finance.aiReadingSet': NEVER,
+  'finance.aiReadingReadWaiting': NEVER,
   'finance.dossiersReadWithAi': NEVER,
   'finance.receiptDropEarly': NEVER,
   'finance.importsList': READ,

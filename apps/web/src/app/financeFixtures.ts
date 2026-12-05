@@ -42,7 +42,7 @@ import {
   vatSchemeForRange,
 } from '@whombat/core/finance';
 import { burrow } from '@whombat/fixtures';
-import { handleFixtureAiReading, settleFixtureAi } from './financeFixtureAiReading';
+import { fixtureDossierAiConsent, handleFixtureAiReading, settleFixtureAi } from './financeFixtureAiReading';
 import {
   fixtureAccountantReport,
   fixtureApplyBankAnswer,
@@ -87,6 +87,7 @@ import {
   periodsOf,
   problemsOf,
   RUBRIC_ROWS,
+  seedAiSharedExtras,
   seedWorld,
   statusOf,
   summary,
@@ -99,6 +100,18 @@ export type { FinanceFixtureKind };
 
 /** The visual suite's and a person's switch: `localStorage['whombat:fixture-finance']`. */
 export const FINANCE_FIXTURE_KEY = 'whombat:fixture-finance';
+
+/** Extra waiting documents for shared-source AI reading tests and review shots. */
+export const FINANCE_AI_SHARED_FIXTURE_KEY = 'whombat:fixture-finance-ai-shared';
+
+function financeAiSharedOn(option: boolean | undefined): boolean {
+  if (option !== undefined) return option;
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(FINANCE_AI_SHARED_FIXTURE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
 
 const KINDS: readonly FinanceFixtureKind[] = ['off', 'seeded', 'new'];
 
@@ -140,10 +153,13 @@ const FIXTURE_REGISTER: Record<string, { street: string; city: string }> = {
   '1011AA': { street: 'Voorbeeldlaan', city: 'Amsterdam' },
 };
 
-export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?: number } = {}) {
+export function createFinanceFixtures(
+  options: { kind?: FinanceFixtureKind; now?: number; aiShared?: boolean } = {},
+) {
   const kind = financeFixtureKind(options.kind);
   const startedAt = options.now ?? Date.now();
   const world = seedWorld(startedAt, kind);
+  if (kind === 'seeded' && financeAiSharedOn(options.aiShared)) seedAiSharedExtras(world, startedAt);
   const deadlines = createFixtureDeadlines(world, startedAt);
   const links = seedBankLinks(world, startedAt, kind === 'seeded');
   const today = () => new Date().toISOString().slice(0, 10);
@@ -519,10 +535,12 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
       case f.dossiersGet.id: {
         const d = dossierOf(params.dossierId);
         if (!d) return notFound();
+        const aiConsent = fixtureDossierAiConsent(d, world.admins, world.mail);
         return json({
           dossier: d,
           payment: paymentOf(d),
           ecbRate: fixtureEcbRate(d, adminOf(d.administrationId ?? undefined)),
+          ...(aiConsent ? { aiConsent } : {}),
         });
       }
       case f.dossiersUpdateFields.id: {
@@ -1614,6 +1632,7 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
           req,
           admins: world.admins,
           dossiers: world.dossiers,
+          mail: world.mail,
           json,
           notFound,
           stale,

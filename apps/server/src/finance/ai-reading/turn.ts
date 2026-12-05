@@ -34,7 +34,6 @@ import type { Db, Tx } from '../../db/client';
 import type { StoredLocalModel } from '../../db/schema/index';
 import {
   catalogConnections,
-  financeAdministrations,
   financeAiReads,
   financeDocumentPages,
   financeDocuments,
@@ -44,7 +43,7 @@ import { localModelContext, localModelRoute } from '../../local-model/check';
 import type { DispatchRow } from '../../runtime/context';
 import type { Services } from '../../services';
 import { financeArchive } from '../archive';
-import { aiReadRefusal, type FinanceAiReadRow } from './consent';
+import { aiReadRefusal, baseCurrencyOfAdmins, type FinanceAiReadRow, governingAdminIdsOf } from './consent';
 import { cloudWhere, currentAiRoute, gatewayWhere, localWhere } from './models';
 import { photoForModel } from './photo-copy';
 import { heldScan, keptScan, type ReadScan } from './scan-cache';
@@ -371,13 +370,9 @@ export async function financeReadContextOf(
   if ('refused' in consent) throw new FinanceReadRefused(consent.refused);
   const readRow = consent.read;
 
-  const [[admin], [dossier], [doc]] = await Promise.all([
+  const [[dossier], [doc]] = await Promise.all([
     db
-      .select({ baseCurrency: financeAdministrations.baseCurrency })
-      .from(financeAdministrations)
-      .where(eq(financeAdministrations.id, readRow.adminId)),
-    db
-      .select({ kind: financeDossiers.kind })
+      .select({ id: financeDossiers.id, adminId: financeDossiers.adminId, kind: financeDossiers.kind })
       .from(financeDossiers)
       .where(and(eq(financeDossiers.id, readRow.dossierId), eq(financeDossiers.burrowId, row.burrowId))),
     db
@@ -385,7 +380,13 @@ export async function financeReadContextOf(
       .from(financeDocuments)
       .where(and(eq(financeDocuments.id, readRow.documentId), eq(financeDocuments.burrowId, row.burrowId))),
   ]);
-  if (!admin || !dossier || !doc) throw new FinanceReadRefused('stopped');
+  if (!dossier || !doc) throw new FinanceReadRefused('stopped');
+  const governing = await governingAdminIdsOf(db, dossier);
+  const baseCurrency = await baseCurrencyOfAdmins(
+    db,
+    row.burrowId,
+    governing.length > 0 ? governing : [readRow.adminId],
+  );
 
   const mediaType = doc.mediaType.toLowerCase();
   const attachments: AttachmentRef[] = [];
@@ -465,7 +466,7 @@ export async function financeReadContextOf(
       fileName: doc.originalName,
       mediaType: doc.mediaType,
       pageCount: doc.pageCount,
-      baseCurrency: admin.baseCurrency,
+      baseCurrency,
       ...(binding.endpoint ? { endpoint: binding.endpoint } : {}),
       ...(coverage ? { coverage } : {}),
       ...(coverageUnknown ? { coverageUnknown } : {}),

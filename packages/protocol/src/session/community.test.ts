@@ -53,6 +53,7 @@ import {
   FINANCE_ADDRESS_MATCH_MINOR,
   FINANCE_ADDRESS_MINOR,
   FINANCE_AI_READING_MINOR,
+  FINANCE_AI_SHARED_MAIL_MINOR,
   FINANCE_ANSWERS_MINOR,
   FINANCE_BANK_LINK_MINOR,
   FINANCE_COST_ANSWERS_MINOR,
@@ -126,7 +127,8 @@ describe('the edition (CT-1300, CT-1301)', () => {
   });
 
   it('counts the additions in the session minor: 1 is the local claim’s proof round, 2 the hello’s claim link, 3 mail automations, 4 Find My, 5 its timeline, 6 own names, 7 account pages, 8 the 1Password sync', () => {
-    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: SCREENS_IN_APP_MINOR });
+    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: FINANCE_AI_SHARED_MAIL_MINOR });
+    expect(FINANCE_AI_SHARED_MAIL_MINOR).toBe(93);
     expect(SCREENS_IN_APP_MINOR).toBe(87);
     // 76 to 85 were Whombat House's, retired with it.
     expect(FINANCE_PAYMENT_PAIRS_MINOR).toBe(86);

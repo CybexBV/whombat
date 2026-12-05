@@ -9,6 +9,7 @@ import { API_OPERATIONS, createOperationAllowlist, EXPORT_READ_OPS, SECRET_API_O
 import {
   FINANCE_ADDRESS_MINOR,
   FINANCE_AI_READING_MINOR,
+  FINANCE_AI_SHARED_MAIL_MINOR,
   FINANCE_ANSWERS_MINOR,
   FINANCE_BANK_LINK_MINOR,
   FINANCE_COST_ANSWERS_MINOR,
@@ -85,6 +86,8 @@ describe('Whombat Finance over the session (minor 30, its address look-up 31, it
     expect(FINANCE_VAT_FILED_MINOR).toBeLessThanOrEqual(SESSION_PROTOCOL.minor);
     expect(FINANCE_ICP_MINOR).toBe(73);
     expect(FINANCE_ICP_MINOR).toBeLessThanOrEqual(SESSION_PROTOCOL.minor);
+    expect(FINANCE_AI_SHARED_MAIL_MINOR).toBe(93);
+    expect(FINANCE_AI_SHARED_MAIL_MINOR).toBeLessThanOrEqual(SESSION_PROTOCOL.minor);
   });
 
   it('keeps every change out of receipts and never resends one by itself', () => {

@@ -367,6 +367,25 @@ a.todoTitle:focus-visible {
   font-size: 13px;
 }
 
+.todoHint {
+  flex-basis: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 12px;
+  border-radius: var(--radius-small);
+  background: var(--sf2);
+  color: var(--ink2);
+  font-size: 13px;
+}
+
+.todoHintDismiss {
+  flex-shrink: 0;
+  color: var(--mut);
+  font-size: 12.5px;
+}
+
 .todoRowWrap {
   flex-wrap: wrap;
 }
@@ -457,6 +476,17 @@ a.todoTitle:focus-visible {
   .rowError {
     grid-column: 1 / -1;
     margin-top: 8px;
+  }
+
+  .todoHint {
+    grid-column: 1 / -1;
+    margin-top: 10px;
+    padding: 8px 12px;
+  }
+
+  .todoHintDismiss {
+    min-height: 44px;
+    padding: 0 6px;
   }
 
   .secAct {

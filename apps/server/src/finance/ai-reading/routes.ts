@@ -1,31 +1,46 @@
 /**
- * Finance AI reading routes (`finance.aiReadingModels`, `finance.aiReadingSet`, `finance.dossiersReadWithAi`),
- * all owner-only via `financeRoute`.
+ * Finance AI reading routes (`finance.aiReadingModels`, `finance.aiReadingSet`, `finance.aiReadingReadWaiting`,
+ * `finance.dossiersReadWithAi`, `finance.receiptDropEarly`), all owner-only via `financeRoute`.
  */
-import { type JsonValue, sameAiRoute } from '@whombat/core';
+import { FINANCE_AI_READ_WAITING_MAX, type JsonValue, sameAiRoute } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { and, eq } from 'drizzle-orm';
-import { financeAdministrations, financeDossiers } from '../../db/schema/index';
+import { financeDossiers } from '../../db/schema/index';
 import { notFound } from '../../lib/errors';
 import { loadAgentRow } from '../../read/principals';
 import { commitAs } from '../../routes/burrows';
 import { providerReadiness } from '../../runtime/readiness';
 import { dossierForMinor, toFinanceDossier } from '../documents/views';
 import { financeError, financeRoute } from '../module';
-import { toFinanceAdministration } from '../views';
-import { financeSetAiReading, financeStartAiRead, governingAdminIdOf, readableDocumentOf } from './commands';
+import { readsFinanceAiSharedMail, toFinanceAdministration } from '../views';
+import {
+  AI_NOT_YET,
+  financeSetAiReading,
+  financeStartAiRead,
+  readableDocumentOf,
+  resolveDossierAiConsent,
+} from './commands';
 import { financeDropEarlyReceipt } from './early';
 import { currentAiRoute, listFinanceAiModels, resolveAiModelInfo } from './models';
+import { collectWaitingAiReads } from './waiting';
 
 const f = api.finance;
 
 export const financeAiReadingRoutes = [
-  financeRoute(f.aiReadingModels, async ({ services, access }) => {
-    const [listed, gateOpen] = await Promise.all([
+  financeRoute(f.aiReadingModels, async ({ services, access, protocolMinor }) => {
+    const readsShared = readsFinanceAiSharedMail(protocolMinor);
+    const [listed, gateOpen, waitingInfo] = await Promise.all([
       listFinanceAiModels(services, access.burrow.id, access.principal),
       services.newerAutomations.financeAiReadingReady(),
+      readsShared
+        ? collectWaitingAiReads(services, access.burrow.id, access.principal)
+        : Promise.resolve(null),
     ]);
-    return { ...listed, ...(gateOpen ? {} : { waitsForUpdate: true }) };
+    return {
+      ...listed,
+      ...(gateOpen ? {} : { waitsForUpdate: true }),
+      ...(waitingInfo ? { waiting: waitingInfo.waiting, sharedBlocked: waitingInfo.sharedBlocked } : {}),
+    };
   }),
 
   financeRoute(f.aiReadingSet, async (ctx) => {
@@ -48,7 +63,44 @@ export const financeAiReadingRoutes = [
       administrationId: params.administrationId,
       route,
     });
-    return { administration: toFinanceAdministration(updated, protocolMinor) };
+    const waiting = readsFinanceAiSharedMail(protocolMinor)
+      ? (await collectWaitingAiReads(services, access.burrow.id, access.principal)).waiting
+      : undefined;
+    return {
+      administration: toFinanceAdministration(updated, protocolMinor),
+      ...(waiting ? { waiting } : {}),
+    };
+  }),
+
+  financeRoute(f.aiReadingReadWaiting, async (ctx) => {
+    const { services, access, body } = ctx;
+    if (!(await services.newerAutomations.financeAiReadingReady()))
+      throw financeError('ai_not_yet', AI_NOT_YET);
+    const { candidates } = await collectWaitingAiReads(services, access.burrow.id, access.principal, {
+      administrationId: body.administrationId,
+    });
+    const batch = candidates.slice(0, FINANCE_AI_READ_WAITING_MAX);
+    const startedIds: string[] = [];
+    for (const c of batch) {
+      const result = await commitAs(ctx, financeStartAiRead, {
+        dossierId: c.dossierId,
+        administrationId: c.administrationId,
+        documentId: c.documentId,
+        provider: c.provider,
+        model: c.model,
+        modelLabel: c.modelLabel,
+        route: c.route,
+        ready: true,
+        waitsForUpdate: false,
+        manual: false,
+      });
+      if (result.started) startedIds.push(c.dossierId);
+    }
+    return {
+      started: startedIds.length,
+      remaining: Math.max(0, candidates.length - batch.length),
+      dossierIds: startedIds,
+    };
   }),
 
   financeRoute(f.dossiersReadWithAi, async (ctx) => {
@@ -59,28 +111,32 @@ export const financeAiReadingRoutes = [
       .where(and(eq(financeDossiers.id, params.dossierId), eq(financeDossiers.burrowId, access.burrow.id)));
     if (!dossier) throw notFound('Dossier');
 
-    const adminId = await governingAdminIdOf(services.db, dossier);
-    if (!adminId) throw financeError('not_ready', 'Choose the business first.');
-    const [admin] = await services.db
-      .select({ id: financeAdministrations.id, aiReading: financeAdministrations.aiReading })
-      .from(financeAdministrations)
-      .where(
-        and(eq(financeAdministrations.id, adminId), eq(financeAdministrations.burrowId, access.burrow.id)),
+    const consent = await resolveDossierAiConsent(services.db, access.burrow.id, dossier);
+    if (consent.kind === 'no_source') throw financeError('not_ready', 'Choose the business first.');
+    if (consent.kind === 'off') {
+      throw financeError(
+        'not_ready',
+        consent.adminIds.length > 1
+          ? 'Turn on AI reading for every business this folder serves in Settings → Finance first.'
+          : 'Turn on AI reading for this business in Settings → Finance first.',
       );
-    const setting = admin?.aiReading;
-    if (!setting?.enabled || !setting.provider || !setting.model) {
-      throw financeError('not_ready', 'Turn on AI reading for this business in Settings → Finance first.');
+    }
+    if (consent.kind === 'differs') {
+      throw financeError(
+        'not_ready',
+        'Use the same AI model and place for every business this folder serves in Settings → Finance first.',
+      );
     }
     const doc = await readableDocumentOf(services.db, dossier.id);
     if (!doc) throw financeError('not_ready', 'This document cannot be read with AI.');
 
     const [agent, info] = await Promise.all([
       loadAgentRow(services.db, access.burrow.id),
-      resolveAiModelInfo(services, access.burrow.id, setting.provider, setting.model),
+      resolveAiModelInfo(services, access.burrow.id, consent.provider, consent.model),
     ]);
     const [ready, gateOpen] = await Promise.all([
       agent
-        ? providerReadiness(services, agent, setting.provider, access.principal).then((r) => r.ok)
+        ? providerReadiness(services, agent, consent.provider, access.principal).then((r) => r.ok)
         : false,
       services.newerAutomations.financeAiReadingReady(),
     ]);
@@ -88,10 +144,10 @@ export const financeAiReadingRoutes = [
     const result = await commitAs(ctx, financeStartAiRead, {
       dossierId: params.dossierId,
       expectedVersion: body.expectedVersion,
-      administrationId: adminId,
+      administrationId: consent.anchorAdminId,
       documentId: doc.id,
-      provider: setting.provider,
-      model: setting.model,
+      provider: consent.provider,
+      model: consent.model,
       modelLabel: info.label,
       route: info.where,
       ready,

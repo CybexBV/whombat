@@ -29,6 +29,7 @@ import { api, FINANCE_SEARCH_MAX } from '@whombat/core/contracts';
 import { CURRENCY_EXPONENTS, currencyExponent } from '@whombat/core/finance';
 import {
   FINANCE_AI_READING_MINOR,
+  FINANCE_AI_SHARED_MAIL_MINOR,
   FINANCE_ICP_MINOR,
   FINANCE_PRIVATE_MINOR,
   FINANCE_RECEIPTS_MINOR,
@@ -42,6 +43,8 @@ import { Icon } from '../../components/Icon';
 import {
   canOfferReadWithAi,
   dossierHasUnconfirmedAi,
+  dossierSharedAiNotice,
+  formatBusinessList,
   hasAiFieldSuggestions,
   receiptAiWaits,
   withAiShown,
@@ -134,6 +137,7 @@ export function DossierScreen({
   const privateOn = protocolAtLeast(protocol, FINANCE_PRIVATE_MINOR);
   const receiptsOn = protocolAtLeast(protocol, FINANCE_RECEIPTS_MINOR);
   const aiReadingMinor = protocolAtLeast(protocol, FINANCE_AI_READING_MINOR);
+  const sharedAiMinor = protocolAtLeast(protocol, FINANCE_AI_SHARED_MAIL_MINOR);
   const [typing, setTyping] = useState(false);
   // After the owner answered “Which business?” here: the offer to do the same for the supplier's other invoices.
   const sameOn = useSameSupplierOn();
@@ -213,9 +217,11 @@ export function DossierScreen({
   const rows = fieldRows(shown);
   const selected = field ? (shown.evidence[field] ?? null) : null;
   const admin = admins.find((a) => a.id === dossier.administrationId) ?? null;
+  const aiConsent = sharedAiMinor ? (query.data?.aiConsent ?? null) : null;
   const aiRead = dossier.aiRead ?? null;
   const hasUnconfirmedAi = dossierHasUnconfirmedAi(dossier);
-  const showReadWithAi = aiReadingMinor && canOfferReadWithAi(dossier, admin);
+  const showReadWithAi = aiReadingMinor && canOfferReadWithAi(dossier, admin, aiConsent);
+  const sharedAiNotice = sharedAiMinor ? dossierSharedAiNotice(dossier, admin, aiConsent) : null;
   const aiModelLabel = aiRead?.modelLabel ?? aiRead?.model ?? 'AI';
   const tr = (key: string, values?: Record<string, string>) => t(key as never, values);
   // Which business is the first thing to settle when the box asks: its card leads the column then. What is put aside
@@ -403,6 +409,22 @@ export function DossierScreen({
           <Notice warn>
             <span data-ai-read-status="failed" data-ai-read-problem={aiRead.problem}>
               {tr(`fin.ai.failed.${aiRead.problem}`, { model: aiModelLabel })}
+            </span>
+          </Notice>
+        ) : null}
+        {sharedAiNotice ? (
+          <Notice>
+            <span data-ai-shared-notice={sharedAiNotice.status}>
+              {sharedAiNotice.status === 'off'
+                ? t('fin.ai.docSharedOff', {
+                    businesses: formatBusinessList(sharedAiNotice.offAdministrationIds, admins, fmt.locale),
+                  })
+                : t('fin.ai.docSharedDiffers', {
+                    businesses: formatBusinessList(sharedAiNotice.administrationIds, admins, fmt.locale),
+                  })}{' '}
+              <Link to="/settings" search={{ tab: 'finance' } as never} className={fin.linkish}>
+                {t('fin.ai.openSettings')}
+              </Link>
             </span>
           </Notice>
         ) : null}

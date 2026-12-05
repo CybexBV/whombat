@@ -1,15 +1,17 @@
 /**
  * The owner's consent to one Finance AI read, checked whenever it matters (docs/decisions/finance.md): before the turn
- * starts, before each file of the document goes to the runner, and before what the model reported counts. A read holds
- * only while the dossier still belongs to the business it was started for, that business still has AI reading on with
- * the same model, the place a document goes is still the one the owner agreed to (`route`), the document is still on
- * the dossier and the owner didn't make it private. Changing any of those stops the business's reads (`stopAiReads`),
- * and every read that ends without a report ends the same way (`endAiReads`).
+ * starts, before each file of the document goes to the runner, and before what the model reported counts. Once routed,
+ * the dossier's own business governs; while waiting for a business, every business its source serves must have AI
+ * reading on with the same model and route. Changing any governing business's choice stops active reads
+ * (`stopAiReads`), and every read that ends without a report ends the same way (`endAiReads`).
  */
 import {
+  type AgentProvider,
   type DossierStatus,
   type FinanceAiModelWhere,
+  type FinanceAiReadingSetting,
   type FinanceAiReadProblem,
+  type JsonObject,
   sameAiRoute,
 } from '@whombat/core';
 import { requiredMissing } from '@whombat/core/finance';
@@ -65,40 +67,216 @@ export function dossierNeedsAutoAiRead(row: DossierRow): boolean {
   return row.extractorVersion?.startsWith('pdf-') === true && requiredMissing(row.fields).length > 0;
 }
 
-/** Resolves the unambiguous business id governing a dossier (its own `adminId`, or a single explicit upload/mail source). */
-export async function governingAdminIdOf(
-  tx: Db | Tx,
-  row: Pick<DossierRow, 'id' | 'adminId'>,
-): Promise<string | null> {
-  if (row.adminId) return row.adminId;
-  const sources = (
-    await tx
-      .select({ source: financeDocumentSources.source, sourceRef: financeDocumentSources.sourceRef })
-      .from(financeDossierDocuments)
-      .innerJoin(
-        financeDocumentSources,
-        eq(financeDocumentSources.documentId, financeDossierDocuments.documentId),
-      )
-      .where(eq(financeDossierDocuments.dossierId, row.id))
-  ).filter(meantForDossier);
+/**
+ * Whether a dossier counts as waiting for AI reading on the owner's tap: eligible under `dossierNeedsAutoAiRead`, and
+ * not previously rejected as an unsupported file format (retrying that file would only fail the same way).
+ */
+export function dossierNeedsWaitingAiRead(row: DossierRow): boolean {
+  if (row.aiRead?.status === 'failed' && row.aiRead.problem === 'unsupported_file') return false;
+  return dossierNeedsAutoAiRead(row);
+}
 
+/**
+ * Which disjoint waiting bucket a dossier belongs to for Settings' breakdown:
+ * - `unreadable`: scan or photo without a text layer (`problem === 'no_text'`);
+ * - `noSupplier`: readable document with no supplier name extracted;
+ * - `missingFields`: readable document with a supplier name that is still missing another required field.
+ */
+export function waitingCategoryOf(
+  row: Pick<DossierRow, 'problem' | 'fields'>,
+): 'unreadable' | 'noSupplier' | 'missingFields' {
+  if (row.problem === 'no_text') return 'unreadable';
+  if (!row.fields.supplier.name) return 'noSupplier';
+  return 'missingFields';
+}
+
+/**
+ * Sorted, unique business ids whose consent governs a dossier, derived purely from its `adminId` and its dossier-meant
+ * sources:
+ * - Once routed (`adminId` set), that business alone governs.
+ * - While unrouted (`adminId === null`): explicit upload business id(s) govern when present; otherwise every mail
+ *   source must name a non-empty `adminIds` list, and all businesses served across those mail sources govern together.
+ *   Any mail source without `adminIds`, or an unpinned upload with no mail sources, yields `[]` (no consent).
+ */
+export function governingAdminIdsFromSources(
+  adminId: string | null,
+  sources: readonly { source: string; sourceRef: JsonObject }[],
+): string[] {
+  if (adminId) return [adminId];
+  const relevant = sources.filter(meantForDossier);
   const uploadAdmins = new Set<string>();
-  for (const s of sources) {
+  for (const s of relevant) {
     if (s.source === 'upload' && typeof s.sourceRef.administrationId === 'string') {
       uploadAdmins.add(s.sourceRef.administrationId);
     }
   }
-  if (uploadAdmins.size === 1) return [...uploadAdmins][0] ?? null;
-  if (uploadAdmins.size > 1) return null;
+  if (uploadAdmins.size > 0) return [...uploadAdmins].sort();
 
+  const mailSources = relevant.filter((s) => s.source === 'mail');
+  if (mailSources.length === 0) return [];
   const mailAdmins = new Set<string>();
-  for (const s of sources) {
-    if (s.source === 'mail' && Array.isArray(s.sourceRef.adminIds) && s.sourceRef.adminIds.length === 1) {
-      const only = s.sourceRef.adminIds[0];
-      if (typeof only === 'string') mailAdmins.add(only);
+  for (const s of mailSources) {
+    const raw = s.sourceRef.adminIds;
+    if (!Array.isArray(raw)) return [];
+    const valid = raw.filter((v): v is string => typeof v === 'string' && v.length > 0);
+    if (valid.length === 0) return [];
+    for (const id of valid) mailAdmins.add(id);
+  }
+  return [...mailAdmins].sort();
+}
+
+/** Resolves every governing business id for a dossier (one once routed, or all businesses its source serves). */
+export async function governingAdminIdsOf(
+  tx: Db | Tx,
+  row: Pick<DossierRow, 'id' | 'adminId'>,
+): Promise<string[]> {
+  if (row.adminId) return [row.adminId];
+  const sources = await tx
+    .select({ source: financeDocumentSources.source, sourceRef: financeDocumentSources.sourceRef })
+    .from(financeDossierDocuments)
+    .innerJoin(
+      financeDocumentSources,
+      eq(financeDocumentSources.documentId, financeDossierDocuments.documentId),
+    )
+    .where(eq(financeDossierDocuments.dossierId, row.id));
+  return governingAdminIdsFromSources(null, sources);
+}
+
+/** Resolves the unambiguous single business id governing a dossier, or null when unrouted with zero or several. */
+export async function governingAdminIdOf(
+  tx: Db | Tx,
+  row: Pick<DossierRow, 'id' | 'adminId'>,
+): Promise<string | null> {
+  const ids = await governingAdminIdsOf(tx, row);
+  return ids.length === 1 ? (ids[0] ?? null) : null;
+}
+
+/** Result of evaluating AI-reading consent across one or more governing businesses. */
+export type AiConsentEvaluation =
+  | {
+      kind: 'consented';
+      adminIds: string[];
+      /** Canonical first sorted governing business id, stored on `finance_ai_reads.admin_id`. */
+      anchorAdminId: string;
+      provider: AgentProvider;
+      model: string;
+      where: FinanceAiModelWhere | null;
+    }
+  | { kind: 'no_source' }
+  | {
+      kind: 'off';
+      adminIds: string[];
+      offAdminIds: string[];
+      onAdminIds: string[];
+    }
+  | {
+      kind: 'differs';
+      adminIds: string[];
+    };
+
+/**
+ * Evaluates whether a set of governing businesses all consent to AI reading with the exact same provider, model and
+ * consented route (`sameAiRoute`). Pure.
+ */
+export function evaluateAiConsent(
+  governingIds: readonly string[],
+  adminsById: ReadonlyMap<string, { id: string; aiReading: FinanceAiReadingSetting | null }>,
+): AiConsentEvaluation {
+  if (governingIds.length === 0) return { kind: 'no_source' };
+  const adminIds = [...governingIds];
+  const offAdminIds: string[] = [];
+  const onAdminIds: string[] = [];
+  const enabledSettings: FinanceAiReadingSetting[] = [];
+  for (const id of adminIds) {
+    const setting = adminsById.get(id)?.aiReading ?? null;
+    if (!setting?.enabled || !setting.provider || !setting.model) {
+      offAdminIds.push(id);
+    } else {
+      onAdminIds.push(id);
+      enabledSettings.push(setting);
     }
   }
-  return mailAdmins.size === 1 ? ([...mailAdmins][0] ?? null) : null;
+  if (offAdminIds.length > 0) return { kind: 'off', adminIds, offAdminIds, onAdminIds };
+  const first = enabledSettings[0];
+  if (!first?.provider || !first.model)
+    return { kind: 'off', adminIds, offAdminIds: adminIds, onAdminIds: [] };
+  if (adminIds.length === 1) {
+    return {
+      kind: 'consented',
+      adminIds,
+      anchorAdminId: adminIds[0] as string,
+      provider: first.provider,
+      model: first.model,
+      where: first.where ?? null,
+    };
+  }
+  for (const setting of enabledSettings.slice(1)) {
+    if (
+      setting.provider !== first.provider ||
+      setting.model !== first.model ||
+      !sameAiRoute(first.where, setting.where)
+    ) {
+      return { kind: 'differs', adminIds };
+    }
+  }
+  // Every shared business must have agreed to a concrete route; legacy settings without `where` cannot share consent.
+  if (!first.where) return { kind: 'differs', adminIds };
+  return {
+    kind: 'consented',
+    adminIds,
+    anchorAdminId: adminIds[0] as string,
+    provider: first.provider,
+    model: first.model,
+    where: first.where,
+  };
+}
+
+/** Evaluates AI-reading consent for one dossier against the box's administrations as stored right now. */
+export async function resolveDossierAiConsent(
+  tx: Db | Tx,
+  burrowId: string,
+  row: Pick<DossierRow, 'id' | 'adminId'>,
+): Promise<AiConsentEvaluation> {
+  const governing = await governingAdminIdsOf(tx, row);
+  if (governing.length === 0) return { kind: 'no_source' };
+  const rows = await tx
+    .select({ id: financeAdministrations.id, aiReading: financeAdministrations.aiReading })
+    .from(financeAdministrations)
+    .where(and(eq(financeAdministrations.burrowId, burrowId), inArray(financeAdministrations.id, governing)));
+  return evaluateAiConsent(governing, new Map(rows.map((a) => [a.id, a])));
+}
+
+/**
+ * The base currency for an AI read's governing business(es): that business's currency when single or shared alike, else
+ * `'EUR'` when a shared mail folder spans businesses with different base currencies.
+ */
+export async function baseCurrencyOfAdmins(
+  tx: Db | Tx,
+  burrowId: string,
+  adminIds: readonly string[],
+): Promise<string> {
+  if (adminIds.length === 0) return 'EUR';
+  const rows = await tx
+    .select({ baseCurrency: financeAdministrations.baseCurrency })
+    .from(financeAdministrations)
+    .where(
+      and(eq(financeAdministrations.burrowId, burrowId), inArray(financeAdministrations.id, [...adminIds])),
+    );
+  const currencies = new Set(rows.map((r) => r.baseCurrency));
+  return currencies.size === 1 ? ([...currencies][0] ?? 'EUR') : 'EUR';
+}
+
+/** Picks the primary readable image or PDF from an ordered list of a dossier's attached documents (never XML/UBL). */
+export function pickReadableDocument(
+  docs: readonly { id: string; mediaType: string; role: string }[],
+): { id: string; mediaType: string } | null {
+  // If a UBL copy is already on this dossier, deterministic UBL wins — no AI reading.
+  if (docs.some((d) => d.role === 'ubl' || d.mediaType.toLowerCase().includes('xml'))) return null;
+  const hit = docs.find((d) => {
+    const mt = d.mediaType.toLowerCase();
+    return mt.startsWith('image/') || mt === 'application/pdf';
+  });
+  return hit ? { id: hit.id, mediaType: hit.mediaType } : null;
 }
 
 /** Picks the primary readable image or PDF document attached to a dossier (never XML/UBL). */
@@ -116,14 +294,7 @@ export async function readableDocumentOf(
     .innerJoin(financeDocuments, eq(financeDocuments.id, financeDossierDocuments.documentId))
     .where(eq(financeDossierDocuments.dossierId, dossierId))
     .orderBy(asc(financeDossierDocuments.createdAt), asc(financeDocuments.id));
-
-  // If a UBL copy is already on this dossier, deterministic UBL wins — no AI reading.
-  if (docs.some((d) => d.role === 'ubl' || d.mediaType.toLowerCase().includes('xml'))) return null;
-  const hit = docs.find((d) => {
-    const mt = d.mediaType.toLowerCase();
-    return mt.startsWith('image/') || mt === 'application/pdf';
-  });
-  return hit ? { id: hit.id, mediaType: hit.mediaType } : null;
+  return pickReadableDocument(docs);
 }
 
 /**
@@ -140,13 +311,14 @@ export async function aiReadRefusal(
 ): Promise<FinanceAiReadProblem | null> {
   if (read.state !== 'reading') return 'stopped';
   if (!(await financeEnabled(db, read.burrowId))) return 'stopped';
-  const [[dossier], [attached], [admin]] = await Promise.all([
+  const [[dossier], [attached]] = await Promise.all([
     db
       .select({
         id: financeDossiers.id,
         adminId: financeDossiers.adminId,
         status: financeDossiers.status,
         privateAt: financeDossiers.privateAt,
+        setAsideAt: financeDossiers.setAsideAt,
         receipt: financeDossiers.receipt,
       })
       .from(financeDossiers)
@@ -161,27 +333,32 @@ export async function aiReadRefusal(
         ),
       )
       .limit(1),
-    db
-      .select({ aiReading: financeAdministrations.aiReading })
-      .from(financeAdministrations)
-      .where(
-        and(eq(financeAdministrations.id, read.adminId), eq(financeAdministrations.burrowId, read.burrowId)),
-      ),
   ]);
   // A typed receipt is what the owner says it is: nothing more of it goes to a model.
   if (
     !dossier ||
     !attached ||
     dossier.privateAt ||
+    dossier.setAsideAt ||
     dossier.receipt !== null ||
     SKIP_STATUSES.has(dossier.status as DossierStatus)
   )
     return 'stopped';
-  if ((await governingAdminIdOf(db, dossier)) !== read.adminId) return 'stopped';
-  const setting = admin?.aiReading;
-  if (!setting?.enabled || setting.provider !== read.provider || setting.model !== read.model)
-    return 'stopped';
-  if (!read.route || !sameAiRoute(setting.where, read.route)) return 'route_changed';
+  const governing = await governingAdminIdsOf(db, dossier);
+  if (governing.length === 0 || !governing.includes(read.adminId)) return 'stopped';
+  const adminRows = await db
+    .select({ id: financeAdministrations.id, aiReading: financeAdministrations.aiReading })
+    .from(financeAdministrations)
+    .where(
+      and(eq(financeAdministrations.burrowId, read.burrowId), inArray(financeAdministrations.id, governing)),
+    );
+  const byId = new Map(adminRows.map((a) => [a.id, a]));
+  for (const id of governing) {
+    const setting = byId.get(id)?.aiReading;
+    if (!setting?.enabled || setting.provider !== read.provider || setting.model !== read.model)
+      return 'stopped';
+    if (!read.route || !sameAiRoute(setting.where, read.route)) return 'route_changed';
+  }
   if (!route) return 'provider_not_ready';
   if (!sameAiRoute(route, read.route)) return 'route_changed';
   return null;
@@ -260,7 +437,8 @@ export async function endAiReads(
 
 /**
  * Stops a business's or a dossier's Finance reads that are still going (`endAiReads`): nothing the turns fetch or report
- * afterwards is served or counts (`aiReadRefusal`). Returns the dossiers it touched.
+ * afterwards is served or counts (`aiReadRefusal`). When stopping for one business, also stops active reads of unrouted
+ * dossiers whose shared source serves that business. Returns the dossiers it touched.
  */
 export async function stopAiReads(
   tx: Tx,
@@ -269,21 +447,37 @@ export async function stopAiReads(
   problem: FinanceAiReadProblem = 'stopped',
   options: { dossiers?: boolean } = {},
 ): Promise<string[]> {
-  const active = await tx
-    .select()
-    .from(financeAiReads)
-    .where(
-      and(
-        eq(financeAiReads.burrowId, ctx.burrow.id),
-        eq(financeAiReads.state, 'reading'),
-        'adminId' in filter
-          ? eq(financeAiReads.adminId, filter.adminId)
-          : eq(financeAiReads.dossierId, filter.dossierId),
-        'notAdminId' in filter && filter.notAdminId
-          ? ne(financeAiReads.adminId, filter.notAdminId)
-          : undefined,
-      ),
-    );
+  let active: FinanceAiReadRow[];
+  if ('adminId' in filter) {
+    const rows = await tx
+      .select({ read: financeAiReads, dossierAdminId: financeDossiers.adminId })
+      .from(financeAiReads)
+      .innerJoin(financeDossiers, eq(financeDossiers.id, financeAiReads.dossierId))
+      .where(and(eq(financeAiReads.burrowId, ctx.burrow.id), eq(financeAiReads.state, 'reading')));
+    active = [];
+    for (const row of rows) {
+      if (row.read.adminId === filter.adminId) {
+        active.push(row.read);
+        continue;
+      }
+      if (row.dossierAdminId === null) {
+        const governing = await governingAdminIdsOf(tx, { id: row.read.dossierId, adminId: null });
+        if (governing.includes(filter.adminId) || governing.length === 0) active.push(row.read);
+      }
+    }
+  } else {
+    active = await tx
+      .select()
+      .from(financeAiReads)
+      .where(
+        and(
+          eq(financeAiReads.burrowId, ctx.burrow.id),
+          eq(financeAiReads.state, 'reading'),
+          eq(financeAiReads.dossierId, filter.dossierId),
+          filter.notAdminId ? ne(financeAiReads.adminId, filter.notAdminId) : undefined,
+        ),
+      );
+  }
   return endAiReads(
     tx,
     ctx,

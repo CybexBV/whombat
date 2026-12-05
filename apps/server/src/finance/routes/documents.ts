@@ -13,6 +13,7 @@ import { financeDocumentSources, financeDossierDocuments, sessionUploads } from 
 import { ApiError } from '../../lib/errors';
 import { commitAs } from '../../routes/burrows';
 import type { HandlerContext, RouteDef } from '../../routes/define';
+import { dossierAiConsentFor } from '../ai-reading/waiting';
 import { toFinanceDocument } from '../archive';
 import { dossierPayment } from '../booking/payment';
 import { financeReserveUpload } from '../commands/documents';
@@ -29,7 +30,7 @@ import { dossierRates } from '../fx/page-rates';
 import { financeRoute, staleError } from '../module';
 import { documentContent, documentOf, dossierCounts, dossierOf, listDossiers, listQuestions } from '../reads';
 import { archiveList, archiveTree } from '../shelf';
-import { readsEcbRates, readsFinanceAiReading, routingFor } from '../views';
+import { readsEcbRates, readsFinanceAiReading, readsFinanceAiSharedMail, routingFor } from '../views';
 
 const F = api.finance;
 
@@ -152,10 +153,14 @@ export const financeDocumentRoutes: RouteDef[] = [
 
   financeRoute(F.dossiersGet, async ({ access, services, params, protocolMinor }) => {
     const row = await dossierOf(services.db, access.burrow.id, params.dossierId);
+    const aiConsent = readsFinanceAiSharedMail(protocolMinor)
+      ? await dossierAiConsentFor(services.db, access.burrow.id, row)
+      : null;
     return {
       dossier: dossierFor(await toFinanceDossier(services.db, row), protocolMinor),
       payment: await dossierPayment(services.db, row, protocolMinor),
       ...(readsEcbRates(protocolMinor) ? await dossierRates(services.db, row) : {}),
+      ...(aiConsent ? { aiConsent } : {}),
     };
   }),
 

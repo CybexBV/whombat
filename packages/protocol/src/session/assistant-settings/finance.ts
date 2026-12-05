@@ -105,6 +105,7 @@ export const FINANCE_SETTINGS = {
   'finance.bankLinkAccountRemove': NONE,
   'finance.aiReadingModels': NONE,
   'finance.aiReadingSet': NONE,
+  'finance.aiReadingReadWaiting': NONE,
   'finance.dossiersReadWithAi': NONE,
   'finance.receiptDropEarly': NONE,
 } as const satisfies Record<FinanceOpName, AssistantSetting>;
