@@ -12,17 +12,19 @@
  *
  * A payment *names an invoice apart* when it names the invoice's number or payment reference in full (as `pairParties`
  * reads them) and every other invoice weighed with it has its own value in that field, which the payment doesn't name: a
- * customer number on one bill only, or on all of them, sets none apart. Among the invoices a payment fits it takes the
+ * customer number on one bill only, or on all of them, sets none apart; nor does a value that names nothing (“nvt”). Among the invoices a payment fits it takes the
  * one it names apart, and an invoice several payments fit takes the one payment that names it.
  *
- * One supplier's bills of the same amount (a subscription, a monthly fee) recur: when its party has another invoice of
- * that amount, open or paid, at any date, a payment pairs with it only when it names it apart from those. Without such
- * a name they stay unpaired: a bill skipped, missing or paid twice would shift every guess by one.
+ * One supplier's bills of the same amount (a subscription, a monthly fee) recur: when its party has another bill of
+ * that amount in the payment's business (as billed, before part payments), open or paid, at any date, a payment pairs
+ * with it only when it names it apart from those. Without such a name they stay unpaired: a bill skipped, missing or paid twice would shift every
+ * guess by one. A bill whose party isn't known, in the same business, could be any party's and counts for each.
  *
  * A payment that names another of its party's invoices (a part payment of a bigger one, a bill of another month, one
- * paid already) pays that one, whatever else fits: it pairs with nothing. One whose name is another known party's never fits on a number
- * or a name alone, only on the account: invoice numbers repeat between suppliers, and names contain each other
- * (“Voorbeeld Print Holding” and “Voorbeeld Print”).
+ * paid already) pays that one, whatever else fits: it pairs with nothing; so does one that names two of the invoices it
+ * fits. One whose name is another known party's (as bank lines compare names), or the name of several, never fits on a
+ * number or a name alone, only on the account: invoice numbers repeat between suppliers, names contain each other (“Voorbeeld Print Holding” and
+ * “Voorbeeld Print”), and two firms can share a name.
  *
  * Receipts never pair: one may have been paid in cash or privately, and a receipt finds its payment its own way. Pure.
  */
@@ -56,8 +58,13 @@ export function isPaymentPairKind(kind: DossierKind | string): kind is PaymentPa
 export interface PairPaymentFacts extends PairLineFacts {
   id: string;
   administrationId: string;
-  /** The counterparties whose name is the line's, as their rows compare names (none when nobody has it). */
+  /** The counterparties whose name is exactly the line's, as their rows keep names (none when nobody has it). */
   nameHolderIds?: readonly string[];
+  /**
+   * The counterparties whose name matches the line's as bank lines compare names (the same name, or one containing the
+   * other: `counterpartyNamesMatch`); `nameHolderIds` when not given.
+   */
+  nameMatchIds?: readonly string[];
 }
 
 /** An invoice a payment may be for: a document not booked yet, or what is open on one once it is. */
@@ -84,6 +91,8 @@ export interface PairInvoiceFacts {
    * names it).
    */
   paid?: boolean;
+  /** What the bill came to before part payments, when `amount` is what is left of it: bills recur by this. */
+  billed?: number | null;
 }
 
 /** Whether `line` is a payment of exactly `invoice`, as the header says. Pure. */
@@ -110,10 +119,11 @@ export function paymentFits(line: PairPaymentFacts, invoice: PairInvoiceFacts): 
     paymentReference: invoice.paymentReference,
   });
   if (party !== 'same') return false;
-  // Another known party's name: only the invoice party's own account says it paid this one.
-  const holders = line.nameHolderIds ?? [];
-  if (holders.length === 0 || (invoice.counterpartyId !== null && holders.includes(invoice.counterpartyId)))
-    return true;
+  // Another known party's name, or a name several parties have: only the invoice party's own account says it paid this one.
+  const matches = line.nameMatchIds ?? line.nameHolderIds ?? [];
+  const another =
+    matches.length > 0 && (invoice.counterpartyId === null || !matches.includes(invoice.counterpartyId));
+  if (!another && (line.nameHolderIds ?? []).length <= 1) return true;
   const iban = normalizeIban(line.counterpartyIban);
   return iban !== null && invoice.counterpartyIbans.some((i) => normalizeIban(i) === iban);
 }
@@ -141,6 +151,14 @@ function names(line: PairPaymentFacts, ref: string | null, minLength: number): b
   );
 }
 
+/** Whether `ref` is a reference a payment could name, as `names` reads one: not a word like “nvt” or a blank. */
+function nameable(ref: string | null, minLength: number): boolean {
+  const key = normalizeInvoiceNumber(ref);
+  return (
+    key !== null && key.length >= minLength && isStrongReference(ref, { iban: false, exactAmount: true })
+  );
+}
+
 /** Whether `line` names `invoice` apart from `others` (see the header). */
 function namesApart(
   line: PairPaymentFacts,
@@ -150,7 +168,7 @@ function namesApart(
   return REFERENCE_FIELDS.some(
     ([field, min]) =>
       names(line, invoice[field], min) &&
-      others.every((o) => o === invoice || (Boolean(o[field]) && !names(line, o[field], min))),
+      others.every((o) => o === invoice || (nameable(o[field], min) && !names(line, o[field], min))),
   );
 }
 
@@ -162,6 +180,14 @@ function namesOther(line: PairPaymentFacts, invoice: PairInvoiceFacts, other: Pa
     return key !== null && !own.has(key) && names(line, other[field], min);
   });
 }
+
+/** Whether `line` names `invoice` by its number or payment reference, whatever else it names. */
+const namesAny = (line: PairPaymentFacts, invoice: PairInvoiceFacts) =>
+  REFERENCE_FIELDS.some(([field, min]) => names(line, invoice[field], min));
+
+/** What a bill came to, as bills recur by it. */
+const billedKey = (i: PairInvoiceFacts) =>
+  i.currency ? amountKey(i.billed ?? i.amount ?? 0, i.currency) : null;
 
 /** Of `fits`, the one `isNamed` picks when it picks exactly one, else all of them. */
 function narrowed<T>(fits: readonly T[], isNamed: (fit: T) => boolean): readonly T[] {
@@ -179,9 +205,12 @@ export function paymentPairs(
   const byAmount = new Map<string, PairInvoiceFacts[]>();
   // A party's invoices of any amount, paid ones too: what recurs, and what a payment may name instead.
   const ofParty = new Map<string, PairInvoiceFacts[]>();
+  // By business: the bills nobody is known to have sent, which could be any party's.
+  const ofNobody = new Map<string | null, PairInvoiceFacts[]>();
   for (const invoice of invoices) {
     if (invoice.counterpartyId)
       ofParty.set(invoice.counterpartyId, [...(ofParty.get(invoice.counterpartyId) ?? []), invoice]);
+    else ofNobody.set(invoice.administrationId, [...(ofNobody.get(invoice.administrationId) ?? []), invoice]);
     if (invoice.paid || !invoice.amount || !invoice.currency || !isPaymentPairKind(invoice.kind)) continue;
     const key = amountKey(invoice.amount, invoice.currency);
     byAmount.set(key, [...(byAmount.get(key) ?? []), invoice]);
@@ -198,6 +227,7 @@ export function paymentPairs(
   const invoiceOf = new Map<string, string>();
   const paymentOf = new Map<string, string>();
   for (const [line, fits] of fitsOf) {
+    if (fits.filter((invoice) => namesAny(line, invoice)).length > 1) continue;
     const mine = narrowed(fits, (invoice) => namesApart(line, invoice, fits));
     const [invoice] = mine;
     if (mine.length !== 1 || !invoice?.amount || !invoice.currency) continue;
@@ -205,13 +235,18 @@ export function paymentPairs(
     if (theirs.length !== 1 || theirs[0] !== line) continue;
     const party = (invoice.counterpartyId && ofParty.get(invoice.counterpartyId)) || [];
     if (party.some((other) => other !== invoice && namesOther(line, invoice, other))) continue;
-    const key = amountKey(invoice.amount, invoice.currency);
-    const recurs = party.filter(
+    // Bills nobody is known to have sent, in the payment's business or in none yet, could be this party's too.
+    const unknown = [...(ofNobody.get(line.administrationId) ?? []), ...(ofNobody.get(null) ?? [])];
+    const sizes = new Set([amountKey(invoice.amount, invoice.currency), billedKey(invoice)]);
+    // Another business's bills are no doubt here: a payment of this business pays this business's bills.
+    const ours = party.filter(
+      (o) => o.administrationId === null || o.administrationId === line.administrationId,
+    );
+    const recurs = [...ours, ...unknown].filter(
       (other) =>
         other !== invoice &&
-        other.amount &&
-        other.currency &&
-        amountKey(other.amount, other.currency) === key,
+        other.currency !== null &&
+        (sizes.has(amountKey(other.amount ?? 0, other.currency)) || sizes.has(billedKey(other))),
     );
     if (recurs.length > 0 && !namesApart(line, invoice, recurs)) continue;
     invoiceOf.set(line.id, invoice.id);

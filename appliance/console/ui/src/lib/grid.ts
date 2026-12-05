@@ -11,6 +11,7 @@
 import type {
   DeskAttention,
   DeskAttentionItem,
+  DeskFlowChange,
   DeskFlowCouncil,
   DeskFlowDone,
   DeskFlowInflow,
@@ -90,6 +91,9 @@ export const DESK_SPOTLIGHT_REASONS = ['doorbell'] as const satisfies readonly D
 /** The Software page's bounds (core desk-screens.ts): its makers, threads, an hour of minutes. */
 export const DESK_FLOW_MAKERS = ['claude', 'openai', 'gemini'] as const;
 export const DESK_FLOW_STATES = ['idle', 'queued', 'running', 'waiting', 'passed', 'failed'] as const;
+/** Where a change is on its way to people, and how it is there (core's `DeskFlowChange`). */
+export const DESK_FLOW_STOPS = ['check', 'join', 'release', 'out'] as const;
+export const DESK_FLOW_CHANGE_STATES = ['running', 'waiting', 'fixing', 'passed'] as const;
 export const DESK_FLOW_ELDERS = ['scholar', 'tinker', 'weaver', 'wanderer'] as const;
 export const DESK_FLOW_POSES = ['waiting', 'thinking', 'answered', 'agrees', 'doubts'] as const;
 export const DESK_FLOW_SOURCES = ['models', 'code', 'builds'] as const;
@@ -532,7 +536,56 @@ function parseFlowShip(v: unknown): DeskFlowShip | undefined {
         ? defined({ platform, version: text(x.version, 24), to: text(x.to, 40), job })
         : null;
     }),
+    ...defined({
+      changes: Array.isArray(v.changes) ? some(v.changes, 8, parseFlowChange) : undefined,
+      today: parseFlowToday(v.today),
+      night: parseFlowNight(v.night),
+    }),
   };
+}
+
+/** A change on its way: its stop and state, or none. */
+function parseFlowChange(v: unknown): DeskFlowChange | null {
+  if (!isObj(v)) return null;
+  const id = matching(v.id, DESK_FLOW_THREAD_ID_RE);
+  const stop = oneOf(v.stop, DESK_FLOW_STOPS);
+  const state = oneOf(v.state, DESK_FLOW_CHANGE_STATES);
+  if (!id || !stop || !state) return null;
+  return defined({
+    id,
+    project: text(v.project, 40),
+    branch: text(v.branch, 120),
+    title: text(v.title, 120),
+    thread: matching(v.thread, DESK_FLOW_THREAD_ID_RE),
+    stop,
+    state,
+    done: count(v.done),
+    of: count(v.of),
+    etaS: int(v.etaS, 0, 86_400),
+    where: text(v.where, 40),
+    ahead: count(v.ahead),
+    ships: typeof v.ships === 'boolean' ? v.ships : undefined,
+    at: time(v.at),
+  });
+}
+
+/** The day's checks, problems caught, changes joined and releases: all four, or none. */
+function parseFlowToday(v: unknown): DeskFlowShip['today'] {
+  if (!isObj(v)) return undefined;
+  const checked = count(v.checked);
+  const caught = count(v.caught);
+  const joined = count(v.joined);
+  const released = count(v.released);
+  return checked !== undefined && caught !== undefined && joined !== undefined && released !== undefined
+    ? { checked, caught, joined, released }
+    : undefined;
+}
+
+/** Last night's full check of Whombat's main version. */
+function parseFlowNight(v: unknown): DeskFlowShip['night'] {
+  if (!isObj(v)) return undefined;
+  const state = oneOf(v.state, ['running', 'passed', 'failed'] as const);
+  return state ? defined({ state, at: time(v.at), others: count(v.others) }) : undefined;
 }
 
 function parseMachineWork(v: unknown): DeskFlowMachineWork | null {

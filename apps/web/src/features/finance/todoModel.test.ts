@@ -921,6 +921,20 @@ describe('a payment and the one invoice it pays', () => {
     expect(row.actions.find((a) => a.kind === 'route' && a.suggested)).toMatchObject({
       administrationId: 'fad_trade',
     });
+    // Money that came in was paid into the business's account.
+    const sale = todoRow(
+      item({
+        group: 'choice',
+        question: question('choose_administration'),
+        dossier,
+        paidFrom: {
+          administrationId: 'fad_trade',
+          bankLine: line({ administrationId: 'fad_trade', amount: 139150 }),
+        },
+      }),
+      ctx,
+    );
+    expect(sale.line).toContain('fin.todo.paidInto');
   });
 });
 

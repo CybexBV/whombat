@@ -347,6 +347,37 @@ export interface DeskFlowShip {
     to?: string | undefined;
     job: DeskFlowJob;
   }[];
+  /** Each change on its way; a screen draws these instead of the tests, land and CI when they are there. */
+  changes?: DeskFlowChange[] | undefined;
+  today?: { checked: number; caught: number; joined: number; released: number } | undefined;
+  night?:
+    | { state: 'running' | 'passed' | 'failed'; at?: string | undefined; others?: number | undefined }
+    | undefined;
+}
+
+/** Where a change is on its way to people. */
+export type DeskFlowStop = 'check' | 'join' | 'release' | 'out';
+/** How a change is at its stop. */
+export type DeskFlowChangeState = 'running' | 'waiting' | 'fixing' | 'passed';
+
+/** A change on its way: one branch of a project, from its checks to a release, named after its thread. */
+export interface DeskFlowChange {
+  id: string;
+  project?: string | undefined;
+  branch?: string | undefined;
+  title?: string | undefined;
+  /** The thread at work on it (a `DeskFlowThread`'s id). */
+  thread?: string | undefined;
+  stop: DeskFlowStop;
+  state: DeskFlowChangeState;
+  done?: number | undefined;
+  of?: number | undefined;
+  etaS?: number | undefined;
+  where?: string | undefined;
+  ahead?: number | undefined;
+  /** Whether its project's releases come through the feed: without, `out` means joined. */
+  ships?: boolean | undefined;
+  at?: string | undefined;
 }
 
 /** Something of the page's at work on a machine now: a build step there, or the threads its T3 Code runs. */

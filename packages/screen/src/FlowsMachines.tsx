@@ -8,7 +8,7 @@ import { ScopeCanvas } from './FlowsCanvas';
 import { LiveEta, Note } from './FlowsParts';
 import f from './flows.module.css';
 import { BAND_H, BAND_Y, LEFT, r1, STAGE_W } from './flowsLayout';
-import { branch, type FlowWords, type Words } from './flowsText';
+import { branch, type FlowWords, releaseName, type Words } from './flowsText';
 import fm from './machines.module.css';
 import { cx, keyed, Mark, useEnv } from './parts';
 import type { DeskFlowMachine, DeskFlowMachineWork, DeskFlowsView } from './types';
@@ -207,6 +207,7 @@ export function WorkChip({
   still: boolean;
   words: Words;
 }) {
+  const env = useEnv();
   const fw = words.flows;
   const name =
     x.kind === 'app'
@@ -220,7 +221,9 @@ export function WorkChip({
           x.n !== undefined ? (x.n === 1 ? fw.threadsOne : fillWords(fw.threadsMany, { n: x.n })) : undefined,
           x.helpers ? fillWords(fw.helpers, { n: x.helpers }) : undefined,
         ]
-      : [x.what ? branch(x.what) : undefined, x.step];
+      : x.kind === 'candidate'
+        ? [x.what ? releaseName(x.what, fw, env.locale) : undefined, x.step]
+        : [x.what ? branch(x.what) : undefined, x.step];
   const runningEta = x.state === 'running' && x.etaS !== undefined ? x.etaS : undefined;
   const fallback = x.state !== 'running' ? fw.job[x.state] : undefined;
 
