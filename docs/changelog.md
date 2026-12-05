@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 5 December 2026
 
+- New in Settings: Software development. Choose which AI builds and reviews each kind of coding work, how hard it
+  thinks, and the rules every coding job follows. Projects moved here from AI and model.
 - A chat no longer stays marked as waiting for you because of an open setup card: it clears once you reply in that
   chat, and connecting Google closes the Google setup cards it finished, also when you connect from Settings.
 - With several Whombats, click the name at the top of the sidebar to switch between them. All Whombats looks just

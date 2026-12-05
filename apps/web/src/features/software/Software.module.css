@@ -1,0 +1,257 @@
+/*
+ * Settings → Software development: Settings' bordered-row cards (`SettingsScreen.module.css` .card/.row) holding the
+ * switches, a row per kind of work that opens to its pickers, the council and the standing rules. Tokens only.
+ */
+
+.intro {
+  margin: -6px 0 0;
+  max-width: 40em;
+  font-size: 14.5px;
+  line-height: 1.5;
+  color: var(--ink2);
+}
+
+/* The card's last row: the card's own border closes it. */
+.card > :last-child {
+  border-bottom: none;
+}
+
+/* A card that holds fields rather than rows (the council). */
+.pad {
+  padding: 4px 18px;
+}
+
+.notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-small);
+  background: var(--sf2);
+  color: var(--ink2);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.notice > span {
+  flex: 1;
+  min-width: min(240px, 100%);
+}
+
+/* A kind of work: its row, and under it, while open, its builder, reviewers and fallback. */
+.kind {
+  border-bottom: 1px solid var(--line);
+}
+
+.kindHead {
+  border-bottom: none;
+}
+
+.kindBody {
+  display: flex;
+  flex-direction: column;
+  padding: 0 18px 6px;
+  background: var(--sf);
+}
+
+/* One part of an open kind or the council: its name and line on the left, its pickers on the right. */
+.field,
+.toggleField,
+.selectField {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px 18px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+
+.pad > :first-child,
+.kindBody > :first-child {
+  border-top: none;
+}
+
+.toggleField,
+.selectField {
+  align-items: center;
+}
+
+.fieldMain {
+  flex: 0 0 220px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.toggleField .fieldMain,
+.selectField .fieldMain {
+  flex: 1;
+}
+
+.fieldLabel {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.fieldHint {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--mut);
+}
+
+.fieldBody {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.quiet {
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--mut);
+}
+
+/* A model and its effort, side by side; why T3 Code can't run it under them. */
+.picker {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+}
+
+.pickerRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.select {
+  height: 34px;
+  max-width: 100%;
+  padding: 0 8px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button);
+  background: var(--sf);
+  color: var(--ink);
+  font: 500 14px var(--font-sans);
+}
+
+.select:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+
+.select:disabled {
+  opacity: 0.6;
+}
+
+.select:not(.effort, .small) {
+  /* Room for the effort and a reviewer's remove button on the same line. */
+  flex: 1 1 150px;
+  min-width: 0;
+}
+
+.small {
+  min-width: 110px;
+}
+
+.readOnly {
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--ink);
+}
+
+.provider {
+  color: var(--mut);
+}
+
+.muted,
+.muted .provider {
+  color: var(--mut);
+}
+
+.missing {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--warn);
+}
+
+.remove {
+  flex-shrink: 0;
+}
+
+.add {
+  align-self: flex-start;
+}
+
+/* T3 Code's own council as what Default means: the company in one column, its model and effort in the other. */
+.seats {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.seat {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+  color: var(--ink);
+}
+
+/* The usual finish lines: the row's words, then a line per repository. */
+.finish {
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+
+.finish > * {
+  flex-basis: 100%;
+}
+
+.repoRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.repo {
+  flex: 1 1 220px;
+  min-width: 0;
+  font-family: var(--font-mono);
+}
+
+/* A narrow window: a field's words go above its pickers. */
+@media (max-width: 720px) {
+  .field {
+    flex-direction: column;
+  }
+
+  .fieldMain {
+    flex-basis: auto;
+  }
+
+  .fieldBody {
+    width: 100%;
+  }
+}
+
+/* Every picker and button is a 44px target on a phone or a touch screen. */
+@media (max-width: 720px), (pointer: coarse) {
+  .select {
+    height: 44px;
+  }
+}
