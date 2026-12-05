@@ -150,8 +150,21 @@ describe('another mail', () => {
     expect(sameTextCopy(side({ texts: [whole] }), side({ mails: [OTHER_MAIL], texts: [whole] }))).toBe(true);
   });
 
-  it('never settles in a business it doesn’t know', () => {
-    expect(sameTextCopy(side({ adminId: null, mails: [] }), side({ adminId: null, mails: [] }))).toBe(false);
+  it('settles the same text while both wait for a business or a supplier, never across places', () => {
+    const waiting = side({ adminId: null, mails: [] });
+    expect(sameTextCopy(waiting, side({ adminId: null, mails: [OTHER_MAIL] }))).toBe(true);
+    expect(sameTextCopy(waiting, side({ mails: [OTHER_MAIL] }))).toBe(false);
+    const nameless = side({ counterpartyId: null, mails: [] });
+    expect(sameTextCopy(nameless, side({ counterpartyId: null, mails: [OTHER_MAIL] }))).toBe(true);
+    expect(sameTextCopy(nameless, side({ mails: [OTHER_MAIL] }))).toBe(false);
+  });
+
+  it('keeps a nameless copy quiet once its original is named', () => {
+    const copy = side({ counterpartyId: null, mails: [OTHER_MAIL] });
+    expect(stillCopyOf(copy, side(), 'same_text')).toBe(true);
+    expect(stillCopyOf(side({ counterpartyId: 'fcp_other', mails: [OTHER_MAIL] }), side(), 'same_text')).toBe(
+      false,
+    );
   });
 });
 
