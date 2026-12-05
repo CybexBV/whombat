@@ -241,8 +241,8 @@ export async function storeDocument(
   return { document, duplicate };
 }
 
-/** A document as the apps see it. */
-export function toFinanceDocument(row: FinanceDocumentRow): FinanceDocument {
+/** A document as the apps see it; `mailedAt` (the mail's own date) where the caller read it. */
+export function toFinanceDocument(row: FinanceDocumentRow, mailedAt?: string | null): FinanceDocument {
   return {
     id: row.id,
     sha256: row.sha256,
@@ -252,5 +252,6 @@ export function toFinanceDocument(row: FinanceDocumentRow): FinanceDocument {
     source: row.firstSource,
     receivedAt: row.receivedAt.toISOString(),
     pageCount: row.pageCount,
+    ...(mailedAt !== undefined ? { mailedAt } : {}),
   };
 }

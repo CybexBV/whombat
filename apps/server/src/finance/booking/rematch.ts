@@ -49,7 +49,14 @@ import { lineHolders } from '../receipts/holds';
 import type { ProposalRow } from '../views';
 import { type BankLineRow, bankLineFacts, ledgerCodeForBankAccount } from './bank-lines';
 import { isUnedited, storeDraftProposal } from './drafts';
-import { bookingChart, dayBlockedReason, type OpenItemRow, openItems, postingBounds } from './facts';
+import {
+  bookingChart,
+  dayBlockedReason,
+  lineAfterBusinessEnd,
+  type OpenItemRow,
+  openItems,
+  postingBounds,
+} from './facts';
 import { isBatchBankLine } from './match';
 import {
   applyReservations,
@@ -285,7 +292,7 @@ export const financeRematchItems = financeCommand({
   async apply(tx, ctx, input, { ownerId }) {
     const burrowId = ctx.burrow.id;
     const raw = await openItems(tx, [input.adminId]);
-    const reservations = await loadItemReservations(tx, burrowId, raw);
+    const reservations = await loadItemReservations(tx, burrowId, raw, { withoutLinesAfterStop: true });
     const items = applyReservations(raw, reservations).filter((i) => i.open !== 0);
     const wanted = new Set(input.itemRefs);
     const booked = items.filter((i) => wanted.has(i.itemRef) && (i.documentCount ?? 0) < 2);
@@ -342,7 +349,9 @@ export const financeRematchItems = financeCommand({
     const payable = (line: BankLineRow): boolean =>
       line.amount !== 0 &&
       line.currency.toUpperCase() === chart.administration.baseCurrency.toUpperCase() &&
-      (!bounds || dayBlockedReason(line.bookingDate, bounds) === null) &&
+      (!bounds ||
+        (dayBlockedReason(line.bookingDate, bounds) === null &&
+          !lineAfterBusinessEnd(line.bookingDate, bounds))) &&
       !isOwnAccountLine(line, own);
     const eligible = (line: BankLineRow): boolean =>
       payable(line) && !isBatchBankLine(line) && !withQuestion.has(line.id) && replaceable(line) !== false;
@@ -471,7 +480,10 @@ export async function rematchCandidateLines(
     (i) => i.open !== 0 && (i.documentCount ?? 0) < 2,
   );
   if (raw.length === 0) return [];
-  const reservations = await loadItemReservations(db, burrowId, raw, { itemRefs: new Set(itemRefs) });
+  const reservations = await loadItemReservations(db, burrowId, raw, {
+    itemRefs: new Set(itemRefs),
+    withoutLinesAfterStop: true,
+  });
   const openBefore = new Map(raw.map((i) => [`${i.side}\0${i.itemRef}`, i.open]));
   const items = applyReservations(raw, reservations).map((i) => ({
     ...i,

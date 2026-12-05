@@ -575,13 +575,14 @@ function Shelf({
               const KindIcon = kindIcon(entry);
               const shownDay = formatDay(entry.day, formatLocale);
               const viewable = opens(entry);
-              const wideLine = shelfEntryLine(entry);
+              const wideLine = shelfEntryLine(entry, undefined, formatLocale);
               return (
                 <li
                   key={key}
                   className={cx(styles.row, styles.fileRow, menu.openKey === key && styles.rowMenuOpen)}
                   onContextMenu={(e) => menu.open(e, key, doc.name, items(entry))}
                   data-finance-files-document={doc.id}
+                  data-before-start={entry.beforeStart ? '' : undefined}
                 >
                   <span className={styles.icon} aria-hidden="true">
                     <Icon icon={KindIcon} size={15} />
@@ -599,7 +600,7 @@ function Shelf({
                     {/* Wide: the day has a column of its own; narrow, where that column is hidden, it ends the line. */}
                     {wideLine && <span className={cx(styles.meta, styles.wideOnly)}>{wideLine}</span>}
                     <span className={cx(styles.meta, styles.narrowOnly)}>
-                      {shelfEntryLine(entry, shownDay)}
+                      {shelfEntryLine(entry, shownDay, formatLocale)}
                     </span>
                   </div>
                   <span className={cx(styles.cell, styles.cellEnd)}>{formatFileSize(doc.size)}</span>

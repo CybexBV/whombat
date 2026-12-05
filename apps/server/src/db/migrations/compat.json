@@ -669,6 +669,24 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "A checklist task's kind of work (docs/decisions/software-development.md): delegation_tasks.work_kind (text, nullable), which picks the reviewers its thread starts. The release before it reads and writes past it, leaving it null, and a null kind has no reviewers. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0110_finance_home_setup": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat Finance (docs/decisions/finance.md): nullable finance_administrations.ended_on (date), the last day a business trades in Whombat; and two jsonb columns on finance_counterparties, not null with default {}: default_vat_rate (business id → the Dutch rate reverse charge is charged at, kept beside a reverse-charge default_vat_code) and supplier_choice (business id → the owner's choice on that supplier's card: its words, account, VAT and when). The release before it reads and writes past them: its inserts leave ended_on null and take the defaults, a supplier it then drafts asks about its reverse-charge rate again, and a card choice of “Let my accountant decide” waits on suspense for an account again. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0111_finance_setup_dismissals": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat Finance (docs/decisions/finance.md): a new table finance_setup_dismissals, the facts of To do's setup list (a bank account without statements, statements that stop early, the opening balance, earlier returns) the owner left out for good, per business and fact. The release before it never reads or writes it, so its To do has no setup list. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0112_finance_before_start": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat Finance (docs/decisions/finance.md): nullable finance_dossiers.before_start_at marking a document set aside as dated before its business's first day (status not_invoice, set_aside_at null, so it stays in the archive and Files). The release before it reads and writes past the column and sees such a row as an ordinary not-an-invoice kept in the archive. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

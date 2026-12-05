@@ -30,6 +30,7 @@ import {
   dutchRateCode,
   isPurchaseBaseAccount,
   isReverseCharge,
+  learnedReverseChargeFits,
   type VatAccountFacts,
   vatTreatment,
 } from './vat-nl.js';
@@ -526,14 +527,15 @@ export function resolveGrossPurchaseCode(
   }
   const learned = options.learnedVatCode;
   // A group on review (reverse-charge words the reader couldn't place) takes only a reverse-charge code it was taught,
-  // also when it names the Dutch rate the buyer charges itself (“btw 21% verlegd”), as `resolveCode` reads it.
+  // also when it names the Dutch rate the buyer charges itself (“btw 21% verlegd”), and only where the supplier is from
+  // where that code fits (an EU code for a supplier elsewhere in the EU), as `resolveCode` reads it.
   const rateFits = !posRate || (group.vatCode === 'review' && dutchRateCode(group.rate) !== null);
   if (
     (group.vatCode === null || group.vatCode === 'review') &&
     isReverseCharge(learned) &&
     group.vat === 0 &&
     rateFits &&
-    (learned !== 'nl_reverse_charge' || options.otherCountry === 'NL')
+    learnedReverseChargeFits(learned as VatCode, options.otherCountry, options.otherCountry === 'NL')
   ) {
     return { mode: 'reverse_charge', vatCode: learned as VatCode };
   }

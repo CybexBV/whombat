@@ -4,7 +4,7 @@
  *   that account and the VAT the rules allow;
  * - a draft already on a real account (including one with a totals-differ suspense line), a draft the owner edited,
  *   one the assistant made, another supplier's draft, and a draft in another business all stay untouched;
- * - VAT rules still apply to redrafted drafts (foreign supplier stays `review`, disagreeing rate stays `review`, KOR
+ * - VAT rules still apply to redrafted drafts (foreign supplier stays `review`, a Dutch invoice keeps its own rate, KOR
  *   keeps gross drafting without storing `none` as `defaultVatCode`);
  * - *Book all* of several drafts of one supplier leaves real-account drafts intact and leaves no stale draft;
  * - an already-learned supplier's waiting suspense drafts are redrafted on the next approval (even when defaults don't
@@ -373,7 +373,7 @@ describe('one booking teaches the supplier’s waiting drafts', () => {
     expect(f2Line?.placeholder).toBeFalsy();
     expect(f2Line?.vatCode).toBe('review');
 
-    // Dutch supplier: invoice at 9% stays `review` when learned VAT is 21% (`nl_high`).
+    // Dutch supplier: an invoice at 9% keeps its own rate when learned VAT is 21% (`nl_high`).
     const dutch = await seedParty(adminStd, 'Voorbeeld Mixed B.V.', {
       country: 'NL',
       vatId: 'NL001122335B01',
@@ -417,7 +417,7 @@ describe('one booking teaches the supplier’s waiting drafts', () => {
     const m2Line = pm2After?.lines.find((l) => l.accountCode === '4220');
     expect(m2Line).toBeDefined();
     expect(m2Line?.placeholder).toBeFalsy();
-    expect(m2Line?.vatCode).toBe('review');
+    expect(m2Line?.vatCode).toBe('nl_low');
 
     // KOR business: waiting gross draft moves onto 4220 with `none` and `defaultVatCode` is not set to `none`.
     const adminKor = await business('VatRulesKor', {

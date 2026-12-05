@@ -44,7 +44,7 @@ the web app.
   - `assistant/`: the assistant's tools (`tools.ts`) and the words of the owner's cards (`cards.ts`);
   - `archive.ts` and `uploads.ts`, and `shelf.ts`: the archive as Files shows it;
   - `documents/`: reading a document, dossiers, their questions and the cleanup of abandoned uploads;
-  - `ai-reading/`: opt-in per-business AI reading (`models.ts`, `consent.ts`, `scan-read.ts` and `scan-worker.ts`,
+  - `ai-reading/`: opt-in per-business AI reading (`models.ts`, `consent.ts`, `waiting.ts`, `scan-read.ts` and `scan-worker.ts`,
     `turn.ts`, `commands.ts`, `watch.ts`, `routes.ts`);
   - `routing/`: the administrations' facts as routing reads them, and a document's kind;
   - `inbox.ts`: Finance's Inbox items;
@@ -110,14 +110,20 @@ the web app.
   (the period a settlement by hand was counted for), a nullable `finance_dossiers.arrived_on` (the day the owner says a
   purchase document arrived) and a nullable `finance_proposals.rule_day` (the day the rule gave a draft), expand-only at
   baseline floors.
+  `0110_finance_home_setup` adds a nullable `finance_administrations.ended_on` (the day a business stops) and the
+  `default_vat_rate` and `supplier_choice` maps on `finance_counterparties`, expand-only.
+  `0111_finance_setup_dismissals` adds `finance_setup_dismissals` (a fact of To do's setup list the owner left out for
+  good, by business and key), expand-only.
+  `0112_finance_before_start` adds nullable `before_start_at` on `finance_dossiers` (documents set aside as dated before
+  their business's `startDate`, handled by `documents/before-start.ts`), expand-only at baseline floors.
 - The Inbox words: `apps/server/src/i18n/messages/finance.ts`, in English and Dutch.
 - The client: `packages/client/src/finance/` (`@whombat/client/finance`): who sees Finance, a hook for every read and
   change, uploads, originals and the CSV export.
 - The web app: `apps/web/src/features/finance/`, with its fixture world in `apps/web/src/app/financeFixtures.ts`,
   `financeFixtureAnswers.ts`, `financeFixtureBankLink.ts`, `financeFixtureDeadlines.ts`, `financeFixtureYearEnd.ts`,
-  `financeFixtureAiReading.ts` and `financeFixtureWorld.ts`, and its words in `apps/web/src/i18n/en-finance.ts`,
-  `en-finance-answers.ts`, `en-finance-deadlines.ts`, `en-finance-link.ts`, `en-finance-year-end.ts`,
-  `en-finance-ai-reading.ts` and their `nl-` twins.
+  `financeFixtureAiReading.ts`, `financeFixtureTodoTop.ts` and `financeFixtureWorld.ts`, and its words in
+  `apps/web/src/i18n/en-finance.ts`, `en-finance-answers.ts`, `en-finance-deadlines.ts`, `en-finance-link.ts`,
+  `en-finance-year-end.ts`, `en-finance-ai-reading.ts`, `en-finance-setup.ts` and their `nl-` twins.
 
 ## The switch and the owner
 
@@ -230,10 +236,23 @@ A stale `expectedVersion` gets the object as it is now in `details.current`.
   another legal form's, `otherForm`; the words name them and say to clear them in Reports → For your accountant first):
   the answers are stored per fiscal year, their amounts in the books' currency. Moving the start date earlier clears the looked-at mark on eligible `new` bank lines in the newly
   open range (those with no rejected, posted or live draft) and hands them to matching in the same command
-  (`reopenBankLinesForMatching`). The start date also stays while an opening import (`xaf` or `opening_csv`) hasn't
+  (`reopenBankLinesForMatching`), re-queues eligible `ready` dossiers in the newly open range for drafting
+  (`reopenDossiersForDrafting`), and brings back the documents set aside as before the books that are dated on or after
+  the new first day (`reopenBeforeStartDossiers`): the mark goes and each is planned again as on arrival, so one with
+  nothing missing is `ready` and drafted like the others, and one that needs the owner waits in *Needs a look*. In a
+  stopped business the open range ends at `endedOn`, and a document dated after it comes back without becoming `ready`
+  and is routed again after the change commits (`routeWaitingAgainAfter`), so it never drafts there. The start date also stays while an opening import (`xaf` or `opening_csv`) hasn't
   finished: one running, or a part of the opening (its balances or its open items) an import posted only partly
   (`import_unfinished`, with the `part`; see Imports). A base currency, like a bank account's, must be one whose
   decimals core knows (`KnownCurrencyCode`).
+  Each administration also has a nullable stop date (`endedOn`, `finance_administrations.ended_on`, gated at
+  `FINANCE_BUSINESS_STOP_MINOR` 92 and omitted below it from administration reads, status summaries, change history and
+  a refusal's details, `minor-details.ts`):
+  the last day the business trades in Whombat, never hard-deleted. It may be earlier than `startDate` when a company
+  stopped before Whombat's books began, is recorded in `finance_admin_changes`, triggers re-routing (`ROUTING_FIELDS`)
+  and refreshes Inbox and Overview; clearing it or moving it later reopens eligible `new` bank lines in the reopened
+  span (`reopenBankLinesForMatching`). Mail sources continue listing stopped businesses so pre-end documents can still
+  arrive.
 - **Chart.** A chart change upserts accounts by code. It also carries the day it counts from (today or earlier), and
   it raises the administration's version. A role other than `bank` belongs to one account per administration; accounts that change
   roles in one save let go of their old ones first, so two can swap. Applying the template again adds only the
@@ -283,8 +302,9 @@ A stale `expectedVersion` gets the object as it is now in `details.current`.
 - **Months.** Months open by default. Closing one writes a `finance_periods` row; closing it again changes nothing.
   No month closes while an opening import is unfinished (`import_unfinished`), since that would make half an opening
   count as final. Reopening needs a reason. Approved proposals dated in a reopened month that weren't posted yet go
-  back to draft, and eligible `new` bank lines in that month (those with no rejected, posted or live draft) have their
-  looked-at mark cleared and are handed to matching (`reopenBankLinesForMatching`).
+  back to draft, and eligible `new` bank lines in that month (those with no rejected, posted or live draft, and none
+  after a stopped business's `endedOn`) have their looked-at mark cleared and are handed to matching
+  (`reopenBankLinesForMatching`).
 - **Tax and filing dates.** `deadlines.ts`, `commands/deadlines.ts` and `routes/deadlines.ts` (`finance.deadlinesList`,
   `finance.deadlinesSet`, `finance.deadlineFilerSet`, owner-only with no assistant tool) track what applies to each
   business, who files it (`finance_deadline_filers` overriding the business's `officialFiler`, including on Reports →
@@ -316,7 +336,9 @@ A stale `expectedVersion` gets the object as it is now in `details.current`.
   14-day overdue window so monthly filers keep overdue reminders across month boundaries) and treats them as not
   moving for a weekend (`weekend`, `payByDate`); an owner-entered notice date always wins over the standard date and
   survives filing-cadence changes. New VAT dates validate against the cadence in force for that period, and years
-  outside `1900–2999` are refused. Without `period`, each business's list carries its VAT return periods (`vatPeriods`,
+  outside `1900–2999` are refused. When a business has `endedOn`, obligations, VAT return periods and report periods
+  keep the period or fiscal year holding `endedOn` (none when `endedOn < startDate`) and stop after it
+  (`deadlinePeriodAfterEnd`), refusing new dates past the end while still allowing clearing. Without `period`, each business's list carries its VAT return periods (`vatPeriods`,
   `vatReturnPeriods`) and the VAT report's periods (`reportPeriods`, those of the cadence in force begun by today,
   whatever the filing, `vatCadencePeriods`), newest first, at most 400 each, read from the whole dated history; the
   Overview, To do and Inbox reads build neither. The Settings editor offers the return periods from three years back
@@ -402,7 +424,9 @@ and nothing there renames, moves or removes one.
 
 `shelf.ts` works out where each document sits; nothing is stored for it. One query places every document: a dossier's
 documents in the dossier's business (none: staging) under a folder by its kind (`purchases` for purchase invoices and
-their credit notes, `sales` for sales invoices and theirs, `receipts`, `other` for kind other or not an invoice), and
+their credit notes, `sales` for sales invoices and theirs, `receipts`, `other` for kind other or not an invoice, while
+documents set aside as before the books with `before_start_at` stay in their kind's folder and carry `beforeStart: true`
+from session minor 94), and
 an import's file in the import's business under `imports`. A copy marked duplicate is left out, and so are mail Finance
 put aside and a document nothing placed yet. A document's day is the invoice date Finance read, else the day it arrived on the box's clock; its
 calendar year is the year folder. `finance.archiveTree` counts per business, year and folder (every business, one
@@ -524,8 +548,9 @@ upload meant for an import.
   when it is read: a `not_invoice` dossier with `set_aside_at` (and `private_at` for a private one), kind `other`,
   without business, supplier or questions, before any routing (`finance_store_extraction`).
 - The owner's dossier action **`private`** says an invoice is for none of the businesses: it is put aside the same way,
-  with `private_at`, its questions answered, and its supplier (a purchase's counterparty, or an unknown kind's) gets
-  `finance_counterparties.private_at`. Only a supplier Finance could tell is remembered, never a sender's address.
+  with `private_at`, its questions answered, out of the business it was in (if any), and its supplier (a purchase's
+  counterparty, or an unknown kind's) gets `finance_counterparties.private_at`. Only a supplier Finance could tell is
+  remembered, never a sender's address.
 - Lists leave what is put aside out except with `aside` (`counts.aside`, each with its mail's `sender` and `fileName`,
   and `private` for a private one); the owner's reopen clears the marks, the supplier's too for a private one, and
   works the dossier out as below. From then on its sender is known.
@@ -540,7 +565,13 @@ the pages' text and works out the dossier:
    (`routing/facts.ts`).
 2. Its **administration**, by core's `routeDossier` over the businesses the document's sources allow. A mail source
    lists them in `source_ref.adminIds`; an upload allows all, and its `administrationId` only puts that business first
-   among the choices. Routing reads only our side of the document: the buyer on a purchase, the seller on a sale. A
+   among the choices. A stopped business (`endedOn`) is ignored whenever the document has no issue date or its issue
+   date is after `endedOn` (`administrationActiveOn`), across names, former names, addresses, VAT ids, VAT tax numbers
+   and KVK numbers, except that its name on the document still keeps a shared address from deciding for a sister
+   business that lets the address decide (`matchByAddress`), so that one asks; documents dated on or before `endedOn`
+   still route to it normally. “Which business?” offers it the
+   same way: To do's row, a group's card and the document's page list only the businesses `administrationActiveOn`
+   allows for the invoice's day (a group, for each of its invoices). Routing reads only our side of the document: the buyer on a purchase, the seller on a sale. A
    business's VAT tax number counts as its VAT id (a BV's is the same `NL…B01`, and owners often fill in only one). An
    invoice dated before a business changed its VAT id is compared with the VAT id the business had that day (from
    `finance_admin_changes`, read by their days: the change saved last counts from its day on, and before every change's
@@ -684,15 +715,27 @@ Each save goes through `documents/save.ts`, which plans the dossier first (`docu
   booking. After *Reopen* it waits for the owner's *Ready*.
 
 **Routed again** (`documents/route-again.ts`). When what routing reads changes (a business added; a business's names,
-legal form, ids, addresses or `matchByAddress` changed; the businesses a mail folder reads for changed), the dossiers
-that wait for a business are routed again after that change commits, on Finance's serial lane, oldest first and at
-most 2,000 a round: in no business, routing asking, not set aside or private, not a duplicate or booked. A document
-that came by mail counts with the businesses its mail folder (`sourceRef.mailSourceId`) reads for today. Each one
+legal form, ids, addresses, `matchByAddress` or `endedOn` changed; the businesses a mail folder reads for changed), the
+dossiers that wait for a business — and any untouched rule-routed dossiers in a stopped business dated after `endedOn`
+or without an issue date — are routed again after that change commits, on Finance's serial lane, the stopped
+business's first, then oldest first, at most 2,000 a round: not set aside or private, not a duplicate or booked, not
+placed by a person or assistant, not a typed receipt, without an answered question and without a draft that is
+edited, made again, not Whombat's own or no longer a draft (the round's query reads only those, with the same test as
+the command, `untouchedInStoppedBusinessSql`, so work it can't move never takes a round's places). A document
+that came by mail counts with the businesses its mail folder (`sourceRef.mailSourceId`) reads for today
+(`documents/sources-today.ts`, which AI reading's consent shares; a folder Finance no longer reads keeps the list the
+document came in with). Each one
 routing now sees otherwise is saved by one `finance_route_again` command, signed by Finance's signer and planned as the
-intake plans a new one, so it may become ready; a round where nothing changed only reads. One whose fields the
-assistant changed stays: routing never moves a dossier on the assistant's word. The hourly round (first soon after a
-start) does the same for every box with Finance on, so an update whose routing places more reaches the invoices that
-already wait.
+intake plans a new one (superseding any untouched version-1 rule draft and withdrawing stale `unknown_vat` questions
+when moving out of a stopped business), so it may become ready or ask “Which business?”; a round where nothing changed
+only reads. Until it has moved, approval refuses the untouched rule draft of such a document in a stopped business
+(`documents/stopped.ts`, `draft_outdated` with `business_stopped`), so a tab that still shows it can't book it there;
+live `look` marks the dossier (`inStoppedBusiness`) and refuses the draft with the `business_stopped` reason
+(`draft_outdated` below minor 92), so To do, the document's page and *Book all* keep it in *Needs a look* with its own
+words, and it holds nothing of an invoice's open amount meanwhile; the owner's own answers and drafts stay bookable. One
+whose fields the assistant changed stays: routing never moves a dossier on the assistant's word. The hourly round (first
+soon after a start) does the same for every box with Finance on, so an update whose routing places more reaches the
+invoices that already wait.
 
 **Read again** (`documents/read-again.ts`). A dossier an older PDF reader made (`extractor_version` another
 `pdf-text-…` than today's) is read again from its archived file by the hourly round, oldest first and about 100 a
@@ -730,7 +773,9 @@ The owner answers through three commands (`documents/commands.ts`), each against
   leaf by leaf, an address as one value in one key order. Each value the assistant sets names one of the dossier's
   documents and the words there, and the words must be on the page it names (`documents/field-sources.ts`).
 - `dossiersRoute` sets the administration (routing rule `person`). A copy is refused (`not_ready`): it is where its
-  copy rules put it until it is reopened.
+  copy rules put it until it is reopened. So is a document set aside as before the books (`before_start_at` set;
+  `not_ready` with `reason: 'before_start'`): moved, it would stay set aside in a business whose books may hold it, and
+  its page shows no Business card until *Reopen*, as for one set aside.
 - `dossiersAct` marks it ready, not an invoice, private, a duplicate of another, not a duplicate, linked to another, or
   reopened. *Duplicate* answers the copy question, or keeps the person's word as an answered one when none was open.
   A duplicate is of a dossier in the same business (or in staging), or of the one in another business Finance asks it
@@ -745,14 +790,25 @@ The owner answers through three commands (`documents/commands.ts`), each against
   quote, books in another currency, a day whose rate isn't out yet) gets no draft from booking alone: *Ready* with the owner's
   `fxRate` (books' currency per unit of the invoice's) drafts it at once at that rate (`fxSource: manual`), as the
   owner's own draft (`booking/dossiers.ts` `draftAtOwnersRate`); the owner's rate wins over the ECB's there too.
-  `dossiersGet` names the ECB rate the document takes now (`ecbRate`, from session minor 45). The assistant's card for
+  `dossiersGet` names the ECB rate the document takes now (`ecbRate`, from session minor 45) and, for a foreign receipt
+  (from session minor 94, `FINANCE_RATES_BEFORE_START_MINOR`), a one-tap rate suggestion (`suggestedRate`: its linked
+  money-out euro bank line's implied rate first, else the stored ECB rate of the receipt's day or last published day
+  before it); tapping submits `dossiersAct` (`ready` with `fxRate`) as the owner's own rate (`fx_from: 'person'`,
+  `fxSource: 'manual'`). `finance.dossiersSetAsideBeforeStart` (`documents/before-start.ts`, minor 94) sets aside a
+  business's eligible pre-start documents in one transaction (`before_start_at`, `status: 'not_invoice'`, superseding
+  untouched rule drafts, and the payment of a receipt's bank line that waited for one (`followReceiptPayment`), while
+  leaving edited, person or assistant drafts untouched; event `finance.before_start_set_aside` with counts only). The assistant's card for
   it refuses a rate that isn't above zero, names the rate in what the yes does, and the draft its yes makes is the
   assistant's (`madeBy`).
 
 A change to a dossier with a live draft booking deals with the draft in the same transaction: a draft Whombat made by
 itself (`rule`) is superseded, and booking drafts again once the dossier is ready; a draft the owner or the assistant
-made refuses the change with `has_draft` until they reject it. *Not an invoice* and *duplicate* are refused with
-`has_draft` while the dossier is `proposed`.
+made or changed (a change makes it theirs, `madeBy`) refuses the change with `has_draft` until they reject it
+(`letDraftGo`). *Private*, *Not an invoice* and *duplicate* do the same, and a booked dossier refuses them.
+
+**Payment on the document's page.** From session minor 91 (`FINANCE_BUSINESS_GROUPS_MINOR`) `dossiersGet` carries
+`paidFrom` (the business and its bank line) for a dossier whose `choose_administration` question is open and whose one
+payment To do knows (`todo-pairs.ts` `paymentOfDossier`, the same pairing as To do's). It is evidence only.
 
 **The same answer for the supplier's other invoices** (`documents/same-supplier.ts`). When the owner's `dossiersRoute`,
 or `dossiersAct` with `private`, answers a dossier bought from a supplier (a purchase invoice, credit note or receipt,
@@ -784,6 +840,27 @@ since) is not touched. The answer says how many it did and how many still wait (
 box's new offer for those, for another yes. Nothing is remembered as a rule, and the assistant answers one invoice at a
 time on its card.
 
+**“Which business?” in groups** (`documents/which-business.ts`, core's `finance/which-business.ts`). From session minor
+91 To do's first page (everything, or that question's own list) carries `businessGroups`: the questions one answer can
+settle. Only what waits as nobody answered it is grouped, read as the same supplier's offer reads it (bought, in no
+business with routing asking, not set aside, private, a duplicate or booked, the question open and never answered, no
+field the assistant set), oldest first up to 5,000. Core's `whichBusinessGroups` groups them first by the person they
+are billed to (`personAddressee`: a buyer with a name and an address, no VAT id, KVK number or legal form and no
+business's legal, former or trade name; the name without salutations, case or dots, at the same postcode and house
+number with its letter or flat number (`10 1` isn't `12 1` or `101`), else street, number and city, and never without
+a house number), then the rest by supplier
+(counterparty). A group holds two or
+more, a document is in one at most, and one with neither stays single. Each group (at most 50, largest first) has its
+key (`addressee:<name>|<address>` or `supplier:<counterparty>`), the name most of its documents write
+(`groupName`), how many wait, and its documents (at most 200, oldest first) with id, version, supplier, number, day,
+total and the business whose account paid it when To do knows its one payment. The questions stay rows in *Your
+choice* too. The owner's answer is `dossiersAnswerGroup` (`{ by, key, answer, dossiers: [{ id, version }] }`): one
+`finance_answer_group` command, the owner's only. Under the box's write lock what waits is read again, and each listed
+document still at that version and still under that group's key (core's `waitingUnderKey`: also the last one left when
+the others were answered elsewhere, but not one a new bill put in a person's group since) is answered as alone: `finance_route_dossier`, or `putAsidePrivate` without marking its supplier. *Private* for
+a supplier's group then marks the supplier (`markPrivate`) when none of its documents waits for the question any more;
+a person's group never marks one. The answer says `{ done, changed, supplierPrivate }`.
+
 `dossiersList` lists dossiers newest first, staging included (`staging=true`). It takes *To do* (`todo`: not booked,
 not “not an invoice”, not a duplicate) and what the owner typed (`q`: the name the list shows, the invoice number, or
 the total in the dossier's own currency decimals, core's `searchedAmount`) before it cuts the page, and its first page
@@ -798,8 +875,8 @@ business (`counts`). `proposalsList` and `entriesList` give their total on the f
 
 - one item per administration (or staging) and reason with open questions, staging first;
 - one waiting-lines reminder (`<administrationId>:waiting_lines`) per business that has eligible `new` or `proposed`
-  bank lines (in an open month on or after the books' first day, any currency, with no open `paid_by_other` question)
-  waiting more than 14 days since `max(coalesce(waiting_since, created_at), c1_answers)`;
+  bank lines (in an open month on or after the books' first day and on or before `endedOn`, any currency, with no open
+  `paid_by_other` question) waiting more than 14 days since `max(coalesce(waiting_since, created_at), c1_answers)`;
 - one unpaid-sales reminder (`<administrationId>:overdue_sales`) per business with unpaid sales invoices strictly past
   their payment term (`isOverdueSalesInvoice`, open amount less pending drafts via `booking/reservations.ts`, read in
   one snapshot, using dossier due dates or, for opening-imported receivables, the dates of the opening in force);
@@ -908,6 +985,32 @@ It never sends, marks, moves or labels anything.
   source as it is now.
 - Removing a source drops its message records. The documents and their source rows stay, so reading the folder again
   later stores nothing twice.
+- **The day stored mail came in** (`mail/received-days.ts`). The intake keeps each message's own date with the
+  documents it stores (`source_ref.receivedAt`); mail stored before it did has none. A round at the start and with
+  Finance's hourly rounds, on each box with Finance on, reads up to 1,000 such source rows a box whose mail source is
+  still there and on and still reads the folder the row was stored from, on an active connection with mail
+  (`mailDayToLookUp`; any other is left as it is: a source the owner pointed at another folder keeps its id, and its
+  earlier folder isn't read), to pick its messages, and then takes every waiting copy of each picked message, also
+  those past that cap (`withEveryCopy`). It takes the box's mailboxes in turn, oldest first (each connection's first
+  row before any connection's second), so a mailbox that stays busy or signed out doesn't keep the others' mail
+  waiting. It asks the mailbox for each message's header (`folderMessage`) signed by Finance's mail signer, and stores
+  the dates 25 messages a command, at most 200 copies an item, a message stored more often in parts
+  (`finance_mail_dated`, event `finance.mail_dated` with counts only). The owner may change a source or switch Finance
+  off while a round goes: each place is checked against `mailDayToLookUp`, and Finance's switch with it, again before
+  the round signs in to its mailbox and right before every request to it, a retry after a wait or a new sign-in too;
+  Finance off ends the box's round, and the command dates only rows that still pass. Copies under one Message-ID take
+  one day, from a copy that has one already without asking; otherwise each of the message's places is asked in turn
+  until one gives the day, also after one failed. A message that went, left its folder or has no date (a mailbox that
+  gives none: the mail readers carry it as `date: null`, never a made-up day) is marked `receivedAtMissing` and isn't
+  asked again, once every place it was stored from answered; one with a place that couldn't be asked this round (its
+  mailbox busy, failing or signed out, its folder no longer read) and no place that gave the day waits for the next. A
+  copy whose source is paused or whose connection is signed out or without mail still counts (`mailDayAwaited`, taken
+  by `withEveryCopy`): it isn't asked, but the message waits for it.
+  The mailbox is waited for as the intake does; a rate limit, a sign-in that went or three failures in a row end the
+  round for that mailbox, and the next round goes on. The same command dates Whombat's own drafts of those documents
+  again, as the owner's answer does (`draftFollowsArrival`). A dossier's documents carry the mail's own date
+  (`mailedAt`, the earliest of its mail source rows', null while none is known), which the document page's header
+  shows as the day it came in; without it the header says the day Whombat saved it.
 
 Looks ahead leaves out mail Finance takes when it sweeps the inbox, before any triage list, matter or check is made
 (`mail/exclusion.ts`). Mail in a Finance source's own label or folder is left out whole. With the inbox or all
@@ -1150,8 +1253,8 @@ runs:
 - each identifier both sides give agrees (`other_administration` otherwise): the KVK number, eight digits, and the VAT
   id, whole with its country, which may be the business's current one, its VAT number or one it had on a day of the
   file's year (the VAT-id changes routing reads). A Dutch VAT number the file writes without its `NL`
-  (`000099998B57`) is compared as `NL…`. A VAT id another business has too decides nothing without a KVK number: the
-  name does then;
+  (`000099998B57`) is compared as `NL…`. A VAT id another business has too (by either its `vatId` or `vatTaxNumber`,
+  `othersVatIds` in `imports/read.ts`) decides nothing without a KVK number: the name does then;
 - an identifier the file leaves out, or writes in a shape that isn't one (a fiscal number where the VAT id goes), isn't
   compared;
 - only when no identifier could be compared does the name decide: the legal name, the short name, a trade name or a
@@ -1547,8 +1650,8 @@ last day (the link's last settled day, its start, or the last whole day of a sta
 a file still being imported) hasn't moved two days past when a working feed
 would have moved on from it (the start of the sixth day after it), and never sooner than two days after the later of the
 link first seeing it and the business adding it, is behind (`stalled`) whatever the reason, one waiting for its first
-read in the books too: `views.ts` works it out from what is stored, so it holds while the
-reader writes nothing, and storing a day keeps an account's reason and its timer. An account Ponto stopped giving after
+read in the books too (skipped once the business is stopped past `endedOn`): `views.ts` works it out from what is
+stored, so it holds while the reader writes nothing, and storing a day keeps an account's reason and its timer. An account Ponto stopped giving after
 the link brought days for it stays as `gone` until Ponto gives it again or the owner takes it off the link; what the
 link brought for it stays.
 
@@ -1603,18 +1706,31 @@ listeners run as background work, one burrow at a time.
   account for a sale, an expense or asset account for a purchase. One that doesn't (a supplier the business now sells
   to, or an account that took a role) is no default, and neither is the VAT code learned with it;
 - the VAT code is the one the invoice reads, else the code of the Dutch rate it names (or its totals work out to), else
-  the counterparty's default there, else that account's own; a stated rate that differs from the counterparty's
-  default is `review`, and so is a default that doesn't fit the invoice: a code that charges VAT on an invoice without
-  VAT or at another named rate, or a code without VAT on one that names a rate above 0%;
-- where the other party is from is read from a VAT id first (the invoice's, then the counterparty's as saved), then an
-  address's country (the same order; core's `partyCountry`). On a purchase a Dutch code, from the rate or learned,
-  needs a supplier read as Dutch: from elsewhere or from nowhere, the line is `review`. A sale stays Dutch unless its
-  buyer is read as from elsewhere. The UBL reader places the parties the same way for its tax categories;
+  the counterparty's default there, else that account's own (never while the account is the one a supplier card's
+  choice taught without a VAT code and no booking taught one since: `bookingCounterparty` leaves the question open, so
+  the line is `review`); a stated rate wins over a default that is itself a Dutch
+  rate (21%, 9%, 0%) and is `review` against a default of another kind (VAT-free, reverse charge), and so is a default
+  that doesn't fit the invoice: a code that charges VAT on an invoice without VAT or at another named rate, or a code
+  without VAT on one that names a rate above 0%;
+- where the other party is from is read from what the invoice shows first (its VAT id, else its address's country), then
+  from what is saved of the counterparty (its VAT id, else its country; core's `evidencedCountry`), so a new invoice
+  from a Swiss address counts as Swiss also for a supplier saved with a Belgian VAT id. On a purchase a Dutch code, from
+  the rate or learned, needs a supplier read as Dutch: from elsewhere or from nowhere, the line is `review`. A sale
+  stays Dutch unless its buyer is read as from elsewhere. A reverse-charge code the counterparty taught fits only a
+  party read as from where the code says, on either side: the EU codes another EU country, the codes for outside the EU
+  a country outside it, domestic reverse charge the Netherlands; any other party, or one read as from nowhere, makes the
+  line `review`. The UBL reader places the parties the same way for its tax categories;
 - under reverse charge the VAT the buyer charges themselves is at the invoice's rate only when that is a Dutch one (21%,
-  9%); a foreign rate or none leaves the line `review`;
-- without a default account, the main lines go to the suspense account with VAT code `review` and are marked as
-  Whombat's guess (`placeholder`), so the draft can't be approved until the owner chooses an account and the VAT. A
-  difference between the totals too big for rounding goes to suspense marked the same way;
+  9%), else at the rate the counterparty learned with its reverse-charge code (`default_vat_rate`, passed as
+  `reverseChargeRate`); a foreign rate or none, with no rate learned, leaves the line `review`;
+- without a default account, the main lines go to the suspense account marked as Whombat's guess (`placeholder`), so
+  the draft can't be approved until the owner chooses an account. A Dutch rate the invoice shows (21%, 9%) stays on
+  the line when the party is placed in the Netherlands (a sale's buyer also when nothing places it), so the account is
+  the only question; any other VAT there is `review`, chosen with the account. A difference between the totals too big
+  for rounding goes to suspense marked the same way;
+- a supplier whose card in To do was answered *Let my accountant decide* (its `supplier_choice` record in that business,
+  and no fitting account learned since) has its purchase invoices and credit notes drafted on the suspense account on
+  purpose (`fallbackAccountCode`): no placeholder, with the invoice's own VAT or the reverse charge the choice took;
 - a credit note with a negative amount gets no draft: booking turns a credit note's amounts round itself;
 - **open-item keys and rebooking**: every booked invoice or receipt with a counterparty opens an item via core's
   `itemRefFor` (at most 140 characters). A document without an invoice number, or the non-ordinary side of an accepted
@@ -1651,7 +1767,12 @@ payables accounts, summed per `item_ref` where the sum isn't zero (`booking/fact
 their books' currency. Pending drafts (stored drafts not posted, rejected or superseded) reserve each open item per
 business, side and item key in stored order (`createdAt`, `id`), clamped toward zero so open less pending never flips
 sign (`booking/reservations.ts`); drafts moving an item away from zero or unable to post (before `startDate` or in a
-closed month) reserve nothing. Both own-business and other-business matching read the reserved open amounts. Settled
+closed month, or refused for their document whatever their day: a document dated before `startDate`, or Whombat's
+untouched draft of a document its stopped business is about to lose, `documentLetsDraftPost`) reserve nothing, and stay
+where the owner deals with them. Both own-business and other-business matching read the reserved open amounts, and for
+them (and for a draft the owner asks of a line, and re-matching after a booking) a draft about a bank line dated after
+its business's `endedOn`, which To do hides, reserves nothing (`withoutLinesAfterStop`); the owner's own settlements
+(*Pays an invoice*, a pair's tap) and the other reads still count it. Settled
 items from the last two years (active non-reversed items summing to zero, plus open items pending drafts take in full)
 are read in one batched snapshot per run. An amount counts towards a match only when the line and the item are in the
 same currency. Lines dated before the business's first day or in a closed month are skipped and marked looked-at.
@@ -1722,8 +1843,9 @@ A proposal of kind `opening` made by hand is refused: only an import posts an op
 After a posting:
 
 - the dossier and the bank line become `booked` (the bank line only while it waits on this proposal);
-- the main line's account and VAT code of an invoice become the counterparty's defaults in that administration. A
-  booking teaches only when it books a dossier of that counterparty (an invoice, credit note or receipt) and no bank
+- the main line's account and VAT code of an invoice become the counterparty's defaults in that administration, and
+  under reverse charge its Dutch rate (21 or 9) beside them in `default_vat_rate` (a code that isn't reverse charge
+  clears it). A booking teaches only when it books a dossier of that counterparty (an invoice, credit note or receipt) and no bank
   line, and its main line is on the dossier's own side (revenue for a sale, an expense or asset for a purchase).
   Whenever an approved invoice's counterparty has a learned account in that business (just learned or already learned),
   `redraftForLearnedDefaults` (`booking/vat-redraft.ts`) makes again that counterparty's other untouched rule-made
@@ -1740,7 +1862,9 @@ After a posting:
   a `kor` or `exempt` period draft through a dedicated gross branch (`resolveGrossPurchaseCode` in
   `packages/core/src/finance/vat-scheme.ts`, `buildInvoiceProposal`) folding ordinary supplier VAT into cost with
   `vatCode: 'none'`; a group without VAT drafts `none` only with a Dutch VAT-free code on the document, or a learned
-  `none`, `nl_exempt` or `nl_zero` code on a group naming no rate above 0%, and otherwise goes to `review`. A purchase
+  `none`, `nl_exempt` or `nl_zero` code on a group naming no rate above 0%, and otherwise goes to `review`; a learned
+  reverse-charge code fills it only for a supplier read as from where that code fits, as in a standard period (core's
+  `learnedReverseChargeFits`). A purchase
   credit note drafts gross only when its matched credited invoice was booked gross (`creditedInvoiceBooking`, which
   reads a `none` line before a VAT-free one; an invoice booked with no input VAT is `no_vat`, not split), and posting,
   reversing or setting another VAT code on a purchase invoice (`finance.entriesSetVat`) makes again the unedited drafts
@@ -1961,8 +2085,9 @@ snapshot (`loadSingleDraftLookSnapshot` / `checkDraftLookForApproval`, used unde
 budget). Approval (`checkDraftFits`) also re-checks non-accepted live twins under the write lock and refuses with
 `draft_outdated` (`reason: 'twin_booked'`) when a twin is already booked. Structured `DraftLookReason`s report approval
 refusals first (`item_not_in_books`, `item_not_open`, `bank_line_mismatch`, `draft_outdated`, `dossier_not_ready`,
-`own_account_line`), followed by non-refusal notes (`pending_twin` when a live twin is still pending, sent from
-`FINANCE_NUMBERLESS_MINOR` 38 through `filterDraftLookReasons`; `another_draft_first` from `reservations.ts`,
+`business_stopped` from minor 92 and `draft_outdated`, once, below it, a 409's stale draft included (`minor-details.ts`),
+`own_account_line`), followed by non-refusal notes (`pending_twin` when a live twin
+is still pending, sent from `FINANCE_NUMBERLESS_MINOR` 38 through `filterDraftLookReasons`; `another_draft_first` from `reservations.ts`,
 `two_documents` from `openItems`'s opening-direction dossier count `>= 2`, `batch_line` from `financeDraftOnBatchLine`,
 `fee_names_party` from `bankFeeOtherParty`, `other_counterparty_iban` from `matchDraftOtherCounterpartyIban`; on
 `pays_item` drafts via `evaluatePaysItemChoice`: `other_counterparty_name` when the line names another known
@@ -2013,10 +2138,12 @@ share this one module.
 ## ECB rates
 
 An invoice or credit note in another currency than its euro books is booked at the ECB's euro reference rate. One rule
-says which documents take it, for the currency scan, the drafter and the document page alike (`fx/rates.ts`
+says which documents take it automatically, for the drafter and the document page alike (`fx/rates.ts`
 `takesEcbRate`): euro books, a purchase or sales invoice or credit note, and a currency whose decimals the box knows
-(core's `currencyExponent`). A receipt, a bank line and a currency without known decimals keep the question for a rate
-and are drafted at the rate the owner gives, as [Booking](#booking) says.
+(core's `currencyExponent`). A receipt, a bank line and a currency without known decimals never auto-draft at the ECB
+rate and keep the owner's rate, as [Booking](#booking) says; a foreign receipt still receives a one-tap rate suggestion
+(`receiptSuggestedRate`, core's `suggestReceiptRate`: its linked money-out euro bank line's implied rate first, else the
+stored ECB rate of its day or the last published day before it) that stores as the owner's own rate when tapped.
 
 **What the box keeps.** `finance_fx_rates` holds each quote as the ECB writes it (units of the currency for one euro,
 `1.0827`), per box, currency and day. `finance_fx_currencies` holds what the box knows of each currency: `known` with
@@ -2027,8 +2154,8 @@ day stored again takes the newer quote). The command carries when its request we
 asked again since, a late answer only fills days the box doesn't have and leaves its state alone.
 
 **When the box asks** (`fx/refresh.ts`). Only a box with Finance on, and only for the currencies of documents that
-take the ECB's rate and are still on their way to the books (`new`, `needs_review`, `ready`, `proposed`)
-(`fxCurrenciesInUse`): with none, nothing is asked. A currency it hasn't asked for yet gets its whole history, from the
+need ECB rates — invoices, credit notes and waiting foreign receipts dated on or after their business's `startDate`
+(`wantsEcbRates`, `fxCurrenciesInUse`, statuses `new`, `needs_review`, `ready`, `proposed`): with none, nothing is asked. A currency it hasn't asked for yet gets its whole history, from the
 ECB's first day (4 January 1999) to the day out, in pages of at most 3,000 currency-days, about eight years of one
 currency, because the ECB takes longer the more years one request spans. Then each known currency
 while a day is due: a day is out from 17:00 in Frankfurt (the ECB publishes around 16:00 CET on its working days), and
@@ -2046,11 +2173,12 @@ together, one further behind alone, and one more than a week behind (a currency 
 publication day. A currency the ECB doesn't quote is asked again after a week.
 
 **One round at a time.** The round runs every hour for every box (housekeeping's “finance exchange rates”), and soon
-after booking found a ready document that takes the ECB's rate and couldn't draft it for want of one (the
-`ratesWanted` hand-off, naming the currencies, each at most once in ten minutes a box; a receipt never sends it). Both take turns per box (`fxRound`), so two rounds never ask the
+after booking found a ready invoice, credit note or unlinked foreign receipt that needed an ECB rate (the
+`ratesWanted` hand-off, naming the currencies, each at most once in ten minutes a box). Both take turns per box (`fxRound`), so two rounds never ask the
 same thing at once. Before each request the round checks again that Finance is on and that a document still wants the
-currency; switched off, it stops and stores nothing more. When it stored anything it drafts the ready documents that
-waited (`draftStrandedDossiers`).
+currency; switched off, it stops and stores nothing more. When it stored anything it publishes a `dossiers` change (so
+open screens show fresh receipt rate suggestions) and drafts the ready invoices and credit notes that
+waited (`draftStrandedDossiers`, which skips documents dated before `startDate`).
 
 **The ECB's data service** (`fx/ecb.ts`, through the open-data fetch, so tests answer from recorded files). One request
 names its currencies joined by `+`: `https://data-api.ecb.europa.eu/service/data/EXR/D.USD+JPY.EUR.SP00.A`, with
@@ -2133,7 +2261,9 @@ amounts or so small the document comes to nothing with the same reasons.
 **Older apps.** From session minor 45 (`FINANCE_ECB_RATES_MINOR`) a proposal carries `fxDate`, `readyNotes` may carry
 `ecb_rate`, `dossiersGet` answers `ecbRate`, `invoiceRate` and `rateRefused`, and `proposalsUpdate` takes `fxRate`; below it none of them is sent, also
 not in the proposal a stale change or approval answers with (`routes/booking.ts`), and an older app's body without
-`fxRate` is read as before.
+`fxRate` is read as before. From session minor 94 (`FINANCE_RATES_BEFORE_START_MINOR`), `dossiersGet` and `finance.todo`
+carry `suggestedRate` on foreign receipts, dossiers and archive entries carry `beforeStart`, `finance.todo` carries
+`beforeStart` groups, and `finance.dossiersSetAsideBeforeStart` is exposed; below minor 94 all of them are omitted.
 
 ## Receipts and own money
 
@@ -2301,31 +2431,61 @@ answer, a receipt's `aiPrefilled` and a 409's dossier).
 
 **Starting a read.** When a receipt photo, a scanned PDF, or a PDF missing any required field (`requiredMissing`,
 checked by `dossierNeedsAutoAiRead`) arrives in, is routed to, or is changed by read-again in a business with AI
-reading on, or the owner clicks *Read with AI* (`finance.dossiersReadWithAi`, not offered on a
-typed receipt), `finance_start_ai_read` records a `finance_ai_reads` row with the route it may go to and queues a
-private quiet turn (`trigger: 'finance_read'`) pinned to the business's provider and model. A model that isn't ready
+reading on — or arrives from a shared mail folder whose every served business (the businesses the folder serves today,
+as routing reads them, `sourcesToday`, while its mail source still reads the connection and folder the document came
+from; else the list it came in with) has AI reading on with the exact same provider, model and consented route
+(`sameAiRoute`; a business stopped before the document's known day isn't counted, while an undated document keeps the
+stopped ones, `administrationMayOwnOn`, by the one rule `governingAdminIdsOn` that the
+document's page, Settings' waiting count and every read share) — or the owner clicks
+*Read with AI* (`finance.dossiersReadWithAi`, not offered on a typed receipt), `finance_start_ai_read` records a
+`finance_ai_reads` row (using the routed business, or the canonical first sorted governing business for an unrouted
+shared-source document) with the route it may go to and queues a private quiet turn (`trigger: 'finance_read'`) pinned
+to that provider and model. Switching AI reading on never starts reads for already-waiting documents on its own: from
+session minor 95 (`FINANCE_AI_SHARED_MAIL_MINOR`), `finance.aiReadingModels` and `finance.aiReadingSet` return the
+disjoint breakdown of consented waiting documents (`waiting`: `unreadable`, `noSupplier`, `missingFields`, counted by
+`waiting.ts` over `dossierNeedsWaitingAiRead`, which excludes `unsupported_file`, UBL, person-edited, typed receipts
+and settled dossiers), `finance.aiReadingModels` lists shared-source waiting groups held back because a served
+business is off or uses another model or place (`sharedBlocked`), and `finance.dossiersGet` includes `aiConsent` for
+unrouted documents so the document page can name which business is off or differs. Pressing *Read the N waiting
+documents now* in Settings calls `finance.aiReadingReadWaiting` (owner-only), which queues up to 50 eligible documents
+per tap (`FINANCE_AI_READ_WAITING_MAX`) through `finance_start_ai_read`, which checks each again under the dossier's
+lock: one changed since the scan found it (the owner filled something in) isn't read. A read Finance starts on arrival
+is checked the same way (`dossierNeedsAutoAiRead`); the owner's own *Read with AI* isn't, and its read says so
+(`aiRead.askedByOwner`, omitted below minor 95, a 409's stale dossier included). A model that isn't ready
 fails the read (`provider_not_ready`), also a turn the gateway's route refuses at its claim; no other model is tried, by
 the runner (no fallback for `finance_read`) or the gateway (never the vendor directly). While the release gate says the rollback target doesn't know these reads yet
 (`financeAiReadingReady`), a read Finance asks for waits (`aiRead.problem: not_yet`) and `resumeWaitingAiReads` starts
 it once the gate opens, or tells it as stopped when it isn't needed any more (`finance_forget_waiting_ai_read`); a
 save that leaves the dossier needing no reading (the owner typed or filled it in) takes the notice away. The owner's own
-ask is refused (`ai_not_yet`), and Settings says AI reading starts after the next update
+ask (including `finance.aiReadingReadWaiting`) is refused (`ai_not_yet`), and Settings says AI reading starts after the next update
 (`waitsForUpdate`).
 
 **Consent at every step** (`consent.ts`, `aiReadRefusal`). The turn's context, each file it fetches
-(`financeReadAttachment`) and its report each check that the read is still the business's choice (on, same model, same
-route) and that the document is still in that business, not private, not put aside and not a typed receipt; a refusal
-at the start ends the read (`finance_stop_ai_read`), and a refused file stops the turn in the runner, which removes the
+(`financeReadAttachment`) and its report each check that every governing business (`governingAdminIdsOf`: the routed
+business, or every business the unrouted document's sources serve, a mail folder's as it has them today while its
+source still reads that folder) still has
+the read's choice (on, same model, same route) and that the document is not private, not put aside and not a typed receipt. Loading a
+file takes a moment, so a fetched file is checked again once it is loaded, right before it goes out, and the context
+once its pictures are made, before the turn starts. When the turn is handed to a runner, for each file it fetches and
+when its report comes in, the read also goes on only while the dossier is unchanged since the read was asked for or
+still waits for reading (`readStillWanted`), so a read Finance asked for never takes, nor fills in, a document the owner
+filled in meanwhile: the save that leaves the document no longer waiting ends that read at once (`saveDossier`); a read
+the owner asked for (`aiRead.askedByOwner`, matched to the read by its start) goes on whatever changed on the document
+meanwhile. A refusal at the start ends the read (`finance_stop_ai_read`), and a refused file stops the turn in the runner, which removes the
 files it already fetched, so a document is never read in part. The AI gateway's relay (`gateway/relay.ts`) forwards a
 `finance_read` turn only through the connection and address the read agreed to, and only while the read passes the same
 consent check against that connection, asked right before it forwards (`financeReadRelayAllowed`), else 403.
-Switching off, another model, another route, a move to another business, *Private*, putting the dossier aside, typing
+Switching off or changing any governing business's model or route, a move to another business or out of its business
+back to waiting, *Private*, putting the dossier aside, typing
 its receipt, or a UBL file or readable PDF taking over a scan stop its queued and running reads (`stopAiReads`); a
-copy that takes over also clears `aiRead`. Every read that ends without a report ends one way (`endAiReads`): its
+copy that takes over also clears `aiRead`. A waiting document given its first business is no move: when that business
+was one the read went with and still reads with its model and route, the read goes on under it
+(`handWaitingReadsTo` moves `finance_ai_reads.admin_id` before the save stops the others). Every read that ends without a report ends one way (`endAiReads`): its
 live turn is cancelled (a model still working is stopped), the read fails with its reason, its dossier says so, its
 pictures are forgotten and `finance.ai_read_failed` is sent with ids and counts only. A tidy pass each minute
-(`finance_tidy_ai_reads`) ends reads whose turn ended without a report or ran over 10 minutes
-(`FINANCE_AI_READ_MAX_MS`).
+(`finance_tidy_ai_reads`) ends reads whose turn ended without a report, stayed queued over 60 minutes
+(`FINANCE_AI_READ_QUEUED_MAX_MS`), or ran over 10 minutes since a runner claimed its turn (`FINANCE_AI_READ_MAX_MS`,
+however long it waited in the queue before).
 
 **What the model sees.** The turn's context carries only that one document and an empty window. The runner runs it apart
 (`runsApart`) in an empty scratch folder removed after the turn, without the shared files cache, on the provider's own
@@ -2411,9 +2571,10 @@ order:
   checks passed, a `new` bank line on or after the first day in an open month with no draft and nothing to link it to;
 - `look`: other questions, a dossier with failing checks, a problem or an error, a ready dossier without a draft, a
   draft with problems, a refusal or any live `look` reason, a purchase's draft that waits on the day its document
-  arrived (from minor 72 with `waitsOn: 'arrival'`, `vat-filing/late.ts`'s `arrivalWaits`), a `new` bank line before
-  the business's first day or in a closed month, a bank line that a document fits, a difference (dated at its period's
-  end), and (from `FINANCE_DEADLINES_MINOR`) unpaid sales invoices past their payment term (`kind: 'overdue_invoice'`,
+  arrived (from minor 72 with `waitsOn: 'arrival'`, `vat-filing/late.ts`'s `arrivalWaits`; from minor 96
+  `waitsOn: 'arrival_lookup'` while Finance still looks up a mail's own date), a `new` bank line before
+  the business's first day or in a closed month, a bank line that a document fits (from `FINANCE_TODO_SETUP_MINOR`,
+  91, only when that document isn't in To do itself, see below), a difference (dated at its period's end), and (from `FINANCE_DEADLINES_MINOR`) unpaid sales invoices past their payment term (`kind: 'overdue_invoice'`,
   dated at due date, keyed by their dossier or else a digest of the business and the full item reference,
   `overdueInvoiceTodoKey`, so two long invoice numbers never share a row) and active tax, KVK and handover reminders
   (`kind: 'deadline'`, dated at due date, carrying structured fields only and no amounts or notes).
@@ -2430,13 +2591,64 @@ duplicate copies, what is related, each bank line's live `notes` (`bank/notes.ts
 `canPaysItem` (`booking/pays-item.ts`), (from session minor 36) each draft's main account (`draftAccount`: code and
 name) so the web doesn't load charts for To do, and (from session minor 75, `FINANCE_NO_DRAFT_REASON_MINOR`) why each
 `ready` dossier without a draft on the page got no draft (`noDraftReason`, evaluated read-only by
-`readyDossierNoDraftReasons` through `buildDossierDraft` with `bookingChart` cached once per business: unconfirmed AI
+`readyDossierTodoDetails` through `buildDossierDraft` with `bookingChart` cached once per business: unconfirmed AI
 fields, `buildDossierDraft` refusal including late-purchase booking-day schemes, ECB/manual FX rate or missing account
-role, rejected draft, reversed booking, or waiting draft) so To do shows the real reason and its settling
-action. A bank line and a document
+role, rejected draft, reversed booking, or waiting draft), and (from session minor 94,
+`FINANCE_RATES_BEFORE_START_MINOR`) `suggestedRate` on ready foreign receipts whose rate is suggested from a linked
+money-out bank line or stored ECB quote, so To do shows the real reason and its settling
+action. Documents dated before their business's `startDate` are never drafted (`before_start` refusal in
+`dossierDraft`) and never booked: a draft for one, whatever its own day, has the `before_start` problem
+(`problemFacts`' and `withProblems`' `documentDate`), so it waits in *Needs a look*, approval refuses it and it holds
+nothing of an invoice's open amount, and making one by hand is refused (`proposal_problems`, `before_start`); outside
+staging, reason filters and the filter to a VAT period at minor 94+, eligible waiting pre-start documents (including
+open questions and untouched rule-made drafts, excluding edited, person or assistant drafts) are grouped once per
+business under `beforeStart` (up to 100 summaries oldest first) with one-tap `finance.dossiersSetAsideBeforeStart`. A bank line and a document
 relate when the line doesn't name another of the business's own bank accounts and core's `scoreBankMatch` finds the exact
 amount and one more sign (an invoice number, payment reference, IBAN or name) in the same business, and exactly one
-fits.
+fits; a document dated before its business's `startDate` relates to no line either way, as Whombat never books it, so a
+payment of one is a choice of its own rather than waiting in *Needs a look*. From `FINANCE_TODO_SETUP_MINOR` (93) a bank line whose only wait is that document (`relatedDossierOf`) leaves To
+do while the document's own item is in it (beside `period`, while that period holds the item): that item carries
+`paymentsHere` (how many such lines wait under it), and the line comes back once the document is booked, set aside or
+otherwise leaves To do. The bank lines' own list (`only: 'bank'`, which the Bank tab reads for its hints) keeps every
+line in its row, and so does an older app. The line stays on the Bank tab and in `finance.bankLines` throughout.
+
+**The top of To do** (from `FINANCE_TODO_SETUP_MINOR`, 93, with the deadlines minor; `todo-top.ts`, core's
+`finance/setup.ts`). On the first page of a group (no cursor), outside staging, To do also returns, for the businesses
+in scope:
+
+- `vatLines`: each business's next VAT return (`nextVatReturn`: the earliest period begun by today whose return is due
+  today or later, from the deadlines `loadBusinessDeadlines` resolves, and that no live `finance_vat_filings` row or
+  done mark settles), with its period, due day and how many items of the whole To do (every group) book in its days,
+  counted as `period` lists them: `documents` (about a document, and each invoice a supplier's card covers once),
+  `bankLines` (about a bank line alone) and `others` (a difference). A business that files no returns has none.
+- `setup`: what stands in the way of the books and that return, per business in the businesses' order, as facts with
+  their own keys (`FinanceSetupFact`): each bank account the bank link doesn't read without any statement
+  (`no_statements:<account>`); each such account whose statements stop (`statementGaps`' `after`) before the next
+  return's period ends and before today (`statements_stop:<account>:<period>`); no opening balance in force (an
+  `opening` entry not reversed), asked as whether the business existed before the books' first day
+  (`opening_balance`); and the return periods before the next one (`vatReturnPeriods`, from the books' first day) that
+  no filing, done mark or accountant's figures (`finance_reference_vat`) settle, as one fact from the first to the last
+  (`earlier_returns:<last period>`). The owner leaves a fact out for good with `finance.setupDismiss` (owner only, no
+  assistant form; `finance_setup_dismissals`, an event `finance.setup_dismissed` naming the business and the kind of
+  fact): it isn't shown again, and leaving out `earlier_returns` covers every period up to the one it names. A business
+  that stops within the next return's period needs its statements only up to its stop day, and one that stopped with
+  no return left to file shows only its unsettled earlier returns.
+
+`period` (from minor 93) narrows the page to the items that book in that period as the VAT return dates them
+(`booksInPeriod`): a document by its draft's day unless that draft waits on the day it arrived, else by the return's
+rules (`bookingDayOf`: its invoice date, a late purchase's arrival, every day it may fall on while the owner is still
+asked), and one dated before its business's first day in none (`dossierBookingDays` gives it `null`), also when
+someone's draft of it waits in *Needs a look*; a bank line, its draft or a question about it by the line's day, also
+when it names an invoice (another
+business's payment of it; To do reads that line's day with the question, `bankLineDate`, as the list of one business
+doesn't read the other's lines); a difference at its period's end. Overdue invoices,
+deadlines and receipts asking how they were paid book in no period. Beside it a payment waits under its invoice only
+when the period holds the invoice (core's `placeTodo` with `shows`), else it has a row of its own there;
+`supplierCards` keeps only the cards with an invoice that books in the period (one the card covers while it waits for
+the first choice, or, once chosen, one of that supplier's waiting drafts Whombat made, in a stopped business only one
+dated on or before its `endedOn`, as the cards count them); and neither `beforeStart` nor
+`businessGroups` is sent.
+The counts stay those of the scope. An older app sends no `period` and gets none of the top.
 
 **A payment and the one invoice it pays** (from `FINANCE_PAYMENT_PAIRS_MINOR`, 86; `todo-pairs.ts`, core's
 `finance/payment-pairs.ts`). A waiting payment (a `new` line without a draft or an open question, on a day the books
@@ -2495,18 +2707,64 @@ must take exactly what is open. The tap's key books the invoice under `<key>-inv
 the same tap again answers the first one (`replay`). The web offers *Book invoice and payment* (or *Book payment*) as
 the row's first, highlighted button; *Book all* books the draft alone, and the payment then pairs with its item.
 
+From `FINANCE_BUSINESS_GROUPS_MINOR` (91), the first page of everything (no business, or only what waits for one) or
+of only “Which business?” questions also carries `businessGroups`, the questions one answer can settle (Dossiers,
+“Which business?” in groups), except beside `period`, as a group gathers documents of every period; To do reads its
+pairs for their payments then too.
+
+**One plain choice per supplier** (from `FINANCE_SUPPLIER_CHOICE_MINOR`, 90; `booking/supplier-choice.ts`, core's
+`finance/supplier-choice.ts`). Outside staging, the first page of To do carries `supplierCards`: one per supplier and
+business whose purchase invoices or credit notes wait in Whombat's own draft (`madeBy: 'rule'`, unedited, its dossier
+`proposed`) on the suspense account as a placeholder, or after a choice on the card that nothing of theirs was booked
+after (`approvedAt` later than the choice). In a business that stopped, only drafts dated on or before its `endedOn`
+count (`beforeBusinessStop`): a later or undated one is routing's to move. Each names the supplier, how many such
+drafts the choice makes again, the first and last day they book on (`firstDay`, `lastDay`), the choice made (while it
+can still change), a suggestion from the same supplier's choice or learned account in another
+business (an account for *Something else…* only when this chart has it, without a role and open on every day the card's
+drafts book on, as the picker lists it), and its options: the plain choices, each on one account of the chart template found in this chart by code and
+name, else by name, open on every day the card's drafts book on, as the choice finds it (`accountCode: null` when the
+chart has none such: the choice adds one), then *Let my accountant decide* on the suspense account; *Something else…* is
+the chart's own picker. Most drafts first, at most 200 cards. While a card waits for its first choice the drafts it
+covers and their documents leave the list and the counts.
+
+`finance.supplierChoice` (`financeSupplierChoice`, owner only, no assistant form) locks the supplier, reads the card
+again and refuses as `stale` unless it shows the choice and account the app sent as `expected` (what the card showed as
+`chosen`; null while it waited). A plain choice books on its account, added to the chart when missing
+(`addTemplateAccount`, the next free code, no role); `other` on a chosen open cost or asset account without a role. The
+VAT follows where the supplier is (`supplierChoiceVat`): a Dutch one keeps the Dutch code most of its drafts show,
+Insurance `nl_exempt`, one in the EU reverse charge at 21% (`eu_services`, goods `eu_goods`), one outside it services
+only (`non_eu_services`), nothing for a supplier nothing places, for Insurance from abroad or for Travel from abroad (its
+rule is `local`: taxed where it happens, never reverse charged). An account picked with *Something else…* takes the
+rule of the plain choice it stands for (`choiceOfAccount`), else that of a service (goods for an asset). The account, the code and the rate go where a booking
+teaches them; a choice that teaches no code leaves each invoice's VAT question open rather than the account's default
+answering it; *Let my accountant decide* teaches no account and takes back what an earlier choice on the card taught,
+and its drafts leave out an account learned from the party's sales and the VAT learned with it (`dossierDraft`), keeping
+the choice's own VAT. The card's record (`supplier_choice`) keeps the choice, account, VAT, rate and when. Then
+`redraftForSupplierChoice` (`booking/vat-redraft.ts`) makes every untouched rule draft of that supplier's purchase
+invoices and credit notes in that business again (in a stopped business only those the card counts); a learned
+reverse-charge code fits only the invoices from where it says, so a Swiss invoice of a supplier that learned
+`eu_services` from its Belgian ones keeps its VAT on `review`; the answer counts them and those core's `placeTodo` puts in *Ready*
+(`ready`: no problem, no look reason, nothing approval refuses, no open question about the document), and the event
+`finance.supplier_chosen` carries ids, the choice and those counts.
+
 From `FINANCE_YEAR_END_MINOR` (48), outside staging, To do also returns `yearEnd`: one row per business (narrowed to the
 query's) and fiscal year whose year-end checklist is open and not yet handed to the accountant, with how many of its
 questions are answered (`reports/year-end.ts`, `yearEndTodo`). A checklist opens on the first day of its fiscal year's
 last three months (core's `yearEndWindow`) and stays until the owner hands it over, however many years roll over
 (`yearEndYearsOpen`): back to the fiscal year before the one the business came into Whombat in (its `created_at`, on
 the box's day), and every older year the owner saved answers for (a stored checklist without answers counts as nothing
-saved, `yearEndHasAnswers`, as in Settings), never before the books' first, at most the newest ten (`YEAR_END_OPEN_MAX`). The rows carry counts only, and the box's
-today comes from its clock in the burrow's time zone.
+saved, `yearEndHasAnswers`, as in Settings), never before the books' first and never past the fiscal year holding
+`endedOn` (`yearEndAfterBusiness`, none when `endedOn < startDate`), at most the newest ten (`YEAR_END_OPEN_MAX`). The rows carry counts only, and the box's
+today comes from its clock in the burrow's time zone. Bank lines dated strictly after `endedOn` (`lineAfterBusinessEnd`)
+are skipped by matching, To do, status counts and 14-day waiting reminders, and so are the questions and drafts about
+them in To do, the Inbox's groups and status counts (`notAboutLineAfterBusinessEnd`; the rows stay and come back when
+`endedOn` is cleared or moved past them), while ledger bookings on later days remain allowed so final VAT or corporate
+tax returns can still settle.
 
 **The overview** (`finance.overview`, `overview.ts`) gives each business's figures, by name, on the box's today:
 
-- the result from the fiscal year's start (or the books' first day, when later) to today, from the trial balance's
+- the result from the fiscal year's start (or the books' first day, when later) to today (capped at `endedOn` once
+  stopped, or €0 when stopped before `startDate`), from the trial balance's
   revenue and expenses, and last year's over the same days when the books go back that far, plus (from minor 40)
   `waitingPayments` (unbooked `new` bank lines + uncleared suspense answer entries) and `beforeCorporateTax` (true for
   BVs without a posted entry on `9000` in the fiscal year);
@@ -2514,11 +2772,16 @@ today comes from its clock in the burrow's time zone.
   `loadBusinessDeadlines`, so an owner-entered notice date wins over the standard VAT date and the cadence and filing
   in force for the period decide whether it has one), how many lines wait
   to be placed, and (from minor 40) `incomingWaiting` and `incomingOtherAnswers` counts (excluding own-IBAN transfers) —
-  omitted (`vat: null`) for `kor` and `exempt` businesses, and for `unity` businesses sent without `due` at
+  omitted (`vat: null`) for `kor` and `exempt` businesses, once stopped past the final period with no open VAT return
+  (a return is done when its deadline is marked done or the return is marked filed, a live `finance_vat_filings` row;
+  the final return, of the period holding `endedOn` by the cadence in force that day, is read as `finalVat` by
+  `loadBusinessDeadlines` and keeps the tile, however long past its due day, until then),
+  and for `unity` businesses sent without `due` at
   `FINANCE_FORMS_MINOR` (39) and `vat: null` below minor 39;
 - the bank: the last statement's closing balance of each bank account in the books' currency, plus the ledger's balance
   of an account without statements (a ledger account two bank accounts share counts once), the earliest statement day,
-  and the sum of the gaps between statements (none when there are no gaps). No bank accounts, no bank figure;
+  the sum of the gaps between statements up to `endedOn` (none when there are no gaps) and (from minor 93) how many of
+  those accounts have no statement yet (`withoutStatements`). No bank accounts, no bank figure;
 - what is owed to the business and what it owes (open items today, excluding `receipt` items), with how many items and
   parties, plus (from `FINANCE_DEADLINES_MINOR`) `overdueSalesCount` (open receivables less pending drafts via
   `booking/reservations.ts`, both read in one snapshot) and `nextDeadline` (`pickNextDeadline`: reminded dates first, else the earliest upcoming
@@ -2813,18 +3076,21 @@ pages, read on the day core's `VAT_FILING_FACTS_READ_ON` names.
   these books, and the accountant does it. A return already marked filed stays in view, with its payment and *Not
   filed after all*, whatever changed since, its scheme included; the view's `periods` (`vatPeriodsBack`) offer every
   period marked filed and every period the cadence of its days gives, which Reports' picker shows.
-- What waits (`blocks`): statements for every bank account and every day of the period (`coverage.ts`), documents not
+- What waits (`blocks`): statements for every bank account and every day of the period, up to `endedOn` for a business
+  that stopped within it (`statementDays`; `coverage.ts`), documents not
   booked yet whose booking day falls in the period (`documents.ts`: their draft's day, or the rule's when they have
   none or the draft waits on the day they arrived: the invoice date, the day a late purchase arrived, the arrival of
   one without an invoice date; not booked, a duplicate, not an invoice, set aside or private; one whose arrival the
-  owner still gives counts while its days may fall in the period), lines the return waits on, and the accounts the
+  owner still gives counts while its days may fall in the period; one dated before the business's `startDate` never
+  counts, also with a draft someone made, as it can't be booked in these books), lines the return waits on, and the accounts the
   settlement needs. Statements cover days as the Bank tab orders them (`bank/order.ts`): overlapping or nested
   statements together, by the bank's times and then balances; two of one day whose times show one ending before the
   other starts follow each other and must meet by balance, also on the period's first and last day; days between two are quiet when the second opens at the
   first's closing balance; days before the first are known when it opens at zero, after the last when the account was
   left at zero before the period. An account with no statement up to the period's end, none at all, or none from the
   period's start is `confirmable` (the words say so): the owner imports one or confirms it had no movement, which the
-  filing keeps (`quietAccounts`) up to the last day its statements cover, at most the period's own last day. The bank
+  filing keeps (`quietAccounts`) up to the last day its statements cover, at most the period's own last day (its stop
+  day, once stopped within it). The bank
   link's days count as an imported statement's (`linkSpans`, read by `facts.ts`'s `bankStatementSpans`): its stored
   statements hold the days with lines, and the days its account's last settled day (`through`) proves, from the day
   after the day it started from or from its last statement, count as days without movement; the days after it stay
@@ -2896,15 +3162,32 @@ pages, read on the day core's `VAT_FILING_FACTS_READ_ON` names.
   VAT scheme of the day it books on (`buildDossierDraft`): arriving under KOR or an exemption, its VAT is a cost; a
   change of scheme drafts an untouched one again when its invoice date or its booking day moved between a standard
   and a KOR or exempt day (`redraftForSchemeChange`). The day it arrived is the owner's (`finance.dossierArrivalSet`, `arrived_on`), else the
-  mailbox's own date for a mail, else the day Whombat stored it; an upload or photo stored only after its period asks
+  mailbox's own date for a mail when it isn't after the first day Whombat had the document (stored earlier from a mail
+  whose own date isn't known yet, or uploaded earlier, it had come in by then: it waits for the lookup, or asks), else
+  the day Whombat stored it; an upload or photo stored only after its period asks
   the owner (`finance.dossierArrival`'s `ask`, the stored day filled in) and is drafted on the day the rule gives for
   that day (`bookingDayOf`'s `draftDay`). That draft waits (`arrivalWait`): from minor 72 To do holds it in `look`
   with `waitsOn: 'arrival'` (“Say when it arrived”, opening the document) and approval refuses it (`not_ready`,
-  `arrival`) until the owner answers, which drafts it again; below minor 72 it books on that day. A draft the rule made
+  `arrival`) until the owner answers, which drafts it again; below minor 72 it books on that day. A mail stored without
+  its own date waits for the mailbox's (“Mail intake”, the day stored mail came in): until the round asked, its page
+  says Finance is still looking it up and asks nothing, though it offers *Change* so the owner can give the day, which
+  wins (`looking_up` from minor 96, `unknown` below), its draft is on its
+  invoice date and waits (`lookup`): To do says so with `waitsOn: 'arrival_lookup'` from minor 96 (held in `look`
+  below) and approval refuses it at any minor (`not_ready`, `arrival_lookup`), also when its period ends with the
+  fiscal year and it books on its invoice date either way (arriving the next year, it goes to the accountant). When the mailbox couldn't say, it asks
+  as an upload does, but with no day filled in (an app below minor 96 is offered the stored day, as before) and drafted
+  on its invoice date: a later day, which moves its VAT to a later return, comes only from the mailbox's date, an
+  upload's stored day or the owner. A draft the rule made
   on a day the rule no longer gives (made before this rule, or before its month was closed) is refused at any minor
   (`arrival_day`), and its page asks the day (`ask`, filled in with the day known) until the owner says it, which dates
   the draft again, or dates it themselves. New words or lines leave the rule's day in charge (`rule_day`, `ruleDated`);
-  a day the owner or the assistant picked is theirs. Once the document is booked nothing asks: a day nobody gave stays
+  a day the owner or the assistant picked is theirs. Whombat's untouched draft is only made again when its day becomes
+  known (`draftFollowsArrival`), never moved in place, which would make it look touched: one the rule can't make again
+  now waits as it is, refused at approval until its day is given (`arrival_day`). A document dated before its
+  business's `startDate` keeps its draft as it is: it waits to be set aside, and moving the draft would take it out of
+  *Set aside*'s group; so does one sitting untouched in a business that stopped before its day
+  (`untouchedInStoppedBusiness`), which routing moves to the right business. Once the document is booked nothing asks: a
+  day nobody gave stays
   `unknown` and the late list leaves it out. Nothing asks where the day
   can't move VAT between returns (`datingRules`' `noVatOn`: a day under KOR or exemption, books not in euros; or a
   period ending with the fiscal year). A till receipt is received on its own day (the next open month's first day
@@ -3015,7 +3298,8 @@ was.
   chose that below €10,000, for at least two years) are separate settings: choosing sets the first, and clearing the
   first clears the choice. Sales taxed abroad stay out of the KOR count.
 
-Overview (`overviewThresholdsForAdmins`: one query for the lines and one for the settings history of all businesses)
+Overview (`overviewThresholdsForAdmins`: one query for the lines and one for the settings history of all businesses;
+skipped for stopped businesses past `endedOn`)
 shows a calm note near (80%) or past a limit that opens today's period; KOR notes stop once KOR has ended, a note set
 off by last year says so, and an ICP goods note says when an earlier quarter set it off. The Inbox item `finance:<adminId>:vat_threshold` is a count without
 amounts (FIN-04), dated when the threshold was passed, gone once addressed, and left out for apps below
@@ -3374,7 +3658,8 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
 - **Overview** (`Overview.tsx`): one bar of what waits in To do, by group, with *Start* (or a calm “Nothing waits for
   you.”), and the documents still being read; then a card per business (only the one chosen in the header) with four
   tiles from `finance.overview`: in the bank (the latest statements' balances, or the books' without one, and what a
-  missing statement leaves unexplained), the result this fiscal year beside last year's (with `beforeCorporateTax` and
+  missing statement leaves unexplained; from minor 93 how many accounts have no statement yet, and when none has one,
+  no amount but “No statements yet · Import”, leading to Import's bank statements for the business), the result this fiscal year beside last year's (with `beforeCorporateTax` and
   `waitingPayments` notes from minor 40), this period's VAT to pay or
   claim back with its due day, lines to decide, and incoming-payment notes (not for books outside euros; at minor 61+
   `kor` and `exempt` periods show the VAT tile with `scheme`, replacing the due date with a KOR/exempt or incidental
@@ -3453,9 +3738,45 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   did, or asks again with the box's `next` offer for what still waits, under “Done for 3 invoices.”, or, when none was
   done (the listed ones were answered elsewhere), under “Nothing left to do: they were answered already.”; a refusal
   (the invoice changed since) shows in its place; *No* only closes it. A newer answer in another row replaces it.
-  From minor 44, without such a filter, a *Year end* section (`YearEndTodo.tsx`) lists To do's `yearEnd` rows: the
-  year, the business and how many questions are answered, with *Open* leading to Reports → For your accountant for that
-  fiscal year.
+  Without such a filter, the top of To do reads, in this order: a bank link that needs the owner (`BankLink.tsx`); from
+  minor 93 *Missing from the books* (`TodoTop.tsx`, To do's `setup`), one row per fact with its import as the one action
+  (bank statements, the accountant's audit file for the year before the books, the earlier returns as filed) and a way
+  to leave it out for good (*Not needed*, *No* for the opening balance) sent as `finance.setupDismiss`; then each
+  business's next VAT return (`vatLines`: its period and due day, the business named when To do shows more than one,
+  and how many documents, bank lines and other items come before it) with *Only what Q4 needs*, which sets
+  `?admin=<business>&needs=<period>` and sends `period`, and *Show everything* to go back (choosing another business,
+  or all, in the picker goes back too); then the other parts' cards
+  (`TodoCards`, `TODO_CARDS` in `TodoTab.tsx`: suppliers' cards, then those of a group of businesses, each deciding
+  whether it shows beside a filter and rendering nothing when it has nothing to say); then from minor 44 a *Year end*
+  section (`YearEndTodo.tsx`) listing To do's `yearEnd` rows: the year, the business and how many questions are
+  answered, with *Open* leading to Reports → For your accountant for that fiscal year. A row whose payments wait under
+  it says so (“its payment is here too”).
+  From minor 90, without an Inbox item's filter, the *Suppliers* card (`SupplierCards.tsx`) shows each of To do's
+  `supplierCards` (beside *Only what Q4 needs*, those the box sends for that period): the
+  supplier, how many invoices, “What is this for?”, the plain choices as toggle buttons, *Something else…* (an account
+  picker of the chart's cost and asset accounts without a role, open from the card's `firstDay` to its `lastDay`,
+  core's `supplierAccountOpen`) and *Let my accountant decide*, with the suggestion
+  selected and marked as chosen in another business; under them what the choice does (“24 invoices get 4220 Software en
+  abonnementen”) and *Use this*, which sends the choice with the one the card showed as `expected`; the toast says how
+  many invoices were drafted again and how many are ready, or “Choice saved.” when none were (another choice on the
+  same account). After it the card shows the choice with *Change* until something is booked with it. The tab and the overview's bar count each card
+  still waiting as one choice (`withSupplierCards`).
+  From minor 91, with no filter or only “Which business?” (not beside *Only what Q4 needs*), a card per
+  `businessGroups` group follows
+  (`BusinessGroups.tsx`, `whichBusinessModel.ts`): “23 invoices are addressed to Sam de Vries, not to a business” with
+  its suppliers, or “Example Webshop B.V. · 12 invoices”; three invoices that open to all with ticks (*Leave some out*),
+  a line on what *Private* does there, and a button per business (the one whose account paid most first, highlighted,
+  with how many it paid) and *Private*. A tap sends the ticked ones at their versions to `finance.dossiersAnswerGroup`;
+  a toast says how many it did and how many had changed, and a refusal shows in the card.
+  From minor 94, without a filter, *Before your books start* (`BeforeStartTodo.tsx`) shows each of To do's
+  `beforeStart` groups with *Set aside*; the tab and the overview's bar count each group as one thing to look at
+  (`withBeforeStart`), as the box leaves its documents out of its counts.
+  From minor 95 (`FINANCE_AI_SHARED_MAIL_MINOR`), To do shows a calm dismissable hint once per business (and once for
+  unrouted staging while any business the document can be for has AI reading off: one stopped before its known day
+  doesn't count, while an undated document keeps the stopped ones, as consent does) under the first `unreadable`
+  (`needs_review`) or
+  `check_fields` row whose business has AI reading off, linking to Settings → Finance and keeping dismissals in
+  `localStorage`.
 - **Documents**: the list with a filter and search, and uploads by drag and drop, for the business the header picks.
   The list comes a page at a time with
   *Show more*; *To do* and the search are the box's, asked once typing rests, and the chips count every page. *Put
@@ -3470,7 +3791,11 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   reason is shown; any live `look` reason shows in a warning notice directly below the title row; the line under it names
   the kind and the business. Beside the original it shows the business choice first while it is asked (on a box at session minor 34
   with *Private, not for a business* last, the `private` action; from minor 74 the same offer as To do's takes its place
-  once the answer carries `sameSupplier`), then *What gets booked*:
+  once the answer carries `sameSupplier`). From minor 91 the choice says the payment (`paidFrom`: “Paid from
+  {business}’s account on {day}.”) with that business first among the choices, and for a conflict which business each
+  of the buyer's name, VAT id and KVK number points to (`buyerPointers`); *Private* is offered beside Whombat's own
+  draft too, and when choosing another business for an invoice in one (“It leaves {business} and stays out of the
+  books.”). Then *What gets booked*:
   who made the draft and when, whether its month is open, each line by its account's name and the open item last as
   “To pay {party}” or “To receive from {party}” (`bookedLines` in `pageModel.ts`), or why there is no draft (a
   document to check has *Looks right*). Under it a payment the box found for the document (`payment`): “Already paid
@@ -3479,13 +3804,16 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   copy shows no business and no business question: it says what the copy question says while that is open, else that it
   is kept as a copy, with a link to the other one, and its ⋯ offers *Not a duplicate* and *Reopen* only where the box
   takes them (`copyModel.ts`), and when the other one can't be loaded, leaving it to the box. It says why a file couldn't
-  be read
-  (`problem`) and why the last draft was rejected, with *Propose a booking* while a ready dossier has no draft (after a
+  be read (`problem`) and, from minor 95 for an unrouted shared-source document whose served businesses don't all have AI
+  reading on with the same model and place (`aiConsent`), names which business is off or differs with a link to
+  Settings; it also says why the last draft was rejected, with *Propose a booking* while a ready dossier has no draft (after a
   rejection or a reversal, or an invoice in another currency than the books'). From minor 72 a purchase invoice or
   credit note that came in after its VAT period says when it arrived and the day it is booked on (its invoice date
   when it came in the next fiscal year), with *Change* while it isn't booked; when only the day it was stored says so,
-  it asks the day first (`DossierArrival.tsx`, mounted afresh per document), and To do's line for its draft says
-  “Say when it arrived” and opens the page. *Same as another…*, under ⋯, lists the business's
+  it asks the day first (`DossierArrival.tsx`, mounted afresh per document; empty, with a line saying so, when nothing
+  says the day), and To do's line for its draft says “Say when it arrived” and opens the page. From minor 96, while
+  Finance still looks up when a mail came in, the page says so and asks nothing, and To do's line says it. Either way
+  the draft's *Approve and book* isn't offered while approval would refuse it (`refuses`). *Same as another…*, under ⋯, lists the business's
   documents (every business's while it waits in staging), searched on the box and read a page at a time. While its copy
   question is open the page says what it shares with the other document, as To do does, with a link to that one;
   *Not a duplicate* under ⋯ shows only where the box takes it (not for one kind with one number). For such an
@@ -3542,7 +3870,8 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   business's asks the exchange rate first and sends it (`fxRate`). A line's draft is named so it reads apart from the
   invoice it pays (“Paid {party} · {number}”, “From {party}”; `draftTitle`); a line without one whose invoice waits in
   To do says “Probably invoice {number}: book this document first, then pay it here” (below minor 37: “Probably invoice
-  {number}, which waits for you”), linked to it. Settings' bank account form shows and keeps the
+  {number}, which waits for you”), linked to it (it reads To do's `look` rows, from minor 93 the bank lines' own list
+  `only: 'bank'`, where such a line keeps its row). Settings' bank account form shows and keeps the
   account's currency (a new one starts in the business's own).
 - **Reports → All bookings** (`report=bookings`, `JournalTab` inside Reports, without a picker of its own):
   entries, a reversal with the owner's reason, and drafts that wait, each with *Change* (the same form), keeping
@@ -3583,7 +3912,9 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   a changed legal form, currency or year, never the list from before a save); at
   phone width a
   select. The periods
-  to choose are every VAT period and fiscal year from the business's first day to today; the VAT return offers the
+  to choose are every VAT period and fiscal year from the business's first day to today, or to its stop day once
+  stopped (`reportsLastDay`; one that stopped before its books began has no period and only the books' first fiscal
+  year), and the Opgaaf ICP opens on the newest filing over that began by that day; the VAT return offers the
   business's periods begun by the box's day as the box lists them (`reportPeriods`, each by the cadence in force for
   it, whatever the filing; today's cadence on an older box or without any) and reads or exports nothing until they
   arrive. Profit and loss starts on the fiscal year, the others on the last VAT period that is over, a period carried

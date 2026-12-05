@@ -1,0 +1,1 @@
+ALTER TABLE "finance_dossiers" ADD COLUMN "before_start_at" timestamp with time zone;

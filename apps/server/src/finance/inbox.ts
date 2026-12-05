@@ -31,7 +31,7 @@ import {
   FINANCE_MINOR,
   FINANCE_TODO_MINOR,
 } from '@whombat/protocol/session';
-import { and, count, eq, gte, inArray, min, sql } from 'drizzle-orm';
+import { and, count, eq, gte, inArray, isNull, lte, min, or, sql } from 'drizzle-orm';
 import {
   burrows,
   financeAdministrations,
@@ -47,6 +47,7 @@ import { burrowLocale } from '../i18n/locale';
 import type { Services } from '../services';
 import { BANK_LINK_SUFFIX, bankLinkGroups, financeBankLinkInboxItem } from './bank-link/inbox';
 import { bankLinkViews, readsBankLink } from './bank-link/views';
+import { notAboutLineAfterBusinessEnd } from './booking/facts';
 import { dayIn } from './dates';
 import { loadBusinessDeadlines, loadOverdueSales } from './deadlines';
 import { dossierAnswerFor } from './documents/views';
@@ -162,7 +163,14 @@ export async function questionGroups(db: SourceCtx['db'], burrowId: string): Pro
         since: min(financeQuestions.createdAt),
       })
       .from(financeQuestions)
-      .where(and(eq(financeQuestions.burrowId, burrowId), eq(financeQuestions.status, 'open')))
+      .where(
+        and(
+          eq(financeQuestions.burrowId, burrowId),
+          eq(financeQuestions.status, 'open'),
+          // A question about a bank line dated after its business stopped waits no more, as the line doesn't.
+          notAboutLineAfterBusinessEnd(financeQuestions.bankLineId),
+        ),
+      )
       .groupBy(financeQuestions.adminId, financeQuestions.reason),
     db
       .select({ id: financeAdministrations.id, name: financeAdministrations.name })
@@ -246,6 +254,10 @@ export async function waitingLineGroups(
         eq(financeBankLines.burrowId, burrowId),
         inArray(financeBankLines.status, ['new', 'proposed']),
         gte(financeBankLines.bookingDate, financeAdministrations.startDate),
+        or(
+          isNull(financeAdministrations.endedOn),
+          lte(financeBankLines.bookingDate, financeAdministrations.endedOn),
+        ),
         sql`greatest(coalesce(${financeBankLines.waitingSince}, ${financeBankLines.createdAt}), ${c1At.toISOString()}::timestamptz) < ${cutoff.toISOString()}::timestamptz`,
         sql`not exists (
           select 1 from ${financePeriods} fp
@@ -561,15 +573,30 @@ export async function financeNeedsYou(ctx: SourceCtx): Promise<NeedsYouItem[]> {
   ];
 }
 
-/** The bank link's items, per business: only when the box has a link. */
+/** The bank link's items, per business: only when the box has a link (stopped businesses raise no bank-link alarms). */
 async function bankLinkInboxGroups(db: SourceCtx['db'], burrowId: string, now: Date) {
   const views = await bankLinkViews(db, burrowId, now);
   if (views.length === 0) return [];
-  const admins = await db
-    .select({ id: financeAdministrations.id, name: financeAdministrations.name })
-    .from(financeAdministrations)
-    .where(eq(financeAdministrations.burrowId, burrowId));
-  return bankLinkGroups(views, new Map(admins.map((a) => [a.id, a.name])), now);
+  const [{ today }, admins] = await Promise.all([
+    burrowClock(db, burrowId, now),
+    db
+      .select({
+        id: financeAdministrations.id,
+        name: financeAdministrations.name,
+        endedOn: financeAdministrations.endedOn,
+      })
+      .from(financeAdministrations)
+      .where(eq(financeAdministrations.burrowId, burrowId)),
+  ]);
+  const stopped = new Set(admins.filter((a) => a.endedOn && today > a.endedOn).map((a) => a.id));
+  const activeViews =
+    stopped.size === 0
+      ? views
+      : views.map((v) => ({
+          ...v,
+          accounts: v.accounts.filter((a) => !a.administrationId || !stopped.has(a.administrationId)),
+        }));
+  return bankLinkGroups(activeViews, new Map(admins.map((a) => [a.id, a.name])), now);
 }
 
 /** Per business, what its Inbox items and its open Finance screens show of the time-driven reminders. */

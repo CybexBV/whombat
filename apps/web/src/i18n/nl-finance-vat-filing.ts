@@ -103,6 +103,10 @@ export const NL_FINANCE_VAT_FILING = {
   'fin.arr.title': 'Wanneer binnengekomen',
   'fin.arr.ask':
     'Whombat kreeg deze factuur op {stored}, na het einde van zijn btw-periode. De btw hoort in de aangifte van de periode waarin hij bij je binnenkwam. Wanneer kwam hij binnen?',
+  'fin.arr.askUnknown':
+    'Whombat kon in je mailbox niet vinden wanneer deze factuur bij je binnenkwam, en zijn btw-periode is voorbij. De btw hoort in de aangifte van de periode waarin hij bij je binnenkwam. Wanneer kwam hij binnen?',
+  'fin.arr.lookup':
+    'Financiën zoekt in je mailbox nog op wanneer deze factuur binnenkwam. De btw hoort in de aangifte van de periode van die dag.',
   'fin.arr.day': 'Binnengekomen op',
   'fin.arr.range': 'Kies een dag vanaf de factuurdatum tot en met vandaag.',
   'fin.arr.late': 'Binnengekomen op {day}, na zijn btw-periode. Hij komt in de boeken op {booked}.',

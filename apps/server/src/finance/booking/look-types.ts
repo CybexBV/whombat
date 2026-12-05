@@ -126,6 +126,11 @@ export interface LookDossier {
   bookedTwinId?: string | null | undefined;
   /** A non-accepted live twin of this dossier that is still pending (triggers `pending_twin` note). */
   pendingTwinId?: string | null | undefined;
+  /**
+   * Whether it sits untouched in a business that stopped before its day (`documents/stopped.ts`): routing moves it, and
+   * approval refuses its draft meanwhile (`business_stopped`).
+   */
+  inStoppedBusiness?: boolean | undefined;
 }
 
 export interface LookCounterparty {

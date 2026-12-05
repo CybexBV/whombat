@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { InvoiceFields, ProposalLine } from '../domain/finance.js';
+import type { InvoiceFields, ProposalLine, VatCode } from '../domain/finance.js';
 import {
   type BookingAccount,
   booksReverseChargeWithoutInput,
@@ -297,7 +297,7 @@ describe('standardVatSpans', () => {
 
 describe('gross purchase drafting, credit notes and no-input-VAT reverse charge', () => {
   it('drafts purchases gross in KOR/exempt periods even when rate differs from learned default or supplier is foreign', () => {
-    // 9% invoice from supplier whose learned default is 21% (`resolveCode` would ask for `review`).
+    // 9% invoice from supplier whose learned default is 21%.
     const built = buildInvoiceProposal({
       kind: 'purchase_invoice',
       fields: purchaseFields({
@@ -936,4 +936,72 @@ describe('round-2 fixes: what a draft books and when', () => {
     expect(out.lines.filter((l) => l.accountCode === '1990')).toEqual([]);
     expect(out.lines.map((l) => l.accountCode).sort()).toEqual(['1530', '1600', '4100', '4100']);
   });
+});
+
+describe('a learned reverse charge in a KOR or exempt business', () => {
+  it('fills a group only where the supplier is from where the code fits', () => {
+    const gross = {
+      otherCountry: 'BE',
+      learnedVatCode: 'eu_services' as const,
+      purchaseMode: 'gross' as const,
+    };
+    for (const group of [
+      { vatCode: null, rate: null, vat: 0 },
+      { vatCode: 'review' as const, rate: null, vat: 0 },
+    ]) {
+      const mode = (otherCountry: string | null, learnedVatCode: VatCode) =>
+        resolveGrossPurchaseCode(group, { ...gross, otherCountry, learnedVatCode }).mode;
+      // An EU code fits a supplier elsewhere in the EU, not one outside it, a Dutch one or one nothing places.
+      expect(mode('BE', 'eu_services')).toBe('reverse_charge');
+      expect(mode('DE', 'eu_goods')).toBe('reverse_charge');
+      for (const country of ['CH', 'US', 'NL', null]) expect(mode(country, 'eu_services')).toBe('review');
+      // A code for outside the EU fits only a supplier outside it; domestic reverse charge only a Dutch one.
+      expect(mode('CH', 'non_eu_services')).toBe('reverse_charge');
+      for (const country of ['DE', 'NL', null]) expect(mode(country, 'non_eu_services')).toBe('review');
+      expect(mode('NL', 'nl_reverse_charge')).toBe('reverse_charge');
+      for (const country of ['BE', 'CH', null]) expect(mode(country, 'nl_reverse_charge')).toBe('review');
+    }
+  });
+
+  for (const vatScheme of ['kor', 'exempt'] as const)
+    it(`asks about a Swiss invoice from a supplier that learned EU reverse charge (${vatScheme})`, () => {
+      const codeOf = (supplier: Partial<InvoiceFields['supplier']>) => {
+        const built = buildInvoiceProposal({
+          kind: 'purchase_invoice',
+          fields: purchaseFields({
+            supplier: {
+              ...emptyInvoiceFields().supplier,
+              name: 'Example Cloud AG',
+              vatId: null,
+              ...supplier,
+            },
+            totalVat: 0,
+            totalGross: 10000,
+            amountDue: 10000,
+            vat: [{ vatCode: null, rate: '0', base: 10000, vat: 0 }],
+          }),
+          accounts: ACCOUNTS,
+          baseCurrency: 'EUR',
+          // Saved with the Belgian VAT id of its earlier invoices, which taught `eu_services`.
+          counterparty: {
+            id: 'fcp_cloud',
+            name: 'Example Cloud AG',
+            defaultAccountCode: '4100',
+            defaultVatCode: 'eu_services',
+            vatId: 'BE0123456789',
+          },
+          reverseChargeRate: '21',
+          vatScheme,
+        });
+        return built.ok ? built.lines[0]?.vatCode : null;
+      };
+      const at = (country: string) => ({ address: { street: null, postcode: null, city: null, country } });
+      // The invoice's own Swiss address beats the saved Belgian VAT id: not 4b.
+      expect(codeOf(at('CH'))).toBe('review');
+      expect(codeOf({ vatId: 'CHE123456789' })).toBe('review');
+      expect(codeOf(at('NL'))).toBe('review');
+      // A Belgian invoice, or one that says nothing of where it is from, keeps the code it taught.
+      expect(codeOf(at('BE'))).toBe('eu_services');
+      expect(codeOf({})).toBe('eu_services');
+    });
 });

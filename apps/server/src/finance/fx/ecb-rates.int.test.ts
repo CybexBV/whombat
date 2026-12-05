@@ -1,6 +1,6 @@
 /**
  * The ECB's reference rates for euro books (docs/architecture/finance.md, “ECB rates”): the box asks the ECB nothing
- * while Finance is off or no invoice in another currency waits (a receipt never makes it ask); the first invoice brings
+ * while Finance is off or no invoice or receipt in another currency waits; the first foreign invoice or receipt brings
  * its currency's history once, in pages, then the rates while a day is due, a day counting only once an answer holds
  * its quote; an answer it can't read, or a failed one, stores nothing; one round at a time per box, none after Finance
  * is switched off; a ready invoice in that currency is drafted at its invoice date's rate (the last one before a
@@ -272,21 +272,20 @@ afterAll(() => {
 let receipt = '';
 
 describe('asking the ECB', () => {
-  it('asks nothing while no invoice in another currency waits, nor while Finance is off', async () => {
+  it('asks nothing while no document in another currency waits, nor while Finance is off', async () => {
     await readyInvoice('EUR', '2026-12-01', '2026-E1');
     expect(await refresh()).toBe(0);
-    // A receipt in dollars keeps the owner's question: the box asks the ECB nothing for it.
+    expect((await call('PUT', '/enabled', { enabled: false })).statusCode).toBe(200);
+    // While Finance is off, neither a foreign receipt nor a foreign invoice makes the box talk to the ECB.
     receipt = await readyDossier('USD', '2026-12-01', '2026-R1', {
       kind: 'receipt',
       fields: { documentType: 'receipt' },
     });
-    expect(await refresh()).toBe(0);
-    expect((await call('GET', `/dossiers/${receipt}`)).json().ecbRate).toBeNull();
-    expect((await call('PUT', '/enabled', { enabled: false })).statusCode).toBe(200);
     await readyInvoice('USD', '2026-11-20', '2026-0');
     expect(await refresh()).toBe(0);
     expect(asked).toEqual([]);
     expect((await call('PUT', '/enabled', { enabled: true })).statusCode).toBe(200);
+    expect((await call('GET', `/dossiers/${receipt}`)).json().ecbRate).toBeNull();
   });
 
   it('brings a currency’s history once, in pages, and drafts the waiting invoice at its date’s rate', async () => {
@@ -534,7 +533,7 @@ describe('asking the ECB', () => {
     expect(asked.length).toBe(was);
   });
 
-  it('asks for rates only for an invoice: a receipt in a new currency doesn’t hold up its first invoice', async () => {
+  it('fetches rates for a currency only receipts use without drafting the receipt, so a suggestion and later invoice have it', async () => {
     const stop = listenForRatesWanted();
     try {
       ecbHas.set('HUF', [ecbRow('HUF', '2026-12-02', '384.95')]);
@@ -544,12 +543,17 @@ describe('asking the ECB', () => {
       });
       await draftReadyDossiers(t.services, { burrowId: TEST_BURROW_ID, dossierIds: [huf] });
       await t.services.background.settle();
-      expect(askedFor('HUF')).toBe(0);
-      // The first invoice in forints minutes later is asked for at once, and drafted.
+      expect(askedFor('HUF')).toBeGreaterThan(0);
+      expect(await stateOf('HUF')).toMatchObject({ state: 'known' });
+      // The receipt itself is never auto-drafted, yet now offers the ECB rate as a one-tap suggestion.
+      expect(await drafts(huf)).toEqual([]);
+      const page = (await call('GET', `/dossiers/${huf}`)).json();
+      expect(page.ecbRate).toBeNull();
+      expect(page.suggestedRate).toMatchObject({ source: 'ecb', currency: 'HUF', date: '2026-12-02' });
+      // An invoice in forints minutes later drafts immediately from the stored HUF rates.
       const invoiceId = await readyInvoice('HUF', '2026-12-02', '2026-H1');
       await draftReadyDossiers(t.services, { burrowId: TEST_BURROW_ID, dossierIds: [invoiceId] });
       await t.services.background.settle();
-      expect(await stateOf('HUF')).toMatchObject({ state: 'known' });
       expect(await drafts(invoiceId)).toHaveLength(1);
     } finally {
       stop();

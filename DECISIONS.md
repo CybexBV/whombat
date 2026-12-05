@@ -152,6 +152,30 @@ decision gets a row in the section it belongs to.
 | ISG-01…04 | The installer's checksum shows a whole download; it is signed once the release key exists. (`installer-signature.md`) |
 | NM-01…NM-17 | A Whombat moves to Wi-Fi without losing its servers. (`network-move.md`, `network-move-server.md`, `docs/app/decisions/network-move-app.md`) |
 | FIN-* | Finance keeps the owner's books, off until turned on: owner only, the assistant in their own turns and on their card, a journal the database guards, no figures in events. (`finance.md`) |
+| FIN-2184…FIN-2192 | Mail stored without its own date gets it from the mailboxes it was read from; nothing asks or books meanwhile, a later copy's date never counts, and drafts follow the day found. (`finance.md`) |
+| FIN-2220…FIN-2229 | To do groups “Which business?” by addressee or supplier for one answer; *Private* and *Not an invoice* work on Whombat's untouched draft. (`finance.md`) |
+| FIN-2200…FIN-2214 | One plain choice per supplier in To do teaches its account and VAT at once and drafts its waiting invoices again. (`finance.md`) |
+| FIN-2215 | An invoice's own Dutch rate beats a learned Dutch rate; against a learned VAT-free or reverse-charge code it still asks. (`finance.md`) |
+| FIN-2216…FIN-2218 | A learned reverse charge applies only where the invoice places the supplier, KOR too; a stopped business's card skips what routing moves; *Something else…* lists only open accounts. (`finance.md`) |
+| FIN-2219 | A card's choice that teaches no VAT code leaves each invoice's VAT question open: the chosen account's default VAT doesn't answer it. (`finance.md`) |
+| FIN-2290…FIN-2294 | Shared-mail AI reading needs every business its folder serves now on one model and route; waiting reads start on tap and stop once filled in unless the owner asked; calm To do hint. (`finance.md`) |
+| FIN-2295 | A waiting scan's AI read goes on when the first business it is given agreed to that read; a move to another business or back to waiting stops it. (`finance.md`) |
+| FIN-2296 | An AI read's file is checked against the owner's consent again once loaded, right before it goes out; so is the turn's context. (`finance.md`) |
+| FIN-2240 | A business stops trading on `endedOn` (never deleted), recorded in settings history and gated at minor 92; clearing it undoes it. (`finance.md`) |
+| FIN-2241 | Routing ignores a stopped business for undated or post-end documents and re-routes untouched rule-routed ones while keeping owner answers. (`finance.md`) |
+| FIN-2242 | Bank-line matching, To do, deadlines, VAT periods and year-end stop after the stop period while keeping the final return, final year-end and later settlements. (`finance.md`) |
+| FIN-2243 | Overview shows a stopped business calmly without post-stop alarms and hides the VAT tile once its final return is done; mail sources keep listing it. (`finance.md`) |
+| FIN-2244 | Imports include other businesses' `vatTaxNumber` in `othersVatIds` alongside `vatId`, matching routing without nagging for a separate VAT id. (`finance.md`) |
+| FIN-2245 | “Which business?” in To do, its group cards and the document page leaves out a business that stopped before the invoice's day. (`finance.md`) |
+| FIN-2246 | An earlier first day or a reopened month opens a stopped business only up to its stop day; later set-aside documents are routed again, not drafted. (`finance.md`) |
+| FIN-2260…FIN-2269 | To do opens with what is missing from the books and each business's next VAT return with its filter; a payment waits under its invoice's row. (`finance.md`) |
+| FIN-2270…FIN-2272 | Beside To do's filter to a period, a supplier's card shows only with an invoice in that period; documents from before the books and “Which business?” groups not at all. (`finance.md`) |
+| FIN-2273 | To do never holds a payment behind a document from before the books. (`finance.md`) |
+| FIN-2280, FIN-2281 | Foreign receipts offer a one-tap bank-line or stored ECB rate that stores as the owner's rate; waiting receipts count as ECB demand without auto-drafting. (`finance.md`) |
+| FIN-2282, FIN-2283 | Documents before start date never draft or book, group in To do for one-tap Set aside (kept in archive and Files marked before-start), and re-open if start date moves earlier. (`finance.md`) |
+| FIN-2284 | A document dated before its business's first day never holds up a VAT return's *Filed*, also with a draft someone made. (`finance.md`) |
+| FIN-2285 | A document set aside as before the books moves to another business only after *Reopen*; its page hides the Business card until then. (`finance.md`) |
+| FIN-2286 | A draft approval refuses for its document (from before the books, or one a stopped business will lose) holds nothing of an invoice anywhere. (`finance.md`) |
 | HRM-01 | Whombat House is gone: its service, screens, contracts, data and pushes; Home Assistant stays a connection like any other. (`house-removed.md`) |
 | HRM-02…HRM-09 | What House left that may still arrive stays readable and is refused or ignored: its backup category and schemas, checkpoint source, topic, upload target, refs and ids. (`house-removed.md`) |
 | HRM-10, HRM-11 | House's migrations stay for good and its tables one more release, unused and named by no code outside the schema. (`house-removed.md`) |

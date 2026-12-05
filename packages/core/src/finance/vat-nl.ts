@@ -189,6 +189,19 @@ export function partyCountry(party: { vatId?: string | null; country?: string | 
   return country === 'EL' ? 'GR' : country;
 }
 
+/**
+ * Whether a reverse-charge code a counterparty taught fits where this invoice's other party is (`country`, or `dutch`
+ * when the party counts as Dutch): the EU codes only for a party in another EU country, the codes for outside the EU
+ * only for one outside it, domestic reverse charge only for a Dutch one. A supplier with Belgian and Swiss invoices
+ * that learned `eu_services` from the Belgian ones would otherwise put the Swiss one in 4b instead of 4a; where nothing
+ * places the party, the owner decides.
+ */
+export function learnedReverseChargeFits(code: VatCode, country: string | null, dutch: boolean): boolean {
+  if (code === 'nl_reverse_charge') return dutch;
+  if (!country || country === 'NL') return false;
+  return code === 'eu_goods' || code === 'eu_services' ? isEuCountry(country) : !isEuCountry(country);
+}
+
 /** The Dutch rate a code stands for, where it stands for one. */
 export function dutchRateCode(rate: string | null | undefined): VatCode | null {
   if (rate === null || rate === undefined) return null;

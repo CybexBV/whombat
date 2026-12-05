@@ -212,7 +212,8 @@ export async function overviewThresholdsForAdmins(
   schemesByAdmin: ReadonlyMap<string, readonly VatSchemePeriod[]>,
   today: FinanceDate,
 ): Promise<Map<string, OverviewThresholdNote[]>> {
-  const eurAdmins = admins.filter((a) => a.baseCurrency === 'EUR');
+  // Stopped businesses raise no live threshold alarms in Overview or Inbox once their end day has passed.
+  const eurAdmins = admins.filter((a) => a.baseCurrency === 'EUR' && !(a.endedOn && today > a.endedOn));
   const out = new Map<string, OverviewThresholdNote[]>();
   if (eurAdmins.length === 0) return out;
 

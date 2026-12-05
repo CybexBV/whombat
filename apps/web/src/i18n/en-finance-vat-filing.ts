@@ -97,6 +97,10 @@ export const EN_FINANCE_VAT_FILING = {
   'fin.arr.title': 'When it arrived',
   'fin.arr.ask':
     'Whombat got this invoice on {stored}, after its VAT period ended. Its VAT goes in the return of the period it reached you in. When did it arrive?',
+  'fin.arr.askUnknown':
+    'Whombat couldn’t find in your mailbox when this invoice reached you, and its VAT period has ended. Its VAT goes in the return of the period it reached you in. When did it arrive?',
+  'fin.arr.lookup':
+    'Finance is still looking up in your mailbox when this invoice came in. Its VAT goes in the return of that day’s period.',
   'fin.arr.day': 'Arrived on',
   'fin.arr.range': 'Pick a day from its invoice date up to today.',
   'fin.arr.late': 'Arrived on {day}, after its VAT period. It goes in the books on {booked}.',

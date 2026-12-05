@@ -579,6 +579,13 @@ describe('audit log read side', () => {
   });
 });
 
+describe('Finance’s events', () => {
+  it('knows leaving out a setup fact and setting aside documents from before the books', () => {
+    expect(EVENT_TYPES['finance.setup_dismissed']).toBe('System');
+    expect(EVENT_TYPES['finance.before_start_set_aside']).toBe('System');
+  });
+});
+
 describe('event drafts from keys engine outcomes', () => {
   it('builds Blocked, Asks, Keys and key-used fields like the log', () => {
     // Without the Merge key (the defaults ask before it).

@@ -281,6 +281,7 @@ describe('a purchase invoice that arrives after its period', () => {
     expect(documentArrival({ ...q1, storedDays: ['2025-05-10'] })).toEqual({
       kind: 'ask',
       suggested: '2025-05-10',
+      latest: '2025-05-10',
     });
     expect(documentArrival({ ...q1, ownerDay: '2025-03-12', storedDays: ['2025-05-10'] })).toEqual({
       kind: 'on_time',
@@ -291,6 +292,63 @@ describe('a purchase invoice that arrives after its period', () => {
       day: '2025-04-02',
     });
     expect(documentArrival(q1)).toBeNull();
+  });
+
+  it('waits for the mailbox’s own day, and never suggests the day a mail was stored', () => {
+    const q1 = { periodEnd: '2025-03-31', ownerDay: null, mailDays: [], storedDays: [] };
+    const stored = { ...q1, mailStoredDays: ['2025-12-03'] };
+    // Stored from a mail in December whose own date is still looked up: nobody is asked meanwhile.
+    expect(documentArrival({ ...stored, lookingUp: true })).toEqual({
+      kind: 'looking_up',
+      latest: '2025-12-03',
+    });
+    // The mailbox couldn't say: the owner is asked, with no day filled in.
+    expect(documentArrival(stored)).toEqual({ kind: 'ask', suggested: null, latest: '2025-12-03' });
+    // An upload's day still says when the business had it.
+    expect(documentArrival({ ...stored, storedDays: ['2025-06-01'] })).toEqual({
+      kind: 'ask',
+      suggested: '2025-06-01',
+      latest: '2025-06-01',
+    });
+    // Once the mailbox says, its day decides; stored in its own period, it was in on time whatever the mailbox says.
+    expect(documentArrival({ ...stored, mailDays: ['2025-03-02'], lookingUp: true })).toEqual({
+      kind: 'on_time',
+      day: '2025-03-02',
+    });
+    expect(documentArrival({ ...q1, mailStoredDays: ['2025-03-30'], lookingUp: true })).toEqual({
+      kind: 'on_time',
+      day: '2025-03-30',
+    });
+    // The owner's day is theirs.
+    expect(documentArrival({ ...stored, ownerDay: '2025-03-10', lookingUp: true })).toEqual({
+      kind: 'on_time',
+      day: '2025-03-10',
+    });
+  });
+
+  it('never takes a later copy’s mail day past the day Whombat had the document', () => {
+    const q1 = { periodEnd: '2025-03-31', ownerDay: null, mailDays: [], storedDays: [] };
+    // Stored in May from a mail whose own date is unknown, so it was in by May; a copy received in October says no more.
+    const may = { ...q1, mailStoredDays: ['2025-05-12'], mailDays: ['2025-10-20'] };
+    expect(documentArrival({ ...may, lookingUp: true })).toEqual({
+      kind: 'looking_up',
+      latest: '2025-05-12',
+    });
+    expect(documentArrival(may)).toEqual({ kind: 'ask', suggested: null, latest: '2025-05-12' });
+    // An upload in June still fills in its day, never October's.
+    expect(documentArrival({ ...may, storedDays: ['2025-06-01'] })).toEqual({
+      kind: 'ask',
+      suggested: '2025-06-01',
+      latest: '2025-05-12',
+    });
+    // A mail day on or before the first day Whombat had it is when it came in.
+    expect(documentArrival({ ...q1, mailStoredDays: ['2025-05-12'], mailDays: ['2025-05-12'] })).toEqual({
+      kind: 'late',
+      day: '2025-05-12',
+    });
+    expect(
+      documentArrival({ ...q1, mailStoredDays: ['2025-05-12'], mailDays: ['2025-10-20', '2025-04-28'] }),
+    ).toEqual({ kind: 'late', day: '2025-04-28' });
   });
 });
 

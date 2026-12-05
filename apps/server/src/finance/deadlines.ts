@@ -73,6 +73,7 @@ export function toDeadlineAdminFacts(
     vatPeriod: row.vatPeriod,
     fiscalYearStartMonth: row.fiscalYearStartMonth,
     startDate: row.startDate,
+    endedOn: row.endedOn ?? null,
     officialFiler: row.officialFiler,
     ...history,
     ...(vatSchemes ? { vatSchemes } : {}),
@@ -165,6 +166,16 @@ export interface LoadedBusiness {
   obligations: FinanceObligation[];
   deadlines: FinanceDeadlineItem[];
   vatPeriodToday: PeriodKey;
+  /**
+   * A stopped business's last VAT period: the one holding its stop day by the cadence in force that day. Null when it
+   * has no stop day or stopped before its books began.
+   */
+  vatPeriodAtEnd: PeriodKey | null;
+  /**
+   * That last period's VAT return as a deadline row, however long ago it was due, so a final return still open isn't
+   * lost once it falls out of the reminder window. Null when the period has no return.
+   */
+  finalVat: FinanceDeadlineItem | null;
 }
 
 export interface LoadedDeadlines extends FinanceDeadlinesResponse {
@@ -240,16 +251,31 @@ export async function loadBusinessDeadlines(
   const byAdmin = new Map<string, LoadedBusiness>();
   for (const admin of admins) {
     const facts = toDeadlineAdminFacts(admin, histories.get(admin.id), schemes.get(admin.id));
+    const stored = deadlinesByAdmin.get(admin.id) ?? [];
+    const filers = filersByAdmin.get(admin.id) ?? [];
     const resolved = resolveBusinessDeadlines(
       facts,
-      deadlinesByAdmin.get(admin.id) ?? [],
-      filersByAdmin.get(admin.id) ?? [],
+      stored,
+      filers,
       today,
       options.period ? { alsoVatPeriods: [options.period] } : {},
     );
+    const endedOn = admin.endedOn;
+    const vatPeriodAtEnd =
+      endedOn && endedOn >= admin.startDate ? vatPeriodOf(endedOn, vatCadenceOnDay(facts, endedOn)) : null;
+    const isFinal = (d: FinanceDeadlineItem) => d.kind === 'vat' && d.period === vatPeriodAtEnd;
+    const finalVat = vatPeriodAtEnd
+      ? (resolved.deadlines.find(isFinal) ??
+        resolveBusinessDeadlines(facts, stored, filers, today, {
+          alsoVatPeriods: [vatPeriodAtEnd],
+        }).deadlines.find(isFinal) ??
+        null)
+      : null;
     byAdmin.set(admin.id, {
       ...resolved,
       vatPeriodToday: vatPeriodOf(today, vatCadenceOnDay(facts, today)),
+      vatPeriodAtEnd,
+      finalVat,
     });
     businesses.push({
       administrationId: admin.id,

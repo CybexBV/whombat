@@ -20,6 +20,7 @@ export const ICP_SETTING_FIELDS = [
 /** Administration fields whose change can alter Inbox items (`vat_threshold`, deadlines) or Overview items. */
 export const HOME_REFRESH_ADMIN_FIELDS: ReadonlySet<string> = new Set([
   'startDate',
+  'endedOn',
   'vatFiling',
   'vatPeriod',
   'formKind',

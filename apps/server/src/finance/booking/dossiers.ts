@@ -20,26 +20,32 @@ import type {
   BookingAccountRole,
   FinanceDate,
   FinanceNoDraftReason,
+  FinanceSuggestedRate,
   ProposalLine,
   VatFiling,
 } from '@whombat/core';
 import {
+  type BookingCounterparty,
   type BookingMissing,
   buildInvoiceProposal,
   convertMinor,
   currencyExponent,
+  dutchRateCode,
+  evidencedCountry,
   type FxChoice,
+  fitsSupplierAccount,
   hasUnconfirmedAiFields,
   isFxRate,
   MoneyRangeError,
   vatSchemeOn,
 } from '@whombat/core/finance';
-import { and, asc, desc, eq, inArray, isNotNull, notExists, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, notExists, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApplyContext } from '../../commit/types';
 import type { Db, Tx } from '../../db/client';
 import {
   burrows,
+  financeAdministrations,
   financeDossierDocuments,
   financeDossiers,
   financeModule,
@@ -52,6 +58,7 @@ import { saveDossier } from '../documents/save';
 import { dossierUsesDossierKey } from '../documents/twins';
 import { redraftLinkedCredits } from '../fx/credit-redraft';
 import { draftRate } from '../fx/dossier-rate';
+import { receiptNeedsEcbFetch, receiptSuggestedRate } from '../fx/rates';
 import { emitFinanceHook, onFinanceHook } from '../hooks';
 import { financeCommand, publishFinanceChanged } from '../module';
 import { financeSigner } from '../principal';
@@ -70,6 +77,26 @@ export type DossierRow = typeof financeDossiers.$inferSelect;
 const CHUNK = 50;
 
 const PURCHASE_KINDS: ReadonlySet<string> = new Set(['purchase_invoice', 'receipt', 'purchase_credit_note']);
+
+/** The documents a supplier card's choice drafts: purchase invoices and their credit notes, never receipts or sales. */
+export const CHOICE_KINDS: ReadonlySet<string> = new Set(['purchase_invoice', 'purchase_credit_note']);
+
+/** A line's VAT at a Dutch rate above 0% that its own rate names: what an invoice states, kept on suspense. */
+function keepsDutchRate(line: ProposalLine): boolean {
+  return (
+    (line.vatCode === 'nl_high' || line.vatCode === 'nl_low') && dutchRateCode(line.vatRate) === line.vatCode
+  );
+}
+
+/** Whether the other party is placed in the Netherlands: a purchase's supplier shown to be, a sale's buyer not elsewhere. */
+function isDutchParty(
+  dossier: Pick<DossierRow, 'kind' | 'fields'>,
+  counterparty: Pick<BookingCounterparty, 'vatId' | 'country'> | null,
+): boolean {
+  const sale = dossier.kind === 'sales_invoice' || dossier.kind === 'sales_credit_note';
+  const country = evidencedCountry(sale ? dossier.fields.buyer : dossier.fields.supplier, counterparty);
+  return sale ? !country || country === 'NL' : country === 'NL';
+}
 
 /** Which of a dossier's documents a booking line points to as its evidence. */
 const EVIDENCE_ORDER = ['original', 'ubl', 'pdf', 'copy', 'attachment'] as const;
@@ -139,6 +166,10 @@ export async function dossierDraft(
   // Never draft from a dossier that still has unconfirmed AI-read fields.
   if (hasUnconfirmedAiFields(dossier)) return { ok: false, missing: ['amounts'] };
   const chart = preloadedChart ?? (await bookingChart(tx, burrowId, dossier.adminId));
+  // A document dated before the business's first day can't be booked in these books: never draft it.
+  if (dossier.fields.issueDate && dossier.fields.issueDate < chart.administration.startDate) {
+    return { ok: false, missing: ['before_start'] };
+  }
   const books = chart.administration.baseCurrency;
   const currency = dossier.fields.currency ?? books;
   const foreign = currency !== books;
@@ -176,7 +207,33 @@ export async function dossierDraft(
   const learned = await bookingCounterparty(tx, chart, dossier.counterpartyId);
   // A typed receipt books on the account for what was bought, on a day in an open month.
   const receipt = await receiptDraftFacts(tx, chart, dossier, learned);
-  const counterparty = receipt ? receipt.counterparty : learned;
+  // The owner's *Let my accountant decide* for this supplier: its invoices and credit notes book on the suspense account
+  // on purpose, with the VAT the choice took, until a booking teaches an account.
+  const choice = learned?.supplierChoice ?? null;
+  const learnedAccount = learned?.defaultAccountCode
+    ? chart.byCode.get(learned.defaultAccountCode)
+    : undefined;
+  const onPurpose =
+    !receipt &&
+    choice?.choice === 'for_accountant' &&
+    CHOICE_KINDS.has(dossier.kind) &&
+    !(learnedAccount && fitsSupplierAccount(learnedAccount));
+  // On purpose, an account learned here is never a purchase's (a sale's, or one with a role): it stays out, and the VAT
+  // learned with it too, so the purchase keeps the choice's VAT rather than losing it with that account.
+  const otherSide = !!learned?.defaultAccountCode;
+  const counterparty = receipt
+    ? receipt.counterparty
+    : onPurpose && learned && choice
+      ? {
+          ...learned,
+          defaultAccountCode: null,
+          defaultVatCode: choice.vatCode ?? (otherSide ? null : learned.defaultVatCode),
+          reverseChargeRate:
+            choice.reverseChargeRate ?? (otherSide ? null : (learned.reverseChargeRate ?? null)),
+        }
+      : learned;
+  const suspenseCode = chart.role('suspense')?.code ?? null;
+  const fallbackAccountCode = receipt?.fallbackAccountCode ?? (onPurpose ? suspenseCode : null);
   const [useDossierKey, kept, schemes, creditedBooking] = await Promise.all([
     dossierUsesDossierKey(tx, dossier),
     keptTildeKey(tx, dossier),
@@ -211,7 +268,7 @@ export async function dossierDraft(
       vatScheme: schemeOnIssue,
       ...(purchaseMode !== undefined ? { purchaseMode } : {}),
       ...(credited.link === 'item' ? { creditedItemRef: credited.itemRef } : {}),
-      ...(receipt?.fallbackAccountCode ? { fallbackAccountCode: receipt.fallbackAccountCode } : {}),
+      ...(fallbackAccountCode ? { fallbackAccountCode } : {}),
     });
   } catch (err) {
     // A rate whose amounts pass what a number holds makes no draft: the owner's question stays.
@@ -236,11 +293,14 @@ export async function dossierDraft(
     return { ok: false, missing: ['fx_rate'], tooSmall: true, currency, baseCurrency: books };
   let lines = built.lines;
   if (built.notes.includes('fallback_account') && !(receipt && dossier.receipt?.deductible === false)) {
-    // On the suspense account the owner still has to choose where it goes, and its VAT with it; a typed receipt
-    // with nothing deductible keeps its `none`.
-    const suspense = chart.role('suspense')?.code;
+    // On the suspense account the owner still has to choose where it goes. A Dutch rate the invoice shows, from a
+    // party placed in the Netherlands, stays with it, so choosing the account is the only question left; any other VAT
+    // (none known, or from abroad) is chosen with the account. A typed receipt with nothing deductible keeps its `none`.
+    const dutchParty = isDutchParty(dossier, counterparty);
     lines = lines.map((l) =>
-      l.accountCode === suspense && l.vatBase !== null ? { ...l, vatCode: 'review' as const } : l,
+      l.accountCode === suspenseCode && l.vatBase !== null && !(dutchParty && keepsDutchRate(l))
+        ? { ...l, vatCode: 'review' as const }
+        : l,
     );
   }
   const fxDate =
@@ -291,6 +351,9 @@ export async function buildDossierDraft(
     dossier,
     draft.built.entryDate,
   );
+  if (entryDate < draft.administration.startDate) {
+    return { missing: ['before_start'] };
+  }
   const filing = (draft.administration.vatFiling as VatFiling | null) ?? null;
   if (
     draft.vatSetUnder !== null &&
@@ -430,8 +493,19 @@ export const financeDraftDossiers = financeCommand({
       }
       const out = await draftFromDossier(tx, ctx, dossier, 'rule');
       if ('missing' in out) {
-        // Only an invoice that takes the ECB's rate asks for one: a receipt's question is the owner's.
-        if (out.wantsEcbRate && dossier.fields.currency) wantRates.add(dossier.fields.currency);
+        // Invoices that take the ECB's rate and waiting foreign receipts in euro books both ask for their currency's
+        // rates when missing; receipts still never auto-draft without the owner's tap.
+        if (out.wantsEcbRate && dossier.fields.currency) {
+          wantRates.add(dossier.fields.currency);
+        } else if (
+          dossier.kind === 'receipt' &&
+          out.missing.includes('fx_rate') &&
+          out.baseCurrency &&
+          dossier.fields.currency &&
+          (await receiptNeedsEcbFetch(tx, ctx.burrow.id, dossier, out.baseCurrency))
+        ) {
+          wantRates.add(dossier.fields.currency);
+        }
         // What the invoice it is linked to became since it was ready (paid, moved, set aside) makes the dossier ask,
         // rather than sit ready without a draft.
         if (out.missing.includes('credit_link'))
@@ -523,12 +597,19 @@ export async function draftStrandedDossiers(services: Services, burrowId?: strin
     .select({ id: financeDossiers.id, burrowId: financeDossiers.burrowId })
     .from(financeDossiers)
     .innerJoin(financeModule, eq(financeModule.burrowId, financeDossiers.burrowId))
+    .innerJoin(financeAdministrations, eq(financeAdministrations.id, financeDossiers.adminId))
     .where(
       and(
         eq(financeModule.enabled, true),
         ...(burrowId ? [eq(financeDossiers.burrowId, burrowId)] : []),
         eq(financeDossiers.status, 'ready'),
         isNotNull(financeDossiers.adminId),
+        // Skip documents dated before the business's first day so they never crowd out stranded open-day work.
+        or(
+          sql`${financeDossiers.fields}->>'issueDate' is null`,
+          sql`not (${financeDossiers.fields}->>'issueDate' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$')`,
+          sql`${financeDossiers.fields}->>'issueDate' >= ${financeAdministrations.startDate}::text`,
+        ),
         // No proposal yet, or the last one went because the dossier changed (superseded): never one the owner
         // rejected, posted or still has.
         sql`coalesce((${last}), 'superseded') = 'superseded'`,
@@ -549,6 +630,38 @@ export async function draftStrandedDossiers(services: Services, burrowId?: strin
       draftReadyDossiers(services, { burrowId: box, dossierIds }),
     );
   return stranded.length;
+}
+
+/**
+ * Hands `ready` dossiers in a newly open start-date span (`[from, to]`) to booking when the business's first day moves
+ * earlier, leaving dossiers with rejected, posted or live drafts alone (matching `reopenBankLinesForMatching`).
+ */
+export async function reopenDossiersForDrafting(
+  tx: Tx,
+  ctx: Pick<ApplyContext, 'burrow' | 'background' | 'services'>,
+  adminId: string,
+  range: { from: string; to: string },
+): Promise<string[]> {
+  if (range.from > range.to) return [];
+  const rows = await tx
+    .select({ id: financeDossiers.id })
+    .from(financeDossiers)
+    .where(
+      and(
+        eq(financeDossiers.burrowId, ctx.burrow.id),
+        eq(financeDossiers.adminId, adminId),
+        eq(financeDossiers.status, 'ready'),
+        sql`${financeDossiers.fields}->>'issueDate' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'`,
+        sql`${financeDossiers.fields}->>'issueDate' >= ${range.from}`,
+        sql`${financeDossiers.fields}->>'issueDate' <= ${range.to}`,
+        sql`not exists (select 1 from ${financeProposals} p where p.dossier_id = ${financeDossiers.id} and p.status in ('rejected', 'posted', 'draft', 'approved'))`,
+      ),
+    )
+    .orderBy(asc(financeDossiers.createdAt), asc(financeDossiers.id))
+    .limit(STRANDED_MAX);
+  const ids = rows.map((r) => r.id);
+  if (ids.length > 0) emitFinanceHook(ctx, 'dossiersReady', { burrowId: ctx.burrow.id, dossierIds: ids });
+  return ids;
 }
 
 export function listenForReadyDossiers(): () => void {
@@ -597,19 +710,22 @@ export function noDraftReasonFromMissing(
 }
 
 /**
- * Why each `ready` dossier in `dossierIds` currently has no draft booking, for Finance's To do: evaluates the same
- * `buildDossierDraft` builder booking uses (read-only, including late-purchase booking-day schemes, with each
- * business's chart cached once per call), and when drafting would succeed checks whether the last proposal was
- * rejected or its booking was reversed. Run only for `ready` dossiers on the requested To do page.
+ * Why each `ready` dossier in `dossierIds` currently has no draft booking, and (when asked) any one-tap rate
+ * suggestion for waiting foreign receipts. Evaluates the same `buildDossierDraft` builder booking uses (read-only,
+ * with each business's chart cached once per call). Run only for `ready` dossiers on the requested To do page.
  */
-export async function readyDossierNoDraftReasons(
+export async function readyDossierTodoDetails(
   db: Db | Tx,
   burrowId: string,
   dossierIds: readonly string[],
-  options: { timeZone?: string; loadChart?: typeof bookingChart } = {},
-): Promise<Map<string, FinanceNoDraftReason>> {
-  const out = new Map<string, FinanceNoDraftReason>();
-  if (dossierIds.length === 0) return out;
+  options: { timeZone?: string; loadChart?: typeof bookingChart; suggestReceiptRates?: boolean } = {},
+): Promise<{
+  reasons: Map<string, FinanceNoDraftReason>;
+  suggestedRates: Map<string, FinanceSuggestedRate>;
+}> {
+  const reasons = new Map<string, FinanceNoDraftReason>();
+  const suggestedRates = new Map<string, FinanceSuggestedRate>();
+  if (dossierIds.length === 0) return { reasons, suggestedRates };
   const rows = await db
     .select()
     .from(financeDossiers)
@@ -620,7 +736,7 @@ export async function readyDossierNoDraftReasons(
         inArray(financeDossiers.id, [...dossierIds]),
       ),
     );
-  if (rows.length === 0) return out;
+  if (rows.length === 0) return { reasons, suggestedRates };
   const readyIds = rows.map((r) => r.id);
   const loadChart = options.loadChart ?? bookingChart;
   const adminIds = [
@@ -649,24 +765,64 @@ export async function readyDossierNoDraftReasons(
   const ctx = { burrow: { id: burrowId, timeZone: resolvedTimeZone } };
   for (const dossier of rows) {
     if (hasUnconfirmedAiFields(dossier)) {
-      out.set(dossier.id, { code: 'ai_unconfirmed' });
+      reasons.set(dossier.id, { code: 'ai_unconfirmed' });
       continue;
     }
     if (!dossier.adminId) {
-      out.set(dossier.id, { code: 'kind' });
+      reasons.set(dossier.id, { code: 'kind' });
       continue;
     }
-    const built = await buildDossierDraft(db, ctx, dossier, 'rule', null, {
-      chart: charts.get(dossier.adminId),
-    });
+    const chart = charts.get(dossier.adminId);
+    const built = await buildDossierDraft(db, ctx, dossier, 'rule', null, { chart });
     if ('missing' in built) {
-      out.set(dossier.id, noDraftReasonFromMissing(built, dossier.fields.currency));
+      // Pre-start dossiers are grouped apart at minor 94+ and carry no unknown noDraftReason code on older apps.
+      if (built.missing.includes('before_start')) continue;
+      reasons.set(dossier.id, noDraftReasonFromMissing(built, dossier.fields.currency));
+      if (
+        options.suggestReceiptRates &&
+        dossier.kind === 'receipt' &&
+        built.missing.includes('fx_rate') &&
+        chart
+      ) {
+        const candidate = await receiptSuggestedRate(
+          db,
+          burrowId,
+          dossier,
+          chart.administration.baseCurrency,
+        );
+        if (candidate) {
+          const check = await buildDossierDraft(
+            db,
+            ctx,
+            dossier,
+            'rule',
+            { rate: candidate.rate, source: 'manual' },
+            { chart },
+          );
+          if ('draft' in check) suggestedRates.set(dossier.id, candidate);
+        }
+      }
       continue;
     }
     const prev = lastStatus.get(dossier.id);
-    if (prev === 'rejected') out.set(dossier.id, { code: 'rejected' });
-    else if (prev === 'posted') out.set(dossier.id, { code: 'reversed' });
-    else out.set(dossier.id, { code: 'drafting' });
+    if (prev === 'rejected') reasons.set(dossier.id, { code: 'rejected' });
+    else if (prev === 'posted') reasons.set(dossier.id, { code: 'reversed' });
+    else reasons.set(dossier.id, { code: 'drafting' });
   }
-  return out;
+  return { reasons, suggestedRates };
+}
+
+/**
+ * Why each `ready` dossier in `dossierIds` currently has no draft booking, for Finance's To do: evaluates the same
+ * `buildDossierDraft` builder booking uses (read-only, including late-purchase booking-day schemes, with each
+ * business's chart cached once per call), and when drafting would succeed checks whether the last proposal was
+ * rejected or its booking was reversed. Run only for `ready` dossiers on the requested To do page.
+ */
+export async function readyDossierNoDraftReasons(
+  db: Db | Tx,
+  burrowId: string,
+  dossierIds: readonly string[],
+  options: { timeZone?: string; loadChart?: typeof bookingChart } = {},
+): Promise<Map<string, FinanceNoDraftReason>> {
+  return (await readyDossierTodoDetails(db, burrowId, dossierIds, options)).reasons;
 }

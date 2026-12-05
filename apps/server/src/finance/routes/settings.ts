@@ -28,6 +28,7 @@ import { maskAccount, roleVisibleTo } from '../roles';
 import { financeStatus } from '../status';
 import { loadAdminVatSchemes, loadVatSchemes } from '../vat-schemes';
 import {
+  readsFinanceBusinessStop,
   readsFinanceForms,
   readsFinanceVatScheme,
   toFinanceAccount,
@@ -39,15 +40,17 @@ import {
 const F = api.finance;
 
 export const financeSettingsRoutes: RouteDef[] = [
-  financeRoute(F.status, async ({ access, services }) => financeStatus(services, access.burrow.id), {
-    whileOff: true,
-  }),
+  financeRoute(
+    F.status,
+    async ({ access, services, protocolMinor }) => financeStatus(services, access.burrow.id, protocolMinor),
+    { whileOff: true },
+  ),
 
   financeRoute(
     F.setEnabled,
     async (ctx) => {
       await commitAs(ctx, financeSetEnabled, ctx.body);
-      return financeStatus(ctx.services, ctx.access.burrow.id);
+      return financeStatus(ctx.services, ctx.access.burrow.id, ctx.protocolMinor);
     },
     { whileOff: true },
   ),
@@ -82,13 +85,15 @@ export const financeSettingsRoutes: RouteDef[] = [
         .limit(FINANCE_LIST_MAX),
       loadAdminVatSchemes(services.db, row),
     ]);
-    // An app before dated schemes knows no `vatSchemes` field: its history leaves them out.
+    // An app before dated schemes or business stop knows neither field: its history leaves them out.
     const knowsSchemes = readsFinanceVatScheme(protocolMinor);
+    const knowsBusinessStop = readsFinanceBusinessStop(protocolMinor);
     return {
       administration: toFinanceAdministration(row, protocolMinor, schemes),
       changes: changes.flatMap((c): FinanceAdministrationChange[] => {
         const changed = { ...(c.changed as Record<string, { from: JsonValue; to: JsonValue }>) };
         if (!knowsSchemes) delete changed.vatSchemes;
+        if (!knowsBusinessStop) delete changed.endedOn;
         stripIcpHistoryFields(changed, protocolMinor);
         if (Object.keys(changed).length === 0) return [];
         return [

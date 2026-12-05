@@ -60,6 +60,34 @@ export interface RoutingAdministration {
   addresses: readonly PostalAddress[];
   /** Whether an invoice sent to one of its addresses is its own without naming it; off when left out. */
   matchByAddress?: boolean;
+  /** Last day this business trades in Whombat; null/absent while active. */
+  endedOn?: FinanceDate | null;
+}
+
+/**
+ * Whether an administration is considered when routing a document dated `date`: always while active; once stopped,
+ * only for documents dated on or before `endedOn` (an undated document is not considered once stopped).
+ */
+export function administrationActiveOn(
+  admin: { endedOn?: FinanceDate | null },
+  date: FinanceDate | null | undefined,
+): boolean {
+  if (!admin.endedOn) return true;
+  return Boolean(date && date <= admin.endedOn);
+}
+
+/**
+ * Whether a document dated `date` may still be an administration's, as the owner's consent to AI reading counts it:
+ * always while active; once stopped, a document dated on or before `endedOn`, and an undated one too. Routing never
+ * offers a stopped business an undated document (`administrationActiveOn`), yet a scan whose day nobody could read may
+ * be its last invoice, so that business must have agreed before it goes to a model.
+ */
+export function administrationMayOwnOn(
+  admin: { endedOn?: FinanceDate | null },
+  date: FinanceDate | null | undefined,
+): boolean {
+  if (!admin.endedOn || !date) return true;
+  return date <= admin.endedOn;
 }
 
 export interface RoutingInput {
@@ -98,7 +126,8 @@ type NameMatch = 'legal' | 'former' | 'former_late' | 'trade' | null;
 const clip = (value: string, max = 200) => (value.length > max ? value.slice(0, max) : value);
 
 export function routeDossier(input: RoutingInput): FinanceRouting {
-  const admins = input.administrations;
+  const date = input.date ?? input.fields.issueDate;
+  const admins = input.administrations.filter((a) => administrationActiveOn(a, date));
   const all = admins.map((a) => a.id);
   const side = ourParty(input.kind);
   if (admins.length === 0 || !side) return ask('no_evidence', all, []);
@@ -106,7 +135,6 @@ export function routeDossier(input: RoutingInput): FinanceRouting {
   const block: InvoiceParty = input.fields[side];
   const prefix = side;
   const role = side === 'buyer' ? 'buyer' : 'seller';
-  const date = input.date ?? input.fields.issueDate;
   const evidence: FinanceRouting['evidence'] = [];
   const note = (field: string, value: string | null | undefined) => {
     if (value && !evidence.some((e) => e.field === field)) evidence.push({ field, value: clip(value) });
@@ -203,9 +231,11 @@ export function routeDossier(input: RoutingInput): FinanceRouting {
     return ask('several', ids(strongName), evidence);
   }
   // The address alone, where the owner let it decide; a name on the document that points elsewhere makes it a question.
+  // A business that stopped before the document still counts as elsewhere: it can't take the document, but its name on
+  // it says the document isn't the sister business's at the same address.
   if (role === 'buyer') {
     const byAddress = admins.filter((a) => a.matchByAddress && addressMatches(block.address, a.addresses));
-    const named = admins.filter((a) => nameOf(a) !== null);
+    const named = input.administrations.filter((a) => nameOf(a) !== null);
     if (byAddress.length === 1 && named.every((a) => a === byAddress[0])) {
       const a = byAddress[0] as RoutingAdministration;
       noteName(a);

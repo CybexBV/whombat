@@ -12,6 +12,7 @@ import type {
   DossierStatus,
   FieldEvidence,
   FinanceAccount,
+  FinanceAdministration,
   FinanceComparison,
   FinanceCounts,
   FinanceDossier,
@@ -105,6 +106,7 @@ export type ChipKey =
   | 'fin.st.not'
   | 'fin.st.aside'
   | 'fin.st.private'
+  | 'fin.st.beforeStart'
   | 'fin.st.duplicate';
 
 const REASON_CHIP: Record<QuestionReason, ChipKey> = {
@@ -128,11 +130,13 @@ export function dossierChip(
     administrationId: string | null;
     setAside?: boolean | undefined;
     private?: boolean | undefined;
+    beforeStart?: boolean | undefined;
   },
   reason?: QuestionReason | null,
 ): { tone: ChipTone; key: ChipKey } {
   if (reason) return { tone: 'warn', key: REASON_CHIP[reason] };
   if (d.setAside) return { tone: 'off', key: d.private ? 'fin.st.private' : 'fin.st.aside' };
+  if (d.beforeStart) return { tone: 'off', key: 'fin.st.beforeStart' };
   switch (d.status) {
     case 'booked':
       return { tone: 'ok', key: 'fin.st.booked' };
@@ -182,6 +186,18 @@ export function fxRateOf(text: string): string | null {
 
 /** The most choices a period picker offers, so books kept for decades still open a short list quickly. */
 const PERIOD_CHOICES_MAX = 400;
+
+/**
+ * The last day Reports offers periods up to: `day`, or the stop day once the business stopped (`endedOn`). Null when it
+ * stopped before its books began, so no period falls inside them.
+ */
+export function reportsLastDay(
+  admin: Pick<FinanceAdministration, 'startDate' | 'endedOn'>,
+  day: string,
+): string | null {
+  if (admin.endedOn && admin.endedOn < admin.startDate) return null;
+  return admin.endedOn && admin.endedOn < day ? admin.endedOn : day;
+}
 
 /**
  * The periods of `kind` to choose from, newest first: the one `day` is in back to the one the business's first day
@@ -234,15 +250,18 @@ export function withPeriods(periods: readonly string[], more: readonly string[] 
 }
 
 /**
- * The period of the newest ICP filing over by `day` since the books' first day (two months filed together open their
- * quarter), or null when none of `filings` is.
+ * The period of the newest ICP filing over by `day` since the books' first day and begun by a stopped business's last
+ * day (`until`), or null when none of `filings` is (two months filed together open their quarter).
  */
 export function latestFinishedFiling(
   filings: readonly { kind: string; from: string; to: string }[],
   day: string,
   since: string,
+  until?: string | null,
 ): string | null {
-  const over = filings.filter((f) => f.to < day && f.to >= since).sort((a, b) => b.to.localeCompare(a.to))[0];
+  const over = filings
+    .filter((f) => f.to < day && f.to >= since && (!until || f.from <= until))
+    .sort((a, b) => b.to.localeCompare(a.to))[0];
   if (!over) return null;
   if (over.kind === 'month') return over.from.slice(0, 7);
   if (over.kind === 'year') return over.from.slice(0, 4);
@@ -1161,6 +1180,8 @@ export type RefusalKey =
   | 'fin.err.invoice_not_booked'
   | 'fin.err.arrival'
   | 'fin.err.arrival_day'
+  | 'fin.err.arrival_lookup'
+  | 'fin.err.business_stopped'
   | 'fin.err.same_supplier_changed'
   | 'fin.err.vat_settlement_codes'
   | 'fin.err.vat_settlement_amounts'
@@ -1189,6 +1210,10 @@ const REASON_REFUSAL_KEYS: Readonly<Record<string, RefusalKey>> = {
   ...Object.fromEntries(RECEIPT_REFUSALS.map((reason) => [reason, `fin.err.${reason}` as const])),
   arrival: 'fin.err.arrival',
   arrival_day: 'fin.err.arrival_day',
+  // Finance still looks up in the mailbox when the invoice's mail came in.
+  arrival_lookup: 'fin.err.arrival_lookup',
+  // Whombat's draft for an invoice dated after its business stopped: routing moves the invoice.
+  business_stopped: 'fin.err.business_stopped',
   // The invoice a same-supplier offer came from changed since: answer it again for a fresh offer.
   same_supplier_changed: 'fin.err.same_supplier_changed',
   vat_settlement_codes: 'fin.err.vat_settlement_codes',

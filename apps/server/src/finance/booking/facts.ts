@@ -5,7 +5,7 @@
  * receivables or payables account with the same `item_ref`, and what is open is their sum, so a partial payment leaves
  * the rest open and a reversal puts it back. Reads only; inside a command they read the command's transaction.
  */
-import type { AccountRole, DossierKind, OpenItem, VatCode } from '@whombat/core';
+import type { AccountRole, DossierKind, OpenItem, SupplierChoiceRecord, VatCode } from '@whombat/core';
 import {
   type BookingAccount,
   type BookingCounterparty,
@@ -14,14 +14,17 @@ import {
   invoiceNumberOfRef,
   isDossierItemRef,
   isFxRate,
+  isReverseCharge,
   itemRefFor,
   MoneyRangeError,
   normalizeIban,
   normalizeInvoiceNumber,
   type OpenItemFacts,
+  reverseChargeRateOf,
 } from '@whombat/core/finance';
 import { FINANCE_GUARDS_MINOR } from '@whombat/protocol/session';
 import {
+  type AnyColumn,
   and,
   asc,
   desc,
@@ -40,6 +43,7 @@ import type { Db, Tx } from '../../db/client';
 import {
   financeAccounts,
   financeAdministrations,
+  financeBankLines,
   financeCounterparties,
   financeDossiers,
   financeEntries,
@@ -108,7 +112,7 @@ export async function bookingCounterparty(
   db: Reader,
   chart: BookingChart,
   counterpartyId: string | null,
-): Promise<(BookingCounterparty & { ibans: string[] }) | null> {
+): Promise<(BookingCounterparty & { ibans: string[]; supplierChoice: SupplierChoiceRecord | null }) | null> {
   if (!counterpartyId) return null;
   const [row] = await db
     .select()
@@ -119,15 +123,31 @@ export async function bookingCounterparty(
   const code = row.defaultAccountCode[adminId] ?? null;
   // A default that no longer names an account of the chart is no default.
   const account = code ? (chart.byCode.get(code) ?? null) : null;
-  const vat: VatCode | null = row.defaultVatCode[adminId] ?? account?.defaultVatCode ?? null;
+  const learnedVat = row.defaultVatCode[adminId] ?? null;
+  // A supplier card's choice that taught no VAT (nothing placed the supplier, or its invoices showed no Dutch rate)
+  // left the VAT question open on purpose: the chosen account's own default doesn't answer it. Until a booking teaches a
+  // code, or teaches another account, each invoice keeps asking about its VAT.
+  const choice = row.supplierChoice[adminId] ?? null;
+  const vatLeftOpen =
+    !!choice &&
+    choice.choice !== 'for_accountant' &&
+    choice.vatCode === null &&
+    choice.accountCode !== null &&
+    choice.accountCode === code;
+  const vat: VatCode | null = learnedVat ?? (vatLeftOpen ? null : (account?.defaultVatCode ?? null));
+  // The reverse-charge rate counts only beside the reverse-charge code it was learned with.
+  const rate =
+    learnedVat && isReverseCharge(learnedVat) ? reverseChargeRateOf(row.defaultVatRate[adminId]) : null;
   return {
     id: row.id,
     name: row.name,
     defaultAccountCode: account?.code ?? null,
     defaultVatCode: vat,
+    reverseChargeRate: rate,
     vatId: row.vatId,
     country: row.country,
     ibans: row.ibans,
+    supplierChoice: choice,
   };
 }
 
@@ -402,10 +422,31 @@ export function toOpenItem(row: OpenItemRow, protocolMinor?: number): OpenItem {
 // Posting bounds (first day and closed months) and counterparty IBAN lookup
 // ---------------------------------------------------------------------------------------------------------------
 
-/** A business's posting bounds: its books' first day and its closed months (`YYYY-MM`). */
+/** A business's posting bounds: its books' first day, optional last trading day, and its closed months (`YYYY-MM`). */
 export interface PostingBounds {
   startDate: string;
+  endedOn?: string | null;
   closedMonths: ReadonlySet<string>;
+}
+
+/** Whether a bank line's day falls strictly after a stopped business's `endedOn` day. */
+export function lineAfterBusinessEnd(day: string, bounds: PostingBounds | undefined): boolean {
+  return Boolean(bounds?.endedOn && day > bounds.endedOn);
+}
+
+/**
+ * `lineAfterBusinessEnd` in SQL, for a row that may name a bank line (a question, a draft): true when it names none or
+ * one dated on or before its business's stop day. Work about a later line waits no more, and comes back when the stop
+ * day is cleared or moved past it.
+ */
+export function notAboutLineAfterBusinessEnd(bankLineId: AnyColumn): SQL {
+  return sql`(${bankLineId} is null or not exists (
+    select 1 from ${financeBankLines} bl
+    join ${financeAdministrations} fa on fa.id = bl.admin_id
+    where bl.id = ${bankLineId}
+      and fa.ended_on is not null
+      and bl.booking_date > fa.ended_on
+  ))`;
 }
 
 /**
@@ -438,7 +479,11 @@ export async function postingBounds(
   if (unique.length === 0) return new Map();
   const [admins, closed] = await Promise.all([
     db
-      .select({ id: financeAdministrations.id, startDate: financeAdministrations.startDate })
+      .select({
+        id: financeAdministrations.id,
+        startDate: financeAdministrations.startDate,
+        endedOn: financeAdministrations.endedOn,
+      })
       .from(financeAdministrations)
       .where(inArray(financeAdministrations.id, unique)),
     db
@@ -456,6 +501,7 @@ export async function postingBounds(
   for (const admin of admins) {
     out.set(admin.id, {
       startDate: admin.startDate,
+      endedOn: admin.endedOn,
       closedMonths: monthsByAdmin.get(admin.id) ?? new Set<string>(),
     });
   }

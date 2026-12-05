@@ -31,6 +31,7 @@ import type {
   PostalAddress,
   ProposalLine,
   RevenueKind,
+  SupplierChoiceRecord,
   VatCode,
   VatManualFigure,
   VatRubricRow,
@@ -112,6 +113,8 @@ export const financeAdministrations = pgTable(
     baseCurrency: text('base_currency').notNull().default('EUR'),
     fiscalYearStartMonth: integer('fiscal_year_start_month').notNull().default(1),
     startDate: day('start_date').notNull(),
+    /** Last day this business trades in Whombat; null while active. */
+    endedOn: day('ended_on'),
     vatPeriod: text('vat_period').$type<'month' | 'quarter' | 'year'>().notNull(),
     ledgerOfRecord: jsonb('ledger_of_record').$type<LedgerOfRecord>().notNull().default({ kind: 'whombat' }),
     officialFiler: text('official_filer').$type<'accountant' | 'whombat' | 'other'>().notNull(),
@@ -254,6 +257,19 @@ export const financeCounterparties = pgTable(
     /** Administration id → the VAT code its bookings usually have. */
     defaultVatCode: jsonb('default_vat_code').$type<Record<string, VatCode>>().notNull().default({}),
     /**
+     * Administration id → the Dutch rate (`21`, `9`) it charges itself under reverse charge, kept beside a
+     * reverse-charge `defaultVatCode` there: an invoice that shows none (0%) drafts at that rate.
+     */
+    defaultVatRate: jsonb('default_vat_rate').$type<Record<string, string>>().notNull().default({}),
+    /**
+     * Administration id → the owner's choice on its supplier card there (what its invoices are for), which drafts its
+     * invoices and credit notes and can be changed on the card until something is booked with it.
+     */
+    supplierChoice: jsonb('supplier_choice')
+      .$type<Record<string, SupplierChoiceRecord>>()
+      .notNull()
+      .default({}),
+    /**
      * When the owner said an invoice of theirs is private: Finance leaves alone the next ones from them by mail that name
      * none of the owner's businesses. The owner's reopen of that invoice clears it.
      */
@@ -389,6 +405,11 @@ export const financeDossiers = pgTable(
      * It counts only while the status is `not_invoice`; the owner's reopen clears both.
      */
     privateAt: ts('private_at'),
+    /**
+     * When the owner set aside this document as dated before its business's books start: `status` is `not_invoice` and
+     * `set_aside_at` stays null, so it stays in the archive and Files marked as before the books. Reopen clears it.
+     */
+    beforeStartAt: ts('before_start_at'),
     /**
      * The day the business received it, as the owner gave it on the document's page: asked for a purchase Whombat stored
      * only after its invoice's VAT period ended, since the return its input VAT goes in follows that day.

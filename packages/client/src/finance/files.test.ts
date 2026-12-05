@@ -7,6 +7,7 @@ import {
   parseFinanceFilesPath,
   shelfBusiness,
   shelfBusinessName,
+  shelfEntryLine,
   shelfFolders,
   shelfHasRow,
   shelfTotals,
@@ -163,5 +164,31 @@ describe('the levels of the Finance folder', () => {
   it('shows the Finance row once there is a business, with or without documents', () => {
     expect(shelfHasRow({ businesses: [] })).toBe(false);
     expect(shelfHasRow({ businesses: [{ ...holding, count: 0, years: [], lastAddedAt: null }] })).toBe(true);
+  });
+
+  it('marks archive entries dated before the books start in English and Dutch', () => {
+    const entry = {
+      document: {
+        id: 'fdc_old',
+        sha256: '0'.repeat(64),
+        size: 1024,
+        mediaType: 'application/pdf',
+        name: 'old.pdf',
+        source: 'mail' as const,
+        receivedAt: '2026-01-10T10:00:00.000Z',
+        pageCount: 1,
+      },
+      day: '2025-12-20',
+      dossierId: 'fds_old',
+      importId: null,
+      counterpartyName: 'Old Supplier B.V.',
+      invoiceNumber: 'INV-2025-99',
+      beforeStart: true,
+    };
+    expect(shelfEntryLine(entry, '20 Dec 2025', 'en')).toContain('Before the books');
+    expect(shelfEntryLine(entry, '20 dec 2025', 'nl')).toContain('Voor de boekhouding');
+    expect(shelfEntryLine({ ...entry, beforeStart: false }, '20 Dec 2025', 'en')).not.toContain(
+      'Before the books',
+    );
   });
 });

@@ -7,8 +7,10 @@
  * it.
  */
 import { useFinanceAiReadingModels, useFinanceChange } from '@whombat/client/finance/react';
-import type { FinanceAdministration, FinanceAiModelChoice } from '@whombat/core';
+import { useSessionProtocol } from '@whombat/client/react';
+import type { FinanceAdministration, FinanceAiModelChoice, FinanceAiWaitingCounts } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
+import { FINANCE_AI_SHARED_MAIL_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { ChevronDown, Sparkles } from 'lucide-react';
 import { useState } from 'react';
 import { cx } from '../../components/cx';
@@ -20,9 +22,11 @@ import {
   aiModelKey,
   aiModelSourceKey,
   aiRouteNeedsAgreeing,
+  formatBusinessList,
   parseAiModelKey,
   pickOf,
   selectedAiModel,
+  waitingBreakdownSpecs,
   whereLineSpec,
 } from './aiReadingModel';
 import type { FinanceFormat } from './format';
@@ -39,13 +43,29 @@ export function AiReadingSection({
   admins: FinanceAdministration[];
   fmt: FinanceFormat;
 }) {
-  const { t } = fmt;
+  const { t, tp } = fmt;
+  const protocol = useSessionProtocol();
+  const sharedAiOn = protocolAtLeast(protocol, FINANCE_AI_SHARED_MAIL_MINOR);
   const modelsQuery = useFinanceAiReadingModels({ params: { burrow } });
+  const readWaiting = useFinanceChange(burrow, f.aiReadingReadWaiting);
+  const [toggleWaiting, setToggleWaiting] = useState<{
+    counts: FinanceAiWaitingCounts;
+    at: number;
+  } | null>(null);
+  const [lastStarted, setLastStarted] = useState<{ started: number; remaining: number } | null>(null);
   const models = modelsQuery.data?.models ?? [];
   const defaultProvider = modelsQuery.data?.defaultProvider ?? null;
   const defaultModel = modelsQuery.data?.defaultModel ?? null;
   const unlisted = modelsQuery.data?.unlisted ?? [];
   const waitsForUpdate = modelsQuery.data?.waitsForUpdate === true;
+  // Use the freshest waiting counts: `aiReadingSet` answers immediately on toggle, then `aiReadingModels` keeps it live.
+  const waiting = sharedAiOn
+    ? toggleWaiting && toggleWaiting.at > modelsQuery.dataUpdatedAt
+      ? toggleWaiting.counts
+      : (modelsQuery.data?.waiting ?? null)
+    : null;
+  const sharedBlocked = sharedAiOn ? (modelsQuery.data?.sharedBlocked ?? []) : [];
+  const breakdown = waiting ? waitingBreakdownSpecs(waiting) : [];
 
   return (
     <div className={fin.sgroup} data-finance-ai-reading="">
@@ -68,9 +88,77 @@ export function AiReadingSection({
             defaultProvider={defaultProvider}
             defaultModel={defaultModel}
             loading={modelsQuery.isLoading}
+            onSaved={(nextWaiting) => {
+              setLastStarted(null);
+              if (nextWaiting) setToggleWaiting({ counts: nextWaiting, at: Date.now() });
+            }}
             fmt={fmt}
           />
         ))}
+        {sharedBlocked.map((group) => (
+          <div
+            key={`${group.reason}:${group.administrationIds.join(',')}`}
+            className={cx(fin.row, css.row)}
+            data-ai-reading-shared-blocked={group.reason}
+          >
+            <span className={css.sharedNote}>
+              {tp(group.reason === 'off' ? 'fin.ai.sharedOff' : 'fin.ai.sharedDiffers', group.count, {
+                businesses: formatBusinessList(
+                  group.reason === 'off' ? group.offAdministrationIds : group.administrationIds,
+                  admins,
+                  fmt.locale,
+                ),
+              })}
+            </span>
+          </div>
+        ))}
+        {sharedAiOn && !waitsForUpdate && waiting && waiting.total > 0 ? (
+          <div className={cx(fin.row, css.row)} data-ai-reading-waiting={waiting.total}>
+            <div className={css.waitingRow}>
+              <div className={css.waitingText}>
+                {breakdown.length > 0 ? (
+                  <span className={css.waitingCounts}>
+                    {breakdown.map((part) => tp(part.key, part.count)).join(' · ')}
+                  </span>
+                ) : null}
+                <span className={css.waitingExplain}>{t('fin.ai.readWaitingExplain')}</span>
+              </div>
+              <button
+                type="button"
+                className={cx(fin.btn, fin.primary, css.waitingBtn)}
+                disabled={readWaiting.isPending}
+                data-ai-reading-read-waiting=""
+                onClick={() => {
+                  setToggleWaiting(null);
+                  readWaiting.mutate(
+                    { body: {} },
+                    {
+                      onSuccess: (res) => setLastStarted({ started: res.started, remaining: res.remaining }),
+                    },
+                  );
+                }}
+              >
+                {readWaiting.isPending
+                  ? t('fin.ai.readWaitingBusy')
+                  : tp('fin.ai.readWaitingBtn', waiting.total)}
+              </button>
+            </div>
+            {readWaiting.error ? <Refusal error={readWaiting.error} /> : null}
+          </div>
+        ) : null}
+        {sharedAiOn && lastStarted ? (
+          <div className={cx(fin.row, css.row)} data-ai-reading-started={lastStarted.started}>
+            <span className={css.startedNote}>
+              {lastStarted.started === 0
+                ? t('fin.ai.readWaitingNone')
+                : lastStarted.remaining > 0
+                  ? tp('fin.ai.readWaitingRemaining', lastStarted.remaining, {
+                      started: fmt.count(lastStarted.started),
+                    })
+                  : tp('fin.ai.readWaitingStarted', lastStarted.started)}
+            </span>
+          </div>
+        ) : null}
       </section>
     </div>
   );
@@ -85,6 +173,7 @@ function AiReadingRow({
   defaultProvider,
   defaultModel,
   loading,
+  onSaved,
   fmt,
 }: {
   burrow: string;
@@ -95,6 +184,7 @@ function AiReadingRow({
   defaultProvider: FinanceAiModelChoice['provider'] | null;
   defaultModel: string | null;
   loading: boolean;
+  onSaved: (waiting?: FinanceAiWaitingCounts) => void;
   fmt: FinanceFormat;
 }) {
   const { t } = fmt;
@@ -124,7 +214,12 @@ function AiReadingRow({
           ...(nextEnabled ? { where: to?.choice?.where ?? null } : {}),
         },
       },
-      { onSuccess: () => setPendingKey(null) },
+      {
+        onSuccess: (res) => {
+          setPendingKey(null);
+          onSaved(res.waiting);
+        },
+      },
     );
   };
 

@@ -239,7 +239,7 @@ describe('the overview', () => {
     expect(h).toEqual({
       administrationId: holding,
       currency: 'EUR',
-      bank: { amount: 100_000, at: '2027-05-10', accounts: 1, unexplained: 5_000 },
+      bank: { amount: 100_000, at: '2027-05-10', accounts: 1, unexplained: 5_000, withoutStatements: 0 },
       result: {
         from: '2027-01-01',
         to: '2027-05-15',
@@ -273,9 +273,10 @@ describe('the overview', () => {
       // The open quarter's VAT owed, and no provisional assessment entered.
       setAside: { amount: 2_100, vat: 2_100, vatRefund: 0, assessments: [] },
     });
-    // No statement yet: the books' balance; books from this year only: no last year to compare with.
+    // No statement yet: the books' balance, and that its one account has none; books from this year only: no last year
+    // to compare with.
     expect(tr).toMatchObject({
-      bank: { amount: 7_700, at: null, accounts: 1, unexplained: null },
+      bank: { amount: 7_700, at: null, accounts: 1, unexplained: null, withoutStatements: 1 },
       result: { from: '2027-01-01', amount: 0, lastYear: null },
       vat: { amount: 0, toReview: 0 },
     });

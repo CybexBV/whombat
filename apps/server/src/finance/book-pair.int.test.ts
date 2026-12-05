@@ -129,14 +129,17 @@ describe('payment pairs in To do', () => {
     };
     expect(onDraft?.pair).toMatchObject(expected);
     expect(onLine?.pair).toMatchObject(expected);
-    // Support reads the same through the box's root socket.
+    // Support reads it through the box's root socket as the newest app does: the payment waits under the invoice's row,
+    // which offers the pair.
     const root = await rootAnswer(
       t.services,
       'GET',
       `/finance/todo?administrationId=${adminId}&limit=100&burrowId=${TEST_BURROW_ID}`,
       undefined,
     );
-    expect(row((root.body as { items: Item[] }).items, `b:${lineId}`)?.pair).toMatchObject(expected);
+    const rootItems = (root.body as { items: (Item & { paymentsHere?: number })[] }).items;
+    expect(row(rootItems, `b:${lineId}`)).toBeUndefined();
+    expect(row(rootItems, `p:${draft.id}`)).toMatchObject({ pair: expected, paymentsHere: 1 });
     // An app from before the pairs gets neither.
     const older = await todo({ administrationId: adminId }, MINOR - 1);
     expect(older.some((i) => i.pair !== undefined || i.paidFrom !== undefined)).toBe(false);

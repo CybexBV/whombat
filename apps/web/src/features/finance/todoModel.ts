@@ -11,11 +11,12 @@ import type {
   FinanceNoDraftReason,
   FinanceProposal,
   FinancePurchasePairBody,
+  FinanceSuggestedRate,
   FinanceTodoItem,
   PeriodKey,
   SamePurchaseReason,
 } from '@whombat/core';
-import { extractTaxPaymentReference, suspenseAnswerFor } from '@whombat/core/finance';
+import { administrationActiveOn, extractTaxPaymentReference, suspenseAnswerFor } from '@whombat/core/finance';
 import { copyQuestion } from './copyModel';
 import { deadlinePeriodLabel } from './format';
 import {
@@ -86,6 +87,7 @@ export type TodoAction =
   | { kind: 'not_duplicate'; dossierId: string }
   | { kind: 'ready'; dossierId: string }
   | { kind: 'propose_dossier'; dossierId: string }
+  | { kind: 'use_rate'; dossierId: string; suggestedRate: FinanceSuggestedRate; baseCurrency: string }
   | { kind: 'settings'; administrationId: string }
   | { kind: 'propose'; bankLineId: string }
   | { kind: 'own_transfer'; bankLineId: string; expectedDraft: { id: string; version: number } | null }
@@ -106,6 +108,8 @@ export interface TodoRow {
   target: TodoTarget | null;
   /** Set when this row waits on confirming how this business files VAT, so To do can link to its strip or Settings. */
   vatUnconfirmedAdminId?: string;
+  /** How many payments wait under this row, off To do until it is booked. */
+  paymentsHere?: number;
 }
 
 /** What the rows need from the screen: words, dates and amounts in the page's language, the businesses, a chart. */
@@ -117,9 +121,12 @@ export interface TodoContext {
   period: (key: string) => string;
   /** An exchange rate in the page's language. */
   rate?: (rate: string) => string;
+  /** An exchange rate with the books' currency sign (e.g. `€0.87`). */
+  rateIn?: (rate: string, base: string) => string;
   admins: readonly (Pick<FinanceAdministration, 'id' | 'name' | 'legalName' | 'baseCurrency'> & {
     officialFiler?: FinanceAdministration['officialFiler'];
     fiscalYearStartMonth?: FinanceAdministration['fiscalYearStartMonth'];
+    endedOn?: FinanceAdministration['endedOn'];
   })[];
   /** The assistant's name, for a draft it made. */
   assistant: string;
@@ -139,6 +146,8 @@ export interface TodoContext {
   receiptsOn?: boolean;
   /** Whether the box speaks overdue sales invoices and tax/KVK/handover dates (FINANCE_DEADLINES_MINOR+). */
   deadlinesOn?: boolean;
+  /** Whether the box offers foreign receipt rate suggestions and before-start grouping. */
+  ratesBeforeStartOn?: boolean;
 }
 
 const KIND_CHIP: Record<FinanceDossierSummary['kind'], TodoChip> = {
@@ -289,19 +298,21 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
     !['booked', 'not_invoice', 'duplicate'].includes(receipt.status)
       ? [{ kind: 'type_receipt', dossierId: receipt.id }]
       : [];
-  const row = (line: string, actions: TodoAction[]): TodoRow => ({
+  const plural = (key: string, count: number, values?: Record<string, string | number>) =>
+    ctx.tp ? ctx.tp(key, count, values) : t(key, { count, ...values });
+  // Payments that wait only for this invoice stay off To do until it is booked; its row says they are here.
+  const paymentsHere = item.paymentsHere ? plural('fin.todo.paymentsHere', item.paymentsHere) : null;
+  const row = (line: string, actions: TodoAction[], withTypeReceipt = true): TodoRow => ({
     key: item.key,
     group: item.group,
     chip: todoChip(item),
     title,
-    line,
+    line: paymentsHere ? [line, paymentsHere].filter(Boolean).join(' · ') : line,
     amount: amountOf(item),
-    actions: [...typeReceipt, ...actions],
+    actions: withTypeReceipt ? [...typeReceipt, ...actions] : actions,
     target: open,
+    ...(item.paymentsHere ? { paymentsHere: item.paymentsHere } : {}),
   });
-
-  const plural = (key: string, count: number, values?: Record<string, string | number>) =>
-    ctx.tp ? ctx.tp(key, count, values) : t(key, { count, ...values });
 
   if (item.kind === 'overdue_invoice' && item.overdueInvoice) {
     const inv = item.overdueInvoice;
@@ -437,6 +448,9 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
       const paysActions = withReceipt(paysAction);
       // Its VAT goes in the return of the day the document arrived: the document's page asks it.
       if (item.waitsOn === 'arrival') return row(t('fin.todo.arrival'), [...paysActions, ...openAction]);
+      // Finance still looks up in the mailbox when its mail came in: wait, or open it to give the day.
+      if (item.waitsOn === 'arrival_lookup')
+        return row(t('fin.todo.arrivalLookup'), [...paysActions, ...openAction]);
       const reasons = p.lookReasons ?? [];
       const problem = p.problems[0];
       if (problem) {
@@ -565,7 +579,9 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
       ]
         .filter(Boolean)
         .join(' ');
-      const routes: TodoAction[] = [...ctx.admins]
+      // A business that stopped before the invoice's day isn't one it can be for.
+      const routes: TodoAction[] = ctx.admins
+        .filter((a) => administrationActiveOn(a, d.issueDate))
         .sort((a, b) => a.name.localeCompare(b.name))
         .map((a) => ({
           kind: 'route' as const,
@@ -620,7 +636,7 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
         ? t('fin.q.paid_by_other.lineFrom', { business: payer.legalName })
         : t(`fin.q.${q.reason}`);
     const paidOn = item.related?.bankLine?.bookingDate;
-    if (paidOn) line = `${line} · ${t('fin.todo.paymentWaits', { day: day(paidOn) })}`;
+    if (paidOn && !paymentsHere) line = `${line} · ${t('fin.todo.paymentWaits', { day: day(paidOn) })}`;
     if (q.reason === 'paid_by_other' && ctx.answersOn && item.bankLine?.paidByOtherAnswer) {
       const answerKind = suspenseAnswerFor(payer?.officialFiler ?? 'accountant');
       return row(line, [
@@ -644,14 +660,16 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
         ...openAction,
       ]);
     if (item.dossier.status === 'ready' && item.noDraftReason) {
-      const { line, actions } = noDraftRow(
+      const suggestedRate = ctx.ratesBeforeStartOn !== false ? (item.suggestedRate ?? null) : null;
+      const { line, actions, omitTypeReceipt } = noDraftRow(
         item.noDraftReason,
         item.dossier.id,
         item.administrationId,
-        t,
+        suggestedRate,
+        ctx,
         openAction,
       );
-      return row(line, actions);
+      return row(line, actions, !omitTypeReceipt);
     }
     return row(item.dossier.status === 'error' ? t('fin.todo.unread') : t('fin.todo.checkFails'), openAction);
   }
@@ -780,12 +798,31 @@ function noDraftRow(
   reason: FinanceNoDraftReason,
   dossierId: string,
   administrationId: string | null,
-  t: TodoContext['t'],
+  suggestedRate: FinanceSuggestedRate | null,
+  ctx: TodoContext,
   openAction: readonly TodoAction[],
-): { line: string; actions: TodoAction[] } {
+): { line: string; actions: TodoAction[]; omitTypeReceipt?: boolean } {
+  const { t } = ctx;
   const propose: TodoAction[] = [{ kind: 'propose_dossier', dossierId }, ...openAction];
   switch (reason.code) {
     case 'fx_rate': {
+      if (suggestedRate && !reason.rateProblem && suggestedRate.currency === reason.currency) {
+        const line =
+          suggestedRate.source === 'bank_line'
+            ? t('fin.dos.fx.bankTook', { amount: ctx.money(suggestedRate.bankAmount, reason.baseCurrency) })
+            : t('fin.todo.noDraft.fxRateSuggest', {
+                currency: reason.currency,
+                base: reason.baseCurrency,
+              });
+        return {
+          line,
+          actions: [
+            { kind: 'use_rate', dossierId, suggestedRate, baseCurrency: reason.baseCurrency },
+            ...openAction,
+          ],
+          omitTypeReceipt: true,
+        };
+      }
       const line =
         reason.rateProblem === 'too_small'
           ? t('fin.todo.noDraft.fxTooSmall')

@@ -28,6 +28,8 @@ export const FINANCE_CHANGE_OPS = [
   'finance.dossiersRoute',
   'finance.dossiersAct',
   'finance.dossiersSameSupplier',
+  'finance.dossiersAnswerGroup',
+  'finance.dossiersSetAsideBeforeStart',
   'finance.proposalsCreate',
   'finance.proposalsUpdate',
   'finance.proposalsApprove',
@@ -37,6 +39,7 @@ export const FINANCE_CHANGE_OPS = [
   'finance.bankAct',
   'finance.bankPayItem',
   'finance.bookPair',
+  'finance.supplierChoice',
   'finance.bankAnswer',
   'finance.receiptType',
   'finance.itemAnswer',
@@ -62,8 +65,10 @@ export const FINANCE_CHANGE_OPS = [
   'finance.bankLinkRemove',
   'finance.bankLinkAccountRemove',
   'finance.aiReadingSet',
+  'finance.aiReadingReadWaiting',
   'finance.dossiersReadWithAi',
   'finance.receiptDropEarly',
+  'finance.setupDismiss',
 ] as const satisfies readonly FinanceOpName[];
 
 /** Finance's secret ops: every change (see the header). */

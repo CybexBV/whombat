@@ -13,12 +13,14 @@ import { financeAdministrations, financeUploads } from '../../db/schema/index';
 import { badRequest, conflict, notFound } from '../../lib/errors';
 import { storeDocument } from '../archive';
 import { financeNameCounterpartyAgain } from '../counterparty-names';
+import { financeSetAsideBeforeStart } from '../documents/before-start';
 import { FINANCE_DOSSIER_COMMANDS } from '../documents/commands';
 import { financePlanCopyAgain } from '../documents/copies-again';
 import { financeStoreExtraction } from '../documents/intake';
 import { financeReadAgain } from '../documents/read-again';
 import { financeRouteAgain } from '../documents/route-again';
 import { financeSameSupplier } from '../documents/same-supplier';
+import { financeAnswerGroup } from '../documents/which-business';
 import { financeCommand, financeError, publishFinanceChanged } from '../module';
 
 export type FinanceUploadRow = typeof financeUploads.$inferSelect;
@@ -135,4 +137,6 @@ export const FINANCE_DOCUMENT_COMMANDS = [
   financeNameCounterpartyAgain,
   ...FINANCE_DOSSIER_COMMANDS,
   financeSameSupplier,
+  financeAnswerGroup,
+  financeSetAsideBeforeStart,
 ];

@@ -7,6 +7,7 @@ import {
   capDeadlineList,
   type DeadlineAdminFacts,
   daysBetween,
+  deadlinePeriodAfterEnd,
   deadlineTodoKey,
   defaultAnnualPeriodFor,
   isAllowedDeadlineYear,
@@ -1031,5 +1032,75 @@ describe('overdue sales invoices and placeTodo integration', () => {
       { key: 'l:fad_bv:vat:2026-Q3', group: 'look', kind: 'deadline', date: '2026-10-31' },
       { key: 'o:fds_1', group: 'look', kind: 'overdue_invoice', date: '2026-11-20' },
     ]);
+  });
+});
+
+describe('stopped businesses (endedOn)', () => {
+  it('keeps the VAT period holding endedOn and stops every VAT period starting after it', () => {
+    const stopped: DeadlineAdminFacts = { ...BV, startDate: '2025-01-01', endedOn: '2026-02-15' };
+    expect(vatReturnAppliesForPeriod(stopped, '2026-Q1')).toBe(true);
+    expect(standardVatDueDate(stopped, '2026-Q1')).toBe('2026-04-30');
+    expect(vatReturnAppliesForPeriod(stopped, '2026-Q2')).toBe(false);
+    expect(standardVatDueDate(stopped, '2026-Q2')).toBeNull();
+
+    // Monthly cadence stops after 2026-02.
+    const monthly: DeadlineAdminFacts = { ...stopped, vatPeriod: 'month' };
+    expect(vatReturnAppliesForPeriod(monthly, '2026-02')).toBe(true);
+    expect(vatReturnAppliesForPeriod(monthly, '2026-03')).toBe(false);
+
+    // standardVatPeriods keeps the final return while due, then drops it once past its overdue window.
+    expect(standardVatPeriods(stopped, '2026-04-20')).toEqual(['2026-Q1']);
+    expect(standardVatPeriods(stopped, '2026-06-01')).toEqual([]);
+
+    // Offered VAT return periods and VAT report periods stop at 2026-Q1.
+    expect(vatReturnPeriods(stopped, '2026-12-05')[0]).toBe('2026-Q1');
+    expect(vatCadencePeriods(stopped, '2026-12-05')[0]).toBe('2026-Q1');
+    expect(allowedVatPeriods(stopped, '2026-12-05')).toContain('2026-Q1');
+    expect(allowedVatPeriods(stopped, '2026-12-05')).not.toContain('2026-Q2');
+
+    // A business stopped before its books started has no VAT periods in Whombat.
+    const beforeBooks: DeadlineAdminFacts = { ...BV, startDate: '2026-01-01', endedOn: '2025-12-31' };
+    expect(vatReturnAppliesForPeriod(beforeBooks, '2025-Q4')).toBe(false);
+    expect(vatReturnAppliesForPeriod(beforeBooks, '2026-Q1')).toBe(false);
+    expect(vatReturnPeriods(beforeBooks, '2026-12-05')).toEqual([]);
+    expect(vatCadencePeriods(beforeBooks, '2026-12-05')).toEqual([]);
+  });
+
+  it('keeps deadlines in the fiscal year holding endedOn and blocks later ones', () => {
+    const stopped: DeadlineAdminFacts = { ...BV, startDate: '2025-01-01', endedOn: '2025-12-31' };
+    expect(deadlinePeriodAfterEnd(stopped, 'vpb', '2025')).toBe(false);
+    expect(deadlinePeriodAfterEnd(stopped, 'vpb', '2026')).toBe(true);
+    expect(deadlinePeriodAfterEnd(stopped, 'kvk', '2025')).toBe(false);
+    expect(deadlinePeriodAfterEnd(stopped, 'kvk', '2026')).toBe(true);
+    expect(deadlinePeriodAfterEnd(stopped, 'handover', '2025-Q4')).toBe(false);
+    expect(deadlinePeriodAfterEnd(stopped, 'handover', '2026-Q1')).toBe(true);
+
+    // Broken fiscal year (starts April): endedOn 2026-02-15 sits inside FY 2025 (2025-04-01..2026-03-31).
+    const broken = { fiscalYearStartMonth: 4, endedOn: '2026-02-15' };
+    expect(deadlinePeriodAfterEnd(broken, 'vpb', '2025')).toBe(false);
+    expect(deadlinePeriodAfterEnd(broken, 'vpb', '2026')).toBe(true);
+
+    const resolved = resolveBusinessDeadlines(
+      stopped,
+      [
+        { id: 'fdl_25', kind: 'vpb', period: '2025', dueDate: '2026-06-01', note: null, doneAt: null },
+        { id: 'fdl_26', kind: 'vpb', period: '2026', dueDate: '2027-06-01', note: null, doneAt: null },
+      ],
+      [],
+      '2026-05-15',
+    );
+    const vpb25 = resolved.deadlines.find((d) => d.kind === 'vpb' && d.period === '2025');
+    const vpb26 = resolved.deadlines.find((d) => d.kind === 'vpb' && d.period === '2026');
+    expect(vpb25).toMatchObject({ dueDate: '2026-06-01', reminded: true, dateSource: 'notice' });
+    expect(vpb26).toMatchObject({ dueDate: null, reminded: false, overdue: false, dateSource: 'none' });
+    expect(pickNextDeadline(resolved.deadlines, '2026-05-15')).toMatchObject({
+      kind: 'vpb',
+      period: '2025',
+      dueDate: '2026-06-01',
+    });
+
+    // Default annual period caps at endedOn's fiscal year.
+    expect(defaultAnnualPeriodFor('2027-06-01', 1, '2025-01-01', '2025-12-31')).toBe('2025');
+    expect(defaultAnnualPeriodFor('2026-06-01', 1, '2025-01-01', '2025-12-31')).toBe('2025');
   });
 });

@@ -69,6 +69,7 @@ import {
   lastFinishedPeriod,
   latestFinishedFiling,
   periodsSince,
+  reportsLastDay,
   vatReportPeriods,
   withPeriods,
 } from './model';
@@ -157,16 +158,18 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
     returnsOn && admin ? { params: { burrow }, query: { administrationId: admin.id } } : null,
   );
   // Without a choice, the Opgaaf ICP opens on the newest filing that is over as the box schedules it (€50,000 of goods
-  // in a quarter makes a quarterly filer file per month): this quarter's filings, else the quarter before's.
+  // in a quarter makes a quarterly filer file per month): this quarter's filings, else the quarter before's. A stopped
+  // business's stop at its stop day, from the quarter holding it; one that stopped before its books has none.
   const icpDay = today();
-  const icpAsk = report === 'icp' && admin && !search.period ? admin : null;
-  const icpQuarter = quarterOfDay(icpDay);
+  const icpLast = admin ? reportsLastDay(admin, icpDay) : null;
+  const icpAsk = report === 'icp' && admin && !search.period && icpLast ? admin : null;
+  const icpQuarter = quarterOfDay(icpLast ?? icpDay);
   const icpNow = useFinanceIcpReport(
     icpAsk ? { params: { burrow }, query: { administrationId: icpAsk.id, period: icpQuarter } } : null,
   );
   const nowFiled =
     icpAsk && icpNow.data
-      ? latestFinishedFiling(icpNow.data.cadence.filings, icpDay, icpAsk.startDate)
+      ? latestFinishedFiling(icpNow.data.cadence.filings, icpDay, icpAsk.startDate, icpAsk.endedOn)
       : null;
   const askBefore = icpAsk && icpNow.data && nowFiled === null ? icpAsk : null;
   const icpBefore = useFinanceIcpReport(
@@ -180,19 +183,23 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
   const icpScheduled =
     nowFiled ??
     (askBefore && icpBefore.data
-      ? latestFinishedFiling(icpBefore.data.cadence.filings, icpDay, askBefore.startDate)
+      ? latestFinishedFiling(icpBefore.data.cadence.filings, icpDay, askBefore.startDate, askBefore.endedOn)
       : null);
   const waitingForIcp =
     !!icpAsk && ((!icpNow.data && !icpNow.error) || (!!askBefore && !icpBefore.data && !icpBefore.error));
   const dated = admin ? returns.data?.businesses.find((b) => b.administrationId === admin.id) : undefined;
   // The box's day for the VAT report: a device still on the day before never opens on a return the box has closed.
   const day = report === 'vat' && returns.data ? returns.data.today : today();
-  // Every period since the books' first day, so an older quarter or year opens from the picker too.
-  const periods = !admin
-    ? []
-    : report === 'vat'
-      ? vatReportPeriods(dated?.reportPeriods, admin.vatPeriod, day, admin.startDate)
-      : periodsSince(admin.vatPeriod, day, admin.startDate);
+  // Every period since the books' first day, capped at `endedOn` once stopped, so an older quarter or year opens too.
+  // A business that stopped before its books began has no period, and its years start with the books' first.
+  const lastDay = admin ? reportsLastDay(admin, day) : null;
+  const pickDay = lastDay ?? admin?.startDate ?? day;
+  const periods =
+    !admin || lastDay === null
+      ? []
+      : report === 'vat'
+        ? vatReportPeriods(dated?.reportPeriods, admin.vatPeriod, lastDay, admin.startDate)
+        : periodsSince(admin.vatPeriod, lastDay, admin.startDate);
   // The VAT return's picker also offers what the box names (minor 72): the periods filed, and those the cadence of their
   // day gave, so a quarter filed before a switch to months stays in reach. Read with the VAT return panel's own view.
   const vatPeriod = report === 'vat' ? (search.period ?? lastFinishedPeriod(periods, day) ?? null) : null;
@@ -205,20 +212,23 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
   const vatChoices = report === 'vat' ? withPeriods(periods, named) : periods;
   const icpCadence = admin.icpPeriod ?? 'quarter';
   // The Opgaaf ICP opens on the last period of its own cadence that is over; quarters and months stay choosable.
-  const icpOwn = periodsSince(icpCadence, day, admin.startDate);
+  const icpOwn = lastDay === null ? [] : periodsSince(icpCadence, lastDay, admin.startDate);
   const icpPeriods =
-    report === 'icp'
-      ? [
-          ...new Set([
-            ...icpOwn,
-            ...periodsSince('quarter', day, admin.startDate),
-            ...periodsSince('month', day, admin.startDate),
-          ]),
-        ]
-      : periods;
-  const years = fiscalYearsSince(day, admin.startDate, admin.fiscalYearStartMonth);
-  const quarters = admin.vatPeriod === 'year' ? periodsSince('quarter', day, admin.startDate) : [];
-  const year = String(fiscalYearOf(day, admin.fiscalYearStartMonth));
+    report !== 'icp'
+      ? periods
+      : lastDay === null
+        ? []
+        : [
+            ...new Set([
+              ...icpOwn,
+              ...periodsSince('quarter', lastDay, admin.startDate),
+              ...periodsSince('month', lastDay, admin.startDate),
+            ]),
+          ];
+  const years = fiscalYearsSince(pickDay, admin.startDate, admin.fiscalYearStartMonth);
+  const quarters =
+    admin.vatPeriod === 'year' && lastDay !== null ? periodsSince('quarter', lastDay, admin.startDate) : [];
+  const year = String(fiscalYearOf(pickDay, admin.fiscalYearStartMonth));
   const byDays = report === 'trial' || report === 'profit_loss' || report === 'accountant';
   // Until the box says which periods the business has, the VAT report reads and saves none: a period carried in from
   // another report or business counts only when it is one of them, else the report opens on its own.

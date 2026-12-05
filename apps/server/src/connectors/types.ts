@@ -245,12 +245,15 @@ export function normalizeRfcMessageId(raw: string | null | undefined): string | 
   return clean ? `<${clean}>` : null;
 }
 
-/** Whether a message received at `receivedAt` is at or after `since` (allowing `MAIL_SINCE_SKEW_MS` of clock skew). */
+/**
+ * Whether a message received at `receivedAt` is at or after `since` (allowing `MAIL_SINCE_SKEW_MS` of clock skew). One
+ * whose day isn't known (null, or no date) is kept.
+ */
 export function receivedAtOrAfter(
-  receivedAt: string | number | Date,
+  receivedAt: string | number | Date | null,
   since: Date | null | undefined,
 ): boolean {
-  if (!since) return true;
+  if (!since || receivedAt === null) return true;
   const ms =
     typeof receivedAt === 'number'
       ? receivedAt
@@ -259,6 +262,19 @@ export function receivedAtOrAfter(
         : Date.parse(receivedAt);
   if (!Number.isFinite(ms)) return true;
   return ms >= since.getTime() - MAIL_SINCE_SKEW_MS;
+}
+
+/** When a message's header says it was received (ms), NaN when its mailbox gave no date. */
+export const mailHeaderMs = (header: Pick<MailHeader, 'date'>): number =>
+  header.date ? Date.parse(header.date) : Number.NaN;
+
+/** Oldest received first; a message without a date after those with one. */
+export function byMailHeaderDate(a: Pick<MailHeader, 'date'>, b: Pick<MailHeader, 'date'>): number {
+  const x = mailHeaderMs(a);
+  const y = mailHeaderMs(b);
+  if (!Number.isFinite(x) || !Number.isFinite(y))
+    return Number(!Number.isFinite(x)) - Number(!Number.isFinite(y));
+  return x - y;
 }
 
 /**
@@ -274,7 +290,11 @@ export interface MailHeader {
   to: string[];
   subject: string;
   snippet: string;
-  date: string;
+  /**
+   * When the mailbox received it (ISO); null when the mailbox gives no date, never a made-up one: Finance dates a late
+   * invoice by it.
+   */
+  date: string | null;
   hasAttachments: boolean;
   /** Attachment metadata when fetched; empty when there are none; null when deferred until needed. */
   attachments: MailHeaderAttachment[] | null;

@@ -11,6 +11,8 @@ import type {
   FinanceDossier,
   FinanceDossierSummary,
   FinanceOverdueInvoice,
+  FinanceProposal,
+  FinanceTodoBeforeStart,
   FinanceTodoCounts,
   FinanceTodoItem,
   FinanceTodoPair,
@@ -31,6 +33,7 @@ import {
   profitAndLoss,
   standardVatDueDate,
   stripRolesFor,
+  type TodoPlace,
   vatPeriodOf,
   vatReturnAppliesForPeriod,
   vatSchemeForRange,
@@ -38,6 +41,14 @@ import {
 import { fixtureCanAnswer } from './financeFixtureAnswers';
 import { type FixtureBankLinks, fixtureTodoLinks } from './financeFixtureBankLink';
 import type { FixtureDeadlinesStore } from './financeFixtureDeadlines';
+import { fixtureSuggestedRate } from './financeFixtureFx';
+import { type FixtureSupplierCards, fixtureSupplierCardsAnswer } from './financeFixtureSupplierChoice';
+import {
+  type FixtureSetupDismissals,
+  fixtureInPeriod,
+  fixtureNeeds,
+  fixtureTodoTop,
+} from './financeFixtureTodoTop';
 import {
   comparisonRows,
   openQuestions,
@@ -71,12 +82,61 @@ function item(group: TodoGroup, key: string, fields: Partial<FinanceTodoItem>): 
 const settled = (d: FinanceDossier) =>
   ['booked', 'not_invoice', 'duplicate'].includes(d.status) || d.setAside === true;
 
+/** Whether a draft was made by Whombat's rules and never edited by the owner or assistant. */
+export const isUntouchedRuleDraft = (p: FinanceProposal | undefined): boolean =>
+  !!p && p.status === 'draft' && p.madeBy === 'rule' && !p.edited && p.version === 1;
+
+/** Waiting dossiers dated before their business's `startDate` that group under Before your books start. */
+export function fixtureBeforeStartDossiers(world: World, adminId?: string): FinanceDossier[] {
+  const adminById = new Map(world.admins.map((a) => [a.id, a]));
+  return world.dossiers.filter((d) => {
+    if (settled(d) || !d.administrationId) return false;
+    if (adminId && d.administrationId !== adminId) return false;
+    const admin = adminById.get(d.administrationId);
+    if (!admin || !d.fields.issueDate || d.fields.issueDate >= admin.startDate) return false;
+    if (d.status === 'proposed' || d.proposalId) {
+      const draft = world.proposals.find((p) => p.dossierId === d.id && p.status === 'draft');
+      if (draft && !isUntouchedRuleDraft(draft)) return false;
+    }
+    return true;
+  });
+}
+
+function fixtureBeforeStartGroups(world: World, only: string | null): FinanceTodoBeforeStart[] {
+  const byAdmin = new Map<string, FinanceDossier[]>();
+  for (const d of fixtureBeforeStartDossiers(world, only ?? undefined)) {
+    if (!d.administrationId) continue;
+    const list = byAdmin.get(d.administrationId) ?? [];
+    list.push(d);
+    byAdmin.set(d.administrationId, list);
+  }
+  const out: FinanceTodoBeforeStart[] = [];
+  for (const a of world.admins) {
+    const list = byAdmin.get(a.id);
+    if (!list?.length) continue;
+    list.sort(
+      (x, y) =>
+        (x.fields.issueDate ?? '').localeCompare(y.fields.issueDate ?? '') || x.id.localeCompare(y.id),
+    );
+    out.push({
+      administrationId: a.id,
+      startDate: a.startDate,
+      count: list.length,
+      dossiers: list.slice(0, 100).map(summary),
+    });
+  }
+  return out;
+}
+
 /** The dossier a bank line pays: the same business and amount, its number in the line's words or its supplier's name. */
 function dossierFor(world: World, line: FinanceBankLine): FinanceDossier | null {
+  // A document from before the books is never booked, so no payment waits for it.
+  const start = world.admins.find((a) => a.id === line.administrationId)?.startDate;
   const found = world.dossiers.filter(
     (d) =>
       d.administrationId === line.administrationId &&
       !settled(d) &&
+      !(start && d.fields.issueDate && d.fields.issueDate < start) &&
       d.fields.totalGross === Math.abs(line.amount) &&
       ((d.fields.invoiceNumber && line.description.includes(d.fields.invoiceNumber)) ||
         (line.counterpartyName !== null && d.fields.supplier.name === line.counterpartyName)),
@@ -139,14 +199,20 @@ function fixturePairs(world: World) {
 
 /**
  * Everything that waits, one item per subject, in To do's order: the box's own placing (core's `placeTodo`) over the
- * fixture world, with each item's objects filled in as the box fills them.
+ * fixture world, with each item's objects filled in as the box fills them. A payment that waits only for its invoice
+ * waits under that invoice's row, except in the bank lines' own list (`paymentsUnderInvoice` false) and beside a filter
+ * (`shows`) that leaves the invoice out.
  */
 export function todoItems(
   world: World,
   today = new Date().toISOString().slice(0, 10),
   deadlines?: FixtureDeadlinesStore,
+  paymentsUnderInvoice = true,
+  excludeDossierIds?: ReadonlySet<string>,
+  shows?: (place: TodoPlace) => boolean,
 ): FinanceTodoItem[] {
-  const questions = openQuestions(world);
+  const excluded = excludeDossierIds ?? new Set<string>();
+  const questions = openQuestions(world).filter((q) => !q.dossierId || !excluded.has(q.dossierId));
   const differences = world.admins.flatMap((a) =>
     comparisonRows(world, a.id).flatMap((row) =>
       row.status === 'open' && row.differenceId
@@ -209,24 +275,33 @@ export function todoItems(
       }
     }
   }
+  const endedByAdmin = new Map(world.admins.map((a) => [a.id, a.endedOn ?? null]));
+  const openLines = world.lines.filter((l) => {
+    const end = endedByAdmin.get(l.administrationId);
+    return !end || l.bookingDate <= end;
+  });
   const placed = placeTodo({
     questions,
-    dossiers: world.dossiers.map((d) => ({
-      id: d.id,
-      administrationId: d.administrationId,
-      status: d.status,
-      issueDate: d.fields.issueDate,
-      createdAt: d.createdAt,
-      checksOk: d.checks.every((c) => c.ok),
-      problem: !!d.problem,
-      setAside: d.setAside,
-    })),
-    drafts: world.proposals,
-    bankLines: world.lines,
+    dossiers: world.dossiers
+      .filter((d) => !excluded.has(d.id))
+      .map((d) => ({
+        id: d.id,
+        administrationId: d.administrationId,
+        status: d.status,
+        issueDate: d.fields.issueDate,
+        createdAt: d.createdAt,
+        checksOk: d.checks.every((c) => c.ok),
+        problem: !!d.problem,
+        setAside: d.setAside,
+      })),
+    drafts: world.proposals.filter((p) => !p.dossierId || !excluded.has(p.dossierId)),
+    bankLines: openLines,
     differences,
     overdueInvoices: overdueInputs,
     deadlines: deadlineInputs,
     relatedDossierOf,
+    paymentsUnderInvoice,
+    shows,
   });
   const pairs = fixturePairs(world);
   const readyDraftOf = new Map(
@@ -326,11 +401,27 @@ export function todoItems(
           ? { dossier: null, bankLine: paidBy }
           : null,
       ...(pair ? { pair } : {}),
+      ...(place.paymentsHere ? { paymentsHere: place.paymentsHere } : {}),
       ...(payerLine
         ? { paidFrom: { administrationId: payerLine.administrationId, bankLine: payerLine } }
         : {}),
       ...(place.kind === 'overdue_invoice' ? { overdueInvoice: overdueByKey.get(place.key) ?? null } : {}),
       ...(place.kind === 'deadline' ? { deadline: deadlineByKey.get(place.key) ?? null } : {}),
+      ...(() => {
+        if (place.kind !== 'dossier' || !d || d.status !== 'ready') return {};
+        const admin = world.admins.find((a) => a.id === d.administrationId);
+        if (!admin || !d.fields.currency || d.fields.currency === admin.baseCurrency) return {};
+        const suggested = fixtureSuggestedRate(d, admin, world.lines);
+        return {
+          noDraftReason: {
+            code: 'fx_rate' as const,
+            currency: d.fields.currency,
+            baseCurrency: admin.baseCurrency,
+            wantsEcb: d.kind !== 'receipt',
+          },
+          ...(suggested ? { suggestedRate: suggested } : {}),
+        };
+      })(),
     });
   });
 }
@@ -342,14 +433,26 @@ export function todoAnswer(
   today: string,
   deadlines?: FixtureDeadlinesStore,
   links?: FixtureBankLinks,
+  suppliers?: FixtureSupplierCards,
+  dismissed: FixtureSetupDismissals = new Map(),
 ) {
   const only = query.get('administrationId');
   const staging = query.get('staging') === 'true' || query.get('staging') === '1';
   const group = query.get('group');
+  const reasonFilter = query.get('reason');
   const onlyFilter = query.get('only');
-  const scoped = todoItems(world, today, deadlines).filter(
-    (i) => (!only || i.administrationId === only) && (!staging || i.administrationId === null),
+  const period = query.get('period');
+  const beforeStart = !staging && !reasonFilter ? fixtureBeforeStartGroups(world, only) : [];
+  const excludedBeforeStart = new Set(
+    beforeStart.flatMap((g) => fixtureBeforeStartDossiers(world, g.administrationId).map((d) => d.id)),
   );
+  const itemsIn = (shows?: (place: TodoPlace) => boolean) =>
+    todoItems(world, today, deadlines, onlyFilter !== 'bank', excludedBeforeStart, shows).filter(
+      (i) => (!only || i.administrationId === only) && (!staging || i.administrationId === null),
+    );
+  const scoped = itemsIn();
+  // Beside the filter to a period, a payment waits under its invoice only when the period holds the invoice.
+  const scopedIn = (p: string) => itemsIn(fixtureInPeriod(world, p));
   const counts: FinanceTodoCounts = {
     ready: scoped.filter((i) => i.group === 'ready').length,
     choice: scoped.filter((i) => i.group === 'choice').length,
@@ -362,9 +465,11 @@ export function todoAnswer(
         (!staging || d.administrationId === null),
     ).length,
   };
-  const rows = scoped.filter(
+  const needs = fixtureNeeds(world, period);
+  const rows = (period ? scopedIn(period) : scoped).filter(
     (i) =>
       (!group || i.group === group) &&
+      needs(i) &&
       (!onlyFilter ||
         (onlyFilter === 'bank' && i.bankLine !== null && i.question === null) ||
         (onlyFilter === 'overdue' && i.kind === 'overdue_invoice') ||
@@ -414,8 +519,19 @@ export function todoAnswer(
     counts,
     strips,
     yearEnd: fixtureYearEndTodo(world, only, staging, today),
+    // Documents from before the books book in none of its returns: not beside the filter to one.
+    ...(beforeStart.length > 0 && !period ? { beforeStart } : {}),
     // A bank link that needs the owner, on the first page of a business's or every business's list.
     ...(links && !staging && start === 0 ? { bankLinks: fixtureTodoLinks(links, only) } : {}),
+    // Suppliers waiting for one plain choice, on the first page too. The fixture world keeps no invoices behind a card,
+    // so none books in a period: beside the filter to one there are none.
+    ...(suppliers && start === 0
+      ? { supplierCards: period ? [] : fixtureSupplierCardsAnswer(suppliers, only, staging) }
+      : {}),
+    // What is missing from the books and the next VAT returns, on the first page too.
+    ...(!staging && start === 0
+      ? fixtureTodoTop(world, scopedIn, only, today, dismissed, deadlines, links)
+      : {}),
   };
 }
 
@@ -443,16 +559,30 @@ export function businessFigures(
       .sort((x, y) => y.toDate.localeCompare(x.toDate))[0];
     return s ? [s] : [];
   });
-  const gaps = latest.filter((s) => s.gap);
-  const year = fiscalYearRange(fiscalYearOf(today, a.fiscalYearStartMonth), a.fiscalYearStartMonth);
-  const from = year.from < a.startDate ? a.startDate : year.from;
-  const result = profitAndLoss(trialBalance(world, a.id, from, today)).result;
-  const period = vatPeriodOf(today, a.vatPeriod);
+  const gaps = latest.filter((s) => s.gap && (!a.endedOn || s.toDate <= a.endedOn));
+  const stopped = Boolean(a.endedOn && today > a.endedOn);
+  const resultEnd = stopped ? (a.endedOn as string) : today;
+  const stoppedBeforeBooks = stopped && resultEnd < a.startDate;
+  const year = fiscalYearRange(fiscalYearOf(resultEnd, a.fiscalYearStartMonth), a.fiscalYearStartMonth);
+  const from = stoppedBeforeBooks ? resultEnd : year.from < a.startDate ? a.startDate : year.from;
+  const result = stoppedBeforeBooks ? 0 : profitAndLoss(trialBalance(world, a.id, from, resultEnd)).result;
+  const period = vatPeriodOf(resultEnd, a.vatPeriod);
   const span = periodRange(period);
   const periodScheme = vatSchemeForRange(a.vatSchemes, span.from, span.to, a.vatFiling);
   const omitDue = a.vatFiling === 'unity' || isNoVatScheme(periodScheme);
   const resolved = answers.deadlines?.resolvedFor(a.id, today) ?? null;
   const resolvedVat = resolved?.deadlines.find((d) => d.kind === 'vat' && d.period === period);
+  const openStoppedVat =
+    stopped &&
+    resolved?.deadlines.some(
+      (d) =>
+        d.kind === 'vat' &&
+        d.doneAt === null &&
+        d.dueDate !== null &&
+        d.dateSource !== 'none' &&
+        (d.reminded || d.dueDate >= today),
+    );
+  const hideVat = stopped && (stoppedBeforeBooks || (!openStoppedVat && today > span.to));
   // As the box: today's period's resolved row (notice date, else standard date), none when it has no return.
   const vatDue = resolved
     ? (resolvedVat?.dueDate ?? undefined)
@@ -478,24 +608,28 @@ export function businessFigures(
           at: latest.length ? (latest.map((s) => s.toDate).sort()[0] as string) : null,
           accounts: banks.length,
           unexplained: gaps.length ? gaps.reduce((n, s) => n + (s.gap?.amount ?? 0), 0) : null,
+          withoutStatements: banks.filter((b) => !world.statements.some((s) => s.bankAccountId === b.id))
+            .length,
         }
       : null,
     result: {
       from,
-      to: today,
+      to: resultEnd,
       amount: result,
       lastYear: null,
-      waitingPayments: world.lines.filter(
-        (l) =>
-          l.administrationId === a.id &&
-          (l.status === 'new' || l.status === 'proposed') &&
-          l.bookingDate >= from &&
-          l.bookingDate <= today,
-      ).length,
-      beforeCorporateTax: a.formKind === 'bv',
+      waitingPayments: stoppedBeforeBooks
+        ? 0
+        : world.lines.filter(
+            (l) =>
+              l.administrationId === a.id &&
+              (l.status === 'new' || l.status === 'proposed') &&
+              l.bookingDate >= from &&
+              l.bookingDate <= resultEnd,
+          ).length,
+      beforeCorporateTax: !stoppedBeforeBooks && a.formKind === 'bv',
     },
     vat:
-      a.baseCurrency === 'EUR'
+      !hideVat && a.baseCurrency === 'EUR'
         ? {
             period,
             amount: answers.vat5g,

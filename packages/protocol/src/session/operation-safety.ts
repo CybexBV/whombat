@@ -983,6 +983,9 @@ const TABLE = {
   'finance.dossiersAct': NEVER,
   // The same answer for a supplier's other waiting invoices (session minor 74).
   'finance.dossiersSameSupplier': NEVER,
+  'finance.dossiersAnswerGroup': NEVER,
+  // Setting aside documents dated before a business's first day in one tap (session minor 94).
+  'finance.dossiersSetAsideBeforeStart': NEVER,
   'finance.questionsList': READ,
   // To do and the figures read what the other reads read (session minor 33).
   'finance.todo': READ,
@@ -1004,6 +1007,10 @@ const TABLE = {
   'finance.bankPayItems': READ,
   'finance.bankPayItem': NEVER,
   'finance.bookPair': NEVER,
+  // One supplier's choice of account makes its waiting drafts again (session minor 90).
+  'finance.supplierChoice': NEVER,
+  // Leaves a setup fact out of To do for good (session minor 93).
+  'finance.setupDismiss': NEVER,
   'finance.bankAnswers': READ,
   'finance.bankAnswer': NEVER,
   'finance.receiptType': NEVER,
@@ -1014,6 +1021,7 @@ const TABLE = {
   // Opt-in per-business AI reading for receipt photos and unreadable PDFs (session minor 71).
   'finance.aiReadingModels': READ,
   'finance.aiReadingSet': NEVER,
+  'finance.aiReadingReadWaiting': NEVER,
   'finance.dossiersReadWithAi': NEVER,
   'finance.receiptDropEarly': NEVER,
   'finance.importsList': READ,

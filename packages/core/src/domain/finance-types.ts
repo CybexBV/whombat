@@ -78,6 +78,29 @@ export type FinanceEcbRate = z.infer<typeof FinanceEcbRate>;
 export const FinanceInvoiceRate = z.object({ currency: CurrencyCode, rate: FxRate });
 export type FinanceInvoiceRate = z.infer<typeof FinanceInvoiceRate>;
 
+/**
+ * A rate suggested for a foreign receipt so the owner can apply it in one tap as their own rate (`fx_from: 'person'`).
+ * When linked to its euro bank line, that line's implied rate comes first (`bank_line`); otherwise the box's stored
+ * ECB rate of the receipt's day or the last published day before it (`ecb`). Omitted below minor 94.
+ */
+export const FinanceSuggestedRate = z.discriminatedUnion('source', [
+  z.object({
+    source: z.literal('bank_line'),
+    currency: CurrencyCode,
+    rate: FxRate,
+    /** Positive minor units of the books' currency taken by the linked bank line. */
+    bankAmount: NonNegativeAmount.min(1),
+    bankLineId: FinanceBankLineId,
+  }),
+  z.object({
+    source: z.literal('ecb'),
+    currency: CurrencyCode,
+    rate: FxRate,
+    date: FinanceDate,
+  }),
+]);
+export type FinanceSuggestedRate = z.infer<typeof FinanceSuggestedRate>;
+
 /** A VAT percentage as written (`21`, `9`, `0`, `5.5`). */
 export const VatRate = z.string().regex(/^\d{1,2}(\.\d{1,2})?$/);
 

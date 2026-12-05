@@ -12,9 +12,14 @@ import { useFinanceAdministrations, useFinanceTodo } from '@whombat/client/finan
 import { useFinanceStatus } from '@whombat/client/finance/status';
 import { useSessionProtocol } from '@whombat/client/react';
 import type { FinanceAdministration, FinanceStatus, FinanceTodoCounts } from '@whombat/core';
-import { FINANCE_TODO_MINOR, protocolAtLeast } from '@whombat/protocol/session';
+import {
+  FINANCE_RATES_BEFORE_START_MINOR,
+  FINANCE_TODO_MINOR,
+  protocolAtLeast,
+} from '@whombat/protocol/session';
 import { useNavigateHref } from '../../app/routing/navigation';
 import { BankTab } from './BankTab';
+import { withBeforeStart } from './BeforeStartTodo';
 import { DocumentsTab } from './DocumentsTab';
 import { DossierScreen } from './DossierScreen';
 import { FinanceHeader, shownBusiness } from './FinanceHeader';
@@ -24,6 +29,7 @@ import { Overview } from './Overview';
 import { EmptyCard, fin } from './parts';
 import { QuestionsTab } from './QuestionsTab';
 import { ReportsTab } from './ReportsTab';
+import { useSupplierCardsOn, withSupplierCards } from './SupplierCards';
 import type { FinanceSearch } from './search';
 import { TodoTab, todoFilter } from './TodoTab';
 
@@ -45,14 +51,21 @@ export function FinanceScreen({ burrow, tab, dossierId, search, onSearch }: Fina
   const on = status.shown;
   const adminsQuery = useFinanceAdministrations(on ? { params: { burrow } } : null);
   const admins = adminsQuery.data?.administrations ?? [];
-  const todoBox = protocolAtLeast(useSessionProtocol(), FINANCE_TODO_MINOR);
+  const protocol = useSessionProtocol();
+  const todoBox = protocolAtLeast(protocol, FINANCE_TODO_MINOR);
   // To do's counts for the business shown, for its tab and the overview's bar (one item read; the counts are the box's).
   const todo = useFinanceTodo(
     on && todoBox && status.data?.enabled
       ? { params: { burrow }, query: { limit: 1, ...todoFilter(search.admin) } }
       : null,
   );
-  const counts = todo.data?.counts ?? null;
+  const cardsOn = useSupplierCardsOn();
+  // What To do shows above its groups but the box leaves out of its counts: each supplier card and each business's
+  // documents from before its books.
+  const counts = withBeforeStart(
+    withSupplierCards(todo.data?.counts ?? null, cardsOn ? todo.data?.supplierCards : undefined),
+    protocolAtLeast(protocol, FINANCE_RATES_BEFORE_START_MINOR) ? todo.data?.beforeStart : undefined,
+  );
 
   if (!status.available) {
     return (

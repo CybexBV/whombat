@@ -48,8 +48,8 @@ import {
   dutchRateCode,
   dutchVatMisfits,
   isReverseCharge,
+  learnedReverseChargeFits,
   partyCountry,
-  vatIdCountry,
   vatLineMisfits,
   vatTreatment,
 } from './vat-nl.js';
@@ -88,6 +88,11 @@ export interface BookingCounterparty {
   /** The account its invoices book on (an expense for a supplier, revenue for a customer). */
   defaultAccountCode: string | null;
   defaultVatCode: VatCode | null;
+  /**
+   * The Dutch rate (`21`, `9`) it charges itself under reverse charge, learned with a reverse-charge `defaultVatCode`
+   * when an invoice that showed none (0%, or a foreign rate) was booked or chosen for: its next ones draft at that rate.
+   */
+  reverseChargeRate?: string | null;
   /** Its VAT id and country as saved, evidence of where it is when an invoice doesn't say. */
   vatId?: string | null;
   country?: string | null;
@@ -108,6 +113,8 @@ export type BookingMissing =
   | 'fx_rate'
   // A credit note linked to an invoice it can't settle safely: the owner decides first.
   | 'credit_link'
+  // Dated before the business's first day: can't be booked in these books.
+  | 'before_start'
   | `role:${AccountRole}`;
 
 /** What the owner should know about a proposal that was built. */
@@ -308,6 +315,9 @@ const positiveRate = (rate: string | null | undefined): rate is string =>
 const dutchRate = (rate: string | null | undefined): rate is string =>
   positiveRate(rate) && dutchRateCode(rate) !== null;
 
+/** The learned codes that only say which Dutch rate earlier invoices showed: an invoice's own Dutch rate beats them. */
+const LEARNED_RATES: ReadonlySet<VatCode> = new Set(['nl_high', 'nl_low', 'nl_zero']);
+
 /** The Dutch rate the totals of a document without a VAT breakdown work out to, to the cent; null otherwise. */
 function rateOfTotals(net: number, vat: number): string | null {
   if (net === 0 || vat === 0) return null;
@@ -316,8 +326,10 @@ function rateOfTotals(net: number, vat: number): string | null {
 
 /**
  * The VAT code a group gets: as read, else the Dutch rate the invoice names, else the counterparty's default, else
- * review. The invoice's own rate wins over what the counterparty's last invoice taught, and where the two disagree (a
- * 9% invoice from a supplier last booked at 21%, an invoice without VAT from one last booked at 21%) the owner decides.
+ * review. The invoice's own rate wins over what the counterparty's last invoices taught: a learned Dutch rate is only
+ * the rate those showed, so a 9% invoice from a supplier last booked at 21% keeps its 9%. Where the invoice names a
+ * rate against a learned code of another kind (VAT-free, reverse charge), or shows no VAT where the learned code
+ * charges it, the owner decides.
  */
 function resolveCode(
   group: { vatCode: VatCode | null; rate: string | null; vat: number },
@@ -341,12 +353,12 @@ function resolveCode(
       isReverseCharge(learned) &&
       group.vat === 0 &&
       (!positiveRate(group.rate) || dutchRate(group.rate)) &&
-      (learned !== 'nl_reverse_charge' || dutch);
+      learnedReverseChargeFits(learned as VatCode, otherCountry, dutch);
     return fits ? (learned as VatCode) : 'review';
   }
   const taught = learned !== null && group.vatCode === null && byRate === null;
-  const code =
-    group.vatCode ?? (byRate && learned && learned !== byRate ? 'review' : (byRate ?? learned)) ?? 'review';
+  const conflicts = !!byRate && !!learned && learned !== byRate && !LEARNED_RATES.has(learned);
+  const code = group.vatCode ?? (conflicts ? 'review' : (byRate ?? learned)) ?? 'review';
   const treatment = vatTreatment(code, side);
   if (treatment.review) return 'review';
   // VAT on the invoice where the code says there is none (a foreign supplier's own VAT, a reverse-charge invoice that
@@ -362,23 +374,24 @@ function resolveCode(
       : !positiveRate(group.rate);
     if (!fits) return 'review';
     if (side === 'purchase' && code.startsWith('nl_') && !dutch) return 'review';
+    if (isReverseCharge(code) && !learnedReverseChargeFits(code, otherCountry, dutch)) return 'review';
   }
   return code;
 }
 
 /**
- * Where the other party is from: a VAT id first (the invoice's, then the one saved), then an address's country (the
- * invoice's, then the one saved); null when nothing says. A typed receipt asks it of its own evidence (`receipts.ts`).
+ * Where the other party is from: what this invoice shows first (its VAT id, then its address's country), then what is
+ * saved of the party (its VAT id, then its country); null when nothing says. The invoice comes first because a saved
+ * party can have invoices from more than one country: a supplier saved with a Belgian VAT id that sends an invoice from
+ * a Swiss address is outside the EU on that invoice. A typed receipt asks it of its own evidence (`receipts.ts`).
  */
 export function evidencedCountry(
   party: InvoiceFields['supplier'],
   saved: Pick<BookingCounterparty, 'vatId' | 'country'> | null,
 ): string | null {
   return (
-    vatIdCountry(party.vatId) ??
-    vatIdCountry(saved?.vatId) ??
-    partyCountry({ country: party.address?.country }) ??
-    partyCountry({ country: saved?.country })
+    partyCountry({ vatId: party.vatId, country: party.address?.country }) ??
+    partyCountry({ vatId: saved?.vatId, country: saved?.country })
   );
 }
 
@@ -386,8 +399,8 @@ export function evidencedCountry(
  * A counterparty's defaults as they apply to one side. A business can buy from and sell to the same counterparty, and
  * it keeps one learned account: an expense account its purchases taught isn't where its sales go, nor a revenue account
  * where its purchases go. An account that plays a role (such as bank, suspense or transit) is never a learned default
- * either, as `learnDefaults` never learns one. Such an account is no default here, and the VAT code learned with it
- * neither.
+ * either, as `learnDefaults` never learns one. Such an account is no default here, and the VAT code and reverse-charge
+ * rate learned with it neither.
  */
 function defaultsFor(
   counterparty: BookingCounterparty | null,
@@ -401,7 +414,9 @@ function defaultsFor(
     !!account &&
     account.role === null &&
     (side === 'sale' ? account.type === 'revenue' : account.type === 'expense' || account.type === 'asset');
-  return fits ? counterparty : { ...counterparty, defaultAccountCode: null, defaultVatCode: null };
+  return fits
+    ? counterparty
+    : { ...counterparty, defaultAccountCode: null, defaultVatCode: null, reverseChargeRate: null };
 }
 
 /**
@@ -411,7 +426,13 @@ function defaultsFor(
  */
 export function buildInvoiceProposal(given: InvoiceBookingInput): BookingResult {
   const side = given.kind === 'sales_invoice' || given.kind === 'sales_credit_note' ? 'sale' : 'purchase';
-  const input = { ...given, counterparty: defaultsFor(given.counterparty, given.accounts, side) };
+  const counterparty = defaultsFor(given.counterparty, given.accounts, side);
+  // The rate given wins; else the one the counterparty's reverse-charge code was learned with.
+  const input = {
+    ...given,
+    counterparty,
+    reverseChargeRate: given.reverseChargeRate ?? counterparty?.reverseChargeRate ?? null,
+  };
   const { kind, fields, accounts } = input;
   if (kind === 'other') return { ok: false, missing: ['kind'] };
   const credit = kind === 'purchase_credit_note' || kind === 'sales_credit_note';

@@ -14,6 +14,7 @@ import type { ApplyContext } from '../../commit/types';
 import type { Tx } from '../../db/client';
 import {
   financeAccounts,
+  financeAdministrations,
   financeCounterparties,
   financeDossiers,
   financeProposals,
@@ -31,6 +32,19 @@ const PURCHASE_KINDS = ['purchase_invoice', 'receipt'] as const;
 const PURCHASE_SIDE_KINDS = ['purchase_invoice', 'purchase_credit_note', 'receipt'] as const;
 const SALE_SIDE_KINDS = ['sales_invoice', 'sales_credit_note'] as const;
 const ALL_DOCUMENT_DRAFT_KINDS = [...PURCHASE_SIDE_KINDS, ...SALE_SIDE_KINDS] as const;
+/** What a supplier card's choice drafts again: its purchase invoices and their credit notes, never its receipts. */
+const SUPPLIER_CHOICE_KINDS = ['purchase_invoice', 'purchase_credit_note'] as const;
+
+/**
+ * A document draft of a business that hasn't stopped, or dated on or before its stop day. Routing moves a later or
+ * undated document of a stopped business to another one, so what a supplier card covers and drafts again leaves it out.
+ */
+export const beforeBusinessStop = sql`not exists (
+  select 1 from ${financeAdministrations} stopped
+  where stopped.id = ${financeProposals.adminId}
+    and stopped.ended_on is not null
+    and (${financeDossiers.fields}->>'issueDate' is null or ${financeDossiers.fields}->>'issueDate' > stopped.ended_on::text)
+)`;
 
 /**
  * Whether a rule-made document draft's cost or revenue line is a suspense placeholder (not a real account, even if a
@@ -104,7 +118,7 @@ async function untouchedDocumentDrafts(
   }));
 }
 
-interface UntouchedDraft {
+export interface UntouchedDraft {
   id: string;
   version: number;
   lines: ProposalLine[];
@@ -114,27 +128,27 @@ interface UntouchedDraft {
 }
 
 /**
- * Makes one draft again at the rate it has; true when its lines came out different and the new draft replaced it. It
- * replaces only the very draft it read, still untouched (`replaceUntouchedDraft`): one approved or edited meanwhile
- * stays as it is, and nothing new is stored beside it.
+ * Makes one draft again at the rate it has; true when its day or lines came out different and the new draft replaced
+ * it. It replaces only the very draft it read, still untouched (`replaceUntouchedDraft`): one approved or edited
+ * meanwhile stays as it is, and nothing new is stored beside it.
  */
-async function redraft(
+export async function redraftUntouched(
   tx: Tx,
   ctx: Pick<ApplyContext, 'burrow' | 'now'>,
   item: { proposal: UntouchedDraft; dossier: DossierRow },
-): Promise<boolean> {
+): Promise<ProposalRow | null> {
   const rated = item.proposal.lines.find((l) => l.fxRate !== null && l.fxSource !== null);
   const fx = rated
     ? { rate: rated.fxRate as string, source: rated.fxSource as NonNullable<ProposalLine['fxSource']> }
     : null;
   const out = await buildDossierDraft(tx, ctx, item.dossier, 'rule', fx);
-  if ('missing' in out) return false;
+  if ('missing' in out) return null;
   // Field by field: stored lines come back from jsonb with their keys in another order.
   if (
     out.draft.entryDate === item.proposal.entryDate &&
     sameProposalLines(out.draft.lines, item.proposal.lines)
   )
-    return false;
+    return null;
   // Made again at the rate it holds, the draft keeps where that rate came from (the ECB's of a day, its invoice's, the
   // owner's): only its VAT follows the scheme.
   const draft = {
@@ -142,7 +156,7 @@ async function redraft(
     fxDate: keptFxDate(item.proposal, out.draft.lines),
     fxFrom: keptFxFrom(item.proposal, out.draft.lines),
   };
-  return (await replaceUntouchedDraft(tx, item.proposal, draft, ctx.now)) !== null;
+  return replaceUntouchedDraft(tx, item.proposal, draft, ctx.now);
 }
 
 /**
@@ -170,7 +184,7 @@ export async function redraftForSchemeChange(
     if (days.every((day) => noReturnsOn(before, day) === noReturnsOn(after, day))) continue;
     const dossier = await receiptForSchemeChange(tx, ctx, item.dossier, after);
     if (dossier !== item.dossier) receipts.push(dossier.id);
-    if (await redraft(tx, ctx, { ...item, dossier })) {
+    if (await redraftUntouched(tx, ctx, { ...item, dossier })) {
       made++;
       redrafted.push(dossier.id);
     }
@@ -205,7 +219,7 @@ export async function redraftCreditNotesOf(
         ? item.dossier.relatedDossierId === invoice.id
         : (await creditedInvoiceCandidates(tx, item.dossier)).includes(invoice.id);
     if (!credits) continue;
-    if (await redraft(tx, ctx, item)) made++;
+    if (await redraftUntouched(tx, ctx, item)) made++;
   }
   if (made > 0) publishFinanceChanged(ctx, ownerId, invoice.adminId, ['proposals']);
   return made;
@@ -223,9 +237,38 @@ export async function redraftAllCreditNotes(
 ): Promise<number> {
   let made = 0;
   for (const item of await untouchedDocumentDrafts(tx, adminId, ['purchase_credit_note']))
-    if (await redraft(tx, ctx, item)) made++;
+    if (await redraftUntouched(tx, ctx, item)) made++;
   if (made > 0) publishFinanceChanged(ctx, ownerId, adminId, ['proposals']);
   return made;
+}
+
+/**
+ * After the owner's choice on a supplier's card: makes again every untouched rule-made draft of that supplier's purchase
+ * invoices and credit notes in that business, wherever it stands (on suspense, or on the account an earlier choice on
+ * the card gave), so each follows the choice. Receipts, sales, edited drafts and drafts a person or the assistant made
+ * stay as they are, and so do those a stopped business holds after its stop day (routing moves them). Returns the
+ * drafts made, and how many of the supplier's drafts it read.
+ */
+export async function redraftForSupplierChoice(
+  tx: Tx,
+  ctx: Pick<ApplyContext, 'burrow' | 'now' | 'publish'>,
+  ownerId: string,
+  adminId: string,
+  counterpartyId: string,
+): Promise<{ made: ProposalRow[]; read: number }> {
+  const items = await untouchedDocumentDrafts(
+    tx,
+    adminId,
+    SUPPLIER_CHOICE_KINDS,
+    and(eq(financeDossiers.counterpartyId, counterpartyId), beforeBusinessStop),
+  );
+  const made: ProposalRow[] = [];
+  for (const item of items) {
+    const row = await redraftUntouched(tx, ctx, item);
+    if (row) made.push(row);
+  }
+  if (made.length > 0) publishFinanceChanged(ctx, ownerId, adminId, ['proposals']);
+  return { made, read: items.length };
 }
 
 /**

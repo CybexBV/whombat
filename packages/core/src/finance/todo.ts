@@ -9,7 +9,10 @@
  * `FinanceBankLine`, `FinanceDifference`); anything settled in them is left out here, so a caller may pass whole lists.
  *
  * One item per subject: a question about a dossier hides that dossier's own item and its draft; a question about a bank
- * line hides the line and its draft; a dossier or a bank line with a draft is shown as that draft.
+ * line hides the line and its draft; a dossier or a bank line with a draft is shown as that draft. With
+ * `paymentsUnderInvoice`, a bank line that only waits for its invoice, while that invoice waits in To do itself, is
+ * counted on the invoice's item (`paymentsHere`) instead of having one of its own; with a filter (`shows`), only while
+ * the filter shows that item.
  */
 import type {
   DossierKind,
@@ -34,6 +37,11 @@ export interface TodoQuestionFacts {
   administrationId: string | null;
   dossierId: string | null;
   bankLineId?: string | null | undefined;
+  /**
+   * The day of the bank line it is about, for a line not among `bankLines` (another business's, outside the list's
+   * scope): a question about a payment is dated by the payment, not by the invoice it names.
+   */
+  bankLineDate?: string | null | undefined;
   status?: string | undefined;
   createdAt: string;
 }
@@ -124,6 +132,16 @@ export interface TodoFacts {
    * id: placed in `look` rather than `choice`.
    */
   blockedBankLineIds?: ReadonlySet<string> | undefined;
+  /**
+   * A `new` line whose invoice (`relatedDossierOf`) has an item of its own in the list waits under that item rather
+   * than in `look` beside it; it comes back once the invoice is booked or set aside.
+   */
+  paymentsUnderInvoice?: boolean | undefined;
+  /**
+   * A filter on the list (To do's VAT period): whether it shows an item. A payment waits under its invoice's item only
+   * when the filter shows that item; else it keeps a row of its own, which the filter weighs by the payment's own day.
+   */
+  shows?: ((item: TodoPlace) => boolean) | undefined;
 }
 
 /** Where one item goes and what it is about, by id; the server fills in the objects. */
@@ -141,6 +159,8 @@ export interface TodoPlace {
   differenceId: string | null;
   /** A bank line's invoice that waits for it, when the line's group depends on it. */
   relatedDossierId: string | null;
+  /** An invoice's item: how many of its payments wait under it rather than in rows of their own. */
+  paymentsHere?: number | undefined;
 }
 
 /** The groups in their order in the list. */
@@ -184,6 +204,8 @@ export function placeTodo(facts: TodoFacts): { items: TodoPlace[]; reading: numb
   for (const q of questions) {
     const dossier = q.dossierId ? dossierOf.get(q.dossierId) : undefined;
     const line = q.bankLineId ? lineOf.get(q.bankLineId) : undefined;
+    // A question about a payment books on the payment's day, as the line itself does, whatever invoice it names.
+    const paymentDay = q.bankLineId ? (line?.bookingDate ?? q.bankLineDate ?? null) : null;
     const candidateDraft =
       q.reason === 'paid_by_other' && q.bankLineId ? (draftByBankLine.get(q.bankLineId) ?? null) : null;
     const paidByOtherDraft =
@@ -209,7 +231,7 @@ export function placeTodo(facts: TodoFacts): { items: TodoPlace[]; reading: numb
           : 'look',
       kind: 'question',
       administrationId: q.administrationId,
-      date: paidByOtherDraft?.entryDate ?? dossier?.issueDate ?? line?.bookingDate ?? day(q.createdAt),
+      date: paidByOtherDraft?.entryDate ?? paymentDay ?? dossier?.issueDate ?? day(q.createdAt),
       questionId: q.id,
       dossierId: q.dossierId,
       bankLineId: q.bankLineId ?? null,
@@ -255,6 +277,8 @@ export function placeTodo(facts: TodoFacts): { items: TodoPlace[]; reading: numb
     });
   }
 
+  // Each document's own item, so a payment that only waits for it can wait under it.
+  const itemOfDossier = new Map(items.flatMap((i) => (i.dossierId ? [[i.dossierId, i] as const] : [])));
   for (const l of lines) {
     if (askedLines.has(l.id) || drafted.has(l.id)) continue;
     const blocked =
@@ -267,6 +291,11 @@ export function placeTodo(facts: TodoFacts): { items: TodoPlace[]; reading: numb
     // A line waiting on a draft that isn't there any more, or before the first day / in a closed month, waits in look.
     const related =
       l.status === 'new' && !l.proposalId && !blocked ? (facts.relatedDossierOf?.get(l.id) ?? null) : null;
+    const invoiceItem = related && facts.paymentsUnderInvoice ? itemOfDossier.get(related) : undefined;
+    if (invoiceItem && (!facts.shows || facts.shows(invoiceItem))) {
+      invoiceItem.paymentsHere = (invoiceItem.paymentsHere ?? 0) + 1;
+      continue;
+    }
     items.push({
       ...none,
       key: `b:${l.id}`,

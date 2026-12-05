@@ -14,6 +14,7 @@ import type {
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import {
+  financeDocumentSources,
   financeDocuments,
   financeDossierDocuments,
   type financeDossiers,
@@ -22,7 +23,12 @@ import {
 } from '../../db/schema/index';
 import { toFinanceDocument } from '../archive';
 import { untypedReceiptUpload } from '../receipts/untyped';
-import { readsFinanceAiReading, readsFinanceReceipts } from '../views';
+import {
+  readsFinanceAiReading,
+  readsFinanceAiSharedMail,
+  readsFinanceRatesBeforeStart,
+  readsFinanceReceipts,
+} from '../views';
 
 export type DossierRow = typeof financeDossiers.$inferSelect;
 export type QuestionRow = typeof financeQuestions.$inferSelect;
@@ -30,6 +36,20 @@ type Reader = Pick<Db | Tx, 'select'>;
 
 /** How many questions a dossier shows: its open ones, then the latest answered. */
 const QUESTIONS_SHOWN = 20;
+
+/**
+ * The earliest day a document's mails reached the mailbox, as the mailbox dates them; null while none is known. The page
+ * shows it as the day the document came in, rather than the day Whombat stored it.
+ */
+const MAILED_AT = sql<string | null>`(select min(${financeDocumentSources.sourceRef}->>'receivedAt')
+  from ${financeDocumentSources}
+  where ${financeDocumentSources.documentId} = ${financeDocuments.id}
+    and ${financeDocumentSources.source} = 'mail')`;
+
+const isoOrNull = (at: string | null): string | null => {
+  const ms = at ? Date.parse(at) : Number.NaN;
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+};
 
 export function toFinanceQuestion(row: QuestionRow): FinanceQuestion {
   return {
@@ -49,7 +69,7 @@ export function toFinanceQuestion(row: QuestionRow): FinanceQuestion {
 export async function toFinanceDossier(db: Reader, row: DossierRow): Promise<FinanceDossier> {
   const [documents, questions, proposals, typeFirst] = await Promise.all([
     db
-      .select({ document: financeDocuments, role: financeDossierDocuments.role })
+      .select({ document: financeDocuments, role: financeDossierDocuments.role, mailedAt: MAILED_AT })
       .from(financeDossierDocuments)
       .innerJoin(financeDocuments, eq(financeDocuments.id, financeDossierDocuments.documentId))
       .where(eq(financeDossierDocuments.dossierId, row.id))
@@ -91,11 +111,15 @@ export async function toFinanceDossier(db: Reader, row: DossierRow): Promise<Fin
     routing: row.routing,
     relatedDossierId: row.relatedDossierId,
     duplicateOf: row.duplicateOf,
-    documents: documents.map((d) => ({ document: toFinanceDocument(d.document), role: d.role })),
+    documents: documents.map((d) => ({
+      document: toFinanceDocument(d.document, isoOrNull(d.mailedAt)),
+      role: d.role,
+    })),
     questions: questions.map(toFinanceQuestion),
     proposalId: proposals[0]?.id ?? null,
     problem: row.problem ?? null,
     ...(isSetAside(row) ? { setAside: true, ...(row.privateAt ? { private: true } : {}) } : {}),
+    ...(isBeforeStart(row) ? { beforeStart: true } : {}),
     ...(row.receipt ? { receipt: row.receipt } : {}),
     ...(row.aiRead ? { aiRead: row.aiRead } : {}),
     ...(typeFirst ? { typeFirst: true } : {}),
@@ -149,6 +173,7 @@ export function toFinanceDossierSummary(
   openReason: string | null = null,
   aside?: { sender: string | null; fileName: string | null },
   typeFirst = false,
+  includeBeforeStart = true,
 ): FinanceDossierSummary {
   const f = row.fields;
   return {
@@ -173,6 +198,7 @@ export function toFinanceDossierSummary(
           fileName: aside?.fileName ?? null,
         }
       : {}),
+    ...(includeBeforeStart && isBeforeStart(row) ? { beforeStart: true } : {}),
     ...(typeFirst ? { typeFirst: true } : {}),
     createdAt: row.createdAt.toISOString(),
   };
@@ -183,17 +209,34 @@ export function isSetAside(row: Pick<DossierRow, 'status' | 'setAsideAt'>): bool
   return row.status === 'not_invoice' && row.setAsideAt !== null;
 }
 
+/** Whether the dossier was set aside as dated before its business's first day and hasn't been reopened. */
+export function isBeforeStart(row: Pick<DossierRow, 'status' | 'beforeStartAt'>): boolean {
+  return row.status === 'not_invoice' && row.beforeStartAt !== null;
+}
+
 /**
  * A dossier as a caller's session minor reads it:
  * - below `FINANCE_RECEIPTS_MINOR`, `receipt` and `typeFirst` are omitted;
  * - below `FINANCE_AI_READING_MINOR`, `aiRead` and a typed receipt's `aiPrefilled` are omitted and `'ai'` evidence maps
- *   to `'assistant'`.
+ *   to `'assistant'`;
+ * - below `FINANCE_RATES_BEFORE_START_MINOR`, `beforeStart` is omitted;
+ * - below `FINANCE_AI_SHARED_MAIL_MINOR`, `aiRead.askedByOwner` is omitted.
  */
 export function dossierForMinor(dossier: FinanceDossier, protocolMinor: number | undefined): FinanceDossier {
   const keepsReceipts = readsFinanceReceipts(protocolMinor);
   const keepsAi = readsFinanceAiReading(protocolMinor);
-  if (keepsReceipts && keepsAi) return dossier;
+  const keepsBeforeStart = readsFinanceRatesBeforeStart(protocolMinor);
+  const keepsSharedMail = readsFinanceAiSharedMail(protocolMinor);
+  if (keepsReceipts && keepsAi && keepsBeforeStart && keepsSharedMail) return dossier;
   let next: FinanceDossier = dossier;
+  if (!keepsSharedMail && next.aiRead?.askedByOwner !== undefined) {
+    const { askedByOwner: _, ...aiRead } = next.aiRead;
+    next = { ...next, aiRead };
+  }
+  if (!keepsBeforeStart && next.beforeStart !== undefined) {
+    const { beforeStart: _, ...rest } = next;
+    next = rest;
+  }
   if (!keepsReceipts && (next.receipt !== undefined || next.typeFirst !== undefined)) {
     const { receipt: _, typeFirst: __, ...rest } = next;
     next = rest;

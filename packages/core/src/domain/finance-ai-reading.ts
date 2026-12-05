@@ -5,9 +5,11 @@
  */
 import { z } from 'zod';
 import { AgentProvider } from './agent.js';
+import { FINANCE_ADMINISTRATIONS_MAX } from './finance-limits.js';
 import { ReceiptBought, ReceiptVat } from './finance-receipt-types.js';
 import {
   CurrencyCode,
+  FinanceAdministrationId,
   FinanceAiReadId,
   FinanceDate,
   FinanceDocumentId,
@@ -229,6 +231,11 @@ export const FinanceAiReadState = z.object({
     .optional(),
   /** Whombat can't tell how much of the document the model saw (a PDF it couldn't open, on a route without its pages). */
   coverageUnknown: z.boolean().optional(),
+  /**
+   * The owner asked for this read themselves (*Read with AI*): it goes on when the document changes while it waits
+   * (omitted below `FINANCE_AI_SHARED_MAIL_MINOR`, and for a read Finance asked for).
+   */
+  askedByOwner: z.boolean().optional(),
 });
 export type FinanceAiReadState = z.infer<typeof FinanceAiReadState>;
 
@@ -352,3 +359,57 @@ export type FinanceDocumentReportInput = z.infer<typeof FinanceDocumentReportInp
 
 /** The single MCP tool served in a `finance_read` quiet turn. */
 export const FINANCE_READ_TOOL_NAMES = ['finance_document_report'] as const;
+
+/** Most waiting documents one tap of *Read waiting documents* queues at once. */
+export const FINANCE_AI_READ_WAITING_MAX = 50;
+
+/**
+ * AI-reading consent state for an unrouted document whose sources name one or more businesses (omitted below
+ * `FINANCE_AI_SHARED_MAIL_MINOR`):
+ * - `consented`: every business its source serves has AI reading on with the same model and place.
+ * - `off`: one or more of those businesses have AI reading off (`offAdministrationIds` names which ones).
+ * - `differs`: every business its source serves has AI reading on, but their chosen model or place differs.
+ */
+export const FinanceDossierAiConsent = z.discriminatedUnion('status', [
+  z.object({
+    status: z.literal('consented'),
+    administrationIds: z.array(FinanceAdministrationId).min(1).max(FINANCE_ADMINISTRATIONS_MAX),
+  }),
+  z.object({
+    status: z.literal('off'),
+    administrationIds: z.array(FinanceAdministrationId).min(1).max(FINANCE_ADMINISTRATIONS_MAX),
+    offAdministrationIds: z.array(FinanceAdministrationId).min(1).max(FINANCE_ADMINISTRATIONS_MAX),
+  }),
+  z.object({
+    status: z.literal('differs'),
+    administrationIds: z.array(FinanceAdministrationId).min(2).max(FINANCE_ADMINISTRATIONS_MAX),
+  }),
+]);
+export type FinanceDossierAiConsent = z.infer<typeof FinanceDossierAiConsent>;
+
+/**
+ * Waiting documents currently eligible and consented for AI reading on the owner's tap (omitted below
+ * `FINANCE_AI_SHARED_MAIL_MINOR`). The three buckets are disjoint and add up to `total`.
+ */
+export const FinanceAiWaitingCounts = z.object({
+  total: z.number().int().min(0),
+  /** Unreadable scans or photos without a text layer. */
+  unreadable: z.number().int().min(0),
+  /** Readable documents missing a supplier name. */
+  noSupplier: z.number().int().min(0),
+  /** Readable documents with a supplier name that are still missing another required field. */
+  missingFields: z.number().int().min(0),
+});
+export type FinanceAiWaitingCounts = z.infer<typeof FinanceAiWaitingCounts>;
+
+/**
+ * Waiting documents from a shared mail source that stay unread until every business the source serves turns AI reading
+ * on with the same model and place (omitted below `FINANCE_AI_SHARED_MAIL_MINOR`).
+ */
+export const FinanceAiSharedBlocked = z.object({
+  administrationIds: z.array(FinanceAdministrationId).min(2).max(FINANCE_ADMINISTRATIONS_MAX),
+  reason: z.enum(['off', 'differs']),
+  offAdministrationIds: z.array(FinanceAdministrationId).max(FINANCE_ADMINISTRATIONS_MAX),
+  count: z.number().int().min(1),
+});
+export type FinanceAiSharedBlocked = z.infer<typeof FinanceAiSharedBlocked>;

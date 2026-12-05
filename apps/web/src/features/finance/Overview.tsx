@@ -160,15 +160,19 @@ function BusinessHead({
   fmt: FinanceFormat;
 }) {
   const { t } = fmt;
+  const endedOn = admin?.endedOn ?? summary.endedOn ?? null;
+  const day = today();
+  const stopped = endedOn !== null && day > endedOn;
   const facts = [
     admin?.registrationId ? t('fin.kvk', { number: admin.registrationId }) : null,
+    !stopped &&
     admin &&
-    !isNoVatScheme(vatSchemeOn(admin.vatSchemes, vatSchemeRefDay(today(), admin.startDate), admin.vatFiling))
+    !isNoVatScheme(vatSchemeOn(admin.vatSchemes, vatSchemeRefDay(day, admin.startDate), admin.vatFiling))
       ? t(`fin.vatEvery.${admin.vatPeriod}`)
       : null,
   ].filter(Boolean);
   return (
-    <div className={cx(fin.ch, fin.bizHead)}>
+    <div className={cx(fin.ch, fin.chWrap, fin.bizHead)}>
       <span className={fin.ic}>
         <Icon icon={Building2} size={18} />
       </span>
@@ -176,6 +180,12 @@ function BusinessHead({
         <h2>{summary.legalName}</h2>
         {facts.length ? <small>{facts.join(' · ')}</small> : null}
       </div>
+      {endedOn ? (
+        <span className={cx(fin.chRight, fin.chipSt, fin.off)} data-business-stopped={endedOn}>
+          <Dot tone="off" />
+          {t(stopped ? 'fin.ov.stopped' : 'fin.ov.stopsOn', { date: fmt.day(endedOn) })}
+        </span>
+      ) : null}
     </div>
   );
 }
@@ -214,6 +224,8 @@ function FiguresCard({
   const deductsOnNoReturnsDays = deductsWithoutReturns || (split?.inputVat ?? 0) !== 0;
   const regular = split?.regular ?? figures?.vat?.amount ?? 0;
   const vatDays = figures?.vat ? periodRange(figures.vat.period) : null;
+  const endedOn = admin?.endedOn ?? summary.endedOn ?? null;
+  const stopped = endedOn !== null && today() > endedOn;
   const korInPeriod =
     !!admin &&
     !!vatDays &&
@@ -238,7 +250,11 @@ function FiguresCard({
             <ResultValue figures={figures} fmt={fmt} />
             <span className={fin.tileS}>
               {[
-                `${fmt.dayShort(figures.result.from)} – ${fmt.dayShort(figures.result.to)}`,
+                stopped && admin && endedOn < admin.startDate
+                  ? t('fin.ov.stopped', { date: fmt.day(endedOn) })
+                  : figures.result.to.slice(0, 4) !== today().slice(0, 4)
+                    ? `${fmt.day(figures.result.from)} – ${fmt.day(figures.result.to)}`
+                    : `${fmt.dayShort(figures.result.from)} – ${fmt.dayShort(figures.result.to)}`,
                 lastYearWords(figures, fmt),
               ]
                 .filter(Boolean)
@@ -363,7 +379,7 @@ function FiguresCard({
           fmt={fmt}
         />
       ) : null}
-      {figures && !figures.vat && admin && isNoVatReturns(admin.vatFiling) ? (
+      {figures && !figures.vat && !stopped && admin && isNoVatReturns(admin.vatFiling) ? (
         <div className={fin.foot} data-overview-vat-note={admin.vatFiling}>
           <p className={stripCss.hint}>
             {t('fin.fig.vatNoReturns')}
@@ -391,7 +407,10 @@ function FiguresCard({
           </div>
         </div>
       ) : null}
-      {deadlinesOn && figures && figures.nextDeadline !== undefined ? (
+      {deadlinesOn &&
+      figures &&
+      figures.nextDeadline !== undefined &&
+      (!stopped || figures.nextDeadline !== null) ? (
         <div
           className={cx(fin.foot, deadlineCss.ovRow)}
           data-overview-deadline={figures.nextDeadline?.kind ?? 'none'}
@@ -460,15 +479,39 @@ function BankTile({
         </button>
       </div>
     );
+  const without = bank.withoutStatements ?? 0;
+  // No account has a statement yet: the books' balance isn't the bank's, so the tile asks for statements instead.
+  if (without > 0 && without >= bank.accounts)
+    return (
+      <div className={fin.tile} data-finance-tile="bank" data-bank-statements="none">
+        <span className={fin.label}>{t('fin.fig.bank')}</span>
+        <span className={fin.tileV}>—</span>
+        <span className={fin.tileS}>
+          {t('fin.fig.noStatements')} ·{' '}
+          <TabLink
+            tab="import"
+            search={{ admin: figures.administrationId, kind: 'camt053' }}
+            className={fin.linkish}
+            data-bank-import=""
+          >
+            {t('fin.fig.importStatements')}
+          </TabLink>
+        </span>
+      </div>
+    );
   const sub = bank.unexplained ? (
-    <span className={cx(fin.tileS, fin.tileWarn)}>
-      {t('fin.fig.unexplained', { amount: fmt.money(Math.abs(bank.unexplained), figures.currency) })}
-    </span>
+    <>
+      <span className={cx(fin.tileS, fin.tileWarn)}>
+        {t('fin.fig.unexplained', { amount: fmt.money(Math.abs(bank.unexplained), figures.currency) })}
+      </span>
+      {without > 0 ? <span className={fin.tileS}>{fmt.tp('fin.fig.withoutStatements', without)}</span> : null}
+    </>
   ) : (
     <span className={fin.tileS}>
       {[
         bank.at ? t('fin.fig.bankOn', { day: fmt.dayShort(bank.at) }) : t('fin.fig.fromBooks'),
         bank.accounts > 1 ? fmt.tp('fin.fig.accounts', bank.accounts) : null,
+        without > 0 ? fmt.tp('fin.fig.withoutStatements', without) : null,
       ]
         .filter(Boolean)
         .join(' · ')}

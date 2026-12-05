@@ -21,6 +21,8 @@ import {
   creditNoteTakesNoInputVat,
   documentVatTotal,
   isNoVatScheme,
+  isReverseCharge,
+  reverseChargeRateOf,
   vatSchemeOn,
 } from '@whombat/core/finance';
 import { and, eq, inArray, or, sql } from 'drizzle-orm';
@@ -55,6 +57,8 @@ import { financeError, publishFinanceChanged, staleError } from '../module';
 import { followingReceipts, followReceiptPayment, receiptDraftRejected } from '../receipts/follow';
 import { originAfterEdit } from '../receipts/fuel-terms';
 import { endLineHold, forgetLineOfReceipts } from '../receipts/holds';
+import type { ArrivalWait } from '../vat-filing/arrival';
+import { arrivalRefuses, arrivalWaits } from '../vat-filing/late';
 import {
   creditedInvoiceBooking,
   creditedInvoiceBookings,
@@ -86,12 +90,16 @@ import { redraftCreditNotesOf, redraftForLearnedDefaults } from './vat-redraft';
 
 type Reader = Db | Tx;
 
-/** What keeps each proposal from being approved, plus live `look` reasons and item labels on drafts (minor 36+). */
+/**
+ * What keeps each proposal from being approved, plus live `look` reasons and item labels on drafts (minor 36+). A draft
+ * approval holds for the day its document arrived (`vat-filing/late.ts`) refuses, so no page offers what approval turns
+ * down; `arrivalWaits` are those waits when the caller read them already.
+ */
 export async function withProblems(
   db: Reader,
   rows: readonly ProposalRow[],
   protocolMinor?: number,
-  options: { lookSnapshot?: LookSnapshot | undefined } = {},
+  options: { lookSnapshot?: LookSnapshot | undefined; arrivalWaits?: ReadonlyMap<string, ArrivalWait> } = {},
 ): Promise<FinanceProposal[]> {
   if (rows.length === 0) return [];
   return inSnapshot(db, async (snap) => {
@@ -100,75 +108,90 @@ export async function withProblems(
     const guards = readsFinanceGuards(protocolMinor);
     const adminIds = [...new Set(open.map((r) => r.adminId))];
     const openDossierIds = [...new Set(open.flatMap((r) => (r.dossierId ? [r.dossierId] : [])))];
-    const [admins, accounts, closed, bank, invoiceLines, openCreditNotes, loadedLook] = await Promise.all([
-      adminIds.length === 0
-        ? []
-        : snap
-            .select({
-              id: financeAdministrations.id,
-              startDate: financeAdministrations.startDate,
-              baseCurrency: financeAdministrations.baseCurrency,
-              vatFiling: financeAdministrations.vatFiling,
-            })
-            .from(financeAdministrations)
-            .where(inArray(financeAdministrations.id, adminIds)),
-      adminIds.length === 0
-        ? []
-        : snap
-            .select({
-              adminId: financeAccounts.adminId,
-              id: financeAccounts.id,
-              code: financeAccounts.code,
-              type: financeAccounts.type,
-              role: financeAccounts.role,
-              activeFrom: financeAccounts.activeFrom,
-              activeUntil: financeAccounts.activeUntil,
-            })
-            .from(financeAccounts)
-            .where(inArray(financeAccounts.adminId, adminIds)),
-      adminIds.length === 0
-        ? []
-        : snap
-            .select({
-              adminId: financePeriods.adminId,
-              startsOn: financePeriods.startsOn,
-              endsOn: financePeriods.endsOn,
-            })
-            .from(financePeriods)
-            .where(and(inArray(financePeriods.adminId, adminIds), eq(financePeriods.status, 'closed'))),
-      adminIds.length === 0 ? new Set<string>() : bankLedgerAccountIds(snap, adminIds),
-      // A sale's VAT may be rounded per line of its invoice.
-      adminIds.length === 0 ? new Map<string, InvoiceLines>() : dossierInvoiceLines(snap, openDossierIds),
-      openDossierIds.length === 0
-        ? []
-        : snap
-            .select({
-              id: financeDossiers.id,
-              burrowId: financeDossiers.burrowId,
-              adminId: financeDossiers.adminId,
-              kind: financeDossiers.kind,
-              counterpartyId: financeDossiers.counterpartyId,
-              relatedDossierId: financeDossiers.relatedDossierId,
-              fields: financeDossiers.fields,
-            })
-            .from(financeDossiers)
-            .where(
-              and(
-                inArray(financeDossiers.id, openDossierIds),
-                eq(financeDossiers.kind, 'purchase_credit_note'),
+    const [admins, accounts, closed, bank, invoiceLines, openCreditNotes, loadedLook, waits, documentDays] =
+      await Promise.all([
+        adminIds.length === 0
+          ? []
+          : snap
+              .select({
+                id: financeAdministrations.id,
+                startDate: financeAdministrations.startDate,
+                baseCurrency: financeAdministrations.baseCurrency,
+                vatFiling: financeAdministrations.vatFiling,
+              })
+              .from(financeAdministrations)
+              .where(inArray(financeAdministrations.id, adminIds)),
+        adminIds.length === 0
+          ? []
+          : snap
+              .select({
+                adminId: financeAccounts.adminId,
+                id: financeAccounts.id,
+                code: financeAccounts.code,
+                type: financeAccounts.type,
+                role: financeAccounts.role,
+                activeFrom: financeAccounts.activeFrom,
+                activeUntil: financeAccounts.activeUntil,
+              })
+              .from(financeAccounts)
+              .where(inArray(financeAccounts.adminId, adminIds)),
+        adminIds.length === 0
+          ? []
+          : snap
+              .select({
+                adminId: financePeriods.adminId,
+                startsOn: financePeriods.startsOn,
+                endsOn: financePeriods.endsOn,
+              })
+              .from(financePeriods)
+              .where(and(inArray(financePeriods.adminId, adminIds), eq(financePeriods.status, 'closed'))),
+        adminIds.length === 0 ? new Set<string>() : bankLedgerAccountIds(snap, adminIds),
+        // A sale's VAT may be rounded per line of its invoice.
+        adminIds.length === 0 ? new Map<string, InvoiceLines>() : dossierInvoiceLines(snap, openDossierIds),
+        openDossierIds.length === 0
+          ? []
+          : snap
+              .select({
+                id: financeDossiers.id,
+                burrowId: financeDossiers.burrowId,
+                adminId: financeDossiers.adminId,
+                kind: financeDossiers.kind,
+                counterpartyId: financeDossiers.counterpartyId,
+                relatedDossierId: financeDossiers.relatedDossierId,
+                fields: financeDossiers.fields,
+              })
+              .from(financeDossiers)
+              .where(
+                and(
+                  inArray(financeDossiers.id, openDossierIds),
+                  eq(financeDossiers.kind, 'purchase_credit_note'),
+                ),
               ),
-            ),
-      !guards || drafts.length === 0 || options.lookSnapshot
-        ? null
-        : (drafts.length === 1
-            ? loadSingleDraftLookSnapshot(snap, drafts[0] as ProposalRow)
-            : loadLookSnapshot(snap, (drafts[0] as ProposalRow).burrowId, drafts)
-          ).catch((error: unknown) => {
-            // An overflowing item sum is refused at approval (`too_large`), not when reading or creating a draft.
-            if (error instanceof ApiError && error.code === 'too_large') return null;
-            throw error;
-          }),
-    ]);
+        !guards || drafts.length === 0 || options.lookSnapshot
+          ? null
+          : (drafts.length === 1
+              ? loadSingleDraftLookSnapshot(snap, drafts[0] as ProposalRow)
+              : loadLookSnapshot(snap, (drafts[0] as ProposalRow).burrowId, drafts)
+            ).catch((error: unknown) => {
+              // An overflowing item sum is refused at approval (`too_large`), not when reading or creating a draft.
+              if (error instanceof ApiError && error.code === 'too_large') return null;
+              throw error;
+            }),
+        !guards || drafts.length === 0
+          ? new Map<string, ArrivalWait>()
+          : (options.arrivalWaits ?? arrivalWaits(snap, drafts)),
+        // Each document's invoice date: one from before the books' first day is never booked in them.
+        openDossierIds.length === 0
+          ? []
+          : snap
+              .select({
+                id: financeDossiers.id,
+                issueDate: sql<string | null>`${financeDossiers.fields}->>'issueDate'`,
+              })
+              .from(financeDossiers)
+              .where(inArray(financeDossiers.id, openDossierIds)),
+      ]);
+    const documentDay = new Map(documentDays.map((d) => [d.id, d.issueDate]));
     const [vatSchemesByAdmin, creditedModes] = await Promise.all([
       loadVatSchemes(snap, admins),
       creditedInvoiceBookings(snap, openCreditNotes),
@@ -210,6 +233,7 @@ export async function withProblems(
           baseCurrency: books.get(row.adminId) ?? 'EUR',
           invoiceLines: row.dossierId ? invoiceLines.get(row.dossierId) : undefined,
           noInputVat,
+          documentDate: row.dossierId ? (documentDay.get(row.dossierId) ?? null) : null,
         },
         row,
       );
@@ -220,7 +244,7 @@ export async function withProblems(
           ...toFinanceProposal(row, problems, protocolMinor, {
             reasons: look.reasons,
             readyNotes: look.readyNotes,
-            refuses: look.refuses,
+            refuses: look.refuses || arrivalRefuses(waits.get(row.id), protocolMinor),
             items,
           }),
           ...credited,
@@ -350,7 +374,7 @@ export async function createProposal(
 ): Promise<ProposalRow> {
   const burrowId = ctx.burrow.id;
   const [admin] = await tx
-    .select({ id: financeAdministrations.id })
+    .select({ id: financeAdministrations.id, startDate: financeAdministrations.startDate })
     .from(financeAdministrations)
     .where(
       and(
@@ -376,6 +400,12 @@ export async function createProposal(
     throw conflict('That document is booked or set aside already.');
   if (dossier && (!DOSSIER_DRAFTABLE.has(dossier.status) || (await dossierAsks(tx, dossier.id))))
     throw financeError('not_ready', NOT_SETTLED);
+  // A document from before the books' first day is never booked in them, whatever day its draft would have.
+  if (dossier?.fields.issueDate && dossier.fields.issueDate < admin.startDate)
+    throw financeError('proposal_problems', 'Before this business’s first day.', {
+      reason: 'before_start',
+      problems: ['before_start'],
+    });
   const [line] = input.bankLineId
     ? await tx
         .select()
@@ -835,6 +865,7 @@ async function forgetSettledWaits(tx: Tx, proposal: ProposalRow): Promise<void> 
  * invoice teaches, told by what it books rather than its label: it books a dossier of the counterparty's (an invoice,
  * credit note or receipt), no bank line, and its main line is on the dossier's own side (revenue for a sale, an expense
  * or asset for a purchase). A line on an account Whombat books by role (VAT, payables, suspense) is never the choice.
+ * Reverse charge teaches the Dutch rate it was booked at too.
  */
 async function learnDefaults(
   tx: Tx,
@@ -913,13 +944,25 @@ async function learnDefaults(
   const account = { ...party.defaultAccountCode, [proposal.adminId]: main.accountCode };
   const vatCodes = { ...party.defaultVatCode };
   if (vat) vatCodes[proposal.adminId] = vat;
+  // Reverse charge keeps the Dutch rate it was booked at beside its code, so the supplier's next invoice that shows
+  // none (0%) drafts complete; another code leaves no rate behind.
+  const rates = { ...party.defaultVatRate };
+  const rate = vat && isReverseCharge(vat) ? reverseChargeRateOf(main.vatRate) : null;
+  if (rate) rates[proposal.adminId] = rate;
+  else if (vat && !isReverseCharge(vat)) delete rates[proposal.adminId];
   const changed =
     party.defaultAccountCode[proposal.adminId] !== main.accountCode ||
-    (vat !== null && party.defaultVatCode[proposal.adminId] !== vat);
+    (vat !== null && party.defaultVatCode[proposal.adminId] !== vat) ||
+    party.defaultVatRate[proposal.adminId] !== rates[proposal.adminId];
   if (changed) {
     await tx
       .update(financeCounterparties)
-      .set({ defaultAccountCode: account, defaultVatCode: vatCodes, updatedAt: ctx.now })
+      .set({
+        defaultAccountCode: account,
+        defaultVatCode: vatCodes,
+        defaultVatRate: rates,
+        updatedAt: ctx.now,
+      })
       .where(eq(financeCounterparties.id, party.id));
   }
   return { adminId: proposal.adminId, counterpartyId: party.id, sale };

@@ -2,7 +2,8 @@
  * A receipt and its bank line's payment, one each: the same file can't be typed for a second line once the first pays
  * it, and a line keeps the receipt added to it while its payment waits; the payment follows the receipt's draft when it
  * is edited, typed again or drafted late, and *Book all* finds it from the receipt's row. The link ends when the receipt's
- * draft is rejected or the receipt set aside, the owner edits or rejects the payment, or the line is set aside, booked or
+ * draft is rejected or the receipt set aside (one from before the books with the rest of them too), the owner edits or
+ * rejects the payment, or the line is set aside, booked or
  * paired elsewhere (*Make a booking*, the matcher); while it lasts, a
  * receipt picked from a list or pointed to by To do can't take the line, and the refusal names the receipt holding it. A receipt's fields: one the owner added never drafts from what reading found; its
  * currency is asked when nobody read it and kept (in its own decimals); a field edit moves its day, its amounts stay the
@@ -19,6 +20,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import {
   accounts as authAccounts,
+  financeAdministrations,
   financeBankLines,
   financeCounterparties,
   financeDocumentSources,
@@ -1166,5 +1168,43 @@ describe('an app before minor 62', () => {
     });
     expect(posted.proposal.status).toBe('posted');
     expect(JSON.stringify(posted)).not.toMatch(NEWER);
+  });
+});
+
+describe('a receipt from before the books', () => {
+  it('lets the payment that waited for its draft go when the business’s early documents are set aside', async () => {
+    const kept = { ...w };
+    try {
+      await setup({ name: 'VoorCo', iban: 'NL39RABO0300065264' });
+      const lineId = await seedBankLine(-1573, '2026-02-12');
+      const out = await typeReceipt(
+        typed({ date: '2026-02-10', total: 1573, vat: { kind: 'rate', rate: '21' } }),
+        {
+          bankLineId: lineId,
+          expectedDraft: null,
+        },
+      );
+      expect(out.proposal).toMatchObject({ madeBy: 'rule', version: 1 });
+      expect(out.payment).toMatchObject({ bankLineId: lineId });
+      // The books start after the receipt's day, as on a box whose drafts were made before drafting stopped there.
+      await db()
+        .update(financeAdministrations)
+        .set({ startDate: '2026-02-11' })
+        .where(eq(financeAdministrations.id, w.adminId));
+
+      const res = await call('POST', `/administrations/${w.adminId}/dossiers/before-start/set-aside`, {
+        expectedStartDate: '2026-02-11',
+      });
+      expect(res.statusCode, res.body).toBe(200);
+      expect(res.json()).toMatchObject({ setAside: 1, supersededDrafts: 1 });
+      expect(await paymentsOn(lineId)).toHaveLength(0);
+      const [line] = await db().select().from(financeBankLines).where(eq(financeBankLines.id, lineId));
+      expect(line).toMatchObject({ status: 'new', proposalId: null });
+      const after = await dossier(out.dossier.id);
+      expect(after?.status).toBe('not_invoice');
+      expect(after?.receipt).not.toHaveProperty('bankLineId');
+    } finally {
+      Object.assign(w, kept);
+    }
   });
 });

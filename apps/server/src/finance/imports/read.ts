@@ -94,7 +94,7 @@ export async function businessIdentity(db: Db, admin: AdministrationRow): Promis
     earlierVatIds: routing?.earlierVatIds ?? [],
     othersVatIds: all
       .filter((a) => a.id !== admin.id)
-      .flatMap((a) => [a.vatId, ...(a.earlierVatIds ?? []).map((c) => c.vatId)]),
+      .flatMap((a) => [a.vatId, a.vatTaxNumber ?? null, ...(a.earlierVatIds ?? []).map((c) => c.vatId)]),
   };
 }
 

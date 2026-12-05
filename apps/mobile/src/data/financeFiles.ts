@@ -175,7 +175,7 @@ export function financeEntryRow(
 ): { key: string; name: string; line: string; size: string; label: string; picture: boolean } {
   // The day is a calendar day (`YYYY-MM-DD`): read at noon UTC, it is that day everywhere.
   const day = formatDate(`${entry.day}T12:00:00Z`, 'UTC', { year: 'always' }, locale);
-  const line = shelfEntryLine(entry, day);
+  const line = shelfEntryLine(entry, day, locale);
   const size = formatLocaleBytes(entry.document.size, locale);
   return {
     key: entry.document.id,

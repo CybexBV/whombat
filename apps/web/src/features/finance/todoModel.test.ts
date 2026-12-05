@@ -112,6 +112,18 @@ describe('a To do row', () => {
     );
   });
 
+  it('leaves out a business that stopped before the invoice’s day', () => {
+    const ask = item({ group: 'choice', question: question('choose_administration'), dossier });
+    const stopped = { ...ctx, admins: [{ ...admins[0], endedOn: '2026-12-31' }, admins[1]] } as TodoContext;
+    const routes = (c: TodoContext, d = dossier) =>
+      todoRow({ ...ask, dossier: d }, c).actions.flatMap((a) =>
+        a.kind === 'route' ? [a.administrationId] : [],
+      );
+    expect(routes(stopped)).toEqual(['fad_trade']);
+    // An invoice from before the stop can still be for it.
+    expect(routes(stopped, { ...dossier, issueDate: '2026-11-02' })).toEqual(['fad_trade', 'fad_hold']);
+  });
+
   it('offers Private after the businesses on a box that takes it', () => {
     const ask = item({ group: 'choice', question: question('choose_administration'), dossier });
     expect(todoRow(ask, ctx).actions.some((a) => a.kind === 'private')).toBe(false);
@@ -440,6 +452,58 @@ describe('a To do row', () => {
     expect(waiting.actions).toEqual([{ kind: 'open', target: { dossierId: 'fds_1' } }]);
   });
 
+  it('says a stopped business’s draft waits for routing, offering no Book', () => {
+    const stopped = todoRow(
+      item({
+        group: 'look',
+        kind: 'draft',
+        dossier,
+        proposal: {
+          id: 'fpp_s',
+          version: 1,
+          administrationId: 'fad_hold',
+          invoiceNumber: '2027-0412',
+          madeBy: 'rule',
+          lines: [],
+          problems: [],
+          entryDate: '2027-07-02',
+          description: 'Acme',
+          refuses: true,
+          lookReasons: [{ code: 'business_stopped' }],
+        } as unknown as FinanceProposal,
+      }),
+      ctx,
+    );
+    expect(stopped.line).toContain('fin.look.business_stopped');
+    expect(stopped.actions.map((a) => a.kind)).not.toContain('book');
+  });
+
+  it('says Finance still looks up when a mailed document came in, asking the owner nothing', () => {
+    const waiting = todoRow(
+      item({
+        group: 'look',
+        kind: 'draft',
+        dossier,
+        proposal: {
+          id: 'fpp_a',
+          version: 1,
+          administrationId: 'fad_hold',
+          invoiceNumber: '2027-0412',
+          madeBy: 'rule',
+          lines: [],
+          problems: [],
+          entryDate: '2027-07-02',
+          description: 'Acme',
+          refuses: true,
+        } as unknown as FinanceProposal,
+        waitsOn: 'arrival_lookup',
+      }),
+      ctx,
+    );
+    expect(waiting.line).toBe('fin.todo.arrivalLookup');
+    expect(waiting.actions).toEqual([{ kind: 'open', target: { dossierId: 'fds_1' } }]);
+  });
+
   it('holds a draft the double check names with its two answers, even beside a problem', () => {
     const pair: SamePurchaseReason = {
       code: 'same_purchase',
@@ -750,6 +814,87 @@ describe('a To do row', () => {
       expect(r.line).toBe(key);
       expect(r.actions.map((a) => a.kind)).toEqual(['open']);
     }
+
+    // Foreign receipt with a suggested ECB or bank-line rate gets a one-tap use_rate action first.
+    const receiptDossier = {
+      ...dossier,
+      id: 'fds_rc_fx',
+      kind: 'receipt' as const,
+      status: 'ready' as const,
+      currency: 'USD',
+      totalGross: 2000,
+    };
+    const ecbSuggested = todoRow(
+      item({
+        group: 'look',
+        kind: 'dossier',
+        administrationId: 'fad_hold',
+        dossier: receiptDossier,
+        noDraftReason: { code: 'fx_rate', currency: 'USD', baseCurrency: 'EUR', wantsEcb: false },
+        suggestedRate: { source: 'ecb', currency: 'USD', rate: '0.87', date: '2026-11-02' },
+      }),
+      { ...ctx, receiptsOn: true, ratesBeforeStartOn: true },
+    );
+    expect(ecbSuggested.line).toContain('fin.todo.noDraft.fxRateSuggest');
+    expect(ecbSuggested.actions.map((a) => a.kind)).toEqual(['use_rate', 'open']);
+    expect(ecbSuggested.actions[0]).toMatchObject({
+      kind: 'use_rate',
+      dossierId: 'fds_rc_fx',
+      baseCurrency: 'EUR',
+      suggestedRate: { source: 'ecb', rate: '0.87', date: '2026-11-02' },
+    });
+
+    const bankSuggested = todoRow(
+      item({
+        group: 'look',
+        kind: 'dossier',
+        administrationId: 'fad_hold',
+        dossier: receiptDossier,
+        noDraftReason: { code: 'fx_rate', currency: 'USD', baseCurrency: 'EUR', wantsEcb: false },
+        suggestedRate: {
+          source: 'bank_line',
+          currency: 'USD',
+          rate: '0.92',
+          bankAmount: 1840,
+          bankLineId: 'fbn_eur',
+        },
+      }),
+      { ...ctx, receiptsOn: true, ratesBeforeStartOn: true },
+    );
+    expect(bankSuggested.line).toContain('fin.dos.fx.bankTook');
+    expect(bankSuggested.line).toContain('1840');
+    expect(bankSuggested.actions.map((a) => a.kind)).toEqual(['use_rate', 'open']);
+
+    // A payment that waits under the receipt is still said beside the one-tap rate.
+    const withPayment = todoRow(
+      item({
+        group: 'look',
+        kind: 'dossier',
+        administrationId: 'fad_hold',
+        dossier: receiptDossier,
+        noDraftReason: { code: 'fx_rate', currency: 'USD', baseCurrency: 'EUR', wantsEcb: false },
+        suggestedRate: { source: 'ecb', currency: 'USD', rate: '0.87', date: '2026-11-02' },
+        paymentsHere: 1,
+      }),
+      { ...ctx, receiptsOn: true, ratesBeforeStartOn: true },
+    );
+    expect(withPayment.paymentsHere).toBe(1);
+    expect(withPayment.line).toContain('fin.todo.paymentsHere');
+    expect(withPayment.actions.map((a) => a.kind)).toEqual(['use_rate', 'open']);
+
+    // Older box (ratesBeforeStartOn: false): omits the suggestion action.
+    const olderReceipt = todoRow(
+      item({
+        group: 'look',
+        kind: 'dossier',
+        administrationId: 'fad_hold',
+        dossier: receiptDossier,
+        noDraftReason: { code: 'fx_rate', currency: 'USD', baseCurrency: 'EUR', wantsEcb: false },
+        suggestedRate: { source: 'ecb', currency: 'USD', rate: '0.87', date: '2026-11-02' },
+      }),
+      { ...ctx, receiptsOn: true, ratesBeforeStartOn: false },
+    );
+    expect(olderReceipt.actions.map((a) => a.kind)).not.toContain('use_rate');
   });
 });
 

@@ -53,6 +53,7 @@ import {
   splitAddressHeader,
 } from './mime';
 import {
+  byMailHeaderDate,
   type CalendarEventsInput,
   type FilesCreateInput,
   type FilesQuota,
@@ -143,9 +144,10 @@ interface GmailLabel {
   type?: string;
 }
 
-function isoFromMs(ms: string | undefined): string {
-  const n = Number(ms);
-  return new Date(Number.isFinite(n) && n > 0 ? n : 0).toISOString();
+/** Gmail's `internalDate` (ms as text) as ISO; null when the message has none. */
+function isoFromMs(ms: string | undefined): string | null {
+  const n = ms ? Number(ms) : Number.NaN;
+  return Number.isFinite(n) && n > 0 ? new Date(n).toISOString() : null;
 }
 
 function mailSummary(m: GmailMessage, labels: Map<string, string>): MailSummary {
@@ -158,7 +160,8 @@ function mailSummary(m: GmailMessage, labels: Map<string, string>): MailSummary 
     to: splitAddressHeader(headerOf(m.payload, 'To')).map((a) => clip(a, 500)),
     subject: clip(headerOf(m.payload, 'Subject') ?? '', 1000),
     snippet: clip(decodeEntities(m.snippet ?? ''), 500),
-    date: isoFromMs(m.internalDate),
+    // A search result needs a date to show: one without stays at the epoch, as Gmail never sends such mail in practice.
+    date: isoFromMs(m.internalDate) ?? new Date(0).toISOString(),
     unread: ids.includes('UNREAD'),
     labels: ids.map((id) => clip(labels.get(id) ?? id, 200)),
   };
@@ -595,7 +598,7 @@ export class RealGoogleWorkspace implements GoogleWorkspace, FolderMailReader {
         attachments,
       });
     }
-    headers.sort((a, b) => Date.parse(a.date) - Date.parse(b.date));
+    headers.sort(byMailHeaderDate);
     return headers;
   }
 
