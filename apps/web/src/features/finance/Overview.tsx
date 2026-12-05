@@ -407,7 +407,10 @@ function FiguresCard({
           </div>
         </div>
       ) : null}
-      {deadlinesOn && figures && figures.nextDeadline !== undefined && (!stopped || figures.nextDeadline !== null) ? (
+      {deadlinesOn &&
+      figures &&
+      figures.nextDeadline !== undefined &&
+      (!stopped || figures.nextDeadline !== null) ? (
         <div
           className={cx(fin.foot, deadlineCss.ovRow)}
           data-overview-deadline={figures.nextDeadline?.kind ?? 'none'}

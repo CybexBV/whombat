@@ -193,6 +193,9 @@ describe('stopping a business from a date', () => {
       counterpartyId: supplierId,
       issueDate: '2026-03-10',
       invoiceNumber: 'POST-1',
+      net: 10000,
+      vat: 2100,
+      vatRate: '21',
     });
     await db()
       .update(financeDossiers)
@@ -210,6 +213,9 @@ describe('stopping a business from a date', () => {
       counterpartyId: supplierId,
       issueDate: '2026-03-14',
       invoiceNumber: 'POST-EDITED-1',
+      net: 10000,
+      vat: 2100,
+      vatRate: '21',
     });
     await db()
       .update(financeDossiers)
@@ -230,6 +236,9 @@ describe('stopping a business from a date', () => {
       counterpartyId: supplierId,
       issueDate: '2025-12-31',
       invoiceNumber: 'ON-END-1',
+      net: 10000,
+      vat: 2100,
+      vatRate: '21',
     });
     await db()
       .update(financeDossiers)
@@ -245,6 +254,9 @@ describe('stopping a business from a date', () => {
       counterpartyId: supplierId,
       issueDate: '2026-03-11',
       invoiceNumber: 'ANS-1',
+      net: 10000,
+      vat: 2100,
+      vatRate: '21',
     });
     await db()
       .update(financeDossiers)
@@ -297,6 +309,9 @@ describe('stopping a business from a date', () => {
       counterpartyId: supplierId,
       issueDate: '2026-01-01',
       invoiceNumber: 'UNDATED-1',
+      net: 10000,
+      vat: 2100,
+      vatRate: '21',
     });
     await db()
       .update(financeDossiers)

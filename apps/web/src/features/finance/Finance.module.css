@@ -402,19 +402,6 @@
   border-radius: var(--radius-button-small);
 }
 
-.rowMain {
-  display: flex;
-  flex: 1;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 12px;
-  min-width: 0;
-}
-
-.rowMain .tx {
-  flex: 1 1 180px;
-}
-
 .tx {
   flex: 1;
   min-width: 0;
