@@ -343,7 +343,13 @@ async function ownTransferLines(
           )
           .limit(1);
   if (postedHere.length > 0) return null;
-  if (drafts.some((d) => d.lines.some((l) => l.accountCode === bankCode && l.bankLineId !== line.id)))
+  // A draft of the other leg books this side when it has a line on this bank's account that isn't its own bank line.
+  const legIds = new Set(legs.map((l) => l.id));
+  if (
+    drafts.some((d) =>
+      d.lines.some((l) => l.accountCode === bankCode && !(l.bankLineId && legIds.has(l.bankLineId))),
+    )
+  )
     return null;
   const description =
     [line.counterpartyName?.trim(), line.description.trim()].filter(Boolean).join(' · ').slice(0, 200) ||
