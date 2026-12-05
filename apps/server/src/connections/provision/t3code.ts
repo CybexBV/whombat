@@ -82,7 +82,7 @@ export const provisionT3Code: Provisioner = async (input) => {
     clientId = await register(input, true);
     if (!clientId) note = LINKS_OFF;
   }
-  clientId ??= (await register(input, false)) as string;
+  clientId ??= await register(input, false);
   const verifier = randomBytes(32).toString('base64url');
   const state = randomBytes(16).toString('base64url');
   // T3 Code issues tokens for its own origin's `/mcp`, as it saw the request.

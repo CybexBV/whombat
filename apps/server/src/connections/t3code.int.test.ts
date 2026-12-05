@@ -217,6 +217,8 @@ describe('a link’s sign-in stays while it is used (T3-73)', () => {
         arguments: {},
       });
       expect(refused.status).toBe('failed');
+      // The agent hears what to do, never that the sign-in ended.
+      expect(JSON.stringify(refused)).toContain('Linked environments');
       await t.services.guides.settle();
       const row = await rowOf(manageId);
       expect(row.status).not.toBe('needs_reauth');

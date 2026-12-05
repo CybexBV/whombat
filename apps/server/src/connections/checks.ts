@@ -42,6 +42,7 @@ import {
 } from './session';
 import { socketLogin } from './socket/call';
 import { socketCheck, socketCheckOf } from './socket/check';
+import { LINKS_OFF_TEXT, linkedEnvironmentsOff } from './t3code-links';
 import type { CatalogConnectionRow } from './types';
 import { pollUptimeCheck, uptimeRunners, uptimeState, uptimeUnseen } from './uptime';
 
@@ -192,24 +193,6 @@ function serverNameOf(answer: Record<string, unknown> | null): string | null {
 }
 
 /** Runs an MCP check: `initialize` must answer a JSON-RPC result. */
-/**
- * T3 Code refuses a link's calls while its Linked environments setting is off (403 `linked_environments_off`); the
- * sign-in itself is still good and works again once it is back on (docs/decisions/t3code.md).
- */
-export const LINKS_OFF_TEXT =
-  'Linked environments is off in T3 Code, so it refuses Whombat’s sign-in. Turn it back on there (Settings → Labs), or sign in again with a new code.';
-
-function linkedEnvironmentsOff(res: Pick<OutboundResponse, 'status' | 'body'>): boolean {
-  if (res.status !== 403) return false;
-  try {
-    return (
-      (JSON.parse(res.body.toString('utf8')) as { error?: unknown })?.error === 'linked_environments_off'
-    );
-  } catch {
-    return false;
-  }
-}
-
 async function mcpCheck(
   services: Services,
   mcpUrl: string,

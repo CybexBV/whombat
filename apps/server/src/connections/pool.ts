@@ -22,6 +22,7 @@ import type { SecretForms } from '../vault/scrub';
 import { callTarget, keepTarget } from './call-target';
 import { closeDiscovery } from './discover';
 import { currentRow, signedConnectionFetch } from './http';
+import { LinksOffError, linkedEnvironmentsOff } from './t3code-links';
 import { type CatalogConnectionRow, ConnectionAuthError } from './types';
 
 /** Calls in flight per connection (like the Vault's per entry, VT-43). */
@@ -176,6 +177,7 @@ export class ConnectionService {
         });
         if (res.status >= 200 && res.status < 300)
           keepRenewedEnd(services, now ?? row, res.headers[RENEWED_UNTIL_HEADER]);
+        else if (RENEWS_ON_USE.has(row.catalogId) && linkedEnvironmentsOff(res)) throw new LinksOffError();
         return res;
       },
     };
