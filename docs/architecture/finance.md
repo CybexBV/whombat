@@ -1754,7 +1754,10 @@ payables accounts, summed per `item_ref` where the sum isn't zero (`booking/fact
 their books' currency. Pending drafts (stored drafts not posted, rejected or superseded) reserve each open item per
 business, side and item key in stored order (`createdAt`, `id`), clamped toward zero so open less pending never flips
 sign (`booking/reservations.ts`); drafts moving an item away from zero or unable to post (before `startDate` or in a
-closed month) reserve nothing. Both own-business and other-business matching read the reserved open amounts. Settled
+closed month) reserve nothing. Both own-business and other-business matching read the reserved open amounts, and for
+them (and for a draft the owner asks of a line, and re-matching after a booking) a draft about a bank line dated after
+its business's `endedOn`, which To do hides, reserves nothing (`withoutLinesAfterStop`); the owner's own settlements
+(*Pays an invoice*, a pair's tap) and the other reads still count it. Settled
 items from the last two years (active non-reversed items summing to zero, plus open items pending drafts take in full)
 are read in one batched snapshot per run. An amount counts towards a match only when the line and the item are in the
 same currency. Lines dated before the business's first day or in a closed month are skipped and marked looked-at.

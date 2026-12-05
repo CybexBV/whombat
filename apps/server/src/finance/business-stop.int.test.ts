@@ -6,7 +6,7 @@
  *   that previously conflicted with the stopped business's VAT id resolve to the remaining business; clearing
  *   `endedOn` routes waiting dossiers back;
  * - bank lines dated after `endedOn` stay out of To do, status counts and 14-day waiting reminders, and come back if
- *   `endedOn` is cleared;
+ *   `endedOn` is cleared; a draft about such a line holds nothing of an invoice for automatic matching;
  * - deadlines, VAT periods and the year-end checklist keep the period/fiscal year holding `endedOn` and stop later
  *   ones; Overview stays calm;
  * - `businessIdentity` includes other businesses' `vatTaxNumber` in `othersVatIds`.
@@ -30,6 +30,9 @@ import {
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { financeVatKit } from '../test/finance-vat';
 import { useTestServer } from '../test/harness';
+import { financeMatchBankLines } from './booking/bank-lines';
+import { type OpenItemRow, openItems } from './booking/facts';
+import { itemReservationKey, loadItemReservations } from './booking/reservations';
 import { financeApproveProposal } from './commands/booking';
 import { routeWaitingAgain } from './documents/route-again';
 import { untouchedInStoppedBusiness, untouchedInStoppedBusinesses } from './documents/stopped';
@@ -588,6 +591,80 @@ describe('stopping a business from a date', () => {
     expect(back.todo).toContain(afterQuestion);
     expect(back.todo).toContain(octoberDraft);
     expect({ ...back, todo: null }).toEqual({ ...open, todo: null });
+  });
+
+  it('lets a payment before the stop day match an invoice a hidden draft after it also pays', async () => {
+    const biz = await newBusiness('MatchCo', 'NL000077766B01');
+    const bank = await apiCall('finance.bankAccountsUpsert', {
+      params: { administrationId: biz.id },
+      body: { iban: 'NL20INGB0001234567', name: 'MatchCo Checking', currency: 'EUR', accountCode: '1100' },
+    });
+    const bankAccountId = bank.bankAccount.id as string;
+    const party = await seedParty(biz.id, 'Voorbeeld Stopleverancier B.V.', {
+      accountCode: '4220',
+      vatCode: 'nl_high',
+    });
+    const dossierId = await seedDossier({
+      adminId: biz.id,
+      counterpartyId: party,
+      issueDate: '2025-09-01',
+      invoiceNumber: 'STOPMATCH-20250901',
+      net: 10000,
+      vat: 2100,
+      vatRate: '21',
+      supplierName: 'Voorbeeld Stopleverancier B.V.',
+    });
+    const booked = await draftForDossier(dossierId);
+    const approved = await t.commit(IDS.mara, financeApproveProposal, {
+      proposalId: booked.id,
+      expectedVersion: booked.version,
+      idempotencyKey: `stopmatch-${booked.id}`,
+    });
+    expect(approved.status).toBe('ok');
+    const itemRef = booked.lines.find((l) => l.itemRef)?.itemRef as string;
+    expect(itemRef).toBeTruthy();
+
+    const pays = (bookingDate: string) =>
+      seedBankLine({
+        adminId: biz.id,
+        bankAccountId,
+        bookingDate,
+        amount: -121_00,
+        counterpartyName: 'Voorbeeld Stopleverancier B.V.',
+        description: 'Betaling STOPMATCH-20250901',
+      });
+    const draftOf = async (bankLineId: string) => {
+      const matched = await t.commit(IDS.mara, financeMatchBankLines, { bankLineIds: [bankLineId] });
+      expect(matched.status).toBe('ok');
+      const [row] = await db()
+        .select()
+        .from(financeProposals)
+        .where(and(eq(financeProposals.bankLineId, bankLineId), eq(financeProposals.status, 'draft')));
+      return row ?? null;
+    };
+
+    // Whombat drafts the October payment against the invoice; then the business stops on 30 September.
+    const octoberDraft = await draftOf(await pays('2025-10-10'));
+    expect(octoberDraft?.lines.some((l) => l.itemRef === itemRef)).toBe(true);
+    await setEndedOn(biz.id, '2025-09-30');
+
+    // The hidden October draft takes nothing from what matching reads; the owner's own settlements still count it.
+    const [openItem] = (await openItems(db(), [biz.id])).filter((i) => i.itemRef === itemRef);
+    const remaining = async (withoutLinesAfterStop: boolean) =>
+      (
+        await loadItemReservations(db(), TEST_BURROW_ID, [openItem as OpenItemRow], { withoutLinesAfterStop })
+      ).byItem.get(itemReservationKey(biz.id, 'payable', itemRef))?.remaining;
+    expect(await remaining(false)).toBe(0);
+    expect(await remaining(true)).toBe(121_00);
+
+    // The September payment, imported later, gets its match.
+    const septemberDraft = await draftOf(await pays('2025-09-25'));
+    expect(septemberDraft?.lines.some((l) => l.itemRef === itemRef)).toBe(true);
+    const [kept] = await db()
+      .select({ status: financeProposals.status })
+      .from(financeProposals)
+      .where(eq(financeProposals.id, octoberDraft?.id as string));
+    expect(kept?.status).toBe('draft');
   });
 
   it('keeps deadlines, VAT periods and year-end through the end period and stops later ones, keeping Overview calm', async () => {

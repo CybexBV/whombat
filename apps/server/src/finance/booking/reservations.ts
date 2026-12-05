@@ -3,7 +3,8 @@
  * (stored, not posted, rejected or superseded) that can still post (on or after the books' first day, in an open month)
  * reserves what it settles of each open item, per business, side (receivable or payable) and item key, in stored order
  * then id (oldest first). Together pending drafts can take an item to zero from either side, never past zero; a draft
- * moving an item away from zero reserves nothing.
+ * moving an item away from zero reserves nothing. Automatic matching (on import, a draft the owner asks of a line,
+ * re-matching after a booking) also leaves out a draft about a bank line dated after its business stopped, as To do does.
  *
  * Shared by bank matching (own business and other-business search), `look.ts` (“Another draft takes this amount first”),
  * To do and *Pays an invoice*.
@@ -19,6 +20,7 @@ import {
   financeProposals,
 } from '../../db/schema/index';
 import type { ProposalRow } from '../views';
+import { notAboutLineAfterBusinessEnd } from './facts';
 
 type Reader = Db | Tx;
 
@@ -137,6 +139,12 @@ export interface LoadReservationsOptions extends ReserveOptions {
    * referencing at least one of these items are loaded from Postgres.
    */
   itemRefs?: ReadonlySet<string> | undefined;
+  /**
+   * For automatic matching: a draft about a bank line dated after its business stopped reserves nothing. To do hides
+   * such a draft, so it must not keep an earlier payment from its invoice; the draft itself stays, and the owner's own
+   * settlements still count it.
+   */
+  withoutLinesAfterStop?: boolean | undefined;
 }
 
 /**
@@ -399,6 +407,9 @@ export async function loadItemReservations(
           eq(financeProposals.burrowId, burrowId),
           inArray(financeProposals.adminId, adminIds),
           inArray(financeProposals.status, [...PENDING_PROPOSAL_STATUSES]),
+          ...(options.withoutLinesAfterStop
+            ? [notAboutLineAfterBusinessEnd(financeProposals.bankLineId)]
+            : []),
           ...(itemRefs
             ? [
                 sql`exists (select 1 from jsonb_array_elements(${financeProposals.lines}) l where l->>'itemRef' in (${sql.join(
