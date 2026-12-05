@@ -4,9 +4,10 @@
  * came in, and that was after its VAT period ended, the page asks, with the day an upload was stored filled in (nothing
  * for a mail whose own date the mailbox couldn't give): until the owner says it, its draft waits (To do says so). So
  * does a draft that waits on a day already known, which the answer dates again. While Finance still looks up in the
- * mailbox when its mail came in, the page says so and asks nothing. Once known, it says the day and where it goes in
- * the books (on its invoice date when it arrived in the next fiscal year), and the owner can change it while it isn't
- * booked. Once booked nothing asks. A box at session minor 72.
+ * mailbox when its mail came in, the page says so and asks nothing, but the owner may give the day themselves (a
+ * lookup that keeps failing would otherwise hold the invoice for ever). Once known, it says the day and where it goes
+ * in the books (on its invoice date when it arrived in the next fiscal year), and the owner can change it while it
+ * isn't booked. Once booked nothing asks. A box at session minor 72.
  */
 import { useFinanceChange, useFinanceDossierArrival } from '@whombat/client/finance/react';
 import type { FinanceDossierArrival } from '@whombat/core';
@@ -72,7 +73,7 @@ export function DossierArrival({
         <div>
           <h3>{t('fin.arr.title')}</h3>
         </div>
-        {!asking && !booked && card !== 'lookup' ? (
+        {!asking && !booked ? (
           <div className={fin.chRight}>
             <button
               type="button"
@@ -93,6 +94,7 @@ export function DossierArrival({
           start={a.arrivedOn ?? a.suggested ?? ''}
           stored={a.suggested}
           asked={card === 'ask'}
+          lookingUp={card === 'lookup'}
           fmt={fmt}
           onDone={() => setEditing(false)}
         />
@@ -120,6 +122,7 @@ function ArrivalForm({
   start,
   stored,
   asked,
+  lookingUp,
   fmt,
   onDone,
 }: {
@@ -131,6 +134,8 @@ function ArrivalForm({
   stored: string | null;
   /** Whombat asks (rather than the owner changing a day they gave). */
   asked: boolean;
+  /** Finance still looks the day up in the mailbox, and the owner gives it meanwhile. */
+  lookingUp: boolean;
   fmt: FinanceFormat;
   onDone: () => void;
 }) {
@@ -152,6 +157,10 @@ function ArrivalForm({
       ) : asked ? (
         <p className={fin.txt} data-dossier-arrival-unknown="">
           {t('fin.arr.askUnknown')}
+        </p>
+      ) : lookingUp ? (
+        <p className={fin.txt} data-dossier-arrival-lookup="">
+          {t('fin.arr.lookup')}
         </p>
       ) : null}
       <div className={cx(fin.form, fin.flush)}>

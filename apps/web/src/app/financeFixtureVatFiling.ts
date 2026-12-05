@@ -233,7 +233,7 @@ export function createVatFilingFixture(world: World) {
       `${issueDate.slice(0, 4)}-Q${Math.ceil(Number(issueDate.slice(5, 7)) / 3)}`,
     ).to;
     const said = arrived.get(dossierId) ?? null;
-    // The energy bill's mail: Finance still looks up when it came in, and asks nothing meanwhile.
+    // The energy bill's mail: Finance still looks up when it came in, and asks nothing until the owner gives the day.
     if (dossierId === LOOKING_UP && said === null)
       return {
         dossierId,

@@ -439,7 +439,7 @@ async function checkArrival(db: Reader, row: ProposalRow, protocolMinor: number 
   if (wait === 'lookup')
     throw financeError(
       'not_ready',
-      'Finance is still looking up in your mailbox when this invoice reached you. Try again in a few minutes.',
+      'Finance is still looking up in your mailbox when this invoice reached you. Try again later, or say when it arrived on its page.',
       { reason: 'arrival_lookup' },
     );
   throw financeError(

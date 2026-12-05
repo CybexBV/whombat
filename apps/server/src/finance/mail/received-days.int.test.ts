@@ -576,6 +576,39 @@ describe('the day stored mail came in', () => {
     expect(await refOf(shared.documentId)).toMatchObject({ receivedAt: '2025-09-02T09:00:00.000Z' });
   });
 
+  it('takes the owner’s day while a lookup keeps failing, and keeps it once the mailbox answers', async () => {
+    const { admin } = await covered('Mailbox failing BV');
+    deliver('failing', '2025-04-03T09:00:00Z');
+    const { dossierId } = await storedMail(admin, '2025-03-25', 'failing');
+    const draftId = await drafted(dossierId);
+    const ask = fake.folderMessage.bind(fake);
+    const failing = vi
+      .spyOn(fake, 'folderMessage')
+      .mockRejectedValue(new GoogleApiError(500, 'Backend error', 'backend_error'));
+
+    expect(await round()).toMatchObject({ dated: 0, missing: 0, failed: 1 });
+    expect(await arrival(dossierId)).toMatchObject({ state: 'looking_up' });
+    await placeLines(draftId);
+    await expect(approveAt(draftId)).rejects.toMatchObject(refusedFor('arrival_lookup'));
+
+    // The owner doesn't wait: their day dates the draft and it books, while the lookup still goes on.
+    await apiCall('finance.dossierArrivalSet', { body: { dossierId, arrivedOn: '2025-04-01' } }, LOOKUP);
+    expect(await arrival(dossierId)).toMatchObject({ state: 'late', arrivedOn: '2025-04-01', byOwner: true });
+    const live = await liveDraft(dossierId);
+    expect(live.entryDate).toBe('2025-04-01');
+    await placeLines(live.id);
+    expect(await todoRow(admin, live.id)).not.toHaveProperty('waitsOn');
+
+    // The mailbox answers later: its day is kept beside the owner's, which stays in charge.
+    failing.mockImplementation(ask);
+    expect(await round()).toMatchObject({ dated: 1, missing: 0 });
+    expect(await arrival(dossierId)).toMatchObject({ arrivedOn: '2025-04-01', byOwner: true });
+    const after = await liveDraft(dossierId);
+    expect(after.entryDate).toBe('2025-04-01');
+    await placeLines(after.id);
+    expect((await approveAt(after.id)).status).toBe('ok');
+  });
+
   it('waits for a copy whose connection is signed out before marking a message missing', async () => {
     const { admin } = await covered('Mailbox signed out BV');
     const theirs = fake.addUserLabel(FAKE_ACCESS_TOKEN, 'Signed out bills');

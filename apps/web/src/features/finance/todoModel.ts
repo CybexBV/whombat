@@ -448,7 +448,7 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
       const paysActions = withReceipt(paysAction);
       // Its VAT goes in the return of the day the document arrived: the document's page asks it.
       if (item.waitsOn === 'arrival') return row(t('fin.todo.arrival'), [...paysActions, ...openAction]);
-      // Finance still looks up in the mailbox when its mail came in: nothing to do but wait, or open it.
+      // Finance still looks up in the mailbox when its mail came in: wait, or open it to give the day.
       if (item.waitsOn === 'arrival_lookup')
         return row(t('fin.todo.arrivalLookup'), [...paysActions, ...openAction]);
       const reasons = p.lookReasons ?? [];

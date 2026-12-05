@@ -3152,7 +3152,8 @@ pages, read on the day core's `VAT_FILING_FACTS_READ_ON` names.
   with `waitsOn: 'arrival'` (“Say when it arrived”, opening the document) and approval refuses it (`not_ready`,
   `arrival`) until the owner answers, which drafts it again; below minor 72 it books on that day. A mail stored without
   its own date waits for the mailbox's (“Mail intake”, the day stored mail came in): until the round asked, its page
-  says Finance is still looking it up and asks nothing (`looking_up` from minor 95, `unknown` below), its draft is on its
+  says Finance is still looking it up and asks nothing, though it offers *Change* so the owner can give the day, which
+  wins (`looking_up` from minor 95, `unknown` below), its draft is on its
   invoice date and waits (`lookup`): To do says so with `waitsOn: 'arrival_lookup'` from minor 95 (held in `look`
   below) and approval refuses it at any minor (`not_ready`, `arrival_lookup`), also when its period ends with the
   fiscal year and it books on its invoice date either way (arriving the next year, it goes to the accountant). When the mailbox couldn't say, it asks
