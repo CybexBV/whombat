@@ -104,6 +104,8 @@ export const NL_FINANCE_RECEIPTS = {
     'De bank laat op {date} een betaling van dit bedrag zien. Voeg dit bonnetje daaraan toe.',
   'fin.item.paidByInvoice':
     'De bank laat op {date} een betaling van dit bedrag zien. Betaal deze factuur daarmee.',
+  'fin.item.paidByCardOn': 'Met de pas betaald op {day}.',
+  'fin.item.paidOn': 'Betaald op {day}.',
   'fin.item.blocked.form_unconfirmed':
     'Voor “betaald met mijn eigen geld” zeg je eerst of dit bedrijf een bv of een eenmanszaak is.',
   'fin.item.blocked.form_other': 'Vraag je accountant hoe je eigen geld boekt bij dit soort bedrijf.',

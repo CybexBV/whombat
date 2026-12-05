@@ -50,7 +50,7 @@ import { readDismissedAiHints, todoAiHintRows, writeDismissedAiHints } from './a
 import { BankAnswerModal } from './BankAnswerModal';
 import { BankLinkTodo, useBankLinkOn } from './BankLink';
 import { BeforeStartTodo } from './BeforeStartTodo';
-import { BusinessGroups } from './BusinessGroups';
+import { BusinessGroups, useBusinessGroupsOn } from './BusinessGroups';
 import { BusinessStrip } from './BusinessStrip';
 import { runBookAll } from './bookAll';
 import pg from './FinancePages.module.css';
@@ -329,6 +329,14 @@ export function TodoTab({
         sections.look.pages[0]?.supplierCards ??
         [])
       : [];
+  // “Which business?” groups, as `BusinessGroupCards` shows them: a group's card stands for its questions.
+  const businessGroups =
+    useBusinessGroupsOn() &&
+    !search.only &&
+    (!search.reason || search.reason === 'choose_administration') &&
+    !needs
+      ? (first.find((p) => p.businessGroups)?.businessGroups ?? [])
+      : [];
   const totalVatHeld = strips.reduce((n, st) => n + st.vatHeldCount, 0);
   // An Inbox item's group or subset filter: the box filters them (an older one gives everything, so
   // the rows are filtered here too).
@@ -353,6 +361,7 @@ export function TodoTab({
     yearEnd.length === 0 &&
     bankLinks.length === 0 &&
     supplierCards.length === 0 &&
+    (businessGroups.length === 0 || admins.length === 0) &&
     setup.length === 0 &&
     GROUPS.every(({ group }) => items(group).length === 0);
   // Payments that wait only for a receipt's draft to be booked: Book all books each right after it.
