@@ -1,0 +1,290 @@
+/**
+ * All Whombats on the phone (docs/app/decisions/whombat-switcher.md AP-10160…): a mode of the one app, not a screen of
+ * its own. The host sits above the Whombat the phone has open (its `ApplianceRoot`) and outlives it: it remembers
+ * whether All Whombats is on, runs the session pool while it is (a quiet interactive session to every Whombat this phone
+ * is let in on, for their summaries and their rows), and keeps each other Whombat's reads in a cache of their own.
+ *
+ * A tap on another Whombat's thread or card makes that Whombat the open one, with the tap waiting for its navigator
+ * (`hop`): its real screens then show it, with its own client, reads and outbox, so a reply or an answer can only go
+ * there. The mode stays on through such a switch.
+ */
+import { QueryClient } from '@tanstack/react-query';
+import type { Realtime, WhombatClient } from '@whombat/client';
+import type { ApplianceRegistry, KnownAppliance } from '@whombat/client/managed';
+import {
+  type ApplianceSession,
+  createSessionPool,
+  createSessionRealtime,
+  type SessionPool,
+} from '@whombat/client/session';
+import type { WhombatPoolSnapshot } from '@whombat/client/unified';
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+import { useManaged } from '../managed/context';
+import { secureStore } from '../managed/secureStore';
+import { navigationRef, openAppUrl } from '../navigation/hooks';
+import { createHops, type HopTarget } from './model';
+
+/** Another Whombat's reads in All Whombats: its pooled session and client, its live updates and its own cache. */
+export interface ScopeParts {
+  device: string;
+  appliance: KnownAppliance;
+  session: ApplianceSession;
+  client: WhombatClient;
+  realtime: Realtime;
+  queryClient: QueryClient;
+}
+
+export interface AllWhombatsMode {
+  /** More than one Whombat this phone is let in on: there is something to gather. */
+  available: boolean;
+  /** All Whombats is open. */
+  on: boolean;
+  enter(): void;
+  leave(): void;
+  /**
+   * Goes to `target` on `device`: at once when it is the open Whombat, else that Whombat opens and its navigator goes
+   * there. `draft` is what was typed in a new chat, for that Whombat's new chat.
+   */
+  hop(device: string, target: HopTarget | null, draft?: string | null): void;
+  /** Where the navigator of `device`, just opened, goes (once). */
+  takeHop(device: string): HopTarget | null;
+  /** A new chat's carried words for `device` (once). */
+  takeDraft(device: string): string | null;
+  /** Another Whombat's reads while All Whombats is on; null while it isn't, or when the phone isn't let in there. */
+  scopeOf(device: string): ScopeParts | null;
+}
+
+const ModeContext = createContext<AllWhombatsMode | null>(null);
+const SnapshotsContext = createContext<readonly WhombatPoolSnapshot[]>([]);
+
+/** The mode, or null outside a host (the demo world, a Whombat reached by its address). */
+export function useAllWhombats(): AllWhombatsMode | null {
+  return useContext(ModeContext);
+}
+
+/** Whether All Whombats is open here. */
+export function useAllOn(): boolean {
+  return useContext(ModeContext)?.on === true;
+}
+
+/**
+ * The pool's summaries of every Whombat, in the person's order; empty while All Whombats is off. The open Whombat's is
+ * the pool's last word on it (the pool leaves it to its own session): its own reads say how it is now.
+ */
+export function useAllSnapshots(): readonly WhombatPoolSnapshot[] {
+  return useContext(SnapshotsContext);
+}
+
+const EMPTY: readonly WhombatPoolSnapshot[] = [];
+
+/** What was last read or chosen, by store key: a host that mounts again (another Whombat opened) starts in it. */
+const remembered = new Map<string, boolean>();
+
+/** Goes to a hop's screens in the navigator showing now; false while it isn't ready. */
+export function runHop(target: HopTarget): boolean {
+  if (!navigationRef.isReady()) return false;
+  if ('url' in target) return openAppUrl(target.url);
+  const go = navigationRef.navigate as (name: string, params?: object) => void;
+  for (const route of target.routes) go(route.name, route.params);
+  return true;
+}
+
+export function AllWhombatsHost({
+  registry,
+  mounted,
+  storeKey,
+  connect,
+  open,
+  children,
+}: {
+  registry: ApplianceRegistry;
+  /** The Whombat the phone has open (its `ApplianceRoot`). */
+  mounted: string;
+  /** Where the phone keeps whether All Whombats was on (one for account Whombats, one for joined ones). */
+  storeKey: string;
+  /** A new, unconnected app session to a Whombat this phone is let in on. */
+  connect: (appliance: KnownAppliance) => ApplianceSession;
+  /** Makes another Whombat the open one (its `ApplianceRoot` takes this one's place). */
+  open: (device: string) => void;
+  children: ReactNode;
+}) {
+  const enrolled = registry.list().filter((a) => a.enrolled);
+  const available = enrolled.length > 1;
+  const [saved, setSaved] = useState<boolean>(() => remembered.get(storeKey) ?? false);
+  useEffect(() => {
+    if (remembered.has(storeKey)) return;
+    let live = true;
+    secureStore.get(storeKey).then(
+      (v) => {
+        remembered.set(storeKey, v === '1');
+        if (live) setSaved(v === '1');
+      },
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [storeKey]);
+  const on = saved && available;
+  const choose = useCallback(
+    (next: boolean) => {
+      remembered.set(storeKey, next);
+      setSaved(next);
+      void (next ? secureStore.set(storeKey, '1') : secureStore.remove(storeKey)).catch(() => {});
+    },
+    [storeKey],
+  );
+
+  // The latest of what the pool and the hops need, read when they run.
+  const latest = useRef({ registry, connect, open, mounted });
+  latest.current = { registry, connect, open, mounted };
+
+  const [pool, setPool] = useState<SessionPool | null>(null);
+  const scopes = useRef(new Map<string, ScopeParts>());
+  useEffect(() => {
+    if (!on) return;
+    const instance = createSessionPool({
+      connectBackground: true,
+      // The open Whombat has its own session (its `ApplianceRoot`): the pool doesn't open a second one to it.
+      yieldFocusedSession: true,
+      createSession: ({ appliance }) => latest.current.connect(appliance),
+      // A Whombat's purpose and colour, as its burrow says them, mark it in the switcher; its name stays the one the
+      // phone's list gives it, unless it has none yet.
+      onMetadata: ({ device, name, purpose, accent }) => {
+        const reg = latest.current.registry;
+        const cur = reg.get(device);
+        if (!cur) return;
+        if (cur.purpose !== purpose || cur.accent !== accent || (!cur.name && name)) {
+          reg.put({ ...cur, purpose, accent, ...(!cur.name && name ? { name } : {}) });
+        }
+      },
+    });
+    instance.focus(latest.current.mounted);
+    instance.sync(latest.current.registry.list().filter((a) => a.enrolled));
+    setPool(instance);
+    const kept = scopes.current;
+    return () => {
+      instance.close();
+      // Nothing another Whombat sent stays once the mode is off.
+      for (const s of kept.values()) s.queryClient.clear();
+      kept.clear();
+      setPool((cur) => (cur === instance ? null : cur));
+    };
+  }, [on]);
+
+  const enrolledKey = enrolled.map((a) => `${a.device}|${a.peerId}`).join(',');
+  // `enrolledKey` stands for the list of enrolled Whombats: the effect runs again only when that list changes.
+  useEffect(() => {
+    if (!pool) return;
+    pool.sync(latest.current.registry.list().filter((a) => a.enrolled));
+    // A Whombat that left the pool takes its reads with it.
+    const devices = new Set(enrolledKey.split(',').map((k) => k.split('|')[0]));
+    for (const [device, s] of scopes.current) {
+      if (devices.has(device)) continue;
+      s.queryClient.clear();
+      scopes.current.delete(device);
+    }
+  }, [pool, enrolledKey]);
+
+  // Another Whombat opened (a tap on its row): it has its own session now, and the one before it joins the pool.
+  useEffect(() => {
+    if (!pool) return;
+    pool.focus(mounted);
+    const stale = scopes.current.get(mounted);
+    if (stale) {
+      stale.queryClient.clear();
+      scopes.current.delete(mounted);
+    }
+  }, [pool, mounted]);
+
+  const snapshots = useSyncExternalStore(
+    useCallback((cb: () => void) => (pool ? pool.subscribe(cb) : () => {}), [pool]),
+    () => (pool ? pool.snapshots() : EMPTY),
+    () => EMPTY,
+  );
+
+  const hops = useRef(createHops());
+  const mode = useMemo<AllWhombatsMode>(
+    () => ({
+      available,
+      on,
+      enter: () => choose(true),
+      leave: () => choose(false),
+      hop(device, target, draft = null) {
+        if (device === latest.current.mounted) {
+          if (target) runHop(target);
+          return;
+        }
+        hops.current.put({ device, target, draft });
+        latest.current.open(device);
+      },
+      takeHop: (device) => hops.current.take(device),
+      takeDraft: (device) => hops.current.takeDraft(device),
+      scopeOf(device) {
+        if (!pool) return null;
+        const handle = pool.ensureHandle(device);
+        if (!handle) return null;
+        const cached = scopes.current.get(device);
+        if (cached && cached.session === handle.session) return cached;
+        cached?.queryClient.clear();
+        const parts: ScopeParts = {
+          device,
+          appliance: handle.appliance,
+          session: handle.session,
+          client: handle.client,
+          realtime: createSessionRealtime(handle.session),
+          queryClient: new QueryClient({ defaultOptions: { queries: { staleTime: 15_000, retry: 1 } } }),
+        };
+        scopes.current.set(device, parts);
+        return parts;
+      },
+    }),
+    [available, on, choose, pool],
+  );
+
+  return (
+    <ModeContext.Provider value={mode}>
+      <SnapshotsContext.Provider value={on ? snapshots : EMPTY}>{children}</SnapshotsContext.Provider>
+    </ModeContext.Provider>
+  );
+}
+
+/**
+ * Inside the open Whombat's navigator: a tap that made this Whombat the open one goes where it was meant to, once the
+ * navigator can take it.
+ */
+export function AllHops() {
+  const all = useAllWhombats();
+  const device = useManaged()?.applianceId ?? null;
+  // Taken once: the wait for the navigator outlives a new mode object (the pool starting), not this component.
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current);
+    },
+    [],
+  );
+  useEffect(() => {
+    if (!all || !device) return;
+    const target = all.takeHop(device);
+    if (!target) return;
+    let tries = 0;
+    const go = () => {
+      timer.current = null;
+      if (runHop(target) || tries++ > 60) return;
+      timer.current = setTimeout(go, 50);
+    };
+    go();
+  }, [all, device]);
+  return null;
+}

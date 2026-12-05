@@ -55,6 +55,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import { AppState, BackHandler, Linking } from 'react-native';
 import { WhombatLive } from '../../modules/whombat-live';
 import { WhombatUpdater } from '../../modules/whombat-updater';
+import { AllWhombatsHost } from '../all/host';
 import { QUERY_CACHE_NAME } from '../data/queryPersist';
 import { deviceBox } from '../data/secureBoxNative';
 import { LookAround } from '../demo/LookAround';
@@ -85,6 +86,7 @@ import { ConnectAiScreen } from './ConnectAi';
 import { awaitSession, type CloudSessionStore, cloudSessionStore } from './cloudSession';
 import { COMMUNITY_REGISTRY, phoneCommunityText } from './community';
 import { APP_BUILD, CONTROL_URL, UI_ORIGINS } from './config';
+import { connectManagedAppliance } from './connectAppliance';
 import { asStarted, finishingDevice, pushConnectReturn, takeHeldConnect } from './connectReturn';
 import { createLinkBus, createPushTaps, sendLink } from './context';
 import { managedCopy } from './copy';
@@ -102,7 +104,6 @@ import {
 import { documentTextFile } from './expoStores';
 import { appUrl, type IncomingLink } from './incoming';
 import type { KitPrinter } from './KitWays';
-import { connectManagedAppliance, WithManagedUnified } from './MobileUnifiedHost';
 import { PhoneProgressScreen } from './PhoneSignInScreens';
 import { PASSKEY_NUDGE, PASSKEYS } from './passkeyEnv';
 import { phonePasskeySignIn } from './phonePasskeySignIn';
@@ -1331,89 +1332,95 @@ function SignedIn({
   const active = last ? registry.get(last) : undefined;
   if (!active) return <GoTo go={toAppliances} />;
   return (
-    <WithManagedUnified
+    // All Whombats outlives the Whombat shown: a tap on another Whombat's row opens that one in its place.
+    <AllWhombatsHost
       registry={registry}
-      activeDevice={active.device}
-      env={env}
-      keyPair={keyPair}
-      links={links}
-      onSelectWhombat={(k) => {
-        setRoute(k.enrolled ? { name: 'open' } : { name: 'pair', device: k.device });
+      mounted={active.device}
+      storeKey="whombat.all-whombats"
+      connect={(appliance) => connectManagedAppliance(env, registry, keyPair, appliance)}
+      open={(device) => {
+        const known = registry.get(device);
+        if (!known) return;
+        switchActiveAppliance(registry, WhombatLive, known.device);
+        setRoute(known.enrolled ? { name: 'open' } : { name: 'pair', device: known.device });
         bump((n) => n + 1);
       }}
-      onPurposeUpdated={() => bump((n) => n + 1)}
     >
-      {(unifiedProps) => (
-        <ApplianceRoot
-          key={`${active.device}|${keyPair.peerId}`}
-          env={env}
-          orgId={orgId}
-          orgName={org?.name ?? null}
-          appliance={active}
-          keyPair={keyPair}
-          email={cloud.account.email}
-          taps={taps}
-          links={links}
-          addSignOutTask={addSignOutTask}
-          onSignOut={signOut}
-          onSwitch={() => {
-            void clearDepartingStatusWidget(WhombatLive, active.device);
-            toAppliances();
-          }}
-          {...unifiedProps}
-          onNotEnrolled={() => {
-            registry.put({ ...active, enrolled: false });
-            void clearDepartingStatusWidget(WhombatLive, active.device);
+      <ApplianceRoot
+        key={`${active.device}|${keyPair.peerId}`}
+        env={env}
+        orgId={orgId}
+        orgName={org?.name ?? null}
+        appliance={active}
+        keyPair={keyPair}
+        email={cloud.account.email}
+        taps={taps}
+        links={links}
+        addSignOutTask={addSignOutTask}
+        onSignOut={signOut}
+        onSwitch={() => {
+          void clearDepartingStatusWidget(WhombatLive, active.device);
+          toAppliances();
+        }}
+        onPurpose={(u) => {
+          const k = registry.get(active.device);
+          if (k && (k.purpose !== u.purpose || k.accent !== u.accent)) {
+            registry.put({ ...k, purpose: u.purpose, accent: u.accent });
             bump((n) => n + 1);
-            setRoute({ name: 'pair', device: active.device });
-          }}
-          onKit={() => setRoute({ name: 'kit', device: active.device })}
-          onBringBack={(later) =>
-            setRoute({ name: 'restore', device: active.device, later: later ? 'replace' : 'resume' })
           }
-          onForget={() => forget(active.device)}
-          onGone={(reason) => leave(active.device, reason, active.name)}
-          hasOthers={registry.list().some((a) => a.device !== active.device)}
-          whombats={{
-            list: () => env.control.appliances(orgId),
-            known: (device) => registry.get(device),
-            connect: (device) => {
-              const known = registry.get(device);
-              return known?.enrolled ? connectManagedAppliance(env, registry, keyPair, known) : null;
-            },
-            open,
-            claim: () => {
-              void clearDepartingStatusWidget(WhombatLive, active.device);
-              setRoute({ name: 'claim' });
-            },
-          }}
-          onDirect={(direct) => {
-            const k = registry.get(active.device);
-            if (k) registry.put({ ...k, direct });
-          }}
-          onOwnAddress={(ownAddress) => {
-            const k = registry.get(active.device);
-            if (k) registry.put({ ...k, ownAddress });
-          }}
-          onAccount={(accountId) => {
-            const k = registry.get(active.device);
-            if (k && k.accountId !== accountId) registry.put({ ...k, accountId });
-          }}
-          onSetUpAgain={async (then) => {
-            // The new key is enrolled nowhere: every Whombat this phone knows asks to let it in again, and none of
-            // them has its notification handle yet. The new key remounts this tree on the pairing screen (or the
-            // recovery kit's, AP-41).
-            forgetEnrollments(registry);
-            for (const a of registry.list()) await forgetAppliance(pushStore, a.device).catch(() => {});
-            await WhombatLive.clearStatusWidget().catch(() => {});
-            registry.setLastUsed(active.device);
-            pendingRoute.set(then === 'recover' ? { name: 'recover', device: active.device } : null);
-            await rekey();
-            void WhombatLive.clearStatusWidget().catch(() => {});
-          }}
-        />
-      )}
-    </WithManagedUnified>
+        }}
+        onNotEnrolled={() => {
+          registry.put({ ...active, enrolled: false });
+          void clearDepartingStatusWidget(WhombatLive, active.device);
+          bump((n) => n + 1);
+          setRoute({ name: 'pair', device: active.device });
+        }}
+        onKit={() => setRoute({ name: 'kit', device: active.device })}
+        onBringBack={(later) =>
+          setRoute({ name: 'restore', device: active.device, later: later ? 'replace' : 'resume' })
+        }
+        onForget={() => forget(active.device)}
+        onGone={(reason) => leave(active.device, reason, active.name)}
+        hasOthers={registry.list().some((a) => a.device !== active.device)}
+        whombats={{
+          list: () => env.control.appliances(orgId),
+          known: (device) => registry.get(device),
+          connect: (device) => {
+            const known = registry.get(device);
+            return known?.enrolled ? connectManagedAppliance(env, registry, keyPair, known) : null;
+          },
+          open,
+          claim: () => {
+            void clearDepartingStatusWidget(WhombatLive, active.device);
+            setRoute({ name: 'claim' });
+          },
+        }}
+        onDirect={(direct) => {
+          const k = registry.get(active.device);
+          if (k) registry.put({ ...k, direct });
+        }}
+        onOwnAddress={(ownAddress) => {
+          const k = registry.get(active.device);
+          if (k) registry.put({ ...k, ownAddress });
+        }}
+        onAccount={(accountId) => {
+          const k = registry.get(active.device);
+          if (k && k.accountId !== accountId) registry.put({ ...k, accountId });
+        }}
+        onSetUpAgain={async (then) => {
+          // The new key is enrolled nowhere: every Whombat this phone knows asks to let it in again, and none of
+          // them has its notification handle yet. The new key remounts this tree on the pairing screen (or the
+          // recovery kit's, AP-41).
+          forgetEnrollments(registry);
+          for (const a of registry.list()) await forgetAppliance(pushStore, a.device).catch(() => {});
+          await WhombatLive.clearStatusWidget().catch(() => {});
+          registry.setLastUsed(active.device);
+          pendingRoute.set(then === 'recover' ? { name: 'recover', device: active.device } : null);
+          await rekey();
+          void WhombatLive.clearStatusWidget().catch(() => {});
+        }}
+      />
+    </AllWhombatsHost>
   );
 }
 

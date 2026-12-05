@@ -37,6 +37,11 @@ export interface WhombatClientProviderProps {
   connect?: boolean;
   /** Track durable command states (sends show Sending… / Not confirmed yet). */
   commands?: CommandTracker | null;
+  /**
+   * Put realtime events and unknown answers into the query cache (default true). False for a second provider of the same
+   * client and cache inside the first (one Whombat's rows among others'), so nothing is applied twice.
+   */
+  pipe?: boolean;
   children?: ReactNode;
 }
 
@@ -50,6 +55,7 @@ export function WhombatClientProvider({
   queryClient,
   connect = true,
   commands = null,
+  pipe = true,
   children,
 }: WhombatClientProviderProps) {
   const value = useMemo(
@@ -58,8 +64,12 @@ export function WhombatClientProvider({
   );
   const inner = (
     <WhombatContext.Provider value={value}>
-      <RealtimeBridge realtime={realtime} connect={connect} />
-      <WentThroughRefresh />
+      {pipe ? (
+        <>
+          <RealtimeBridge realtime={realtime} connect={connect} />
+          <WentThroughRefresh />
+        </>
+      ) : null}
       {children}
     </WhombatContext.Provider>
   );

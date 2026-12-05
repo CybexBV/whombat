@@ -1,0 +1,71 @@
+import type { WhombatPoolSnapshot } from '@whombat/client/unified';
+import type { BurrowAccent } from '@whombat/core';
+import { createContext, useContext } from 'react';
+import type { AppServices } from '../../app/services';
+import type { UnifiedSwitch } from './unifiedSwitch';
+
+/** One Whombat in All Whombats (unified-app.md): what its rows need to say where they are and to act there. */
+export interface AllBox {
+  device: string;
+  name: string;
+  accent: BurrowAccent | null;
+  status: WhombatPoolSnapshot['status'];
+  /** Its burrow, once its session said it. */
+  burrow: string | null;
+  /** Its assistant's name as it last said it. */
+  assistant: string;
+  /** Its data over the app's session to it; null while there is none. */
+  services: AppServices | null;
+}
+
+/** A Whombat whose rows can be read now. */
+export type ReadyBox = AllBox & { burrow: string; services: AppServices };
+
+export function isReady(box: AllBox): box is ReadyBox {
+  return box.burrow !== null && box.services !== null;
+}
+
+export interface AllWhombatsValue {
+  boxes: readonly AllBox[];
+  unified: UnifiedSwitch;
+  /**
+   * The Whombat the person last clicked or focused something of. A link that leads out of All Whombats (a server, a
+   * run, Settings) opens in it.
+   */
+  active: { current: string | null };
+  /** The Whombat whose language, theme and account menu the page uses. */
+  lead: ReadyBox;
+  /** Where a new chat goes: the Whombat the person chose last, else the one used last. */
+  newChatBox: string;
+  setNewChatBox(device: string): void;
+}
+
+export const AllWhombatsContext = createContext<AllWhombatsValue | null>(null);
+
+export function useAllWhombats(): AllWhombatsValue {
+  const value = useContext(AllWhombatsContext);
+  if (!value) throw new Error('useAllWhombats must be used inside All Whombats');
+  return value;
+}
+
+/** The DOM attribute that says which Whombat a part of All Whombats belongs to. */
+export const BOX_ATTR = 'data-box';
+
+/** The Whombat of the element an event happened in, by its nearest `data-box`. */
+export function boxOfEvent(target: EventTarget | null): string | null {
+  return target instanceof Element ? (target.closest(`[${BOX_ATTR}]`)?.getAttribute(BOX_ATTR) ?? null) : null;
+}
+
+/** All Whombats' Chat and Inbox (the paths its own router serves). */
+export const ALL_CHAT_PATH = '/all';
+export const ALL_INBOX_PATH = '/all/inbox';
+
+/** Whether a path is one of All Whombats' (`/all`, `/all/inbox`). */
+export function isAllPath(pathname: string): boolean {
+  return pathname === ALL_CHAT_PATH || pathname.startsWith(`${ALL_CHAT_PATH}/`);
+}
+
+/** A Chat thread in All Whombats: `/all?thread=…&box=…`. */
+export function allThreadHref(rootId: string, device: string): string {
+  return `${ALL_CHAT_PATH}?${new URLSearchParams({ thread: rootId, box: device }).toString()}`;
+}

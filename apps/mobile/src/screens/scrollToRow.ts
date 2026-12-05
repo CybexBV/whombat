@@ -25,3 +25,10 @@ export function scrollToRow(
     return false;
   }
 }
+
+/** The native ScrollView behind a FlatList (its ref type is a View | ScrollView union). */
+export function canScrollToEnd(
+  ref: unknown,
+): ref is { scrollToEnd: (options: { animated: boolean }) => void } {
+  return typeof ref === 'object' && ref !== null && typeof Reflect.get(ref, 'scrollToEnd') === 'function';
+}

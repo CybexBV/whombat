@@ -16,7 +16,14 @@
  */
 
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { channelLabel, chatWords, jobPartsAfter, roomOfConversation, rootTitle } from '@whombat/client';
+import {
+  agentWords,
+  channelLabel,
+  chatWords,
+  jobPartsAfter,
+  roomOfConversation,
+  rootTitle,
+} from '@whombat/client';
 import {
   useChannels,
   useChannelThreads,
@@ -26,9 +33,11 @@ import {
   useThread,
   useTyping,
 } from '@whombat/client/react';
+import { replyOnPlaceholder } from '@whombat/client/unified';
 import type { ChatSubject } from '@whombat/core';
 import { useCallback, useMemo, useState } from 'react';
 import { Platform, View } from 'react-native';
+import { useAllOn } from '../all/host';
 import { useBurrowBase, useNow } from '../data/BurrowProvider';
 import { channelTakenAway } from '../data/channelAccess';
 import { jobParts, threadJob } from '../data/job';
@@ -58,6 +67,7 @@ import { JobPanel } from '../ui/job';
 import { ErrorState, SkeletonRows } from '../ui/primitives';
 import { SubjectChip } from '../ui/subjectChip';
 import { SettleButton, SettledThreadLine, ShareThreadButton } from '../ui/threadSettle';
+import { useWhombatName } from '../ui/whombatButton';
 import { ChatView } from './ChatView';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Thread'>;
@@ -98,6 +108,9 @@ export function ThreadScreen({ route, navigation }: Props) {
     channel ? settleChannel(target.rootId, settled) : settleChat(target, settled);
   const agent = useTheAgentHere();
   const managed = useManaged();
+  // With All Whombats on, the box says which Whombat's assistant the reply goes to.
+  const allOn = useAllOn();
+  const whombatName = useWhombatName();
   const settled = query.data?.root.settled ?? null;
   // Nor while T3 Code still works on what the agent handed it from here (t3code-handoff.md AP-6615).
   const handoffs = useHandoffs(slug, room ? conversationId : null);
@@ -207,7 +220,13 @@ export function ThreadScreen({ route, navigation }: Props) {
         conversationId={query.data.conversationId}
         threadRootId={messageId}
         authors
-        placeholder={roomLike ? chatWordsHere.reply : tMobile('screens.reply-in-thread')}
+        placeholder={
+          allOn && room === 'chat' && whombatName
+            ? replyOnPlaceholder(agent?.name ?? agentWords(null, rawLocale).Name, whombatName, rawLocale)
+            : roomLike
+              ? chatWordsHere.reply
+              : tMobile('screens.reply-in-thread')
+        }
         backLabel={tMobile('screens2.thread.thread')}
         ownRoom={!!room}
         chatRoom={room}

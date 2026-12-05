@@ -167,8 +167,6 @@ export interface ManagedContextValue {
    * names the Whombat.
    */
   nameSeen?(name: string): void;
-  /** Opens the native All Whombats (Unified Inbox & Chat) screen when this phone has more than one Whombat. */
-  openUnified?(): void;
   /** Persists the Whombat's purpose and accent colour into the phone's appliance registry for the switcher. */
   purposeSeen?(update: { purpose: BurrowPurpose | null; accent: BurrowAccent | null }): void;
 }
