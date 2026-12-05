@@ -2703,7 +2703,8 @@ business under `beforeStart` (up to 100 summaries oldest first) with one-tap `fi
 relate when the line doesn't name another of the business's own bank accounts and core's `scoreBankMatch` finds the exact
 amount and one more sign (an invoice number, payment reference, IBAN or name; a card payment the bank gave no name has
 the shop its words name, core's `readCardPayment`) in the same business, and exactly one
-fits; a document dated before its business's `startDate` relates to no line either way, as Whombat never books it, so a
+fits, or of several that fit (a supplier's same-amount monthly bills) exactly one is named by the line's own number or
+payment reference; a document dated before its business's `startDate` relates to no line either way, as Whombat never books it, so a
 payment of one is a choice of its own rather than waiting in *Needs a look*. From `FINANCE_TODO_SETUP_MINOR` (93) a bank line whose only wait is that document (`relatedDossierOf`) leaves To
 do while the document's own item is in it (beside `period`, while that period holds the item): that item carries
 `paymentsHere` (how many such lines wait under it), and the line comes back once the document is booked, set aside or

@@ -185,6 +185,7 @@ decision gets a row in the section it belongs to.
 | FIN-2343 | A card payment without a name is named by the shop its words name and dated by the card's day; it never teaches an IBAN. (`finance.md`) |
 | FIN-2344, FIN-2345 | A payment behind a supplier's card waits under the card; a “Which business?” group's card stands for its questions, unless the list is narrowed. (`finance.md`) |
 | FIN-2346 | Session minor 99 gates payments under an item row or a card and groups standing for their rows; older apps keep every row. (`finance.md`) |
+| FIN-2347 | Of several same-amount invoices a payment fits by name, the one its own number names is its invoice. (`finance.md`) |
 | FIN-2320…FIN-2326, FIN-2329 | A purchase whose text names no supplier takes it from its bank payment or its mail when sure; else To do and its page suggest it in one tap. (`finance.md`) |
 | FIN-2327, FIN-2328 | The same whole text sent twice in staging or without a supplier is one invoice: the later one is the earlier's quiet copy. (`finance.md`) |
 | FIN-2360, FIN-2361 | A bank line whose own words make its answer sure (a tax's reference, a refund, a salary month, dividend tax for the accountant) gets it as To do's first button. (`finance.md`) |

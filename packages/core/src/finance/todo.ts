@@ -542,12 +542,24 @@ export function paysInvoice(
   invoice: TodoInvoiceFacts,
   ownIbans?: OwnAccountIbans,
 ): boolean {
-  if (namesOwnAccount(line, ownIbans)) return false;
+  return payment(line, invoice, ownIbans) !== null;
+}
+
+/**
+ * How a bank line pays an invoice, as `paysInvoice` weighs it: null when it doesn't, else whether the line names this
+ * invoice's own number or payment reference (`byNumber`), which sets it apart from the supplier's other bills.
+ */
+function payment(
+  line: TodoPaymentFacts,
+  invoice: TodoInvoiceFacts,
+  ownIbans?: OwnAccountIbans,
+): { byNumber: boolean } | null {
+  if (namesOwnAccount(line, ownIbans)) return null;
   const side = SIDE[invoice.kind];
-  if (!side || invoice.totalGross === null || invoice.totalGross === 0 || !invoice.currency) return false;
-  if (invoice.administrationId !== line.administrationId || invoice.setAside) return false;
+  if (!side || invoice.totalGross === null || invoice.totalGross === 0 || !invoice.currency) return null;
+  if (invoice.administrationId !== line.administrationId || invoice.setAside) return null;
   if (invoice.status === 'booked' || invoice.status === 'duplicate' || invoice.status === 'not_invoice')
-    return false;
+    return null;
   const match = scoreBankMatch(
     { ...line, id: line.id, bookingDate: '1970-01-01' },
     {
@@ -563,28 +575,50 @@ export function paysInvoice(
     },
   );
   const has = (s: (typeof match.signals)[number]) => match.signals.includes(s);
-  return (
-    has('amount_exact') && (has('invoice_number') || has('payment_reference') || has('iban') || has('name'))
-  );
+  if (!has('amount_exact')) return null;
+  const byNumber = has('invoice_number') || has('payment_reference');
+  return byNumber || has('iban') || has('name') ? { byNumber } : null;
 }
 
-/** The one invoice a bank line pays (`paysInvoice`), or null when none or several fit. */
+/**
+ * The one of several fits that the line's own number or reference names. A supplier's same-amount bills (one every
+ * month) all fit a payment by its name and amount; the bill number in the payment's text says which one it pays.
+ */
+function theOneByNumber<T>(fits: readonly { item: T; byNumber: boolean }[]): T | null {
+  if (fits.length === 1) return fits[0]?.item ?? null;
+  const named = fits.filter((f) => f.byNumber);
+  return named.length === 1 ? (named[0]?.item ?? null) : null;
+}
+
+/**
+ * The one invoice a bank line pays (`paysInvoice`), or null when none fits or several fit and its number doesn't
+ * name exactly one of them.
+ */
 export function relatedInvoice(
   line: TodoPaymentFacts,
   invoices: readonly TodoInvoiceFacts[],
   ownIbans?: OwnAccountIbans,
 ): string | null {
   if (namesOwnAccount(line, ownIbans)) return null;
-  const fits = invoices.filter((i) => paysInvoice(line, i, ownIbans));
-  return fits.length === 1 ? (fits[0]?.id ?? null) : null;
+  const fits = invoices.flatMap((i) => {
+    const how = payment(line, i, ownIbans);
+    return how ? [{ item: i.id, byNumber: how.byNumber }] : [];
+  });
+  return theOneByNumber(fits);
 }
 
-/** The one bank line that pays an invoice (`paysInvoice`), or null when none or several fit. */
+/**
+ * The one bank line that pays an invoice (`paysInvoice`), or null when none fits or several fit and not exactly one
+ * of them names its number.
+ */
 export function relatedPayment(
   invoice: TodoInvoiceFacts,
   lines: readonly TodoPaymentFacts[],
   ownIbans?: OwnAccountIbans,
 ): string | null {
-  const fits = lines.filter((l) => paysInvoice(l, invoice, ownIbans));
-  return fits.length === 1 ? (fits[0]?.id ?? null) : null;
+  const fits = lines.flatMap((l) => {
+    const how = payment(l, invoice, ownIbans);
+    return how ? [{ item: l.id, byNumber: how.byNumber }] : [];
+  });
+  return theOneByNumber(fits);
 }
