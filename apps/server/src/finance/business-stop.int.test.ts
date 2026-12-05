@@ -7,6 +7,8 @@
  *   `endedOn` routes waiting dossiers back;
  * - bank lines dated after `endedOn` stay out of To do, status counts and 14-day waiting reminders, and come back if
  *   `endedOn` is cleared; a draft about such a line holds nothing of an invoice for automatic matching;
+ * - a draft approval refuses for its document (Whombat's untouched draft a stopped business will lose, or one of a
+ *   document from before the books) holds nothing of an invoice anywhere, so a real payment still finds it;
  * - deadlines, VAT periods and the year-end checklist keep the period/fiscal year holding `endedOn` and stop later
  *   ones; Overview stays calm;
  * - `businessIdentity` includes other businesses' `vatTaxNumber` in `othersVatIds`.
@@ -174,7 +176,7 @@ async function newBusiness(name: string, vatId: string) {
   /** Saves the stop day as another tab would, before routing again has run. */
   const stopOn = (endedOn: string | null) =>
     db().update(financeAdministrations).set({ endedOn }).where(eq(financeAdministrations.id, id));
-  return { id, invoice, stopOn };
+  return { id, party, routing, invoice, stopOn };
 }
 
 async function setEndedOn(id: string, endedOn: string | null) {
@@ -665,6 +667,171 @@ describe('stopping a business from a date', () => {
       .from(financeProposals)
       .where(eq(financeProposals.id, octoberDraft?.id as string));
     expect(kept?.status).toBe('draft');
+  });
+
+  describe('a draft approval refuses for its document', () => {
+    /** A business with a bank account and a booked purchase invoice of €121, and a credit note's draft paying it off. */
+    async function invoiceAndCreditNote(
+      name: string,
+      vatId: string,
+      iban: string,
+      days: Record<string, string>,
+    ) {
+      const biz = await newBusiness(name, vatId);
+      const bank = await apiCall('finance.bankAccountsUpsert', {
+        params: { administrationId: biz.id },
+        body: { iban, name: `${name} Checking`, currency: 'EUR', accountCode: '1100' },
+      });
+      const invoiceNumber = `${name.toUpperCase()}-${days.invoice?.replaceAll('-', '')}`;
+      const invoiceId = await seedDossier({
+        adminId: biz.id,
+        counterpartyId: biz.party,
+        issueDate: days.invoice as string,
+        invoiceNumber,
+        net: 10000,
+        vat: 2100,
+        vatRate: '21',
+      });
+      const booked = await draftForDossier(invoiceId);
+      const approved = await t.commit(IDS.mara, financeApproveProposal, {
+        proposalId: booked.id,
+        expectedVersion: booked.version,
+        idempotencyKey: `refused-doc-${booked.id}`,
+      });
+      expect(approved.status).toBe('ok');
+      const itemRef = booked.lines.find((l) => l.itemRef)?.itemRef as string;
+      const creditId = await seedDossier({
+        adminId: biz.id,
+        counterpartyId: biz.party,
+        kind: 'purchase_credit_note',
+        issueDate: days.creditNote as string,
+        invoiceNumber: `${name.toUpperCase()}-CN-${days.creditNote?.replaceAll('-', '')}`,
+        creditedInvoiceNumber: invoiceNumber,
+        relatedDossierId: invoiceId,
+        net: 10000,
+        vat: 2100,
+        vatRate: '21',
+      });
+      // Placed by routing's own rule, as a credit note sent to the business's VAT id is.
+      await db()
+        .update(financeDossiers)
+        .set({ routing: biz.routing })
+        .where(eq(financeDossiers.id, creditId));
+      const creditDraft = await draftForDossier(creditId);
+      expect(creditDraft.madeBy).toBe('rule');
+      expect(creditDraft.lines.some((l) => l.itemRef === itemRef)).toBe(true);
+
+      const [openItem] = (await openItems(db(), [biz.id])).filter((i) => i.itemRef === itemRef);
+      const remaining = async (withoutLinesAfterStop = false) =>
+        (
+          await loadItemReservations(db(), TEST_BURROW_ID, [openItem as OpenItemRow], {
+            withoutLinesAfterStop,
+          })
+        ).byItem.get(itemReservationKey(biz.id, 'payable', itemRef))?.remaining;
+      // While the credit note's draft can post, it holds the invoice's balance.
+      expect(await remaining()).toBe(0);
+
+      /** A payment of the invoice on `day`, as matching drafts it on import. */
+      const paymentOn = async (day: string) => {
+        const lineId = await seedBankLine({
+          adminId: biz.id,
+          bankAccountId: bank.bankAccount.id as string,
+          bookingDate: day,
+          amount: -121_00,
+          counterpartyName: 'Voorbeeld Leverancier B.V.',
+          description: `Betaling ${invoiceNumber}`,
+        });
+        const matched = await t.commit(IDS.mara, financeMatchBankLines, { bankLineIds: [lineId] });
+        expect(matched.status).toBe('ok');
+        const [row] = await db()
+          .select()
+          .from(financeProposals)
+          .where(and(eq(financeProposals.bankLineId, lineId), eq(financeProposals.status, 'draft')));
+        return row ?? null;
+      };
+      const approveCredit = () =>
+        t.commit(IDS.mara, financeApproveProposal, {
+          proposalId: creditDraft.id,
+          expectedVersion: creditDraft.version,
+          idempotencyKey: `refused-doc-credit-${creditDraft.id}`,
+        });
+      return { biz, creditId, creditDraft, itemRef, remaining, paymentOn, approveCredit };
+    }
+
+    const lookReasonsOf = async (proposalId: string) =>
+      (await apiCall('finance.proposalsGet', { params: { proposalId } })).proposal.lookReasons ?? [];
+
+    it('lets a payment find its invoice past a pre-start credit note’s draft dated inside the books', async () => {
+      const setup = await invoiceAndCreditNote('EarlyCredit', 'NL000055544B57', 'NL66RABO0123456781', {
+        invoice: '2025-02-03',
+        creditNote: '2025-02-10',
+      });
+      // The credit note turns out to be from December, before the books began: its draft keeps its February day.
+      const [credit] = await db()
+        .select()
+        .from(financeDossiers)
+        .where(eq(financeDossiers.id, setup.creditId));
+      await db()
+        .update(financeDossiers)
+        .set({ fields: { ...(credit?.fields as InvoiceFields), issueDate: '2024-12-20' } })
+        .where(eq(financeDossiers.id, setup.creditId));
+      await expect(setup.approveCredit()).rejects.toMatchObject({
+        extra: {
+          details: expect.objectContaining({ code: 'proposal_problems', problems: ['before_start'] }),
+        },
+      });
+
+      // It can never post, so it holds nothing of the invoice, for matching or anything else.
+      expect(await setup.remaining()).toBe(121_00);
+      expect(await setup.remaining(true)).toBe(121_00);
+      const payment = await setup.paymentOn('2025-03-01');
+      expect(payment?.lines.some((l) => l.itemRef === setup.itemRef)).toBe(true);
+      expect(await lookReasonsOf(payment?.id as string)).not.toContainEqual(
+        expect.objectContaining({ code: 'another_draft_first' }),
+      );
+
+      // The draft itself stays, waiting in Needs a look for the owner.
+      const [kept] = await db()
+        .select({ status: financeProposals.status })
+        .from(financeProposals)
+        .where(eq(financeProposals.id, setup.creditDraft.id));
+      expect(kept?.status).toBe('draft');
+    });
+
+    it('lets a payment find its invoice past a credit note’s rule draft its stopped business will lose', async () => {
+      const setup = await invoiceAndCreditNote('StopCredit', 'NL000044433B57', 'NL36INGB0007654321', {
+        invoice: '2025-08-01',
+        creditNote: '2025-10-15',
+      });
+      // The stop is saved; routing again hasn't moved the October credit note yet.
+      await setup.biz.stopOn('2025-09-30');
+      await expect(setup.approveCredit()).rejects.toMatchObject({
+        extra: { details: expect.objectContaining({ code: 'draft_outdated', reason: 'business_stopped' }) },
+      });
+
+      expect(await setup.remaining()).toBe(121_00);
+      const payment = await setup.paymentOn('2025-09-20');
+      expect(payment?.lines.some((l) => l.itemRef === setup.itemRef)).toBe(true);
+      expect(await lookReasonsOf(payment?.id as string)).not.toContainEqual(
+        expect.objectContaining({ code: 'another_draft_first' }),
+      );
+
+      // A draft the owner changed stays theirs to book, so it holds the balance again.
+      await db()
+        .update(financeProposals)
+        .set({ edited: true, version: 2 })
+        .where(eq(financeProposals.id, setup.creditDraft.id));
+      const owners = await loadItemReservations(
+        db(),
+        TEST_BURROW_ID,
+        (await openItems(db(), [setup.biz.id])).filter((i) => i.itemRef === setup.itemRef),
+        { exceptBankLineId: payment?.bankLineId ?? null },
+      );
+      expect(owners.byItem.get(itemReservationKey(setup.biz.id, 'payable', setup.itemRef))?.remaining).toBe(
+        0,
+      );
+      await setup.biz.stopOn(null);
+    });
   });
 
   it('keeps deadlines, VAT periods and year-end through the end period and stops later ones, keeping Overview calm', async () => {

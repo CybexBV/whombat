@@ -729,10 +729,10 @@ only reads. Until it has moved, approval refuses the untouched rule draft of suc
 (`documents/stopped.ts`, `draft_outdated` with `business_stopped`), so a tab that still shows it can't book it there;
 live `look` marks the dossier (`inStoppedBusiness`) and refuses the draft with the `business_stopped` reason
 (`draft_outdated` below minor 91), so To do, the document's page and *Book all* keep it in *Needs a look* with its own
-words; the owner's own answers and drafts stay bookable. One whose fields the
-assistant changed stays: routing never moves a dossier on the assistant's word. The hourly round (first soon after a
-start) does the same for every box with Finance on, so an update whose routing places more reaches the invoices that
-already wait.
+words, and it holds nothing of an invoice's open amount meanwhile; the owner's own answers and drafts stay bookable. One
+whose fields the assistant changed stays: routing never moves a dossier on the assistant's word. The hourly round (first
+soon after a start) does the same for every box with Finance on, so an update whose routing places more reaches the
+invoices that already wait.
 
 **Read again** (`documents/read-again.ts`). A dossier an older PDF reader made (`extractor_version` another
 `pdf-text-…` than today's) is read again from its archived file by the hourly round, oldest first and about 100 a
@@ -1762,7 +1762,9 @@ payables accounts, summed per `item_ref` where the sum isn't zero (`booking/fact
 their books' currency. Pending drafts (stored drafts not posted, rejected or superseded) reserve each open item per
 business, side and item key in stored order (`createdAt`, `id`), clamped toward zero so open less pending never flips
 sign (`booking/reservations.ts`); drafts moving an item away from zero or unable to post (before `startDate` or in a
-closed month) reserve nothing. Both own-business and other-business matching read the reserved open amounts, and for
+closed month, or refused for their document whatever their day: a document dated before `startDate`, or Whombat's
+untouched draft of a document its stopped business is about to lose, `documentLetsDraftPost`) reserve nothing, and stay
+where the owner deals with them. Both own-business and other-business matching read the reserved open amounts, and for
 them (and for a draft the owner asks of a line, and re-matching after a booking) a draft about a bank line dated after
 its business's `endedOn`, which To do hides, reserves nothing (`withoutLinesAfterStop`); the owner's own settlements
 (*Pays an invoice*, a pair's tap) and the other reads still count it. Settled
@@ -2587,11 +2589,11 @@ role, rejected draft, reversed booking, or waiting draft), and (from session min
 money-out bank line or stored ECB quote, so To do shows the real reason and its settling
 action. Documents dated before their business's `startDate` are never drafted (`before_start` refusal in
 `dossierDraft`) and never booked: a draft for one, whatever its own day, has the `before_start` problem
-(`problemFacts`' and `withProblems`' `documentDate`), so it waits in *Needs a look* and approval refuses it, and making
-one by hand is refused (`proposal_problems`, `before_start`); outside staging, reason filters and the filter to a VAT
-period at minor 93+, eligible waiting pre-start documents (including open questions and untouched rule-made drafts,
-excluding edited, person or assistant drafts) are grouped once per business
-under `beforeStart` (up to 100 summaries oldest first) with one-tap `finance.dossiersSetAsideBeforeStart`. A bank line and a document
+(`problemFacts`' and `withProblems`' `documentDate`), so it waits in *Needs a look*, approval refuses it and it holds
+nothing of an invoice's open amount, and making one by hand is refused (`proposal_problems`, `before_start`); outside
+staging, reason filters and the filter to a VAT period at minor 93+, eligible waiting pre-start documents (including
+open questions and untouched rule-made drafts, excluding edited, person or assistant drafts) are grouped once per
+business under `beforeStart` (up to 100 summaries oldest first) with one-tap `finance.dossiersSetAsideBeforeStart`. A bank line and a document
 relate when the line doesn't name another of the business's own bank accounts and core's `scoreBankMatch` finds the exact
 amount and one more sign (an invoice number, payment reference, IBAN or name) in the same business, and exactly one
 fits; a document dated before its business's `startDate` relates to no line either way, as Whombat never books it, so a
