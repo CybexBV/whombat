@@ -30,13 +30,21 @@ const placeOf = (i: FinanceTodoItem): TodoDatedPlace => ({
   bankLineId: i.bankLine?.id ?? null,
 });
 
-/** The day each document books on: its draft's, else its invoice date (the fixtures ask no one when a thing arrived). */
+/**
+ * The day each document books on: its draft's, else its invoice date (the fixtures ask no one when a thing arrived);
+ * none for one dated before its business's first day, which books in no return.
+ */
 function dossierDays(world: World): Map<string, DaySpan | null> {
   const out = new Map<string, DaySpan | null>();
   for (const d of world.dossiers) {
+    const start = world.admins.find((a) => a.id === d.administrationId)?.startDate;
+    if (start && d.fields.issueDate && d.fields.issueDate < start) {
+      out.set(d.id, null);
+      continue;
+    }
     const draft = d.proposalId ? world.proposals.find((p) => p.id === d.proposalId) : undefined;
     const day = draft?.entryDate ?? d.fields.issueDate;
-    out.set(d.id, day ? { from: day, to: day } : null);
+    if (day) out.set(d.id, { from: day, to: day });
   }
   return out;
 }

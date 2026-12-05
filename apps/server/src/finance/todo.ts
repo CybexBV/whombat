@@ -925,7 +925,8 @@ export async function financeTodo(
       }
     }
 
-    // The days each document books on, as the VAT return dates them: for the period filter and the next returns.
+    // The days each document books on, as the VAT return dates them: for the period filter and the next returns. One
+    // from before its business's books books in none of them, also when someone's draft keeps it in *Needs a look*.
     const dossierDays: ReadonlyMap<string, DaySpan | null> =
       topWanted || period
         ? await dossierBookingDays(
@@ -1060,11 +1061,7 @@ export async function financeTodo(
         period,
         gathered.dossiers,
         dossierDays,
-        (d) =>
-          untouched.has(d.id) &&
-          d.status === 'proposed' &&
-          CHOICE_KINDS.has(d.kind) &&
-          !beforeStartIds.has(d.id),
+        (d) => untouched.has(d.id) && d.status === 'proposed' && CHOICE_KINDS.has(d.kind),
       );
     }
     const [items, strips, yearEnd, setup] = await Promise.all([

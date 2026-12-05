@@ -2,7 +2,8 @@
  * To do beside the filter to one VAT period (*Only what Q4 needs*), and the next return's line that counts what that
  * filter lists:
  * - a supplier's card shows only when an invoice it stands for books in that period;
- * - documents from before the books (their own group) never show beside it;
+ * - documents from before the books (their own group, or someone's draft of one in *Needs a look*) never show beside
+ *   it, nor count on the next return's line;
  * - a payment waits under its invoice only when the period holds the invoice, else it has a row of its own there, and
  *   the next return's line counts it so;
  * - an invoice a card covers counts once on that line, also when a question about it is a row of the list;
@@ -17,7 +18,12 @@ import { emptyInvoiceFields } from '@whombat/core/finance';
 import { SESSION_PROTOCOL } from '@whombat/protocol/session';
 import { eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { financeCounterparties, financeDossiers, financeQuestions } from '../db/schema/index';
+import {
+  financeCounterparties,
+  financeDossiers,
+  financeProposals,
+  financeQuestions,
+} from '../db/schema/index';
 import { TEST_BURROW_ID } from '../seed/test-world';
 import { financeVatKit } from '../test/finance-vat';
 import { useTestServer } from '../test/harness';
@@ -118,6 +124,43 @@ describe('documents from before the books beside the period filter', () => {
     const q4 = await todo(admin, { period: '2026-Q4' });
     expect(q4.beforeStart).toBeUndefined();
     expect(keys(q4)).not.toContain(`d:${old}`);
+  });
+
+  it('leave out one whose draft someone dated in the period, which stays in Needs a look without it', async () => {
+    const admin = await business('PeriodBeforeDraft');
+    const party = await seedParty(admin, 'Voorbeeld Leverancier B.V.');
+    const old = await seedDossier({
+      adminId: admin,
+      counterpartyId: party,
+      issueDate: '2026-11-02',
+      invoiceNumber: 'OLD-2',
+      net: 10_000,
+      vat: 2_100,
+      vatRate: '21',
+    });
+    const draft = await draftForDossier(old);
+    // The invoice turns out to be from before the books; someone's draft of it is dated in Q4.
+    const [row] = await db().select().from(financeDossiers).where(eq(financeDossiers.id, old));
+    if (!row) throw new Error('no dossier');
+    await db()
+      .update(financeDossiers)
+      .set({ fields: { ...row.fields, issueDate: '2025-12-28' } })
+      .where(eq(financeDossiers.id, old));
+    await db()
+      .update(financeProposals)
+      .set({ madeBy: 'person', edited: true, entryDate: '2026-11-05' })
+      .where(eq(financeProposals.id, draft.id));
+
+    // Without the filter it stays theirs, in Needs a look, not in the group to set aside.
+    const all = await todo(admin);
+    expect(all.items.find((i) => i.key === `p:${draft.id}`)?.group).toBe('look');
+    expect(all.beforeStart ?? []).toEqual([]);
+    expect(all.vatLines?.find((l) => l.administrationId === admin)).toMatchObject({
+      period: '2026-Q4',
+      documents: 0,
+    });
+    const q4 = await todo(admin, { period: '2026-Q4' });
+    expect(q4.items.filter((i) => i.key === `p:${draft.id}` || i.dossier?.id === old)).toEqual([]);
   });
 });
 

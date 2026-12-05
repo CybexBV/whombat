@@ -28,6 +28,7 @@ import {
 } from '../db/schema/index';
 import { rowBounds } from './bank/order';
 import type { LoadedDeadlines } from './deadlines';
+import { isDateBeforeStart } from './documents/before-start';
 import {
   type ArrivalFacts,
   arrivalFacts,
@@ -53,8 +54,9 @@ export interface DatedDossier {
 /**
  * The days each document books on, by dossier id: its draft's day unless that draft waits on the day the document
  * arrived (`waits`), else the rule's (its invoice date, a late purchase's arrival, every day it may fall on while the
- * owner is still asked), as the VAT return counts the documents it waits on. A document no business has yet keeps its
- * invoice date; one nothing dates is null.
+ * owner is still asked), as the VAT return counts the documents it waits on. One dated before its business's first day
+ * is null: it books in none of the books' returns. A document no business has yet keeps its invoice date; one nothing
+ * dates is left out, so its item keeps its own day.
  */
 export async function dossierBookingDays(
   db: Reader,
@@ -64,32 +66,40 @@ export async function dossierBookingDays(
   timeZone: string,
 ): Promise<Map<string, DaySpan | null>> {
   const out = new Map<string, DaySpan | null>();
+  const adminIds = [...new Set(dossiers.flatMap((d) => (d.administrationId ? [d.administrationId] : [])))];
+  const admins =
+    adminIds.length > 0
+      ? await db
+          .select(DATING_ADMIN)
+          .from(financeAdministrations)
+          .where(inArray(financeAdministrations.id, adminIds))
+      : [];
+  const adminOf = new Map(admins.map((a) => [a.id, a]));
   const draftOf = new Map(drafts.flatMap((d) => (d.dossierId ? [[d.dossierId, d] as const] : [])));
   const owned: DatedDossier[] = [];
   for (const d of dossiers) {
+    const admin = d.administrationId ? adminOf.get(d.administrationId) : undefined;
     const draft = draftOf.get(d.id);
-    if (draft && !waits.has(draft.id)) out.set(d.id, { from: draft.entryDate, to: draft.entryDate });
-    else if (d.administrationId === null)
-      out.set(d.id, d.issueDate ? { from: d.issueDate, to: d.issueDate } : null);
-    else owned.push(d);
+    // Filing and booking leave such a document out whatever day a draft someone made of it has, and so does To do.
+    if (admin && isDateBeforeStart(d.issueDate, admin.startDate)) out.set(d.id, null);
+    else if (draft && !waits.has(draft.id)) out.set(d.id, { from: draft.entryDate, to: draft.entryDate });
+    else if (!admin) {
+      if (d.issueDate) out.set(d.id, { from: d.issueDate, to: d.issueDate });
+    } else owned.push(d);
   }
   if (owned.length === 0) return out;
-  const adminIds = [...new Set(owned.map((d) => d.administrationId as string))];
+  const ownedAdmins = new Set(owned.map((d) => d.administrationId));
   // Only a purchase, or a document without an invoice date, is dated by what says when it came in.
   const needFacts = owned.filter((d) => LATE_DOSSIER_KINDS.includes(d.kind) || d.issueDate === null);
-  const [admins, facts] = await Promise.all([
-    db.select(DATING_ADMIN).from(financeAdministrations).where(inArray(financeAdministrations.id, adminIds)),
+  const [rules, facts] = await Promise.all([
+    Promise.all(
+      admins.filter((a) => ownedAdmins.has(a.id)).map(async (a) => [a.id, await datingRules(db, a)] as const),
+    ).then((pairs) => new Map(pairs)),
     needFacts.length > 0 ? arrivalFacts(db, needFacts, timeZone) : new Map<string, ArrivalFacts>(),
   ]);
-  const rules = new Map(
-    await Promise.all(admins.map(async (a) => [a.id, await datingRules(db, a)] as const)),
-  );
   for (const d of owned) {
     const r = rules.get(d.administrationId as string);
-    if (!r) {
-      out.set(d.id, d.issueDate ? { from: d.issueDate, to: d.issueDate } : null);
-      continue;
-    }
+    if (!r) continue;
     const known = facts.get(d.id) ?? {
       ownerDay: d.arrivedOn,
       mailDays: [],
@@ -98,14 +108,8 @@ export async function dossierBookingDays(
       lookingUp: false,
     };
     const day = bookingDayOf({ kind: d.kind, issueDate: d.issueDate }, known, r);
-    out.set(
-      d.id,
-      day === null
-        ? null
-        : day.kind === 'day'
-          ? { from: day.day, to: day.day }
-          : { from: day.from, to: day.to },
-    );
+    if (day)
+      out.set(d.id, day.kind === 'day' ? { from: day.day, to: day.day } : { from: day.from, to: day.to });
   }
   return out;
 }

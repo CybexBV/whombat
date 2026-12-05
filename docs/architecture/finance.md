@@ -2608,7 +2608,9 @@ in scope:
 `period` (from minor 92) narrows the page to the items that book in that period as the VAT return dates them
 (`booksInPeriod`): a document by its draft's day unless that draft waits on the day it arrived, else by the return's
 rules (`bookingDayOf`: its invoice date, a late purchase's arrival, every day it may fall on while the owner is still
-asked); a bank line, its draft or a question about it by the line's day, also when it names an invoice (another
+asked), and one dated before its business's first day in none (`dossierBookingDays` gives it `null`), also when
+someone's draft of it waits in *Needs a look*; a bank line, its draft or a question about it by the line's day, also
+when it names an invoice (another
 business's payment of it; To do reads that line's day with the question, `bankLineDate`, as the list of one business
 doesn't read the other's lines); a difference at its period's end. Overdue invoices,
 deadlines and receipts asking how they were paid book in no period. Beside it a payment waits under its invoice only

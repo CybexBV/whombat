@@ -27,7 +27,8 @@ describe('the period filter', () => {
     ['late', { from: '2026-10-02', to: '2026-10-02' }],
     // One whose arrival is still asked may fall in Q3 or Q4.
     ['asked', { from: '2026-09-20', to: '2026-10-05' }],
-    ['undated', null],
+    // One dated before its business's first day books in none of its returns.
+    ['before', null],
   ]);
 
   it('dates a document as the return does, everything else by its own day', () => {
@@ -35,6 +36,7 @@ describe('the period filter', () => {
       from: '2026-10-02',
       to: '2026-10-02',
     });
+    // One the server couldn't date keeps the item's own day.
     expect(todoBookingSpan(place({ dossierId: 'undated', date: '2026-09-28' }), days)).toEqual({
       from: '2026-09-28',
       to: '2026-09-28',
@@ -54,6 +56,19 @@ describe('the period filter', () => {
     expect(booksInPeriod(drafted, '2026-Q2', march)).toBe(true);
     // The invoice's own item stays on its day.
     expect(booksInPeriod(place({ dossierId: 'inv', date: null }), '2026-Q1', march)).toBe(true);
+  });
+
+  it('leaves a document from before the books out of every period, also its draft someone dated later', () => {
+    // Someone's draft of a 28 December invoice, dated in the books' Q4: the invoice still books in no return.
+    for (const kind of ['dossier', 'draft', 'question'] as const) {
+      const item = place({ kind, dossierId: 'before', date: '2026-11-05' });
+      expect(todoBookingSpan(item, days)).toBeNull();
+      expect(booksInPeriod(item, '2026-Q4', days)).toBe(false);
+    }
+    // A payment about it still books on the payment's day.
+    const paid = place({ kind: 'question', dossierId: 'before', bankLineId: 'l1', date: '2026-11-05' });
+    expect(booksInPeriod(paid, '2026-Q4', days)).toBe(true);
+    expect(vatLineCounts([place({ dossierId: 'before' })], A, '2026-Q4', days).documents).toBe(0);
   });
 
   it('keeps what books in the period, the days an asked arrival may fall on included', () => {
