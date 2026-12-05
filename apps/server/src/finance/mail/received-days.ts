@@ -10,8 +10,9 @@
  * message that went, left its folder or has no date is marked as asked, so nobody asks again and the owner is asked
  * instead; that takes an answer from every place it was stored from, so one a mailbox couldn't be asked about this round
  * waits for the next. A source whose mail source or connection went, is paused or signed out, or that reads another
- * folder now, is left as it is (`mailDayToLookUp`): each place is checked again right before its mailbox is asked, as
- * the owner may change the source while a round goes, and the command keeps no answer for a row that stopped passing.
+ * folder now, is left as it is (`mailDayToLookUp`): each place is checked again right before every request to its
+ * mailbox, a retry after a wait or a new sign-in too, as the owner may change the source while a round goes, and the
+ * command keeps no answer for a row that stopped passing.
  * The mailbox is asked one message at a time, waiting while it says it is busy as the intake does; one that keeps
  * saying so ends this round for that mailbox, and the next round goes on.
  */
@@ -39,6 +40,9 @@ export const MAIL_DATED_PER_ROUND = 1_000;
 const WAIT_MAX_MS = 3 * 60_000;
 /** Messages that fail one after another before a mailbox is left for this round. */
 const FAILS_IN_A_ROW_MAX = 3;
+
+/** A place stopped being one Finance reads (taken out, paused, signed out) before its mailbox was asked. */
+class NoLongerRead extends Error {}
 
 export interface MailDatedOptions {
   /** Source rows of a box read per round (tests give fewer). */
@@ -251,25 +255,27 @@ async function askMailbox(
   let asked = false;
   let skipped = false;
   for (const at of message.asks) {
-    // The owner may have taken this folder out of Finance, paused its source or signed out since the round began.
-    if (!(await stillLookedUp(services, at.rows))) {
-      skipped = true;
-      continue;
-    }
     const mailbox = await mailboxFor(services, at.connectionId, mailboxes);
     if (!mailbox || mailbox.done) {
       skipped = true;
       continue;
     }
     try {
-      const header = await ask(services, mailbox, options, () =>
-        mailbox.reader.folderMessage(mailbox.token, at.folderId, at.messageId),
-      );
+      const header = await ask(services, mailbox, options, async () => {
+        // The owner may take this folder out of Finance, pause its source or sign out at any moment, also while the
+        // round waits for a busy mailbox or a new sign-in: checked right before every request, each retry too.
+        if (!(await stillLookedUp(services, at.rows))) throw new NoLongerRead();
+        return mailbox.reader.folderMessage(mailbox.token, at.folderId, at.messageId);
+      });
       mailbox.failsInARow = 0;
       asked = true;
       const day = header ? Date.parse(header.date) : Number.NaN;
       if (Number.isFinite(day)) return new Date(day).toISOString();
     } catch (err) {
+      if (err instanceof NoLongerRead) {
+        skipped = true;
+        continue;
+      }
       if (err instanceof MailFolderGoneError) {
         // Its folder went: the message is out of it, as the owner sees.
         asked = true;
