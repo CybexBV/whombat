@@ -26,6 +26,7 @@ import type {
 } from '../domain/finance.js';
 import { DOCUMENT_FIT_AFTER_DAYS, DOCUMENT_FIT_BEFORE_DAYS } from './answers.js';
 import { counterpartyNamesMatch, isStrongReference, mentionsReference } from './booking.js';
+import { readCardPayment } from './card-payments.js';
 import { normalizeIban } from './fields.js';
 import { addDays, isCalendarDate } from './periods.js';
 
@@ -130,7 +131,8 @@ export type PairParties = 'same' | 'different' | 'unknown';
  *   lengths, the exact amount backing it): the same, whatever name it carries, since payment providers (Mollie, Adyen,
  *   PayPal, Stripe) collect under their own name and IBAN with the shop's invoice number in the words;
  * - both IBANs known and different, or both names known and not matching as bank matching compares them: different;
- * - names that match: the same; otherwise nothing tells.
+ * - names that match: the same; a card payment without a name whose shop (`readCardPayment`) matches: the same;
+ *   otherwise nothing tells.
  * Invoice numbers are only unique per supplier, so a reference never joins a line to a document when the line's IBAN
  * is known to be another supplier's. Pure.
  */
@@ -148,6 +150,11 @@ export function pairParties(line: PairLineFacts, doc: PairDocumentFacts): PairPa
   if (line.counterpartyName?.trim() && doc.counterpartyName?.trim()) {
     return counterpartyNamesMatch(line.counterpartyName, doc.counterpartyName) ? 'same' : 'different';
   }
+  // A card payment has no name, but its words name the shop: one that matches tells; a shop's card name often isn't its
+  // legal one, so one that doesn't says nothing.
+  const shop = line.counterpartyName?.trim() ? null : readCardPayment(line.description)?.merchant;
+  if (shop && doc.counterpartyName?.trim() && counterpartyNamesMatch(shop, doc.counterpartyName))
+    return 'same';
   return 'unknown';
 }
 

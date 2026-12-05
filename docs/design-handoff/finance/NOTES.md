@@ -44,7 +44,7 @@ Phone width, both themes (`<screen>-phone-<theme>.png`): `finance`, `todo`, `doc
 | 7 | When Whombat can’t choose the business, the document page’s Business card becomes the question, with the businesses as choices, and there is no booking yet. |
 | 8 | Each field read from a document carries one marker: UBL, PDF, You or the assistant’s name. Clicking a field lights up where it sits on the original. |
 | 9 | Amounts follow the page’s language (`formatLocaleCurrency`): €1,391.50 in English, €1.391,50 in Dutch, minus as “−” before the €. VAT return boxes, the VAT hero and the Overview tiles are whole euros, except “In the bank”, which keeps its cents; everything else shows cents. |
-| 10 | Everything that waits for the owner is one To do list, one row per thing, in three sections by effort: Ready to book, Your choice, Needs a look; inside a section the oldest first. A question about a document or bank line hides that thing’s own row and draft. The Inbox gets one item per business and reason, and its Open lands on To do. |
+| 10 | Everything that waits for the owner is one To do list, one row per thing, in three sections by effort: Ready to book, Questions for you, Needs a look; inside a section the oldest first. A question about a document or bank line hides that thing’s own row and draft. The Inbox gets one item per business and reason, and its Open lands on To do. |
 | 11 | The Finance Inbox item is an ordinary needs-you row: title, one line, “Finance · Opened 09:12”, Open, and Settle under More. No amounts, suppliers or numbers, in the row or a push. |
 | 12 | The disk note lives on Settings → Finance only, as a grey info note. Nothing is refused or repeated elsewhere. |
 | 13 | Settings → Finance shows sections, not separate pages: Businesses (each opens its form), Accounts, Bank accounts, Mail, Months. |
@@ -145,8 +145,8 @@ Settings, Places, Needs you, More, Settled) already exist in the catalogs and ar
 | {party} · {number} | {party} · {number} |
 | {account} · all checks pass · {business} | {account} · alle controles in orde · {business} |
 | {day} · made by you · made by {assistant} · made by Whombat | {day} · door jou gemaakt · door {assistant} gemaakt · door Whombat gemaakt |
-| Your choice | Jouw keuze |
-| One click each. | Eén klik per stuk. |
+| Questions for you | Vragen voor jou |
+| Answer each one in its row. | Beantwoord ze meteen in de rij. |
 | Which business is this for? | Voor welk bedrijf is dit? |
 | Probably {business}. | Waarschijnlijk {business}. |
 | Choose… | Kiezen… |
@@ -155,7 +155,7 @@ Settings, Places, Needs you, More, Settled) already exist in the catalogs and ar
 | No, keep both | Nee, allebei houden |
 | Do the fields read from it look right? | Kloppen de velden die eruit gelezen zijn? |
 | Looks right | Klopt |
-| {day} · no match yet | {day} · nog niets gevonden |
+| {day} · What was this for? No invoice fits it. | {day} · Waar was dit voor? Er past geen factuur bij. |
 | Make a booking | Boeking maken |
 | Not to book | Niet boeken |
 | Needs a look | Even naar kijken |
@@ -283,8 +283,8 @@ drinken; Shares in {business} · Aandelen in {business}; Current account {busine
 | Not balanced | Sluit niet aan |
 | {amount} is missing between {date} and {date}. A statement may be missing: import it to fix this. | Tussen {date} en {date} ontbreekt {amount}. Misschien mist er een afschrift: importeer het om dit op te lossen. |
 | Add a statement | Afschrift toevoegen |
-| {n} to book | {n} te boeken |
-| Lines to book | Te boeken |
+| {n} not booked yet | {n} nog niet geboekt |
+| Payments not booked yet | Betalingen nog niet geboekt |
 | Date · From or to · Amount · Whombat proposes · Business | Datum · Van of naar · Bedrag · Whombat stelt voor · Bedrijf |
 | Paid {party} · {number} · From {party} · {number} (a bank line’s proposal) | Betaald aan {party} · {number} · Van {party} · {number} |
 | Same amount and invoice number | Zelfde bedrag en factuurnummer |

@@ -1,9 +1,9 @@
 /**
  * Finance → To do (`/finance/todo?admin=<id|staging>&reason=<reason>&needs=<period>`; Whombat finance.md,
  * docs/design-handoff/finance): everything that waits for the owner in one list, one row per subject, in three
- * sections by the effort it asks. Ready to book (checked and balanced: Book, or Book all), Your choice (one button in
- * the row answers it) and Needs a look (Open). Each section comes a page at a time from the box (`finance.todo` with
- * its group) with Show more, and hides when empty. Above them, in this order: a bank link that needs the owner, what is
+ * sections by the effort it asks. Ready to book (checked and balanced: Book, or Book all), Questions for you (one
+ * button in the row answers it) and Needs a look (Open). Each section comes a page at a time from the box
+ * (`finance.todo` with its group) with Show more, and hides when empty. Above them, in this order: a bank link that needs the owner, what is
  * missing from the books, each business's next VAT return (with its filter to only what that return needs), the
  * other parts' cards (`TodoCards`) and the year end. An Inbox item's reason in the address shows only that reason's
  * questions. After an answer the row leaves as the list is read again; a refusal says why in the row.
@@ -28,6 +28,7 @@ import type {
   TodoGroup,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
+import { sureAnswerBody } from '@whombat/core/finance';
 import {
   FINANCE_AI_SHARED_MAIL_MINOR,
   FINANCE_ANSWERS_MINOR,
@@ -50,7 +51,7 @@ import { readDismissedAiHints, todoAiHintRows, writeDismissedAiHints } from './a
 import { BankAnswerModal } from './BankAnswerModal';
 import { BankLinkTodo, useBankLinkOn } from './BankLink';
 import { BeforeStartTodo } from './BeforeStartTodo';
-import { BusinessGroups } from './BusinessGroups';
+import { BusinessGroups, useBusinessGroupsOn } from './BusinessGroups';
 import { BusinessStrip } from './BusinessStrip';
 import { runBookAll } from './bookAll';
 import pg from './FinancePages.module.css';
@@ -73,6 +74,7 @@ import {
   useSameSupplierOn,
   withSame,
 } from './SameSupplierOffer';
+import { isSameWayAsk, type SameWayAsk, SameWayOffer, sameWayAsk, sureAnswerLabel } from './SameWayOffer';
 import { SupplierCards, useSupplierCardsOn } from './SupplierCards';
 import { type FinanceSearch, STAGING } from './search';
 import { SetupTodo, VatReturnTodo } from './TodoTop';
@@ -91,12 +93,15 @@ const f = api.finance;
 /** Items a page holds; Show more reads the next page of that section. */
 const PAGE = 50;
 
-/** The offer after a “Which business?” answer in a row: in that row's section, where the row was. */
-interface TodoSameAsk extends SameSupplierAsk {
+/** An offer after one answer: for a supplier's other invoices, or a party's other payments. */
+type SameAsk = SameSupplierAsk | SameWayAsk;
+
+/** The offer after an answer in a row: in that row's section, where the row was. */
+type TodoSameAsk = SameAsk & {
   rowKey: string;
   group: TodoGroup;
   index: number;
-}
+};
 
 /** Most businesses answered with a button each; more get one Choose… menu. */
 const BUTTONS_MAX = 3;
@@ -329,6 +334,14 @@ export function TodoTab({
         sections.look.pages[0]?.supplierCards ??
         [])
       : [];
+  // “Which business?” groups, as `BusinessGroupCards` shows them: a group's card stands for its questions.
+  const businessGroups =
+    useBusinessGroupsOn() &&
+    !search.only &&
+    (!search.reason || search.reason === 'choose_administration') &&
+    !needs
+      ? (first.find((p) => p.businessGroups)?.businessGroups ?? [])
+      : [];
   const totalVatHeld = strips.reduce((n, st) => n + st.vatHeldCount, 0);
   // An Inbox item's group or subset filter: the box filters them (an older one gives everything, so
   // the rows are filtered here too).
@@ -353,6 +366,7 @@ export function TodoTab({
     yearEnd.length === 0 &&
     bankLinks.length === 0 &&
     supplierCards.length === 0 &&
+    (businessGroups.length === 0 || admins.length === 0) &&
     setup.length === 0 &&
     GROUPS.every(({ group }) => items(group).length === 0);
   // Payments that wait only for a receipt's draft to be booked: Book all books each right after it.
@@ -567,7 +581,12 @@ function TodoSection({
   const guardsOn = protocolAtLeast(protocol, FINANCE_GUARDS_MINOR);
   const paysItemOn = protocolAtLeast(protocol, FINANCE_PAYS_ITEM_MINOR);
   const [paying, setPaying] = useState<PaysTarget | null>(null);
-  const [answering, setAnswering] = useState<FinanceBankLine | null>(null);
+  // The bank line the answer menu is open for, and its row, so the offer for the party's others shows where it was.
+  const [answering, setAnswering] = useState<{
+    bankLine: FinanceBankLine;
+    rowKey: string;
+    index: number;
+  } | null>(null);
   const [receipting, setReceipting] = useState<ReceiptBankLine | null>(null);
   const [typing, setTyping] = useState<string | null>(null);
   const formsOn = protocolAtLeast(protocol, FINANCE_FORMS_MINOR);
@@ -633,7 +652,7 @@ function TodoSection({
                 stripAdminIds={stripAdminIds}
                 skippedReason={skipped[r.key]}
                 onPay={setPaying}
-                onAnswer={setAnswering}
+                onAnswer={(bankLine) => setAnswering({ bankLine, rowKey: r.key, index })}
                 onReceipt={setReceipting}
                 onType={setTyping}
                 onSame={(ask) => onSame(ask ? { ...ask, rowKey: r.key, group, index } : null)}
@@ -643,7 +662,15 @@ function TodoSection({
               />
             ),
           ),
-          same ? (
+          same && isSameWayAsk(same) ? (
+            <SameWayOffer
+              key={`same-way-${same.rowKey}`}
+              burrow={burrow}
+              ask={same}
+              fmt={fmt}
+              onClose={() => onSame(null)}
+            />
+          ) : same ? (
             <SameSupplierOffer
               key={`same-${same.rowKey}`}
               burrow={burrow}
@@ -668,7 +695,16 @@ function TodoSection({
         />
       ) : null}
       {answering ? (
-        <BankAnswerModal burrow={burrow} bankLine={answering} fmt={fmt} onClose={() => setAnswering(null)} />
+        <BankAnswerModal
+          burrow={burrow}
+          bankLine={answering.bankLine}
+          fmt={fmt}
+          onClose={() => setAnswering(null)}
+          onAnswered={(reply) => {
+            const ask = sameWayAsk(reply);
+            if (ask) onSame({ ...ask, rowKey: answering.rowKey, group, index: answering.index });
+          }}
+        />
       ) : null}
       {receipting ? (
         <ReceiptModal
@@ -851,7 +887,7 @@ function TargetLink({
 }
 
 /** The answers a row gives in place: a booking, a business, a copy or not, fields that look right, a bank line. */
-function useTodoAnswer(burrow: string, guardsOn: boolean, onSame: (ask: SameSupplierAsk | null) => void) {
+function useTodoAnswer(burrow: string, guardsOn: boolean, onSame: (ask: SameAsk | null) => void) {
   const { client } = useWhombat();
   const sameOn = useSameSupplierOn();
   const qc = useQueryClient();
@@ -889,6 +925,7 @@ function useTodoAnswer(burrow: string, guardsOn: boolean, onSame: (ask: SameSupp
       case 'duplicate':
       case 'not_duplicate':
       case 'private':
+      case 'not_invoice':
       case 'ready':
       case 'propose_dossier': {
         const expectedVersion = await version(a.dossierId);
@@ -900,6 +937,20 @@ function useTodoAnswer(burrow: string, guardsOn: boolean, onSame: (ask: SameSupp
           await client.request(f.dossiersAct, { params: { burrow, dossierId: a.dossierId }, body }),
         );
         if (a.kind === 'private') onSame(sameSupplierAsk(reply, a.dossierId, sameOn));
+        return;
+      }
+      case 'use_supplier': {
+        // Saved as the owner's own name for its supplier, through the field save, which plans it again.
+        const { dossier } = ok(
+          await client.request(f.dossiersGet, { params: { burrow, dossierId: a.dossierId } }),
+        );
+        const fields = { ...dossier.fields, supplier: { ...dossier.fields.supplier, name: a.name } };
+        ok(
+          await client.request(f.dossiersUpdateFields, {
+            params: { burrow, dossierId: a.dossierId },
+            body: { expectedVersion: dossier.version, fields },
+          }),
+        );
         return;
       }
       case 'use_rate': {
@@ -921,21 +972,21 @@ function useTodoAnswer(burrow: string, guardsOn: boolean, onSame: (ask: SameSupp
         );
         return;
       case 'own_transfer':
-        ok(
-          await client.request(f.bankAnswer, {
-            params: { burrow, bankLineId: a.bankLineId },
-            body: { answer: 'own_transfer', expectedDraft: a.expectedDraft },
-          }),
-        );
-        return;
       case 'suspense_answer':
-        ok(
-          await client.request(f.bankAnswer, {
-            params: { burrow, bankLineId: a.bankLineId },
-            body: { answer: a.answer, expectedDraft: a.expectedDraft },
-          }),
+      case 'sure_answer': {
+        const body =
+          a.kind === 'sure_answer'
+            ? sureAnswerBody(a.sure)
+            : a.kind === 'own_transfer'
+              ? { answer: 'own_transfer' as const, expectedDraft: a.expectedDraft }
+              : { answer: a.answer, expectedDraft: a.expectedDraft };
+        const reply = ok(
+          await client.request(f.bankAnswer, { params: { burrow, bankLineId: a.bankLineId }, body }),
         );
+        // The party's other payments that may take the same answer are offered where this row was.
+        onSame(sameWayAsk(reply));
         return;
+      }
       case 'reject':
         ok(
           await client.request(f.proposalsReject, {
@@ -1025,7 +1076,7 @@ function TodoRowView({
   onReceipt: (bankLine: ReceiptBankLine) => void;
   onType: (dossierId: string) => void;
   /** After a “Which business?” answer: the offer for the supplier's other invoices, or null. */
-  onSame: (ask: SameSupplierAsk | null) => void;
+  onSame: (ask: SameAsk | null) => void;
   aiHintScope?: string | null | undefined;
   onDismissAiHint?: ((scope: string) => void) | undefined;
   fmt: FinanceFormat;
@@ -1046,6 +1097,12 @@ function TodoRowView({
         return t(itemAnswerLabel(a) as never);
       case 'quick_answer':
         return t('fin.ans.action');
+      case 'sure_answer':
+        return sureAnswerLabel(a.sure, {
+          t: (key, values) => t(key as never, values),
+          period: fmt.period,
+          monthShort: fmt.monthShort,
+        });
       case 'suspense_answer':
         if (a.businessName) {
           return t(
@@ -1066,6 +1123,8 @@ function TodoRowView({
         return a.label;
       case 'private':
         return t('fin.todo.private');
+      case 'not_invoice':
+        return t('fin.dos.notInvoice');
       case 'duplicate':
         return t('fin.todo.dupYes');
       case 'not_duplicate':
@@ -1074,6 +1133,8 @@ function TodoRowView({
         return t('fin.todo.looksRight');
       case 'propose_dossier':
         return t('fin.dos.propose');
+      case 'use_supplier':
+        return t('fin.who.yes', { name: a.name });
       case 'use_rate':
         return a.suggestedRate.source === 'bank_line'
           ? t('fin.dos.fx.useBankSuggestion', {
@@ -1122,11 +1183,15 @@ function TodoRowView({
           a.kind === 'route' && a.suggested && fin.suggested,
           // A payment with its one invoice is the likely answer: it stands out as a suggested business does.
           a.kind === 'book_pair' && fin.suggested,
+          // So does the answer a payment's own words make sure of.
+          a.kind === 'sure_answer' && fin.suggested,
           // A foreign receipt's suggested rate is the one-tap answer and wraps cleanly inside the action column.
           a.kind === 'use_rate' && fin.suggested,
           a.kind === 'use_rate' && fin.todoBtnWrap,
-          // Private is the quiet answer beside the businesses, like Not an invoice beside Approve.
-          a.kind === 'private' && pg.ghost,
+          // Who it is from, as the box suggests it, is the one-tap answer too.
+          a.kind === 'use_supplier' && fin.suggested,
+          // Private and Not an invoice are the quiet answers beside the businesses, as Not an invoice is beside Approve.
+          (a.kind === 'private' || a.kind === 'not_invoice') && pg.ghost,
         )}
         disabled={pending}
         data-todo-action={a.kind}

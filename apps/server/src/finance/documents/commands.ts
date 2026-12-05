@@ -425,6 +425,8 @@ export const financeUpdateDossierFields = financeCommand({
       plan: { today: today(ctx), promote: true, duplicates: 'recheck' },
       settled: { by: ctx.actor.id, answer: { fields: true } },
       from: row.adminId,
+      // Whom it is from, as they left it, is theirs.
+      fillSupplier: !touches('supplier.'),
     });
     if (saved.row.adminId !== row.adminId) await routed(ctx, saved.row);
     await linkWaitingCreditNotes(tx, ctx, saved.row);

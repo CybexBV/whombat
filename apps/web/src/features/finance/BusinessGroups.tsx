@@ -5,12 +5,18 @@
  * (“Zonneplan Energie · 12 invoices”). The card names the suppliers, lists a few invoices and opens to all of them, where
  * the owner unticks the ones that aren't alike; each business and *Private* answer the ticked ones in one tap
  * (`finance.dossiersAnswerGroup`). The business whose account paid the most of them comes first, as evidence only.
- * The questions stay as rows in their section too, for answering one at a time.
+ * A card stands for its questions (a box from `FINANCE_ONE_PAYMENT_ROW_MINOR`): they leave the list, which shows them as
+ * rows only where it is narrowed to that question or to one return's period. An older box keeps them as rows too.
  */
 import { useQueryClient } from '@tanstack/react-query';
 import { invalidateFinance } from '@whombat/client/query';
 import { useSessionProtocol, useWhombat } from '@whombat/client/react';
-import type { FinanceAdministration, FinanceBusinessGroup, FinanceBusinessGroupDossier } from '@whombat/core';
+import type {
+  FinanceAdministration,
+  FinanceBusinessGroup,
+  FinanceBusinessGroupDossier,
+  FinanceTodoCounts,
+} from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { administrationActiveOn } from '@whombat/core/finance';
 import { FINANCE_BUSINESS_GROUPS_MINOR, protocolAtLeast } from '@whombat/protocol/session';
@@ -33,6 +39,18 @@ const NAMED = 3;
 /** Whether the box groups “Which business?” questions (a session from `FINANCE_BUSINESS_GROUPS_MINOR`). */
 export function useBusinessGroupsOn(): boolean {
   return protocolAtLeast(useSessionProtocol(), FINANCE_BUSINESS_GROUPS_MINOR);
+}
+
+/**
+ * To do's counts with each group's card as one choice: from `FINANCE_ONE_PAYMENT_ROW_MINOR` the box leaves the questions
+ * a card stands for out of its counts.
+ */
+export function withBusinessGroups(
+  counts: FinanceTodoCounts | null,
+  groups: readonly FinanceBusinessGroup[] | undefined,
+): FinanceTodoCounts | null {
+  const waiting = groups?.length ?? 0;
+  return counts && waiting > 0 ? { ...counts, choice: counts.choice + waiting } : counts;
 }
 
 export function BusinessGroups({

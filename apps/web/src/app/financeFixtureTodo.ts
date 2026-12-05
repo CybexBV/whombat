@@ -42,7 +42,10 @@ import { fixtureCanAnswer } from './financeFixtureAnswers';
 import { type FixtureBankLinks, fixtureTodoLinks } from './financeFixtureBankLink';
 import type { FixtureDeadlinesStore } from './financeFixtureDeadlines';
 import { fixtureSuggestedRate } from './financeFixtureFx';
+import { fixtureItemAsks } from './financeFixtureItemPayment';
+import { fixtureSureAnswer } from './financeFixtureSameWay';
 import { type FixtureSupplierCards, fixtureSupplierCardsAnswer } from './financeFixtureSupplierChoice';
+import { fixtureWhoFrom } from './financeFixtureSupplierHint';
 import {
   type FixtureSetupDismissals,
   fixtureInPeriod,
@@ -280,6 +283,9 @@ export function todoItems(
     const end = endedByAdmin.get(l.administrationId);
     return !end || l.bookingDate <= end;
   });
+  // A booked invoice asking how it was paid, its one payment waiting under its row.
+  const asks = fixtureItemAsks(world).filter((a) => !excluded.has(a.facts.dossierId));
+  const askOf = new Map(asks.map((a) => [a.facts.key, a]));
   const placed = placeTodo({
     questions,
     dossiers: world.dossiers
@@ -301,6 +307,7 @@ export function todoItems(
     deadlines: deadlineInputs,
     relatedDossierOf,
     paymentsUnderInvoice,
+    itemAsks: asks.map((a) => a.facts),
     shows,
   });
   const pairs = fixturePairs(world);
@@ -340,7 +347,8 @@ export function todoItems(
       ? world.dossiers.find((x) => x.id === place.relatedDossierId)
       : undefined;
     const paidBy = d && place.kind === 'question' ? lineFor(world, d) : null;
-    const pair = pairOf(place);
+    const asked = place.kind === 'item' ? askOf.get(place.key) : undefined;
+    const pair = asked && place.paymentsHere ? asked.pair : pairOf(place);
     // “Which business?” names the business whose account paid it.
     const payerLine =
       q?.reason === 'choose_administration' && d
@@ -365,6 +373,8 @@ export function todoItems(
         .find((a) => a && a.role !== 'bank');
       return other ? { code: other.code, name: other.name } : null;
     })();
+    // The answer a bank line's own words make sure of, as To do's first button.
+    const sure = line ? fixtureSureAnswer(world, line) : null;
     return item(place.group, place.key, {
       kind: place.kind,
       administrationId: place.administrationId,
@@ -374,6 +384,7 @@ export function todoItems(
       bankLine: line
         ? { ...line, canPaysItem: fixtureCanPaysItem(world, line), canAnswer: fixtureCanAnswer(world, line) }
         : null,
+      ...(sure ? { sureAnswer: sure } : {}),
       proposal,
       difference: differences.find((x) => x.id === place.differenceId) ?? null,
       checksOk: d ? d.checks.every((c) => c.ok) : null,
@@ -401,6 +412,11 @@ export function todoItems(
           ? { dossier: null, bankLine: paidBy }
           : null,
       ...(pair ? { pair } : {}),
+      ...(asked ? { itemAsk: asked.ask } : {}),
+      ...(() => {
+        const who = q?.reason === 'check_fields' && d ? fixtureWhoFrom(world, d) : null;
+        return who ? { whoFrom: who } : {};
+      })(),
       ...(place.paymentsHere ? { paymentsHere: place.paymentsHere } : {}),
       ...(payerLine
         ? { paidFrom: { administrationId: payerLine.administrationId, bankLine: payerLine } }
@@ -435,6 +451,7 @@ export function todoAnswer(
   links?: FixtureBankLinks,
   suppliers?: FixtureSupplierCards,
   dismissed: FixtureSetupDismissals = new Map(),
+  grouped: ReadonlySet<string> = new Set(),
 ) {
   const only = query.get('administrationId');
   const staging = query.get('staging') === 'true' || query.get('staging') === '1';
@@ -453,10 +470,16 @@ export function todoAnswer(
   const scoped = itemsIn();
   // Beside the filter to a period, a payment waits under its invoice only when the period holds the invoice.
   const scopedIn = (p: string) => itemsIn(fixtureInPeriod(world, p));
+  // A “Which business?” group's card stands for its questions (`grouped`, beside every business): they leave the counts,
+  // and the list unless it is narrowed to that question or to a return's period.
+  const inGroup = (i: FinanceTodoItem) =>
+    !only && i.question?.reason === 'choose_administration' && !!i.dossier && grouped.has(i.dossier.id);
+  const counted = scoped.filter((i) => !inGroup(i));
+  const standIn = !reasonFilter && !period;
   const counts: FinanceTodoCounts = {
-    ready: scoped.filter((i) => i.group === 'ready').length,
-    choice: scoped.filter((i) => i.group === 'choice').length,
-    look: scoped.filter((i) => i.group === 'look').length,
+    ready: counted.filter((i) => i.group === 'ready').length,
+    choice: counted.filter((i) => i.group === 'choice').length,
+    look: counted.filter((i) => i.group === 'look').length,
     reading: world.dossiers.filter(
       (d) =>
         d.status === 'new' &&
@@ -468,6 +491,7 @@ export function todoAnswer(
   const needs = fixtureNeeds(world, period);
   const rows = (period ? scopedIn(period) : scoped).filter(
     (i) =>
+      !(standIn && inGroup(i)) &&
       (!group || i.group === group) &&
       needs(i) &&
       (!onlyFilter ||

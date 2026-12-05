@@ -29,7 +29,14 @@ import { openItems, postingBounds } from '../booking/facts';
 import { loadLookSnapshot } from '../booking/look';
 import { computeCanPaysItem, readBankPayItems } from '../booking/pays-item';
 import { proposalView, withProblems } from '../booking/proposals';
-import { financeBankAct, financeBankAnswer, financeBankPayItem, financeBookPair } from '../commands/booking';
+import { financeBankAnswerSame } from '../booking/same-way';
+import {
+  financeBankAct,
+  financeBankAnswer,
+  financeBankAnswerOffering,
+  financeBankPayItem,
+  financeBookPair,
+} from '../commands/booking';
 import { afterPage, encodePage } from '../imports/paging';
 import { inSnapshot } from '../ledger/snapshot';
 import { financeRoute } from '../module';
@@ -40,6 +47,7 @@ import {
   readsFinanceCostAnswers,
   readsFinanceGuards,
   readsFinancePaysItem,
+  readsFinanceSameWay,
   toFinanceProposal,
 } from '../views';
 
@@ -417,10 +425,12 @@ export const financeBankRoutes: RouteDef[] = [
   ),
 
   financeRoute(F.bankAnswer, async (ctx) => {
-    const out = await commitAs(ctx, financeBankAnswer, {
-      bankLineId: ctx.params.bankLineId,
-      body: ctx.body,
-    });
+    const input = { bankLineId: ctx.params.bankLineId, body: ctx.body };
+    // An app that reads the offer gets the party's other lines that may take the same answer, read in the answer's own
+    // command; an older one gets the answer alone.
+    const out = readsFinanceSameWay(ctx.protocolMinor)
+      ? await commitAs(ctx, financeBankAnswerOffering, input)
+      : { ...(await commitAs(ctx, financeBankAnswer, input)), sameWay: null };
     return inSnapshot(ctx.services.db, async (snap) => {
       const guards = readsFinanceGuards(ctx.protocolMinor);
       const paysItem = readsFinancePaysItem(ctx.protocolMinor);
@@ -440,7 +450,12 @@ export const financeBankRoutes: RouteDef[] = [
           answerFlagsByLine?.get(out.line.id),
         ),
         proposal,
+        ...(out.sameWay ? { sameWay: out.sameWay } : {}),
       };
     });
   }),
+
+  financeRoute(F.bankAnswerSame, (ctx) =>
+    commitAs(ctx, financeBankAnswerSame, { bankLineId: ctx.params.bankLineId, ...ctx.body }),
+  ),
 ];

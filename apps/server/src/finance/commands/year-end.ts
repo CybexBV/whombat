@@ -16,6 +16,7 @@ import {
   yearEndDecember31Ended,
   yearEndDividendDayWrong,
   yearEndOpenFor,
+  yearEndOpensOn,
   yearEndOtherFormTopics,
   yearEndProgress,
   yearEndWindow,
@@ -81,8 +82,7 @@ export const financeYearEndSave = financeCommand({
         `This business stopped on ${admin.endedOn}, so there are no questions for a later year.`,
       );
     if (!yearEndOpenFor(input.fiscalYear, today, admin)) {
-      const { opensOn } = yearEndWindow(input.fiscalYear, admin.fiscalYearStartMonth);
-      throw badRequest(`This year’s questions open on ${opensOn}.`);
+      throw badRequest(`This year’s questions open on ${yearEndOpensOn(input.fiscalYear, admin)}.`);
     }
     // No figure for a day that hasn't ended: what the account stands at on 31 December is known only after it.
     const typed = input.answers.currentAccountEnd ?? input.answers.currentAccountEndAmount ?? null;

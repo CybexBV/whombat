@@ -20,11 +20,13 @@ import {
   yearEndMeasure,
   yearEndNotes,
   yearEndOpenFor,
+  yearEndOpensOn,
   yearEndOtherFormTopics,
   yearEndProgress,
   yearEndTopicsFor,
   yearEndTypedBalance,
   yearEndWindow,
+  yearEndYearsAsked,
   yearEndYearsOpen,
 } from '@whombat/core/finance';
 import { and, asc, eq, gte, inArray, isNull, lt, lte, sql } from 'drizzle-orm';
@@ -71,18 +73,20 @@ const yearsOf = (admin: AdministrationRow, timeZone: string) => ({
 
 /**
  * A business's open checklists from its stored rows: the years `yearEndYearsOpen` keeps, with every year the owner saved
- * answers for and didn't hand over (a row without answers counts as nothing saved, as in Settings).
+ * answers for and didn't hand over (a row without answers counts as nothing saved, as in Settings). For To do
+ * (`asked`), only those whose year is over (`yearEndYearsAsked`).
  */
 function openYearsOf(
   admin: AdministrationRow,
   at: YearEndAt,
   stored: readonly Pick<YearEndRow, 'fiscalYear' | 'handedOverAt' | 'answers'>[],
+  asked = false,
 ): number[] {
   const handed = new Set(stored.filter((r) => r.handedOverAt).map((r) => r.fiscalYear));
   const saved = stored
     .filter((r) => !r.handedOverAt && yearEndHasAnswers(r.answers))
     .map((r) => r.fiscalYear);
-  return yearEndYearsOpen(at.today, yearsOf(admin, at.timeZone), handed, saved);
+  return (asked ? yearEndYearsAsked : yearEndYearsOpen)(at.today, yearsOf(admin, at.timeZone), handed, saved);
 }
 
 /** The stored checklist of one business and fiscal year, if any. */
@@ -178,7 +182,7 @@ export function yearEndView(
     fiscalYear,
     from: w.from,
     to: w.to,
-    opensOn: w.opensOn,
+    opensOn: yearEndOpensOn(fiscalYear, admin),
     formKind,
     topics: yearEndTopicsFor(formKind),
     answers,
@@ -245,7 +249,8 @@ export async function yearEndList(
 
 /**
  * To do's year-end rows: each business's open checklists not yet handed to the accountant, however old (those with
- * saved answers included), with counts only.
+ * saved answers included), once their year is over (the day after it ends, or after the day the business stopped),
+ * with counts only.
  */
 export async function yearEndTodo(
   db: Reader,
@@ -279,6 +284,7 @@ export async function yearEndTodo(
       admin,
       at,
       stored.filter((r) => r.adminId === admin.id),
+      true,
     ).map((year) => ({ admin, year })),
   );
   return wanted.flatMap(({ admin, year }) => {

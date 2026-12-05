@@ -179,7 +179,12 @@ function SupplierCard({
       <div className={css.head}>
         <span className={css.name}>{card.name}</span>
         <span className={css.meta}>
-          {[tp('fin.sup.count', card.documents), ...(choosing ? [t('fin.sup.ask')] : [])].join(' · ')}
+          {[
+            tp('fin.sup.count', card.documents),
+            // Payments of these invoices wait under the card, not as rows of their own.
+            ...(card.payments ? [tp('fin.sup.paymentsWait', card.payments)] : []),
+            ...(choosing ? [t('fin.sup.ask')] : []),
+          ].join(' · ')}
         </span>
         {business ? <span className={css.business}>{business}</span> : null}
       </div>

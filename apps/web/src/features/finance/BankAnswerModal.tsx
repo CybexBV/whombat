@@ -11,11 +11,12 @@ import type {
   BankAnswerChoice,
   FinanceBankAnswerBody,
   FinanceBankLine,
+  FinanceSameWay,
   PayrollPart,
   PayrollPartOption,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { formatFiscalYearLabel } from '@whombat/core/finance';
+import { bankLineName, formatFiscalYearLabel } from '@whombat/core/finance';
 import { FINANCE_EENMANSZAAK_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { useState } from 'react';
 import { cx } from '../../components/cx';
@@ -32,11 +33,14 @@ export function BankAnswerModal({
   bankLine,
   fmt,
   onClose,
+  onAnswered,
 }: {
   burrow: string;
   bankLine: FinanceBankLine;
   fmt: FinanceFormat;
   onClose: () => void;
+  /** After the answer went through, with its reply (which may offer the party's other payments the same answer). */
+  onAnswered?: ((reply: { sameWay?: FinanceSameWay | undefined }) => void) | undefined;
 }) {
   const { t } = fmt;
   const tr = (key: string, values?: Record<string, string | number>) => t(key as never, values);
@@ -54,7 +58,7 @@ export function BankAnswerModal({
   const [payrollPart, setPayrollPart] = useState<PayrollPart | null>(null);
   const [payrollPeriod, setPayrollPeriod] = useState<string | null>(null);
 
-  const party = bankLine.counterpartyName ?? t('fin.bank.unknownWho');
+  const party = bankLineName(bankLine) ?? t('fin.bank.unknownWho');
   const currency = data?.currency ?? bankLine.currency;
   const suspenseName = data?.officialFiler === 'accountant' ? 'for_accountant' : 'decide_later';
 
@@ -63,7 +67,10 @@ export function BankAnswerModal({
     answer.mutate(
       { params: { bankLineId: bankLine.id }, body },
       {
-        onSuccess: () => onClose(),
+        onSuccess: (reply) => {
+          onAnswered?.(reply);
+          onClose();
+        },
         onError: (err) => {
           if (financeRefusal(err)?.code === 'stale') {
             void read.refetch();

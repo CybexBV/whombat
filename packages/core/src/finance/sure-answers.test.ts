@@ -1,0 +1,289 @@
+import { describe, expect, it } from 'vitest';
+import { DUTCH_TAX_OFFICE_IBANS } from './answers.js';
+import {
+  DUTCH_DIVIDEND_TAX_IBANS,
+  readBankLineTax,
+  readDividendTaxMonth,
+  readSalaryMonth,
+  readVatRefundQuarter,
+  type SureAnswerCan,
+  type SureAnswerLine,
+  sameParty,
+  sameWayAnswerOf,
+  sameWayBody,
+  sameWayParty,
+  sureAnswerBody,
+  sureAnswerFor,
+  sureAnswerReading,
+} from './sure-answers.js';
+import { betalingskenmerkCheckDigit } from './vat-filing.js';
+
+const TAX = DUTCH_TAX_OFFICE_IBANS[0] as string;
+const DIVIDEND = DUTCH_DIVIDEND_TAX_IBANS[0] as string;
+const quarters = (period: string) => /^\d{4}-Q[1-4]$/.test(period);
+const months = (period: string) => /^\d{4}-\d{2}$/.test(period);
+
+/** A payment reference with a fitting check digit: `body` is fifteen digits (position 10 the tax). */
+function reference(body: string): string {
+  return `${betalingskenmerkCheckDigit(body)}${body}`;
+}
+
+/** VAT return (1), year digit, sub number, period code, sequence. */
+const vatRef = (yearDigit: number, period: string) => reference(`12345678${'1'}${yearDigit}00${period}0`);
+/** Payroll tax return (6). */
+const payrollRef = (yearDigit: number, month: string) => reference(`12345678${'6'}${yearDigit}01${month}0`);
+
+const line = (over: Partial<SureAnswerLine>): SureAnswerLine => ({
+  amount: -10_000,
+  bookingDate: '2026-08-07',
+  description: '',
+  endToEndId: null,
+  counterpartyName: 'Belastingdienst',
+  counterpartyIban: TAX,
+  ...over,
+});
+
+const CAN: SureAnswerCan = {
+  vat: true,
+  vpb: true,
+  payrollTax: true,
+  netSalary: true,
+  suspense: true,
+  officialFiler: 'accountant',
+  fiscalYearStartMonth: 1,
+};
+
+describe('readings of a payment’s own words', () => {
+  it('reads a VAT refund’s quarter from its text, and nothing without one', () => {
+    expect(readVatRefundQuarter('TERUGGAAF NR. 123456789O016240 OB.2EKWART26 (VOORBEELD )')).toBe('2026-Q2');
+    expect(readVatRefundQuarter('Teruggaaf OB 3e kwartaal 2026')).toBe('2026-Q3');
+    expect(readVatRefundQuarter('OB.2EKWART26')).toBeNull();
+    expect(readVatRefundQuarter('TERUGGAAF OB.1EKWART26 OB.2EKWART26')).toBeNull();
+  });
+
+  it('reads a dividend tax return’s month in its digital and paper forms', () => {
+    expect(readDividendTaxMonth('123456789DIB26011001', '2026-01-29')).toBe('2026-01');
+    expect(readDividendTaxMonth('123456789DIB20260501', '2026-06-01')).toBe('2026-05');
+    expect(readDividendTaxMonth('123456789DIB2026050102', '2026-06-01')).toBeNull();
+    expect(readDividendTaxMonth('12345678DIB26011001', '2026-01-29')).toBeNull();
+    // A month after the payment reads as nothing.
+    expect(readDividendTaxMonth('123456789DIB26091001', '2026-05-04')).toBeNull();
+    expect(readDividendTaxMonth('Dividend uitkering', '2026-05-04')).toBeNull();
+  });
+
+  it('reads a salary’s month from its words, never without a salary word', () => {
+    expect(readSalaryMonth('Salaris Mei 2026', '2026-06-09')).toBe('2026-05');
+    expect(readSalaryMonth('Salary 05-2026', '2026-06-09')).toBe('2026-05');
+    expect(readSalaryMonth('salaris december', '2027-01-03')).toBe('2026-12');
+    expect(readSalaryMonth('salaris januari', '2026-12-28')).toBe('2027-01');
+    expect(readSalaryMonth('Dividend uitkering mei deel 1/2', '2026-05-05')).toBeNull();
+    expect(readSalaryMonth('Salarisadministratie mei 2026', '2026-06-01')).toBeNull();
+    expect(readSalaryMonth('Salaris mei en juni 2026', '2026-06-30')).toBeNull();
+    expect(readSalaryMonth('Loonheffing mei 2026', '2026-06-30')).toBeNull();
+  });
+});
+
+describe('readBankLineTax', () => {
+  it('reads VAT with one of the business’s own periods that ended before the payment', () => {
+    const paid = line({ description: vatRef(6, '24'), bookingDate: '2026-07-20' });
+    expect(readBankLineTax(paid, quarters)).toEqual({ tax: 'vat', period: '2026-Q2', refund: false });
+    // Not the business's cadence: the tax reads, its period doesn't.
+    expect(readBankLineTax(paid, months)).toEqual({ tax: 'vat', period: null, refund: false });
+  });
+
+  it('reads payroll tax of a month ended before the payment', () => {
+    const paid = line({ description: payrollRef(6, '10'), bookingDate: '2026-11-28' });
+    expect(readBankLineTax(paid, quarters)).toEqual({ tax: 'payroll_tax', period: '2026-10', refund: false });
+  });
+
+  it('reads a refund only as money in, and dividend tax only as money out', () => {
+    const refund = { description: 'TERUGGAAF NR. 1 OB.2EKWART26', bookingDate: '2026-08-07' };
+    expect(readBankLineTax(line({ ...refund, amount: 99_600 }), quarters)).toEqual({
+      tax: 'vat',
+      period: '2026-Q2',
+      refund: true,
+    });
+    expect(readBankLineTax(line({ ...refund, amount: -99_600 }), quarters)).toBeNull();
+    const dividend = line({ description: '123456789DIB26011001', bookingDate: '2026-01-29' });
+    expect(readBankLineTax({ ...dividend, counterpartyIban: DIVIDEND }, quarters)).toEqual({
+      tax: 'dividend_tax',
+      period: '2026-01',
+      refund: false,
+    });
+    // By the tax office's name, on an account of its own not listed.
+    expect(readBankLineTax({ ...dividend, counterpartyIban: 'NL91ABNA0417164300' }, quarters)?.tax).toBe(
+      'dividend_tax',
+    );
+  });
+
+  it('reads nothing for a line that isn’t the tax office’s, or a reference that doesn’t read', () => {
+    expect(
+      readBankLineTax(
+        line({ counterpartyName: 'Voorbeeld', counterpartyIban: 'NL91ABNA0417164300' }),
+        quarters,
+      ),
+    ).toBeNull();
+    expect(readBankLineTax(line({ description: 'not a reference' }), quarters)).toBeNull();
+  });
+});
+
+describe('sureAnswerReading and sureAnswerFor', () => {
+  const setup = { isVatPeriod: quarters, formKind: 'bv' as const };
+
+  it('fills in VAT, a VAT refund and payroll tax', () => {
+    const vat = sureAnswerReading(line({ description: vatRef(6, '24'), bookingDate: '2026-07-20' }), setup);
+    expect(sureAnswerFor(vat, CAN)).toEqual({ answer: 'vat', vatPeriod: '2026-Q2', refund: false });
+    const refund = sureAnswerReading(
+      line({ description: 'TERUGGAAF OB.2EKWART26', amount: 99_600, bookingDate: '2026-08-07' }),
+      setup,
+    );
+    expect(sureAnswerFor(refund, CAN)).toEqual({ answer: 'vat', vatPeriod: '2026-Q2', refund: true });
+    const payroll = sureAnswerReading(
+      line({ description: payrollRef(6, '10'), bookingDate: '2026-11-28' }),
+      setup,
+    );
+    expect(sureAnswerFor(payroll, CAN)).toEqual({
+      answer: 'payroll',
+      part: 'payroll_tax',
+      period: '2026-10',
+    });
+    expect(sureAnswerFor(payroll, { ...CAN, payrollTax: false })).toBeNull();
+  });
+
+  it('sends dividend tax to the accountant, only for a BV', () => {
+    const dividend = line({ description: '123456789DIB26011001', bookingDate: '2026-01-29' });
+    expect(sureAnswerFor(sureAnswerReading(dividend, setup), CAN)).toEqual({
+      answer: 'for_accountant',
+      tax: 'dividend_tax',
+      period: '2026-01',
+    });
+    expect(
+      sureAnswerFor(sureAnswerReading(dividend, setup), { ...CAN, officialFiler: 'whombat' })?.answer,
+    ).toBe('decide_later');
+    expect(sureAnswerReading(dividend, { ...setup, formKind: 'eenmanszaak' })).toBeNull();
+  });
+
+  it('names net salary only from a salary word, never from the name alone', () => {
+    const person = { counterpartyName: 'Voorbeeld, Jan', counterpartyIban: 'NL91ABNA0417164300' };
+    const salary = sureAnswerReading(
+      line({ ...person, description: 'Salaris Mei 2026', bookingDate: '2026-06-09' }),
+      setup,
+    );
+    expect(sureAnswerFor(salary, CAN)).toEqual({ answer: 'payroll', part: 'net_salary', period: '2026-05' });
+    expect(sureAnswerReading(line({ ...person, description: 'Mei 2026' }), setup)).toBeNull();
+    expect(
+      sureAnswerReading(
+        line({
+          counterpartyName: 'Voorbeeld via Stripe',
+          counterpartyIban: null,
+          description: 'Salaris mei 2026',
+        }),
+        setup,
+      ),
+    ).toBeNull();
+  });
+
+  it('gives no answer for an unreadable period, income tax, or a role not set', () => {
+    expect(
+      sureAnswerReading(line({ description: vatRef(6, '24'), bookingDate: '2026-07-20' }), {
+        ...setup,
+        isVatPeriod: months,
+      }),
+    ).toBeNull();
+    const incomeTax = line({ description: reference('123456787068000') });
+    expect(sureAnswerReading(incomeTax, setup)).toBeNull();
+    const vat = sureAnswerReading(line({ description: vatRef(6, '24'), bookingDate: '2026-07-20' }), setup);
+    expect(sureAnswerFor(vat, { ...CAN, vat: false })).toBeNull();
+  });
+
+  it('makes the body the answer op takes', () => {
+    expect(sureAnswerBody({ answer: 'vat', vatPeriod: '2026-Q2', refund: true })).toEqual({
+      answer: 'vat',
+      vatPeriod: '2026-Q2',
+      expectedDraft: null,
+    });
+    expect(sureAnswerBody({ answer: 'for_accountant', tax: 'dividend_tax', period: '2026-01' })).toEqual({
+      answer: 'for_accountant',
+      expectedDraft: null,
+    });
+  });
+});
+
+describe('the same way for the rest', () => {
+  it('takes the party by account, by name only without one, never a provider’s', () => {
+    expect(sameWayParty({ counterpartyIban: 'nl91 abna 0417 1643 00', counterpartyName: 'X' })).toEqual({
+      iban: 'NL91ABNA0417164300',
+    });
+    expect(
+      sameWayParty({ counterpartyIban: null, counterpartyName: 'Voorbeeld Spaarrekening B.V.' }),
+    ).toEqual({
+      name: 'voorbeeld spaarrekening',
+    });
+    expect(
+      sameWayParty({ counterpartyIban: 'NL91ABNA0417164300', counterpartyName: 'Shop via Mollie' }),
+    ).toBeNull();
+    expect(
+      sameParty(
+        { counterpartyIban: null, counterpartyName: 'Voorbeeld B.V.' },
+        { counterpartyIban: 'NL91ABNA0417164300', counterpartyName: 'Voorbeeld B.V.' },
+      ),
+    ).toBe(false);
+  });
+
+  it('strips the period off the answer the others take', () => {
+    expect(sameWayAnswerOf({ answer: 'vat', vatPeriod: '2026-Q2', expectedDraft: null })).toEqual({
+      answer: 'vat',
+    });
+    expect(
+      sameWayAnswerOf({ answer: 'payroll', part: 'pension', period: '2026-05', expectedDraft: null }),
+    ).toBeNull();
+    expect(sameWayAnswerOf({ answer: 'receipt_lost', expectedDraft: null })).toBeNull();
+  });
+
+  it('gives each tax office line its own period, only for the same tax', () => {
+    const ctx = { sourceTax: 'vat' as const, isVatPeriod: quarters, fiscalYearStartMonth: 1 };
+    const q1 = line({ description: 'TERUGGAAF OB.1EKWART26', amount: 151_800, bookingDate: '2026-07-24' });
+    expect(sameWayBody({ answer: 'vat' }, q1, ctx)).toEqual({
+      answer: 'vat',
+      vatPeriod: '2026-Q1',
+      expectedDraft: null,
+    });
+    // Payroll tax isn't VAT, and a line whose period doesn't read is left out.
+    expect(
+      sameWayBody(
+        { answer: 'vat' },
+        line({ description: payrollRef(6, '10'), bookingDate: '2026-11-28' }),
+        ctx,
+      ),
+    ).toBeNull();
+    expect(sameWayBody({ answer: 'vat' }, line({ description: 'TERUGGAAF', amount: 100 }), ctx)).toBeNull();
+    // Another answer for the tax office still needs the same tax.
+    expect(sameWayBody({ answer: 'for_accountant' }, q1, ctx)).toEqual({
+      answer: 'for_accountant',
+      expectedDraft: null,
+    });
+  });
+
+  it('gives each salary its own month, and other answers as they are', () => {
+    const ctx = { sourceTax: null, isVatPeriod: quarters, fiscalYearStartMonth: 1 };
+    const person = { counterpartyName: 'Voorbeeld, Jan', counterpartyIban: 'NL91ABNA0417164300' };
+    expect(
+      sameWayBody(
+        { answer: 'payroll', part: 'net_salary' },
+        line({ ...person, description: 'Salaris Juni 2026', bookingDate: '2026-06-22' }),
+        ctx,
+      ),
+    ).toEqual({ answer: 'payroll', part: 'net_salary', period: '2026-06', expectedDraft: null });
+    expect(
+      sameWayBody({ answer: 'payroll', part: 'net_salary' }, line({ ...person, description: 'Bonus' }), ctx),
+    ).toBeNull();
+    expect(sameWayBody({ answer: 'current_account' }, line(person), ctx)).toEqual({
+      answer: 'current_account',
+      expectedDraft: null,
+    });
+    // A tax office line never takes a non-tax answer's offer.
+    expect(
+      sameWayBody({ answer: 'current_account' }, line({ description: payrollRef(6, '10') }), ctx),
+    ).toBeNull();
+  });
+});

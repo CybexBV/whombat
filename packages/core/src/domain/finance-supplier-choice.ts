@@ -65,6 +65,11 @@ export const FinanceSupplierCard = z.object({
   name: z.string().max(200),
   /** How many of its invoices and credit notes the choice drafts again (Whombat's own drafts nobody changed). */
   documents: z.number().int().min(1),
+  /**
+   * How many payments wait under the card: bank lines that only wait for one of the invoices it stands for, off To do's
+   * list until the choice is made (from FINANCE_ONE_PAYMENT_ROW_MINOR; omitted when none).
+   */
+  payments: z.number().int().min(1).optional(),
   /** The first and last day those drafts book on: *Something else…* offers only accounts open on both and between. */
   firstDay: FinanceDate,
   lastDay: FinanceDate,

@@ -62,6 +62,7 @@ export const FINANCE_SETTINGS = {
   'finance.setupDismiss': NONE,
   'finance.bankAnswers': NONE,
   'finance.bankAnswer': NONE,
+  'finance.bankAnswerSame': NONE,
   'finance.receiptType': NONE,
   'finance.itemAnswer': NONE,
   'finance.purchasePair': NONE,

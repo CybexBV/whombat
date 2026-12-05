@@ -39,7 +39,7 @@ describe('Finance in the app', () => {
     await waitFor(() =>
       expect(app.location()).toBe('/finance/todo?admin=staging&reason=choose_administration'),
     );
-    const choice = await screen.findByRole('region', { name: 'Your choice' });
+    const choice = await screen.findByRole('region', { name: 'Questions for you' });
     await waitFor(() => expect(within(choice).getAllByRole('link').length).toBe(3));
     for (const supplier of ['Acme Cloud B.V.', 'Voorbeeld Telecom B.V.', 'Example Print B.V.'])
       expect(within(choice).getByRole('link', { name: new RegExp(supplier) })).toBeTruthy();

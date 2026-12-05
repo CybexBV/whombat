@@ -99,7 +99,7 @@ function open(
   return { calls, yeses: () => calls.filter((c) => c.path.endsWith('/same-supplier')) };
 }
 
-const choice = () => screen.findByRole('region', { name: 'Your choice' });
+const choice = () => screen.findByRole('region', { name: 'Questions for you' });
 const offerEl = () => document.querySelector<HTMLElement>('[data-same-supplier]');
 
 /** Answers the first “Which business?” row in To do with its first business; that row's index and the dossier. */

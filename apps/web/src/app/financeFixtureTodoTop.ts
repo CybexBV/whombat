@@ -19,8 +19,8 @@ import type { FixtureBankLinks } from './financeFixtureBankLink';
 import type { FixtureDeadlinesStore } from './financeFixtureDeadlines';
 import type { World } from './financeFixtureWorld';
 
-/** What the owner left out for good, by business. */
-export type FixtureSetupDismissals = Map<string, Set<string>>;
+/** What the owner left out, by business and key: for good (null), or put off with *Later* until a day. */
+export type FixtureSetupDismissals = Map<string, Map<string, string | null>>;
 
 const placeOf = (i: FinanceTodoItem): TodoDatedPlace => ({
   kind: i.kind,
@@ -138,6 +138,7 @@ export function fixtureTodoTop(
         .filter((p) => periodRange(p).to < before)
         .sort((x, y) => (periodRange(x).from < periodRange(y).from ? -1 : 1))
         .map((p) => ({ period: p, settled: done.has(p) }));
+      const left = [...(dismissed.get(a.id) ?? new Map<string, string | null>())];
       return setupFacts(
         {
           administrationId: a.id,
@@ -146,7 +147,8 @@ export function fixtureTodoTop(
           accounts,
           hasOpening: world.entries.some((e) => e.administrationId === a.id && e.kind === 'opening'),
           earlierReturns,
-          dismissed: dismissed.get(a.id) ?? new Set(),
+          dismissed: new Set(left.flatMap(([key, until]) => (until === null ? [key] : []))),
+          later: new Map(left.flatMap(([key, until]) => (until === null ? [] : [[key, until] as const]))),
         },
         today,
       );

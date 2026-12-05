@@ -188,6 +188,17 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * Minor 96 (`FINANCE_ARRIVAL_LOOKUP_MINOR`) is a purchase whose mail's own date Finance still looks up: `looking_up` on
  * `finance.dossierArrival`, To do's `waitsOn` `arrival_lookup`, and no stored day of a mail offered as the day it
  * arrived.
+ * Minor 97 (`FINANCE_SETUP_LATER_MINOR`) is *Later* on To do's setup list: `later` on `finance.setupDismiss` and the
+ * day it asks again (`until`) in its answer, and `periodEnded` on a `statements_stop` fact; such a box also asks for a
+ * year-end checklist in To do only once its year is over.
+ * Minor 98 (`FINANCE_SUPPLIER_HINT_MINOR`) is who a purchase is from when its text doesn't say: `payment` and `mail` on
+ * `FieldEvidence.source`, To do's `whoFrom` and `supplierHint` on `finance.dossiersGet`.
+ * Minor 99 (`FINANCE_ONE_PAYMENT_ROW_MINOR`) is one payment in one row of To do: the payment a booked invoice or receipt
+ * points to waits under that item's row (`paymentsHere`, and `pair` there when one press books it), the payments of
+ * invoices a supplier's card stands for wait under the card (`payments`), and a group of “Which business?” stands for its
+ * rows, which leave the list and the counts.
+ * Minor 100 (`FINANCE_SAME_WAY_MINOR`) is the obvious bank answer first and the same answer for the rest: To do's
+ * `sureAnswer` on a bank line, `sameWay` on `finance.bankAnswer`'s reply and `finance.bankAnswerSame`.
  *
  * Retired: minors 42, 46 to 51, 53, 55 to 60, 63, 64, 69 and 76 to 85 were Whombat House's, whose Beta trial ended. Its
  * ops, events and fields are gone and an app that asks for one gets `unknown_op`; the numbers stay used, so the major
@@ -214,7 +225,7 @@ export const HOSTED_PASSKEY_ENROLL_MINOR = 89;
 export const BOX_WEBPUSH_MINOR = 89;
 
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 96 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 100 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -514,6 +525,41 @@ export const FINANCE_AI_SHARED_MAIL_MINOR = 95;
  * minor, as an older app drops what it doesn't know; an app reading an older box gets none and shows the stored day.
  */
 export const FINANCE_ARRIVAL_LOOKUP_MINOR = 96;
+
+/**
+ * Session protocol minor (major 5) for *Later* on To do's setup list: `later` on `finance.setupDismiss` puts a fact off
+ * for four weeks and its answer names the day it asks again (`until`), and a `statements_stop` fact says whether the
+ * return's period is over (`periodEnded`). Below it both fields are omitted and the web offers only the permanent
+ * answer an older box knows. A box at this minor asks for a year-end checklist in To do only once its year is over,
+ * which the web's checklist says while the year runs.
+ */
+export const FINANCE_SETUP_LATER_MINOR = 97;
+
+/**
+ * Session protocol minor (major 5) for who a purchase is from when its text doesn't say: a supplier's name Finance
+ * filled in from the business's bank payment or the mail (`payment` and `mail` on `FieldEvidence.source`), To do's
+ * `whoFrom` on a `check_fields` row and `supplierHint` on `finance.dossiersGet`. Below it that evidence is left out (the
+ * name stays) and the new fields are omitted.
+ */
+export const FINANCE_SUPPLIER_HINT_MINOR = 98;
+
+/**
+ * Session protocol minor (major 5) for one payment in one row of To do: the payment a booked invoice or receipt points to
+ * waits under that item's row (`paymentsHere` on kind `item`, and `pair` there when the payment and the invoice fit each
+ * other only), the payments of invoices a supplier's card stands for wait under the card (`payments` on a supplier
+ * card), and the “Which business?” questions a group's card shows leave the list and the counts while no filter to one
+ * reason or a return's period narrows it. Below it every payment keeps its own row, no card counts payments and the
+ * grouped questions stay rows.
+ */
+export const FINANCE_ONE_PAYMENT_ROW_MINOR = 99;
+
+/**
+ * Session protocol minor (major 5) for the obvious bank answer first and the same answer for the rest: To do's
+ * `sureAnswer` on a bank line (an answer its own words make sure of, filled in for one press), `sameWay` on
+ * `finance.bankAnswer`'s reply (the party's other waiting lines) and `finance.bankAnswerSame` (the owner's yes). Below it
+ * the fields are left out and the web offers neither.
+ */
+export const FINANCE_SAME_WAY_MINOR = 100;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

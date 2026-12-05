@@ -132,7 +132,10 @@ export const FinanceYearEnd = z.object({
   /** The fiscal year's first and last day. */
   from: FinanceDate,
   to: FinanceDate,
-  /** The first day of the fiscal year's last quarter, from which the checklist shows. */
+  /**
+   * The first day of the fiscal year's last quarter, from which the checklist shows; for a business that stopped before
+   * then, the day after its last day.
+   */
   opensOn: FinanceDate,
   /** The legal form the questions follow; null while it isn't confirmed (only the questions for every form). */
   formKind: FormKind.nullable(),

@@ -122,6 +122,20 @@ describe('purchasePairOf', () => {
     );
   });
 
+  it('takes a nameless card payment’s shop for its party when it matches, and says nothing when it doesn’t', () => {
+    const card = (shop: string) =>
+      line({
+        counterpartyName: null,
+        counterpartyIban: null,
+        description: `${shop} 08-03-2027 10:42 TERMINALID: Q1W2E3R4 CARD NO: 4000 12** **** 0001 TRANSACTION NO.: I1`,
+      });
+    expect(pairParties(card('PAPERCLIP SUPPLIES UTRECHT NLD'), doc())).toBe('same');
+    expect(pairParties(card('PAPERCLIP* OFFICE ORDER'), doc({ counterpartyName: 'Paperclip' }))).toBe('same');
+    // A shop's card name often isn't its legal one: no match tells nothing, so the double check still asks.
+    expect(pairParties(card('PCS WEBSHOP UTRECHT NLD'), doc())).toBe('unknown');
+    expect(purchasePairOf(card('PCS WEBSHOP UTRECHT NLD'), doc())).toBe('amount');
+  });
+
   it('pairs an invoice that comes to less than nothing with money coming back', () => {
     expect(purchasePairOf(line({ amount: 4235 }), doc({ totalGross: -4235 }))).toBe('party');
     expect(purchasePairOf(line(), doc({ totalGross: -4235 }))).toBeNull();

@@ -24,10 +24,12 @@ import {
   yearEndMeasure,
   yearEndNotes,
   yearEndOpenFor,
+  yearEndOpensOn,
   yearEndOtherFormTopics,
   yearEndProgress,
   yearEndTopicsFor,
   yearEndWindow,
+  yearEndYearsAsked,
   yearEndYearsOpen,
 } from '@whombat/core/finance';
 import type { World } from './financeFixtureWorld';
@@ -101,7 +103,7 @@ function viewOf(world: World, admin: FinanceAdministration, year: number, today:
     fiscalYear: year,
     from: w.from,
     to: w.to,
-    opensOn: w.opensOn,
+    opensOn: yearEndOpensOn(year, admin),
     formKind,
     topics: yearEndTopicsFor(formKind),
     answers,
@@ -126,8 +128,11 @@ function viewOf(world: World, admin: FinanceAdministration, year: number, today:
   };
 }
 
-/** The open years of a business not yet handed to the accountant, however old, those with saved answers included. */
-function openYears(world: World, admin: FinanceAdministration, today: string): number[] {
+/**
+ * The open years of a business not yet handed to the accountant, however old, those with saved answers included; for
+ * To do (`asked`) only those whose year is over.
+ */
+function openYears(world: World, admin: FinanceAdministration, today: string, asked = false): number[] {
   const handed = new Set<number>();
   const saved: number[] = [];
   for (const [k, row] of storeOf(world)) {
@@ -136,7 +141,7 @@ function openYears(world: World, admin: FinanceAdministration, today: string): n
     if (row.handedOverAt) handed.add(Number(year));
     else if (yearEndHasAnswers(row.answers)) saved.push(Number(year));
   }
-  return yearEndYearsOpen(
+  return (asked ? yearEndYearsAsked : yearEndYearsOpen)(
     today,
     {
       fiscalYearStartMonth: admin.fiscalYearStartMonth,
@@ -149,7 +154,7 @@ function openYears(world: World, admin: FinanceAdministration, today: string): n
   );
 }
 
-/** To do's `yearEnd`: counts only, one row per business and open year not yet handed over. */
+/** To do's `yearEnd`: counts only, one row per business and open year not yet handed over, once the year is over. */
 export function fixtureYearEndTodo(
   world: World,
   only: string | null,
@@ -160,7 +165,7 @@ export function fixtureYearEndTodo(
   return world.admins
     .filter((a) => !only || a.id === only)
     .flatMap((a) =>
-      openYears(world, a, today).map((y) => {
+      openYears(world, a, today, true).map((y) => {
         const v = viewOf(world, a, y, today);
         return { administrationId: a.id, fiscalYear: y, to: v.to, answered: v.answered, total: v.total };
       }),

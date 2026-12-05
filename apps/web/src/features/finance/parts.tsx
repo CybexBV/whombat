@@ -49,7 +49,10 @@ export function StatusChip({ tone, children }: { tone: ChipTone; children: React
   );
 }
 
-/** Where a field's value came from: UBL, PDF, You, AI, the assistant's name or Import, with its full words as a title. */
+/**
+ * Where a field's value came from: UBL, PDF, You, AI, the assistant's name, Import, Bank or Mail, with its full words as a
+ * title.
+ */
 export function SourceMarker({ mark, assistant }: { mark: SourceMark; assistant: string }) {
   const { t } = useWebI18n();
   const text =
@@ -63,7 +66,11 @@ export function SourceMarker({ mark, assistant }: { mark: SourceMark; assistant:
             ? t('fin.src.import')
             : mark === 'ai'
               ? t('fin.src.ai')
-              : assistant;
+              : mark === 'payment'
+                ? t('fin.src.payment')
+                : mark === 'mail'
+                  ? t('fin.src.mail')
+                  : assistant;
   const title =
     mark === 'ubl'
       ? t('fin.srcTitle.ubl')
@@ -75,7 +82,11 @@ export function SourceMarker({ mark, assistant }: { mark: SourceMark; assistant:
             ? t('fin.srcTitle.import')
             : mark === 'ai'
               ? t('fin.srcTitle.ai')
-              : t('fin.srcTitle.assistant', { assistant });
+              : mark === 'payment'
+                ? t('fin.srcTitle.payment')
+                : mark === 'mail'
+                  ? t('fin.srcTitle.mail')
+                  : t('fin.srcTitle.assistant', { assistant });
   return (
     <span
       className={cx(

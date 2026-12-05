@@ -139,7 +139,12 @@ export function receiptsWorld(t: TestServer) {
     return res.json().proposal;
   }
 
-  async function seedBankLine(amount: number, bookingDate: string, bankAccountId = w.bankAccountId) {
+  async function seedBankLine(
+    amount: number,
+    bookingDate: string,
+    bankAccountId = w.bankAccountId,
+    words: { counterpartyName?: string | null; description?: string } = {},
+  ) {
     const id = newId('financeBankLine');
     await db()
       .insert(financeBankLines)
@@ -152,9 +157,10 @@ export function receiptsWorld(t: TestServer) {
         bookingDate,
         amount,
         currency: 'EUR',
-        counterpartyName: 'Kantoorhandel Voorbeeld',
+        counterpartyName:
+          words.counterpartyName === undefined ? 'Kantoorhandel Voorbeeld' : words.counterpartyName,
         counterpartyIban: null,
-        description: 'Betaalautomaat',
+        description: words.description ?? 'Betaalautomaat',
         lineHash: `receipt-line-${randomBytes(6).toString('hex')}`,
         status: 'new',
         proposalId: null,

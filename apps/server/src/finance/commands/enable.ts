@@ -5,6 +5,7 @@ import { financeModule } from '../../db/schema/index';
 import { closeOwnAccountQuestionsNow } from '../bank/own-accounts';
 import { draftStrandedDossiers } from '../booking/dossiers';
 import { catchUpDraftsOnEnable } from '../booking/learned-update-redraft';
+import { putAsideAfterUpdate } from '../documents/aside-after-update';
 import { resumeImportsWhenOn } from '../imports/runner';
 import { publishFinanceChanged } from '../module';
 
@@ -48,4 +49,7 @@ export async function enableFinanceModuleInTx(tx: Tx, ctx: ApplyContext, ownerId
     `finance-hook:${burrowId}`,
   );
   catchUpDraftsOnEnable(ctx);
+  ctx.background('finance mail judged again after the update', async () => {
+    await putAsideAfterUpdate(services, burrowId);
+  });
 }

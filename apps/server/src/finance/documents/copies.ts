@@ -212,11 +212,13 @@ function sameWholeText(a: CopySide, b: CopySide): boolean {
   return left.every((text, i) => text === right[i]);
 }
 
-/** The same invoice sent again: the same business, supplier, kind, number, money and day, and the same whole text. */
+/**
+ * The same invoice sent again: the same business (or both still wait for one), supplier (or both have none yet), kind,
+ * number, money and day, and the same whole text.
+ */
 export function sameTextCopy(a: CopySide, b: CopySide): boolean {
-  if (a.adminId === null || a.adminId !== b.adminId) return false;
-  if (!sameParty(a, b) || a.kind !== b.kind || !sameNumber(a, b) || !sameMoney(a, b) || !sameDay(a, b))
-    return false;
+  if (a.adminId !== b.adminId || a.counterpartyId !== b.counterpartyId) return false;
+  if (a.kind !== b.kind || !sameNumber(a, b) || !sameMoney(a, b) || !sameDay(a, b)) return false;
   return sameWholeText(a, b);
 }
 
@@ -229,12 +231,19 @@ export function copyReason(copy: CopySide, original: CopySide): CopyReason | nul
 
 /**
  * Whether a copy Finance settled still says what its original says, wherever the original is now: for the same mail
- * the same purchase (supplier, kind group, number, money, and day or paid after it), for the same text also the same
- * kind and day. Its mail and text don't change; what a reader or a person corrects does.
+ * the same purchase (supplier, kind group, number, money, and day or paid after it), for the same text the same kind,
+ * number, money and day, and the same supplier or none on the copy (an original named after it settled is still the
+ * one it copies). Its mail and text don't change; what a reader or a person corrects does.
  */
 export function stillCopyOf(copy: CopySide, original: CopySide, because: CopyReason): boolean {
   if (because === 'same_text')
-    return copy.kind === original.kind && samePurchase(copy, original) && sameDay(copy, original);
+    return (
+      copy.kind === original.kind &&
+      (copy.counterpartyId === null || copy.counterpartyId === original.counterpartyId) &&
+      sameNumber(copy, original) &&
+      sameMoney(copy, original) &&
+      sameDay(copy, original)
+    );
   return samePurchase(copy, original);
 }
 
@@ -545,6 +554,49 @@ async function twinsThere(
 }
 
 /**
+ * A document that waits for a business or has no supplier yet, where twins can't tell: the oldest earlier live one in
+ * the same place (both waiting, or the same business) with the same supplier or both none, the same kind, number,
+ * money and day, and the same whole text makes it that one's copy, so an invoice sent twice asks “Which business?” or
+ * waits for its supplier once. Never one the person said it isn't a copy of.
+ */
+async function sameTextAgain(
+  db: Reader,
+  row: DossierRow,
+  refused: ReadonlySet<string>,
+  documentIds: readonly string[] | undefined,
+): Promise<CopyOutcome> {
+  if (!row.invoiceNumberNorm || (row.adminId !== null && row.counterpartyId !== null)) return NONE;
+  const earlier = (
+    await db
+      .select()
+      .from(financeDossiers)
+      .where(
+        and(
+          eq(financeDossiers.burrowId, row.burrowId),
+          eq(financeDossiers.kind, row.kind),
+          eq(financeDossiers.invoiceNumberNorm, row.invoiceNumberNorm),
+          row.adminId ? eq(financeDossiers.adminId, row.adminId) : isNull(financeDossiers.adminId),
+          row.counterpartyId
+            ? eq(financeDossiers.counterpartyId, row.counterpartyId)
+            : isNull(financeDossiers.counterpartyId),
+          notInArray(financeDossiers.status, NOT_LIVE_DOSSIER_STATUSES),
+          ne(financeDossiers.id, row.id),
+          sql`(${financeDossiers.createdAt}, ${financeDossiers.id}) < (${row.createdAt.toISOString()}::timestamptz, ${row.id})`,
+        ),
+      )
+      .orderBy(asc(financeDossiers.createdAt), asc(financeDossiers.id))
+      .limit(20)
+  ).filter((e) => !refused.has(e.id));
+  if (earlier.length === 0) return NONE;
+  const mine = await copySide(db, row, documentIds);
+  for (const candidate of earlier) {
+    if (sameTextCopy(mine, await copySide(db, candidate)))
+      return { kind: 'copy', of: candidate, because: 'same_text', lifts: false };
+  }
+  return NONE;
+}
+
+/**
  * Whether `row` is a copy and of what, as twins find it now. `settles`: Finance may settle it by itself (the save path);
  * otherwise a twin always asks. `documentIds`: a new dossier's documents, attached after it is written. A twin the
  * person said it isn't a copy of is never settled by itself: it asks, unless an accepted pair answers it.
@@ -577,7 +629,7 @@ export async function copyOutcome(
   }
   // Only the same mail settles across waiting and placed, and only by itself: a waiting document never asks it.
   const namesakes = (await sameMailNamesakes(db, row)).filter((n) => !refused.has(n.id));
-  if (namesakes.length === 0) return NONE;
+  if (namesakes.length === 0) return sameTextAgain(db, row, refused, options.documentIds);
   const mine = await copySide(db, row, options.documentIds);
   const matched: { row: DossierRow; side: CopySide }[] = [];
   for (const candidate of namesakes) {
@@ -593,7 +645,7 @@ export async function copyOutcome(
       matched.push({ row: candidate, side: theirs });
   }
   const [first] = matched;
-  if (!first) return NONE;
+  if (!first) return sameTextAgain(db, row, refused, options.documentIds);
   if (row.adminId === null) {
     // The invoice of a payment receipt from its mail takes the receipt's business only where its own evidence allows
     // that one; else it keeps asking which business, as its own, and its receipt, while nobody's, waits with it as its

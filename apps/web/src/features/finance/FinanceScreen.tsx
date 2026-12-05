@@ -13,6 +13,7 @@ import { useFinanceStatus } from '@whombat/client/finance/status';
 import { useSessionProtocol } from '@whombat/client/react';
 import type { FinanceAdministration, FinanceStatus, FinanceTodoCounts } from '@whombat/core';
 import {
+  FINANCE_ONE_PAYMENT_ROW_MINOR,
   FINANCE_RATES_BEFORE_START_MINOR,
   FINANCE_TODO_MINOR,
   protocolAtLeast,
@@ -20,6 +21,7 @@ import {
 import { useNavigateHref } from '../../app/routing/navigation';
 import { BankTab } from './BankTab';
 import { withBeforeStart } from './BeforeStartTodo';
+import { withBusinessGroups } from './BusinessGroups';
 import { DocumentsTab } from './DocumentsTab';
 import { DossierScreen } from './DossierScreen';
 import { FinanceHeader, shownBusiness } from './FinanceHeader';
@@ -60,11 +62,14 @@ export function FinanceScreen({ burrow, tab, dossierId, search, onSearch }: Fina
       : null,
   );
   const cardsOn = useSupplierCardsOn();
-  // What To do shows above its groups but the box leaves out of its counts: each supplier card and each business's
-  // documents from before its books.
-  const counts = withBeforeStart(
-    withSupplierCards(todo.data?.counts ?? null, cardsOn ? todo.data?.supplierCards : undefined),
-    protocolAtLeast(protocol, FINANCE_RATES_BEFORE_START_MINOR) ? todo.data?.beforeStart : undefined,
+  // What To do shows above its groups but the box leaves out of its counts: each supplier card, each business's
+  // documents from before its books and each “Which business?” group.
+  const counts = withBusinessGroups(
+    withBeforeStart(
+      withSupplierCards(todo.data?.counts ?? null, cardsOn ? todo.data?.supplierCards : undefined),
+      protocolAtLeast(protocol, FINANCE_RATES_BEFORE_START_MINOR) ? todo.data?.beforeStart : undefined,
+    ),
+    protocolAtLeast(protocol, FINANCE_ONE_PAYMENT_ROW_MINOR) ? todo.data?.businessGroups : undefined,
   );
 
   if (!status.available) {

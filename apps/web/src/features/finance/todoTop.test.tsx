@@ -1,6 +1,6 @@
 /**
  * The top of To do and the overview's bank tile against the fixture world (Whombat finance.md, “To do and the
- * overview”): what is missing from the books with one import each and a way to leave it out for good, each business's
+ * overview”): what is missing from the books with one import each, *Later* and a way to leave it out for good, each business's
  * next VAT return with its filter (and only what books in that period beside it, or that nothing waits; no groups of
  * “Which business?”, and another business leaves it), a payment
  * waiting under its invoice's row, the cards' slot, the bank tile without statements, and an older box without any of
@@ -8,15 +8,23 @@
  */
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { FinanceBusinessGroup, FinanceTodoBeforeStart, FinanceTodoList } from '@whombat/core';
+import type {
+  FinanceBusinessGroup,
+  FinanceSetupFact,
+  FinanceTodoBeforeStart,
+  FinanceTodoList,
+} from '@whombat/core';
 import { burrow } from '@whombat/fixtures';
-import { FINANCE_TODO_SETUP_MINOR } from '@whombat/protocol/session';
+import { FINANCE_SETUP_LATER_MINOR, FINANCE_TODO_SETUP_MINOR } from '@whombat/protocol/session';
 import type { Mock } from 'vitest';
 import { describe, expect, it } from 'vitest';
+import { WebI18nProvider } from '../../i18n/provider';
 import { pinMockDate } from '../../test/clock';
 import { jsonAnswer, recordingWorld } from '../../test/recordingWorld';
 import { mockedServices, renderApp } from '../../test/renderApp';
+import { useFinanceFormat } from './format';
 import { TODO_CARDS, type TodoCardProps, TodoCards } from './TodoTab';
+import { setupWords } from './TodoTop';
 
 pinMockDate();
 
@@ -52,8 +60,14 @@ async function put(fetch: Mock, method: string, path: string, body: unknown) {
   return (await res.json()) as Record<string, { id: string }>;
 }
 
+/** A setup row's answers in their order: the import, *Later*, then the “no”. */
+const answers = (row: HTMLElement) =>
+  [...row.querySelectorAll<HTMLElement>('[data-setup-import], [data-setup-later], [data-setup-dismiss]')].map(
+    (el) => (el.dataset.setupImport ? 'import' : el.dataset.setupLater ? 'later' : 'no'),
+  );
+
 describe('what is missing from the books', () => {
-  it('lists each fact with its import, and leaves one out for good', async () => {
+  it('lists each fact with its import, Later and a “no” that says what it means, and leaves one out for good', async () => {
     const user = userEvent.setup();
     const { calls } = open('/finance/todo');
     const section = await screen.findByRole('region', { name: 'Missing from the books' });
@@ -64,16 +78,47 @@ describe('what is missing from the books', () => {
       `setup:${TRADE}:earlier_returns:2026-Q2`,
     ]);
     const first = rows()[0] as HTMLElement;
+    expect(answers(first)).toEqual(['import', 'later', 'no']);
     expect(within(first).getByRole('link').getAttribute('href')).toBe(
       `/finance/import?admin=${HOLD}&kind=reference_vat_csv`,
     );
-    await user.click(within(first).getByRole('button'));
+    const no = first.querySelector('[data-setup-dismiss]') as HTMLElement;
+    expect(no.textContent).toContain('None');
+    await user.click(no);
     await waitFor(() => expect(rows().length).toBe(1));
     expect(calls).toContainEqual({
       method: 'POST',
       path: `${FIN}/administrations/${HOLD}/setup/dismiss`,
       body: { key: 'earlier_returns:2026-Q2' },
     });
+  });
+
+  it('puts a fact off with Later and says the day it asks again', async () => {
+    const user = userEvent.setup();
+    const { calls } = open('/finance/todo');
+    const section = await screen.findByRole('region', { name: 'Missing from the books' });
+    const rows = () => [...section.querySelectorAll<HTMLElement>('[data-setup]')];
+    await waitFor(() => expect(rows().length).toBe(2));
+    await user.click((rows()[0] as HTMLElement).querySelector('[data-setup-later]') as HTMLElement);
+    await waitFor(() => expect(rows().length).toBe(1));
+    expect(calls).toContainEqual({
+      method: 'POST',
+      path: `${FIN}/administrations/${HOLD}/setup/dismiss`,
+      body: { key: 'earlier_returns:2026-Q2', later: true },
+    });
+    // 23 September and four weeks: 21 October.
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('21 Oct 2026'));
+  });
+
+  it('offers only the permanent answer an older box knows', async () => {
+    open('/finance/todo', { protocolMinor: FINANCE_SETUP_LATER_MINOR - 1 });
+    const section = await screen.findByRole('region', { name: 'Missing from the books' });
+    const row = await waitFor(() => {
+      const el = section.querySelector<HTMLElement>('[data-setup]');
+      if (!el) throw new Error('no row yet');
+      return el;
+    });
+    expect(answers(row)).toEqual(['import', 'no']);
   });
 
   it('asks for statements of an account without them, and whether a new business existed before its books', async () => {
@@ -94,6 +139,64 @@ describe('what is missing from the books', () => {
     expect(within(row).getByRole('link').getAttribute('href')).toBe(
       `/finance/import?admin=${TRADE}&kind=camt053`,
     );
+    expect(answers(row)).toEqual(['import', 'later', 'no']);
+  });
+});
+
+/** A setup fact's words as the page shows them, in English. */
+function wordsOf(fact: FinanceSetupFact) {
+  let out: ReturnType<typeof setupWords> | null = null;
+  function Probe() {
+    out = setupWords(fact, 'Holding', useFinanceFormat());
+    return null;
+  }
+  render(
+    <WebI18nProvider>
+      <Probe />
+    </WebI18nProvider>,
+  );
+  if (!out) throw new Error('no words');
+  return out as ReturnType<typeof setupWords>;
+}
+
+describe('a setup fact’s words', () => {
+  const stop = {
+    kind: 'statements_stop',
+    administrationId: HOLD,
+    key: 'statements_stop:fbk_ing:2026-Q4',
+    bankAccountId: 'fbk_ing',
+    bankAccountName: 'ING Zakelijk',
+    lastDay: '2026-11-20',
+    period: '2026-Q4',
+    periodEnd: '2026-12-31',
+  } as FinanceSetupFact;
+
+  it('promises the period’s last day only once the period is over', () => {
+    const behind = wordsOf({ ...stop, periodEnded: false } as FinanceSetupFact);
+    expect(behind.line).toContain('ING Zakelijk');
+    expect(behind.line).not.toContain('31 Dec');
+    expect(wordsOf({ ...stop, periodEnded: true } as FinanceSetupFact).line).toContain('31 Dec');
+    // An older box sends no periodEnded and asks only once the period is over.
+    expect(wordsOf(stop).line).toContain('31 Dec');
+  });
+
+  it('says what “no” means: the business started then, or no returns were filed', () => {
+    const opening = wordsOf({
+      kind: 'opening_balance',
+      administrationId: HOLD,
+      key: 'opening_balance',
+      startDate: '2026-01-01',
+    } as FinanceSetupFact);
+    expect(opening.dismiss).toContain('started');
+    const returns = wordsOf({
+      kind: 'earlier_returns',
+      administrationId: HOLD,
+      key: 'earlier_returns:2026-Q3',
+      first: '2026-Q1',
+      last: '2026-Q3',
+      count: 3,
+    } as FinanceSetupFact);
+    expect(returns.dismiss).toContain('None');
   });
 });
 
@@ -109,6 +212,8 @@ describe('the next VAT return', () => {
     expect(document.querySelector(`[data-todo-row="vat_return:${TRADE}:2026-Q3"]`)).toBeTruthy();
     const before = Number(line.dataset.vatLineCount);
     expect(before).toBeGreaterThan(0);
+    // The return's line counts payments, not bank lines.
+    expect(line.textContent).toMatch(/\d+ payments?\b/);
 
     await user.click(within(line).getByRole('button'));
     await waitFor(() => expect(app.location()).toBe(`/finance/todo?admin=${HOLD}&needs=2026-Q3`));

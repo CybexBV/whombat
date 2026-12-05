@@ -5,6 +5,7 @@
 import type {
   FinanceAdministration,
   FinanceBankLine,
+  FinanceItemAsk,
   FinanceProposal,
   FinanceTodoItem,
   SamePurchaseReason,
@@ -105,10 +106,7 @@ describe('a To do row', () => {
     expect(row.chip).toBe('invoice');
     expect(row.target).toEqual({ dossierId: 'fds_1' });
     expect(row.actions.map((a) => (a.kind === 'route' ? [a.administrationId, a.suggested] : a.kind))).toEqual(
-      [
-        ['fad_trade', true],
-        ['fad_hold', false],
-      ],
+      [['fad_trade', true], ['fad_hold', false], 'not_invoice'],
     );
   });
 
@@ -128,8 +126,29 @@ describe('a To do row', () => {
     const ask = item({ group: 'choice', question: question('choose_administration'), dossier });
     expect(todoRow(ask, ctx).actions.some((a) => a.kind === 'private')).toBe(false);
     const row = todoRow(ask, { ...ctx, privateOn: true });
-    expect(row.actions.map((a) => a.kind)).toEqual(['route', 'route', 'private']);
-    expect(row.actions.at(-1)).toEqual({ kind: 'private', dossierId: 'fds_1' });
+    expect(row.actions.map((a) => a.kind)).toEqual(['route', 'route', 'private', 'not_invoice']);
+    expect(row.actions.at(-2)).toEqual({ kind: 'private', dossierId: 'fds_1' });
+  });
+
+  it('puts a waiting document aside as no invoice from its row, where it may be none', () => {
+    const staged = { ...dossier, administrationId: null, counterpartyName: null, invoiceNumber: null };
+    for (const reason of ['check_fields', 'unreadable'] as const) {
+      const row = todoRow(
+        item({
+          administrationId: null,
+          question: { ...question('amounts_mismatch'), reason },
+          dossier: staged,
+        }),
+        ctx,
+      );
+      expect(row.actions, reason).toEqual([
+        { kind: 'not_invoice', dossierId: 'fds_1' },
+        { kind: 'open', target: { dossierId: 'fds_1' } },
+      ]);
+    }
+    // A question about an invoice's own amounts doesn't ask whether it is one.
+    const sums = todoRow(item({ question: question('amounts_mismatch'), dossier }), ctx);
+    expect(sums.actions.map((a) => a.kind)).toEqual(['open']);
   });
 
   it('answers a possible copy with the dossier it may copy, or opens it when none is named', () => {
@@ -1080,6 +1099,98 @@ describe('a payment and the one invoice it pays', () => {
       ctx,
     );
     expect(sale.line).toContain('fin.todo.paidInto');
+  });
+});
+
+describe('a booked invoice and the one payment that waits under it', () => {
+  /** A made-up card payment in the shape the bank writes it, without a name of its own. */
+  const cardWords =
+    'VOORBEELD PRINT UTRECHT NLD 08-04-2027 10:42 TERMINALID: Q1W2E3R4 CARD NO: 4000 12** **** 0001 TRANSACTION NO.: I1';
+  const paidBy = {
+    id: 'fbn_card',
+    administrationId: 'fad_hold',
+    bookingDate: '2027-04-10',
+    amount: -139150,
+    currency: 'EUR',
+    counterpartyName: null,
+    description: cardWords,
+  };
+  const ask = (over: Partial<FinanceItemAsk> = {}): FinanceItemAsk => ({
+    itemRef: 'cp_1:2027-0412',
+    dossierId: 'fds_1',
+    documentKind: 'purchase_invoice',
+    counterpartyName: 'Voorbeeld Print B.V.',
+    invoiceNumber: '2027-0412',
+    documentDate: '2027-04-01',
+    dueDate: '2027-04-15',
+    open: 139150,
+    currency: 'EUR',
+    ownMoney: null,
+    ownMoneyBlocked: null,
+    cashAccount: null,
+    canNotReceipt: false,
+    fuelVat: null,
+    putOff: false,
+    paidBy,
+    ...over,
+  });
+  const itemPair = {
+    bankLine: line({ id: 'fbn_card', counterpartyName: null, description: cardWords }),
+    dossier: null,
+    proposal: null,
+    item: { itemRef: 'cp_1:2027-0412', side: 'payable' as const, open: 139150 },
+  };
+  const askRow = (fields: Partial<FinanceTodoItem>) =>
+    todoRow(item({ key: 'i:fds_1', group: 'choice', kind: 'item', itemAsk: ask(), ...fields }), ctx);
+
+  it('books it in one press, named by the card’s day, the picker beside it', () => {
+    const row = askRow({ pair: itemPair, paymentsHere: 1 });
+    expect(row.actions.map((a) => a.kind)).toEqual(['book_pair', 'pays_item', 'open']);
+    expect(row.actions[0]).toEqual({
+      kind: 'book_pair',
+      bankLineId: 'fbn_card',
+      proposal: null,
+      item: itemPair.item,
+    });
+    expect(row.line).toContain('fin.item.paidByCardOn');
+    expect(row.line).toContain('2027-04-08');
+    // The row names its one payment itself: no “its payment is here too” after it.
+    expect(row.line).not.toContain('fin.todo.paymentsHere');
+    expect(row.paymentsHere).toBe(1);
+  });
+
+  it('names a transfer by its booking day, and a receipt gets no picker', () => {
+    const transfer = {
+      ...paidBy,
+      counterpartyName: 'Voorbeeld Print B.V.',
+      description: 'Factuur 2027-0412',
+    };
+    const row = askRow({
+      itemAsk: ask({ documentKind: 'receipt', paidBy: transfer }),
+      pair: { ...itemPair, bankLine: line({ id: 'fbn_card' }) },
+    });
+    expect(row.line).toContain('fin.item.paidOn');
+    expect(row.line).toContain('2027-04-10');
+    expect(row.actions.map((a) => a.kind)).toEqual(['book_pair', 'open']);
+  });
+
+  it('keeps the picker alone when the payment isn’t certain, as an older box sends it', () => {
+    const row = askRow({ paymentsHere: 1 });
+    expect(row.actions.map((a) => a.kind)).toEqual(['pays_item', 'open']);
+    expect(row.line).toContain('fin.item.paidByInvoice');
+  });
+
+  it('names a nameless card payment’s row by the shop its words name', () => {
+    const row = todoRow(
+      item({
+        kind: 'bank_line',
+        group: 'choice',
+        bankLine: line({ counterpartyName: null, description: cardWords }),
+      }),
+      ctx,
+    );
+    expect(row.title).toContain('VOORBEELD PRINT UTRECHT');
+    expect(row.title).not.toContain('fin.bank.unknownWho');
   });
 });
 
