@@ -189,13 +189,41 @@ describe('a link’s sign-in stays while it is used (T3-73)', () => {
         arguments: {},
       });
       expect(listed).toMatchObject({ status: 'ok', isError: false });
+      await t.services.guides.settle();
       expect((await rowOf(manageId)).accessExpiresAt?.getTime()).toBe(stored + 10 * DAY_MS);
       // An answer with an earlier end (T3 Code's clock set back) leaves the kept one.
       t3.clock = () => new Date(later - 5 * DAY_MS);
       await tool(mcp, 'connection_call', { connection: 't3', tool: 't3_project_list', arguments: {} });
+      await t.services.guides.settle();
       expect((await rowOf(manageId)).accessExpiresAt?.getTime()).toBe(stored + 10 * DAY_MS);
     } finally {
       t3.clock = () => new Date();
+      await mcp.close();
+    }
+  });
+
+  it('keeps the sign-in when T3 Code turns Linked environments off, and says to turn it back on', async () => {
+    t3.knobs.linksOffNow = true;
+    const mcp = await turn();
+    try {
+      const refused = await tool(mcp, 'connection_call', {
+        connection: 't3',
+        tool: 't3_project_list',
+        arguments: {},
+      });
+      expect(refused.status).toBe('failed');
+      await t.services.guides.settle();
+      const row = await rowOf(manageId);
+      expect(row.status).not.toBe('needs_reauth');
+      t3.knobs.linksOffNow = false;
+      const ok = await tool(mcp, 'connection_call', {
+        connection: 't3',
+        tool: 't3_project_list',
+        arguments: {},
+      });
+      expect(ok).toMatchObject({ status: 'ok', isError: false });
+    } finally {
+      t3.knobs.linksOffNow = false;
       await mcp.close();
     }
   });
@@ -315,7 +343,9 @@ describe('thirty days, then a new code (T3-05)', () => {
     await mcp.close();
   });
 
-  it('signs in again at the connection’s own level', async () => {
+  it('signs in again at the connection’s own level, and ends the sign-in it replaces', async () => {
+    const old = await rowOf(lookId);
+    const oldToken = openConnectionSecret(t.services.custody, old.id, 'secret', old.secretEnc as string);
     const res = await call(
       api.connections.setSecret,
       { connectionId: lookId },
@@ -325,5 +355,19 @@ describe('thirty days, then a new code (T3-05)', () => {
     expect(t3.issued.at(-1)?.access).toBe('read-only');
     const decision = t3.seen.filter((r) => r.path === '/oauth/mcp/decision').at(-1);
     expect(JSON.parse(decision?.body ?? '{}').decision.access).toBe('read-only');
+    await t.services.guides.settle();
+    expect(t3.revoked).toContain(oldToken);
+    expect(t3.revoked).not.toContain(t3.issued.at(-1)?.token);
+  });
+});
+
+describe('removing T3 Code (T3-73)', () => {
+  it('ends its sign-in in T3 Code, so a link can’t stay', async () => {
+    const row = await rowOf(lookId);
+    const token = openConnectionSecret(t.services.custody, row.id, 'secret', row.secretEnc as string);
+    const res = await call(api.connections.remove, { connectionId: lookId });
+    expect(res.status).toBeLessThan(300);
+    await t.services.guides.settle();
+    expect(t3.revoked).toContain(token);
   });
 });

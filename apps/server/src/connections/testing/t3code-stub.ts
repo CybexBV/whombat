@@ -138,6 +138,8 @@ export interface T3CodeStub {
   registered: string[];
   /** The tokens T3 Code issued, in order, with their access and whether each is a link's (renewed on use). */
   issued: { token: string; access: Access; link: boolean }[];
+  /** The tokens revoked at `/oauth/mcp/revoke`, in order. */
+  revoked: string[];
   /** `initialize` requests `/mcp` answered (a new session each). */
   sessionsOpened: number;
   /** The tools called on `/mcp`, with their arguments. */
@@ -187,6 +189,8 @@ export interface T3CodeStub {
     linksOff: boolean;
     /** Before links: the descriptor has no `peerLinks`, and a link's registration is taken as an outside agent's. */
     noLinks: boolean;
+    /** Linked environments was turned off after the link was made: `/mcp` refuses links' calls with 403. */
+    linksOffNow: boolean;
     /** The next this many `t3_thread_interrupt` calls fail (the thread keeps running). */
     failInterrupts: number;
     /** Worktree bases the person's checkout doesn't have: a launch from one is refused, as T3 Code does. */
@@ -250,6 +254,7 @@ export async function startT3Code(): Promise<T3CodeStub> {
     seen: [],
     registered: [],
     issued: [],
+    revoked: [],
     sessionsOpened: 0,
     calls: [],
     threads: new Map(),
@@ -362,6 +367,7 @@ export async function startT3Code(): Promise<T3CodeStub> {
       spendsShortCode: false,
       linksOff: false,
       noLinks: false,
+      linksOffNow: false,
       failInterrupts: 0,
       missingBases: [],
       holdsWaits: false,
@@ -509,11 +515,25 @@ export async function startT3Code(): Promise<T3CodeStub> {
       });
     }
 
+    if (req.method === 'POST' && url.pathname === '/oauth/mcp/revoke') {
+      // RFC 7009: the same 200 whether the token was known or not.
+      const token = new URLSearchParams(body).get('token') ?? '';
+      if (tokens.delete(token)) stub.revoked.push(token);
+      links.delete(token);
+      res.writeHead(200);
+      return res.end();
+    }
+
     if (req.method === 'POST' && url.pathname === '/mcp') {
       const token = (req.headers.authorization ?? '').replace(/^Bearer /, '');
       const access = tokens.get(token);
       if (!access)
         return send(res, 401, { error: 'invalid_mcp_credential' }, { 'www-authenticate': 'Bearer' });
+      if (links.has(token) && stub.knobs.linksOffNow)
+        return send(res, 403, {
+          error: 'linked_environments_off',
+          message: 'Linked environments is off on this machine. Turn it on in its Settings → Labs.',
+        });
       if (links.has(token))
         res.setHeader(
           't3-link-expires-at',

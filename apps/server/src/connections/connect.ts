@@ -1526,8 +1526,7 @@ function signInAgainOf(
  * Sign in again with a new secret for the sign-in that made the connection (T3 Code's new pairing code, T3-05): the
  * provisioner runs at the connection's own level, address and fields, the new token is checked, then it replaces the
  * old one with its end and the name the service gave; the connection, its tools' tiers and its page stay. The old
- * sign-in isn't ended in the service: T3 Code ends an outside agent's sign-in only for a sign-in that may manage access,
- * which an outside agent never gets, so it runs out by itself (30 days unused) or the person removes it in T3 Code.
+ * sign-in is then ended in T3 Code with its own token (`/oauth/mcp/revoke`), best effort.
  */
 async function signInAgain(
   services: Services,
@@ -1584,6 +1583,8 @@ async function signInAgain(
     ['secret'],
   );
   await emitConnectionLifecycle(services, { type: 'credential', connectionId: row.id });
+  // The sign-in it replaces is ended there, so a copy of its token can't keep it going.
+  services.guides.track('connection revoke', () => revokeConnectionTokens(services, row));
   return { row: await syncAndRecord(services, res.row, checks), eventId: res.eventId };
 }
 
@@ -1807,8 +1808,29 @@ export async function disconnectConnection(
   return { eventId, notice };
 }
 
+/** Ends a T3 Code sign-in at T3 Code (`/oauth/mcp/revoke`, RFC 7009; best effort, never throws). */
+async function revokeT3CodeSignIn(services: Services, row: CatalogConnectionRow): Promise<void> {
+  try {
+    const token = openConnectionSecret(services.custody, row.id, 'secret', row.secretEnc as string);
+    await connectionFetch(
+      services,
+      new URL('/oauth/mcp/revoke', row.baseUrl).toString(),
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ token, token_type_hint: 'access_token' }).toString(),
+      },
+      { effect: 'connections.revoke', ...pinOf(row) },
+    );
+  } catch {
+    // Unreachable or refused: it ends by itself 30 days after its last use, or in T3 Code's Sharing & access.
+  }
+}
+
 /** Revokes a removed connection's OAuth tokens where the service has a way to (best effort, never throws). */
 export async function revokeConnectionTokens(services: Services, row: CatalogConnectionRow): Promise<void> {
+  // T3 Code's sign-in is the stored token itself, and a link's stays while anyone uses it (t3code.md T3-73).
+  if (row.catalogId === 't3code' && row.secretEnc) return revokeT3CodeSignIn(services, row);
   if (!row.refreshTokenEnc && !row.accessTokenEnc) return;
   // A session is signed out (CM-11): Pi-hole keeps a few seats.
   if (sessionAuthOf(row.auth)) return endConnectionSession(services, row);

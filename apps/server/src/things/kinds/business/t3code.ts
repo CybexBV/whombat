@@ -25,7 +25,8 @@ import {
 } from '@whombat/core';
 import { externalEffect } from '../../../commit/scope';
 import { ConnectionChangedError } from '../../../connections/call-target';
-import { connectionsFor } from '../../../connections/pool';
+import { LINKS_OFF_TEXT } from '../../../connections/checks';
+import { connectionsFor, signedInUntil } from '../../../connections/pool';
 import type { CatalogConnectionRow } from '../../../connections/types';
 import { ApiError, conflict, forbidden } from '../../../lib/errors';
 import type { Services } from '../../../services';
@@ -645,6 +646,8 @@ export async function callT3(
 /** A read's failure in words for the page. */
 function readProblem(err: unknown): ReadProblem {
   if (err instanceof ReadProblem) return err;
+  // T3 Code answers 403 only to a link while its Linked environments is off: the sign-in itself is still good.
+  if (err instanceof VaultCallError && err.status === 403) return new ReadProblem(LINKS_OFF_TEXT);
   if (signedOut(err)) return new ReadProblem(SIGNED_OUT, true);
   if (err instanceof T3Failure) return new ReadProblem(`${NAME} answered with an error.`);
   return problemOf(err, NAME);
@@ -1644,7 +1647,7 @@ async function t3Page(ctx: KindCtx): Promise<KindView> {
       now: ctx.now,
       timeZone: ctx.timeZone,
       address: ctx.row.baseUrl,
-      signedInUntil: ctx.row.accessExpiresAt ?? null,
+      signedInUntil: signedInUntil(ctx.services, ctx.row),
       button: buttonsFor(ctx),
     }),
   );
@@ -1653,6 +1656,7 @@ async function t3Page(ctx: KindCtx): Promise<KindView> {
 /** A button's call failed: plain words for the toast, never T3 Code's own. */
 function actProblem(err: unknown): ApiError {
   if (err instanceof ApiError) return err;
+  if (err instanceof VaultCallError && err.status === 403) return conflict(LINKS_OFF_TEXT);
   if (signedOut(err)) return conflict(`${NAME} needs you to sign in again first.`);
   if (err instanceof T3Failure) {
     switch (err.code) {
@@ -1775,7 +1779,7 @@ export const T3CODE_KIND: KindModule = {
         now,
         timeZone,
         address: row.baseUrl,
-        signedInUntil: row.accessExpiresAt ?? null,
+        signedInUntil: signedInUntil(services, row),
       }),
       ['working', 'waiting'],
       undefined,
