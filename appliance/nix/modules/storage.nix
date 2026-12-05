@@ -420,7 +420,6 @@ in
       # What the installer and the storage tools read to tell the layouts apart.
       environment.etc."whombat/platform".text = "${platform} ${cfg.mode}\n";
 
-      boot.initrd.systemd.enable = true;
       boot.initrd.supportedFilesystems = [
         "ext4"
         "btrfs"

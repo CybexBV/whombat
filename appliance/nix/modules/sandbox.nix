@@ -187,7 +187,6 @@ in
 
   config = {
     # Unprivileged user namespaces (bubblewrap without setuid).
-    security.unprivilegedUsernsClone = true;
     boot.kernel.sysctl."user.max_user_namespaces" = 65536;
     security.allowUserNamespaces = true;
 

@@ -107,7 +107,6 @@ in
         useDefaultFilesystems = false;
         fileSystems = lib.mkForce { };
         useEFIBoot = true;
-        useSecureBoot = true;
         tpm.enable = false;
         memorySize = boxMemory;
         cores = 4;

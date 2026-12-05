@@ -130,18 +130,19 @@ in
 
     # ---- Logging: bounded, persistent, no content (NX-16) --------------------------------------
     services.journald = {
-      storage = "persistent";
-      extraConfig = ''
-        SystemMaxUse=${cfg.journal.systemMaxUse}
-        SystemKeepFree=${cfg.journal.systemKeepFree}
-        RuntimeMaxUse=64M
-        MaxRetentionSec=${cfg.journal.maxRetention}
-        MaxFileSec=1week
-        ForwardToConsole=no
-        ForwardToWall=no
-        RateLimitIntervalSec=30s
-        RateLimitBurst=${toString cfg.journal.rateLimitBurst}
-      '';
+      settings.Journal = {
+        Storage = "persistent";
+        SystemMaxUse = cfg.journal.systemMaxUse;
+        SystemKeepFree = cfg.journal.systemKeepFree;
+        RuntimeMaxUse = "64M";
+        MaxRetentionSec = cfg.journal.maxRetention;
+        MaxFileSec = "1week";
+        # A default: NixOS's VM tests forward the journal to their console.
+        ForwardToConsole = lib.mkDefault false;
+        ForwardToWall = "no";
+        RateLimitIntervalSec = "30s";
+        RateLimitBurst = toString cfg.journal.rateLimitBurst;
+      };
     };
     # Core dumps can contain decrypted content: never write them.
     systemd.coredump.enable = false;
