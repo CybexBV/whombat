@@ -458,5 +458,9 @@ export async function ensureTools(
       );
     }
   }
-  return { tools, checks };
+  // A tool the entry hides since it was stored (an update) is never offered or called, before the next refresh too.
+  const served = entry
+    ? tools.filter((t) => !t.origin.startsWith('mcp') || !mcpToolHidden(entry, t.name))
+    : tools;
+  return { tools: served, checks };
 }
