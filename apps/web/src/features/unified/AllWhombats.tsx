@@ -404,6 +404,12 @@ function AllThread({ box, rootId }: { box: ReadyBox; rootId: string }) {
  * All Whombats' sidebar: the name's menu, Chat with Private and every Whombat's channels (each named with its
  * Whombat), the Inbox with what needs the person on all of them, and YOUR WHOMBATS, each opening that Whombat.
  */
+/** Search's shortcut as the person's keyboard writes it: “⌘ K” on a Mac, “Ctrl K” elsewhere. */
+function searchShortcut(): string {
+  // i18n-ignore: keyboard shortcut label
+  return isApplePlatform() ? '⌘ K' : 'Ctrl K';
+}
+
 function AllSidebar({ place }: { place: 'chat' | 'inbox' | 'automations' | 'search' | null }) {
   const all = useAllWhombats();
   const { t, tag: uiLocale } = useWebI18n();
@@ -491,7 +497,7 @@ function AllSidebar({ place }: { place: 'chat' | 'inbox' | 'automations' | 'sear
           >
             <Icon icon={Search} size={20} />
             <span className={sidebarStyles.navLabel}>{SEARCH_WORDS.title}</span>
-            <Kbd aria-hidden="true">{isApplePlatform() ? '⌘ K' : 'Ctrl K'}</Kbd>
+            <Kbd aria-hidden="true">{searchShortcut()}</Kbd>
           </AppLink>
         </nav>
         <section aria-labelledby="all-whombats-yours">

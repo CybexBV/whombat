@@ -16,6 +16,7 @@ import {
   publishPersonalPasskeyList,
 } from '@whombat/client/managed';
 import type { ApplianceSession } from '@whombat/client/session';
+import type { WhombatPoolSnapshot } from '@whombat/client/unified';
 import { HOSTED_APP_RP_ID } from '@whombat/protocol/session';
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import type { UnifiedLinkTarget, UnifiedSwitch } from '../features/unified/unifiedSwitch';
@@ -42,6 +43,7 @@ export interface WebLinkEverywhereState {
 }
 
 const EMPTY_TARGETS: readonly UnifiedLinkTarget[] = [];
+const EMPTY_SNAPSHOTS: readonly WhombatPoolSnapshot[] = [];
 
 export function useWebLinkEverywhere(input: {
   unified?: UnifiedSwitch;
@@ -64,8 +66,8 @@ export function useWebLinkEverywhere(input: {
   // Re-evaluate whenever the workspace's Whombat snapshots change (drift detection when a new Whombat joins).
   const snapshots = useSyncExternalStore(
     useCallback((cb) => (unified ? unified.subscribe(cb) : () => {}), [unified]),
-    () => (unified ? unified.snapshots() : []),
-    () => [],
+    () => (unified ? unified.snapshots() : EMPTY_SNAPSHOTS),
+    () => EMPTY_SNAPSHOTS,
   );
 
   const [missing, setMissing] = useState<readonly UnifiedLinkTarget[]>(EMPTY_TARGETS);
