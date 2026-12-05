@@ -84,10 +84,7 @@ export const PROGRAMS_KEEP_MS = 5 * MIN;
 export const OPEN_KEEP_MS = 5 * MIN;
 /** The projects whose threads are read: every one with a thread at work, then the ones worked in last. */
 export const PROJECTS_MAX = 8;
-/**
- * Threads at work listed across every project, and the latest threads that say which projects were worked in last, each
- * read a page at a time (`listPages`): a hundred threads in one answer pass what a connection's answer may hold.
- */
+/** Threads at work listed across every project, and the latest threads that say which projects were worked in last. */
 export const ACROSS_ACTIVE = 50;
 export const ACROSS_RECENT = 100;
 /** Each project's latest threads read: enough for a week of finished ones in most projects. */
