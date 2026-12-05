@@ -768,7 +768,7 @@ describe('the Software page', () => {
     expect(down).toContain(words.down.models);
     expect(down).toContain(words.down.builds);
     expect(down).not.toContain(words.down.code);
-    expect(down).toContain('whombat-20261027.4');
+    expect(down).toContain('27 Oct · no. 4');
   });
 
   it('speaks Dutch', () => {

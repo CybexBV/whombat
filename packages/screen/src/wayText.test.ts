@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { FIXTURE_FLOWS_VIEW } from './fixtures';
+import { newsText, releaseName } from './flowsText';
 import type { DeskFlowChange, DeskFlowShip } from './types';
-import { changeLook, changesInOrder, releaseLook, releaseName, wayAlert, wayHeading } from './wayText';
+import { changeLook, changesInOrder, releaseLook, wayAlert, wayHeading } from './wayText';
 import { screenWords } from './words';
 
 const fw = screenWords('en').flows;
@@ -68,6 +69,10 @@ describe('the changes on their way', () => {
     expect(releaseName('whombat-20261205.10', nl, 'nl')).toBe('5 dec · nr. 10');
     expect(releaseName('0.361.2', fw, 'en')).toBe('0.361.2');
     expect(releaseName(undefined, fw, 'en')).toBe('–');
+    // The newest event and the servers' work say it the same way.
+    expect(newsText({ kind: 'beta', at: '', what: 'whombat-20261205.16' }, fw, 'en')).toBe(
+      '5 Dec · no. 16 is in Beta',
+    );
   });
 
   it('says how the next release is getting on, and keeps red for one that stopped', () => {
