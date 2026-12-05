@@ -1755,7 +1755,10 @@ payables accounts, summed per `item_ref` where the sum isn't zero (`booking/fact
 their books' currency. Pending drafts (stored drafts not posted, rejected or superseded) reserve each open item per
 business, side and item key in stored order (`createdAt`, `id`), clamped toward zero so open less pending never flips
 sign (`booking/reservations.ts`); drafts moving an item away from zero or unable to post (before `startDate` or in a
-closed month) reserve nothing. Both own-business and other-business matching read the reserved open amounts. Settled
+closed month) reserve nothing. Both own-business and other-business matching read the reserved open amounts, and for
+them (and for a draft the owner asks of a line, and re-matching after a booking) a draft about a bank line dated after
+its business's `endedOn`, which To do hides, reserves nothing (`withoutLinesAfterStop`); the owner's own settlements
+(*Pays an invoice*, a pair's tap) and the other reads still count it. Settled
 items from the last two years (active non-reversed items summing to zero, plus open items pending drafts take in full)
 are read in one batched snapshot per run. An amount counts towards a match only when the line and the item are in the
 same currency. Lines dated before the business's first day or in a closed month are skipped and marked looked-at.
@@ -2068,7 +2071,8 @@ snapshot (`loadSingleDraftLookSnapshot` / `checkDraftLookForApproval`, used unde
 budget). Approval (`checkDraftFits`) also re-checks non-accepted live twins under the write lock and refuses with
 `draft_outdated` (`reason: 'twin_booked'`) when a twin is already booked. Structured `DraftLookReason`s report approval
 refusals first (`item_not_in_books`, `item_not_open`, `bank_line_mismatch`, `draft_outdated`, `dossier_not_ready`,
-`business_stopped` from minor 91, `own_account_line`), followed by non-refusal notes (`pending_twin` when a live twin
+`business_stopped` from minor 91 and `draft_outdated`, once, below it, a 409's stale draft included (`minor-details.ts`),
+`own_account_line`), followed by non-refusal notes (`pending_twin` when a live twin
 is still pending, sent from `FINANCE_NUMBERLESS_MINOR` 38 through `filterDraftLookReasons`; `another_draft_first` from `reservations.ts`,
 `two_documents` from `openItems`'s opening-direction dossier count `>= 2`, `batch_line` from `financeDraftOnBatchLine`,
 `fee_names_party` from `bankFeeOtherParty`, `other_counterparty_iban` from `matchDraftOtherCounterpartyIban`; on
@@ -2432,7 +2436,7 @@ documents now* in Settings calls `finance.aiReadingReadWaiting` (owner-only), wh
 per tap (`FINANCE_AI_READ_WAITING_MAX`) through `finance_start_ai_read`, which checks each again under the dossier's
 lock: one changed since the scan found it (the owner filled something in) isn't read. A read Finance starts on arrival
 is checked the same way (`dossierNeedsAutoAiRead`); the owner's own *Read with AI* isn't, and its read says so
-(`aiRead.askedByOwner`, omitted below minor 94). A model that isn't ready
+(`aiRead.askedByOwner`, omitted below minor 94, a 409's stale dossier included). A model that isn't ready
 fails the read (`provider_not_ready`), also a turn the gateway's route refuses at its claim; no other model is tried, by
 the runner (no fallback for `finance_read`) or the gateway (never the vendor directly). While the release gate says the rollback target doesn't know these reads yet
 (`financeAiReadingReady`), a read Finance asks for waits (`aiRead.problem: not_yet`) and `resumeWaitingAiReads` starts

@@ -329,8 +329,12 @@ async function matchingFacts(
     postingBounds(tx, uniqueAdmins),
     settledItems(tx, uniqueAdmins, minDate ? { since: twoYearsBefore(minDate) } : {}),
   ]);
-  // What pending drafts already take is left out of every business's items, the other-business search's included.
-  const reservations = await loadItemReservations(tx, burrowId, raw, { exceptBankLineId });
+  // What pending drafts already take is left out of every business's items, the other-business search's included; a
+  // draft about a line after its business stopped is hidden from To do, so it takes nothing here.
+  const reservations = await loadItemReservations(tx, burrowId, raw, {
+    exceptBankLineId,
+    withoutLinesAfterStop: true,
+  });
   const all = applyReservations(raw, reservations);
   const byAdmin = new Map<string, AdminMatching>();
   for (const adminId of uniqueAdmins) {

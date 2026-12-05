@@ -1,6 +1,7 @@
 import type { JsonValue } from '@whombat/core';
 import {
   FINANCE_AI_READING_MINOR,
+  FINANCE_AI_SHARED_MAIL_MINOR,
   FINANCE_BUSINESS_STOP_MINOR,
   FINANCE_RATES_BEFORE_START_MINOR,
   FINANCE_RECEIPTS_MINOR,
@@ -21,8 +22,9 @@ describe('a refusal’s details as an older app reads them', () => {
 
   it('leaves everything for an app at the current minor, and for an internal call', () => {
     const details = stale(cost);
-    expect(detailsForMinor(details, FINANCE_RATES_BEFORE_START_MINOR)).toBe(details);
+    expect(detailsForMinor(details, FINANCE_AI_SHARED_MAIL_MINOR)).toBe(details);
     expect(detailsForMinor(details, undefined)).toBe(details);
+    expect(detailsForMinor(details, FINANCE_RATES_BEFORE_START_MINOR)).toEqual(details);
     expect(detailsForMinor(details, FINANCE_AI_READING_MINOR)).toEqual(details);
     expect(detailsForMinor(details, FINANCE_REMATCH_MINOR)).toEqual(details);
   });
@@ -41,6 +43,47 @@ describe('a refusal’s details as an older app reads them', () => {
       code: 'stale',
       current: { id: 'fds_1', aiRead: { state: 'reading' } },
     });
+  });
+
+  it('drops whether the owner asked for a read below minor 94, keeping the read', () => {
+    const details: JsonValue = {
+      code: 'stale',
+      current: { id: 'fds_1', aiRead: { status: 'reading', askedByOwner: true }, beforeStart: true },
+    };
+    expect(detailsForMinor(details, FINANCE_AI_SHARED_MAIL_MINOR - 1)).toEqual({
+      code: 'stale',
+      current: { id: 'fds_1', aiRead: { status: 'reading' }, beforeStart: true },
+    });
+    expect(detailsForMinor(details, FINANCE_AI_SHARED_MAIL_MINOR)).toEqual(details);
+  });
+
+  it('reads a draft stopped with its business as one that no longer fits below minor 91, once', () => {
+    const another = {
+      code: 'another_draft_first',
+      itemRef: 'fcp_1:INV-1',
+      side: 'payable',
+      byProposalId: 'fpr_2',
+      byEntryDate: '2025-10-10',
+    };
+    const details = (lookReasons: JsonValue[]): JsonValue => ({
+      code: 'stale',
+      current: { id: 'fpr_1', status: 'draft', lookReasons },
+    });
+    const codes = (out: JsonValue) =>
+      ((out as { current: { lookReasons: { code: string }[] } }).current.lookReasons ?? []).map(
+        (r) => r.code,
+      );
+    const below = FINANCE_BUSINESS_STOP_MINOR - 1;
+    expect(codes(detailsForMinor(details([{ code: 'business_stopped' }, another]), below))).toEqual([
+      'draft_outdated',
+      'another_draft_first',
+    ]);
+    expect(
+      codes(detailsForMinor(details([{ code: 'draft_outdated' }, { code: 'business_stopped' }]), below)),
+    ).toEqual(['draft_outdated']);
+    expect(codes(detailsForMinor(details([another]), below))).toEqual(['another_draft_first']);
+    const kept = details([{ code: 'business_stopped' }, another]);
+    expect(detailsForMinor(kept, FINANCE_BUSINESS_STOP_MINOR)).toEqual(kept);
   });
 
   it('drops a business’s stop day below minor 91, keeping the day KOR ended in a reason', () => {

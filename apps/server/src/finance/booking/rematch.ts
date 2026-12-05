@@ -292,7 +292,7 @@ export const financeRematchItems = financeCommand({
   async apply(tx, ctx, input, { ownerId }) {
     const burrowId = ctx.burrow.id;
     const raw = await openItems(tx, [input.adminId]);
-    const reservations = await loadItemReservations(tx, burrowId, raw);
+    const reservations = await loadItemReservations(tx, burrowId, raw, { withoutLinesAfterStop: true });
     const items = applyReservations(raw, reservations).filter((i) => i.open !== 0);
     const wanted = new Set(input.itemRefs);
     const booked = items.filter((i) => wanted.has(i.itemRef) && (i.documentCount ?? 0) < 2);
@@ -480,7 +480,10 @@ export async function rematchCandidateLines(
     (i) => i.open !== 0 && (i.documentCount ?? 0) < 2,
   );
   if (raw.length === 0) return [];
-  const reservations = await loadItemReservations(db, burrowId, raw, { itemRefs: new Set(itemRefs) });
+  const reservations = await loadItemReservations(db, burrowId, raw, {
+    itemRefs: new Set(itemRefs),
+    withoutLinesAfterStop: true,
+  });
   const openBefore = new Map(raw.map((i) => [`${i.side}\0${i.itemRef}`, i.open]));
   const items = applyReservations(raw, reservations).map((i) => ({
     ...i,
