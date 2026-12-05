@@ -5,9 +5,47 @@ import (
 	"crypto/rand"
 	"errors"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
+
+	"github.com/CybexBV/whombat/appliance/backup/pkg/coverage"
 )
+
+// Every source a box can take is one a checkpoint may carry: a source missing from SourceNames makes every checkpoint
+// with it fail verification, so nothing taken that way can be restored.
+func TestEverySourceIsKnown(t *testing.T) {
+	for _, s := range (coverage.Layout{Persist: "/persist", Hosts: true, House: true}).Sources() {
+		if !slices.Contains(SourceNames, s.Name) {
+			t.Errorf("the source %q is taken but not in SourceNames", s.Name)
+		}
+	}
+}
+
+// The house's export only with the house source; checkpoints without the house still verify.
+func TestHousePaths(t *testing.T) {
+	m := &Manifest{Kind: Kind, Sources: []Source{{Name: "home", SnapshotPath: "files/home"}}}
+	if err := m.ValidatePaths(); err != nil {
+		t.Fatalf("a checkpoint without the house: %v", err)
+	}
+	m.Sources = append(m.Sources, Source{Name: "house", SnapshotPath: "files/house", Missing: true})
+	if err := m.ValidatePaths(); err != nil {
+		t.Fatalf("a box with the house service but no house yet: %v", err)
+	}
+	m.Sources[1].Missing = false
+	m.House = &House{WrittenAt: time.Unix(1, 0).UTC(), CheckpointID: "ck-1"}
+	if err := m.ValidatePaths(); err != nil {
+		t.Fatalf("with the house's export: %v", err)
+	}
+	m.Sources[1].SnapshotPath = "files/housex"
+	if err := m.ValidatePaths(); !errors.Is(err, ErrBadPath) {
+		t.Fatalf("source elsewhere: %v", err)
+	}
+	m.Sources = m.Sources[:1]
+	if err := m.ValidatePaths(); !errors.Is(err, ErrBadPath) {
+		t.Fatalf("export, no source: %v", err)
+	}
+}
 
 func TestSignVerify(t *testing.T) {
 	_, key, _ := ed25519.GenerateKey(rand.Reader)

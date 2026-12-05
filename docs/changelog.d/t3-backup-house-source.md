@@ -1,0 +1,1 @@
+- Backups made since 4 December can be restored again.
