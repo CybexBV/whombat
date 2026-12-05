@@ -8,6 +8,8 @@ import {
   itemAskDay,
   itemAsksNow,
   itemLaterUntil,
+  itemPaymentWindow,
+  itemPayments,
   openReceiptDay,
   receiptAccount,
   receiptDecision,
@@ -406,5 +408,59 @@ describe('accounts, days and the own-money question', () => {
     const invoice = { documentKind: 'purchase_invoice' as const, documentDate: '2027-03-04', dueDate: null };
     expect(itemAskDay(invoice)).toBe('2027-04-03');
     expect(itemLaterUntil({ ...invoice, ...open, covered: '2027-04-05' })).toBe('2027-04-19');
+  });
+});
+
+describe('itemPaymentWindow', () => {
+  it('looks from a receipt’s day to three days after it', () => {
+    expect(
+      itemPaymentWindow({
+        documentKind: 'receipt',
+        documentDate: '2027-03-10',
+        dueDate: null,
+        covered: '2027-04-30',
+      }),
+    ).toEqual({ from: '2027-03-10', to: '2027-03-13' });
+  });
+
+  it('looks from two weeks before an invoice, paid in advance, to what the statements cover', () => {
+    expect(
+      itemPaymentWindow({
+        documentKind: 'purchase_invoice',
+        documentDate: '2027-03-10',
+        dueDate: '2027-04-09',
+        covered: '2027-04-30',
+      }),
+    ).toEqual({ from: '2027-02-24', to: '2027-04-30' });
+  });
+});
+
+describe('itemPayments', () => {
+  const fit = (item: string, line: string, days: number, agrees = false) => ({ item, line, days, agrees });
+
+  it('gives each line to one item, the closest first', () => {
+    // Two invoices of one amount, two payments: each takes the one nearest its day.
+    expect(
+      Object.fromEntries(
+        itemPayments([fit('march', 'l1', 1), fit('march', 'l2', 30), fit('april', 'l1', 29), fit('april', 'l2', 2)]),
+      ),
+    ).toEqual({ march: 'l1', april: 'l2' });
+  });
+
+  it('leaves the second of two equal items without the one line', () => {
+    // Two equal-amount items on one day both fit one line: neither is guessed.
+    expect(itemPayments([fit('a', 'l1', 0), fit('b', 'l1', 0)]).size).toBe(0);
+    // One nearer takes it; the other doesn't take it as well.
+    expect(Object.fromEntries(itemPayments([fit('a', 'l1', 0), fit('b', 'l1', 3)]))).toEqual({ a: 'l1' });
+  });
+
+  it('leaves an item with two equally good lines without either, also for a worse one after', () => {
+    expect(itemPayments([fit('a', 'l1', 2), fit('a', 'l2', 2), fit('a', 'l3', 9)]).size).toBe(0);
+  });
+
+  it('puts a line naming the item’s party before a closer one that doesn’t', () => {
+    expect(Object.fromEntries(itemPayments([fit('a', 'near', 0), fit('a', 'named', 6, true)]))).toEqual({
+      a: 'named',
+    });
   });
 });

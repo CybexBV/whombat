@@ -262,6 +262,81 @@ describe('placeTodo', () => {
     expect(placeTodo(f).items.map((i) => i.key)).toEqual(['d:dSeptember']);
   });
 
+  it('keeps the payment a booked invoice points to under that item’s row', () => {
+    const f = facts({
+      bankLines: [
+        line('paid', { bookingDate: '2026-11-04' }),
+        line('drafted', { status: 'proposed', proposalId: 'pFee' }),
+        line('other'),
+      ],
+      drafts: [draft('pFee', { bankLineId: 'drafted', entryDate: '2026-11-05' })],
+      itemAsks: [
+        { key: 'i:dBooked', administrationId: A, dossierId: 'dBooked', date: '2026-11-03', paymentLineId: 'paid' },
+        // A line shown as its draft keeps that row: the item only points to it.
+        { key: 'i:dOther', administrationId: A, dossierId: 'dOther', date: '2026-11-01', paymentLineId: 'drafted' },
+      ],
+      paymentsUnderInvoice: true,
+    });
+    const out = placeTodo(f).items;
+    expect(out.map((i) => [i.key, i.group, i.kind, i.paymentsHere ?? 0])).toEqual([
+      ['p:pFee', 'ready', 'draft', 0],
+      ['i:dOther', 'choice', 'item', 0],
+      ['i:dBooked', 'choice', 'item', 1],
+      ['b:other', 'choice', 'bank_line', 0],
+    ]);
+    // An older app, the bank lines' own list, and a filter that leaves the item out keep the payment's row.
+    expect(placeTodo({ ...f, paymentsUnderInvoice: false }).items.map((i) => i.key)).toContain('b:paid');
+    expect(placeTodo({ ...f, shows: (i) => i.kind !== 'item' }).items.map((i) => i.key)).toContain('b:paid');
+  });
+
+  it('lets an invoice it names claim a payment before an item that only points to it', () => {
+    const out = placeTodo(
+      facts({
+        dossiers: [dossier('dNamed')],
+        bankLines: [line('paid')],
+        relatedDossierOf: new Map([['paid', 'dNamed']]),
+        itemAsks: [{ key: 'i:dBooked', administrationId: A, dossierId: 'dBooked', date: null, paymentLineId: 'paid' }],
+        paymentsUnderInvoice: true,
+      }),
+    ).items;
+    expect(out.map((i) => [i.key, i.paymentsHere ?? 0])).toEqual([
+      ['d:dNamed', 1],
+      ['i:dBooked', 0],
+    ]);
+  });
+
+  it('keeps the payments of invoices a supplier’s card stands for under that card', () => {
+    const f = facts({
+      bankLines: [
+        line('l1', { bookingDate: '2026-10-05' }),
+        line('l2', { bookingDate: '2026-07-03' }),
+        line('l3', { bookingDate: '2026-10-08' }),
+      ],
+      relatedDossierOf: new Map([
+        ['l1', 'dCovered'],
+        ['l2', 'dSpring'],
+        ['l3', 'dElsewhere'],
+      ]),
+      cardDossiers: [
+        { dossierId: 'dCovered', administrationId: A, date: '2026-10-01', card: `${A}|fcp_print` },
+        { dossierId: 'dSpring', administrationId: A, date: '2026-04-01', card: `${A}|fcp_print` },
+      ],
+      paymentsUnderInvoice: true,
+    });
+    const all = placeTodo(f);
+    // The invoice with no row and no card waits in look beside its payment, as before.
+    expect(all.items.map((i) => [i.key, i.group])).toEqual([['b:l3', 'look']]);
+    expect([...all.underCards]).toEqual([[`${A}|fcp_print`, 2]]);
+    // Beside the filter to Q4, only the payment of the card's Q4 invoice waits under it.
+    const q4 = placeTodo({ ...f, shows: (i) => (i.date ?? '') >= '2026-10-01' });
+    expect(q4.items.map((i) => i.key)).toEqual(['b:l2', 'b:l3']);
+    expect([...q4.underCards]).toEqual([[`${A}|fcp_print`, 1]]);
+    // An older app keeps every row.
+    const older = placeTodo({ ...f, paymentsUnderInvoice: false });
+    expect(older.items).toHaveLength(3);
+    expect(older.underCards.size).toBe(0);
+  });
+
   it('shows a ready dossier without a draft and a difference as a look', () => {
     expect(
       placed(
