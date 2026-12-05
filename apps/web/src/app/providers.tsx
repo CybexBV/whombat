@@ -54,6 +54,35 @@ export function useAppServices(): AppServices {
  * opened by the burrow shell once it knows which burrow to connect to (`connect={false}` here).
  */
 export function Providers({ services, children }: { services: AppServices; children: ReactNode }) {
+  return (
+    <AppServicesContext.Provider value={services}>
+      <WebI18nProvider boxId={services.managed?.applianceId ?? null} queryClient={services.queryClient}>
+        <BoxProviders services={services}>
+          <ThemeProvider>
+            <ToastProvider>
+              <LanguageBoundary>{children}</LanguageBoundary>
+            </ToastProvider>
+          </ThemeProvider>
+        </BoxProviders>
+      </WebI18nProvider>
+    </AppServicesContext.Provider>
+  );
+}
+
+/**
+ * One Whombat's data: its services, client, query cache and files. Inside `Providers`, and on its own around one
+ * Whombat's rows and thread in All Whombats (unified-app.md), where the page's language, theme and toasts stay. `pipe`
+ * false: another scope of the same Whombat already puts its events into its cache.
+ */
+export function BoxProviders({
+  services,
+  pipe = true,
+  children,
+}: {
+  services: AppServices;
+  pipe?: boolean;
+  children: ReactNode;
+}) {
   const attachmentSource = useMemo(
     () =>
       services.resources
@@ -63,23 +92,16 @@ export function Providers({ services, children }: { services: AppServices; child
   );
   return (
     <AppServicesContext.Provider value={services}>
-      <WebI18nProvider boxId={services.managed?.applianceId ?? null} queryClient={services.queryClient}>
-        <WhombatClientProvider
-          client={services.client}
-          realtime={services.realtime}
-          queryClient={services.queryClient}
-          connect={false}
-          commands={services.managed ? services.commands : null}
-        >
-          <AttachmentSourceProvider value={attachmentSource}>
-            <ThemeProvider>
-              <ToastProvider>
-                <LanguageBoundary>{children}</LanguageBoundary>
-              </ToastProvider>
-            </ThemeProvider>
-          </AttachmentSourceProvider>
-        </WhombatClientProvider>
-      </WebI18nProvider>
+      <WhombatClientProvider
+        client={services.client}
+        realtime={services.realtime}
+        queryClient={services.queryClient}
+        connect={false}
+        commands={services.managed ? services.commands : null}
+        pipe={pipe}
+      >
+        <AttachmentSourceProvider value={attachmentSource}>{children}</AttachmentSourceProvider>
+      </WhombatClientProvider>
     </AppServicesContext.Provider>
   );
 }

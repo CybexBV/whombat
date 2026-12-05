@@ -65,3 +65,20 @@ Whombats.
 
 On a box's own page the name opens another menu: the account's Whombats through the box and the way back to the
 account site ([account-home.md](account-home.md) AP-9779).
+
+## The name and All Whombats on app.whombat.com (AP-10170…AP-10176)
+
+John, 2026-12-05, about the rail app.whombat.com had: “I'd rather have the old UI / UX where we can select a different
+whombat by clicking on the name of the whombat. When we have the unified inbox / chats should be in the same UI / UX as
+we see on a single instance.” I showed a mockup (the name's menu, All Whombats as the one-Whombat app), John: “Yes”.
+The rail, its tabs, its own Chat and Inbox screens and the pills in them are gone (unified-app.md UNI-10…UNI-13).
+
+| ID | Decision | Why |
+|---|---|---|
+| AP-10170 | **One model for the menu, web and phone** (`unifiedSwitchMenu` in `@whombat/client/unified`): All Whombats with “Chat and Inbox of all 3” and everything that waits, then each Whombat with its letter (`whombatLetter`), colour, whether it is reachable and its line (“This Whombat · 1 waiting for you”, “Online”, “Offline”, “Connecting…”, “Updating”, “Finish sign-in”). What waits is the Inbox's Needs you count (`waitingOf`); beside one Whombat's name the others' sum (`waitingElsewhere`). | The menu, the sidebar and the Inbox badge count the same things. |
+| AP-10171 | **The web's menu** under the name (304 px, the AP-3082 menu's look): YOUR WHOMBATS, All Whombats with its layers mark, each Whombat's row (a 30 px letter on its colour with a state dot, name 15/600, line 13 `mut`), a red count or the tick on the open one (`aria-current`), a hairline, then Add a Whombat, Manage your Whombats (the list) and Account & billing. Esc and focus leaving close it. In one Whombat a red count sits beside the name. | The familiar place to switch; the count tells what waits elsewhere without opening the menu. |
+| AP-10172 | **All Whombats' sidebar** is the one-Whombat sidebar: All Whombats as the name, Chat with its unread total, Private and each Whombat's channels under it (each with its Whombat's name), Inbox with what waits in all, then YOUR WHOMBATS (mark, name, count) to open one, and the person at the bottom. | Nothing new to learn. |
+| AP-10173 | **Every row says its Whombat**: after the title in Chat, at the start of the line under an Inbox item, in a thread's head, a dot in its colour and its name. The reply box names whom it reaches (“Reply to Neo on Support…”). A new chat shows a pill above the box (“Neo on Support”) whose menu, WHO ANSWERS, lists each Whombat that can be reached; the choice is kept in the browser. | Nobody replies or approves on the wrong Whombat without seeing which. |
+| AP-10174 | **Chat and Inbox are the one-Whombat screens with every Whombat's rows**: Chat newest first with its filters summed; the Inbox group by group (what isn't working first, then the newest; “Neo is on it” becomes “Dusty and Neo are on it”), Settled at the end. Each row acts on its own Whombat (Settle, Mark read, an approval opens there). A Whombat that can't be reached now is named in a quiet note above the list. | One list to work through; each action reaches the Whombat it came from. |
+| AP-10175 | **Anything else opens in a Whombat**: a link from All Whombats to a server, a run or Settings opens that page in the Whombat the person last clicked in (else the first ready one); a channel opens in its own Whombat. | Servers, Connections and Settings stay each Whombat's own (UNI-11). |
+| AP-10176 | **No contract change**: the menu reads the pool's snapshots, All Whombats each Whombat's own session. The phone app changes too (AP-10160…), so it is a new build. | |

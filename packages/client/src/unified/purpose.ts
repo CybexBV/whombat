@@ -38,6 +38,25 @@ export function unifiedWords(locale?: string | null) {
           : interpolate(w.chat.replyDirectPlaceholder, { whombat, room }),
       openInWhombat: (name: string) => interpolate(w.chat.openInWhombat, { name }),
     },
+    switcher: {
+      ...w.switcher,
+      allLine: (count: number) =>
+        count === 1 ? w.switcher.allLineOne : interpolate(w.switcher.allLineMany, { count }),
+      waiting: (count: number) =>
+        count === 1 ? w.switcher.waitingOne : interpolate(w.switcher.waitingMany, { count }),
+      elsewhere: (count: number) =>
+        count === 1 ? w.switcher.elsewhereOne : interpolate(w.switcher.elsewhereMany, { count }),
+      label: (name: string) => interpolate(w.switcher.label, { name }),
+      agentOn: (agent: string, whombat: string) => interpolate(w.switcher.agentOn, { agent, whombat }),
+      unreachable: (names: readonly string[]) =>
+        names.length === 0
+          ? null
+          : names.length === 1
+            ? interpolate(w.switcher.unreachableOne, { names: names[0] as string })
+            : interpolate(w.switcher.unreachableMany, { names: names.join(', ') }),
+      onItMany: (names: string) => interpolate(w.switcher.onItMany, { names }),
+      openIn: (name: string) => interpolate(w.switcher.openIn, { name }),
+    },
     purpose: {
       ...w.purpose,
       promptTitle: (name: string) => interpolate(w.purpose.promptTitle, { name }),

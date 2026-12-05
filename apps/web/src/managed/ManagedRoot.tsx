@@ -88,6 +88,7 @@ import { clearOpenTimings } from '../app/openTiming';
 import { ThemeProvider } from '../app/theme';
 import { Button } from '../components/Button';
 import { AccountMobilePage, PhoneLinkPage, PublicMobilePage } from '../features/mobile';
+import { isAllPath } from '../features/unified/allContext';
 import { WHATS_NEW_MARKDOWN } from '../features/whatsNew/changelog';
 import { PASSKEY_COPY, WHOMBAT_LINK_TEXT } from '../i18n/clientWords';
 import { claimantLocale } from '../i18n/locale';
@@ -1131,11 +1132,10 @@ function SignedIn({
         onSignOut={signOut}
       />
     );
-  // Step 1 quiet rollout: keep existing signed-in Production org accounts on their familiar single-Whombat flow unless
-  // they explicitly open `/all` or have added a direct-door Link Whombat (`orgId === ''`).
+  // Step 1 quiet rollout: organization accounts keep their own flow until they open `/all` or add a direct Whombat.
   const hasDirectEnrolled = enrolledAll.some((a) => !a.orgId);
   const canOpenUnified =
-    enrolledAll.length > 0 && (path === '/all' || (enrolledAll.length > 1 && hasDirectEnrolled));
+    enrolledAll.length > 0 && (isAllPath(path) || (enrolledAll.length > 1 && hasDirectEnrolled));
   if (!active && !canOpenUnified) return <GoTo navigate={navigate} to="/" />;
   if (active && !active.enrolled)
     return <GoTo navigate={navigate} to={`/appliances/${encodeURIComponent(active.device)}/pair`} />;

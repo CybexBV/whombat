@@ -10,12 +10,16 @@ import {
   switcherRows,
 } from '@whombat/client/managed';
 import { sessionOps } from '@whombat/client/session';
-import { ArrowUpRight, Check, ChevronDown, LayoutGrid, Plus } from 'lucide-react';
-import { type KeyboardEvent, useId, useState } from 'react';
+import { shortCount, unifiedSwitchMenu, unifiedWords } from '@whombat/client/unified';
+import { ArrowUpRight, Check, ChevronDown, CreditCard, LayoutGrid, Plus } from 'lucide-react';
+import { type KeyboardEvent, useId, useMemo, useState, useSyncExternalStore } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { StatusDot } from '../../components/StatusDot';
+import type { UnifiedSwitch } from '../../features/unified/unifiedSwitch';
+import { WhombatMark } from '../../features/unified/WhombatMark';
 import { BOX_MENU_TEXT, SWITCHER_COPY } from '../../i18n/clientWords';
+import { useWebI18n } from '../../i18n/provider';
 import { useAppServices, useManaged } from '../providers';
 import styles from './AssistantSidebar.module.css';
 
@@ -33,7 +37,151 @@ export function WhombatSwitcher({ burrowName }: { burrowName: string }) {
   const managed = useManaged();
   // The box's own page has no organization behind it: its menu is the account's Whombats, through the box.
   if (managed?.page?.kind === 'box') return <BoxWhombatMenu burrowName={burrowName} />;
+  // app.whombat.com with several Whombats: All Whombats and each Whombat, with what waits there.
+  if (managed?.unified)
+    return (
+      <UnifiedSwitcher unified={managed.unified} current={managed.applianceId} burrowName={burrowName} />
+    );
   return <OrgSwitcher burrowName={burrowName} />;
+}
+
+/**
+ * The name's menu while the app holds several Whombats (app.whombat.com, unified-app.md): the open Whombat's name (or
+ * All Whombats) with a red count of what waits in the others, and a menu of All Whombats first, then each Whombat with
+ * its letter, its state and what waits there for the person, the open one ticked; then adding one, the list and the
+ * account. Choosing one opens it in this tab.
+ */
+export function UnifiedSwitcher({
+  unified,
+  current,
+  burrowName,
+}: {
+  unified: UnifiedSwitch;
+  /** The open Whombat's device; null in All Whombats. */
+  current: string | null;
+  /** The open Whombat's name as its own page knows it. */
+  burrowName?: string;
+}) {
+  const { tag: locale } = useWebI18n();
+  const boxes = useSyncExternalStore(unified.subscribe, unified.snapshots, unified.snapshots);
+  const menu = useMemo(() => unifiedSwitchMenu(boxes, current, locale), [boxes, current, locale]);
+  const w = unifiedWords(locale).switcher;
+  const [open, setOpen] = useState(false);
+  const menuId = useId();
+  const name = current === null ? menu.all.label : (burrowName ?? menu.rows.find((r) => r.here)?.name ?? '');
+  const choose = (go: () => void) => () => {
+    setOpen(false);
+    go();
+  };
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === 'Escape' && open) {
+      event.preventDefault();
+      event.stopPropagation();
+      setOpen(false);
+    }
+  };
+  const count = (n: number) =>
+    n > 0 ? (
+      <span className={cx(styles.count, styles.badge)} aria-hidden="true">
+        {shortCount(n)}
+      </span>
+    ) : null;
+  const tick = <Icon icon={Check} size={15} className={styles.whombatTick} />;
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: closes the menu on Esc from inside it
+    <div
+      className={styles.switcher}
+      onKeyDown={onKeyDown}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false);
+      }}
+    >
+      <button
+        type="button"
+        className={cx(styles.brand, styles.brandButton, open && styles.brandOpen)}
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        aria-label={menu.buttonLabel}
+        onClick={() => setOpen((v) => !v)}
+        data-whombat-switcher=""
+      >
+        <WhombatLogo height={24} className={styles.logo} />
+        <span className={styles.burrow}>{name}</span>
+        {menu.elsewhere > 0 ? (
+          <span className={cx(styles.count, styles.badge)} aria-hidden="true" data-whombat-elsewhere="">
+            {shortCount(menu.elsewhere)}
+          </span>
+        ) : null}
+        <Icon icon={ChevronDown} size={15} className={styles.brandChevron} />
+      </button>
+      {open && (
+        <div id={menuId} className={cx(styles.whombats, styles.whombatsWide)}>
+          <h2 className={styles.whombatsKicker}>{w.kicker}</h2>
+          <ul className={styles.whombatsList} aria-label={w.yourWhombats}>
+            <li>
+              <button
+                type="button"
+                className={cx(styles.whombat, menu.all.here && styles.whombatHere)}
+                aria-current={menu.all.here ? 'true' : undefined}
+                aria-label={menu.all.spoken}
+                data-whombat="all"
+                onClick={choose(() => {
+                  if (!menu.all.here) unified.openAll();
+                })}
+              >
+                <WhombatMark name={menu.all.label} all />
+                <span className={styles.whombatText}>
+                  <b>{menu.all.label}</b>
+                  <small>{menu.all.line}</small>
+                </span>
+                {menu.all.here ? tick : count(menu.all.waiting)}
+              </button>
+            </li>
+            {menu.rows.map((r) => (
+              <li key={r.device}>
+                <button
+                  type="button"
+                  className={cx(styles.whombat, r.here && styles.whombatHere)}
+                  aria-current={r.here ? 'true' : undefined}
+                  aria-label={r.label}
+                  data-whombat={r.device}
+                  onClick={choose(() => {
+                    if (!r.here) unified.open(r.device);
+                  })}
+                >
+                  <WhombatMark name={r.name} accent={r.accent} online={r.online} />
+                  <span className={styles.whombatText}>
+                    <b>{r.name}</b>
+                    <small>{r.line}</small>
+                  </span>
+                  {r.here ? tick : count(r.waiting)}
+                </button>
+              </li>
+            ))}
+          </ul>
+          {unified.add || unified.manage || unified.account ? <hr className={styles.menuDivider} /> : null}
+          {unified.add ? (
+            <button type="button" className={styles.whombatAction} onClick={choose(unified.add)}>
+              <Icon icon={Plus} size={15} />
+              {w.add}
+            </button>
+          ) : null}
+          {unified.manage ? (
+            <button type="button" className={styles.whombatAction} onClick={choose(unified.manage)}>
+              <Icon icon={LayoutGrid} size={15} />
+              {w.manage}
+            </button>
+          ) : null}
+          {unified.account ? (
+            <button type="button" className={styles.whombatAction} onClick={choose(unified.account)}>
+              <Icon icon={CreditCard} size={15} />
+              {w.account}
+            </button>
+          ) : null}
+        </div>
+      )}
+    </div>
+  );
 }
 
 function OrgSwitcher({ burrowName }: { burrowName: string }) {
@@ -58,8 +206,7 @@ function OrgSwitcher({ burrowName }: { burrowName: string }) {
       <span className={styles.burrow}>{burrowName}</span>
     </>
   );
-  if (!whombats || !managed || managed.unifiedRail || !showsSwitcher(rows))
-    return <div className={styles.brand}>{brand}</div>;
+  if (!whombats || !managed || !showsSwitcher(rows)) return <div className={styles.brand}>{brand}</div>;
 
   const toggle = () => {
     if (!open) void directory.refetch();
