@@ -17,6 +17,7 @@ import { attachmentDigest, boundedBytes, checkAttachmentTotal } from './binary';
 import { graphRecurrence } from './microsoft-recurrence';
 import { htmlToText } from './mime';
 import {
+  byMailHeaderDate,
   GoogleApiError,
   type GoogleWorkspace,
   type InboxUnread,
@@ -413,7 +414,7 @@ export class MicrosoftWorkspace implements GoogleWorkspace {
         attachments,
       });
     }
-    headers.sort((a, b) => Date.parse(a.date) - Date.parse(b.date));
+    headers.sort(byMailHeaderDate);
     return headers;
   }
   private async fetchMailBaselinePages(

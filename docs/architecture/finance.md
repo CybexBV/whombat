@@ -1000,10 +1000,12 @@ It never sends, marks, moves or labels anything.
   the round signs in to its mailbox and right before every request to it, a retry after a wait or a new sign-in too;
   Finance off ends the box's round, and the command dates only rows that still pass. Copies under one Message-ID take
   one day, from a copy that has one already without asking; otherwise each of the message's places is asked in turn
-  until one gives the day, also after one failed. A message that went, left its folder or has no date is
-  marked `receivedAtMissing` and isn't asked again, once every place it was stored from answered; one with a place
-  that couldn't be asked this round (its mailbox busy, failing or signed out, its folder no longer read) and no place
-  that gave the day waits for the next.
+  until one gives the day, also after one failed. A message that went, left its folder or has no date (a mailbox that
+  gives none: the mail readers carry it as `date: null`, never a made-up day) is marked `receivedAtMissing` and isn't
+  asked again, once every place it was stored from answered; one with a place that couldn't be asked this round (its
+  mailbox busy, failing or signed out, its folder no longer read) and no place that gave the day waits for the next. A
+  copy whose source is paused or whose connection is signed out or without mail still counts (`mailDayAwaited`, taken
+  by `withEveryCopy`): it isn't asked, but the message waits for it.
   The mailbox is waited for as the intake does; a rate limit, a sign-in that went or three failures in a row end the
   round for that mailbox, and the next round goes on. The same command dates Whombat's own drafts of those documents
   again, as the owner's answer does (`draftFollowsArrival`). A dossier's documents carry the mail's own date
@@ -3168,7 +3170,8 @@ pages, read on the day core's `VAT_FILING_FACTS_READ_ON` names.
   with `waitsOn: 'arrival'` (“Say when it arrived”, opening the document) and approval refuses it (`not_ready`,
   `arrival`) until the owner answers, which drafts it again; below minor 72 it books on that day. A mail stored without
   its own date waits for the mailbox's (“Mail intake”, the day stored mail came in): until the round asked, its page
-  says Finance is still looking it up and asks nothing (`looking_up` from minor 95, `unknown` below), its draft is on its
+  says Finance is still looking it up and asks nothing, though it offers *Change* so the owner can give the day, which
+  wins (`looking_up` from minor 95, `unknown` below), its draft is on its
   invoice date and waits (`lookup`): To do says so with `waitsOn: 'arrival_lookup'` from minor 95 (held in `look`
   below) and approval refuses it at any minor (`not_ready`, `arrival_lookup`), also when its period ends with the
   fiscal year and it books on its invoice date either way (arriving the next year, it goes to the accountant). When the mailbox couldn't say, it asks
@@ -3178,9 +3181,13 @@ pages, read on the day core's `VAT_FILING_FACTS_READ_ON` names.
   on a day the rule no longer gives (made before this rule, or before its month was closed) is refused at any minor
   (`arrival_day`), and its page asks the day (`ask`, filled in with the day known) until the owner says it, which dates
   the draft again, or dates it themselves. New words or lines leave the rule's day in charge (`rule_day`, `ruleDated`);
-  a day the owner or the assistant picked is theirs. A document dated before its business's `startDate` keeps its draft
-  as it is when its day becomes known (`draftFollowsArrival`): it waits to be set aside, and moving the draft would
-  take it out of *Set aside*'s group. Once the document is booked nothing asks: a day nobody gave stays
+  a day the owner or the assistant picked is theirs. Whombat's untouched draft is only made again when its day becomes
+  known (`draftFollowsArrival`), never moved in place, which would make it look touched: one the rule can't make again
+  now waits as it is, refused at approval until its day is given (`arrival_day`). A document dated before its
+  business's `startDate` keeps its draft as it is: it waits to be set aside, and moving the draft would take it out of
+  *Set aside*'s group; so does one sitting untouched in a business that stopped before its day
+  (`untouchedInStoppedBusiness`), which routing moves to the right business. Once the document is booked nothing asks: a
+  day nobody gave stays
   `unknown` and the late list leaves it out. Nothing asks where the day
   can't move VAT between returns (`datingRules`' `noVatOn`: a day under KOR or exemption, books not in euros; or a
   period ending with the fiscal year). A till receipt is received on its own day (the next open month's first day

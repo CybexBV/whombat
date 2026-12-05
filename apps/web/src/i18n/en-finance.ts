@@ -119,7 +119,7 @@ export const EN_FINANCE = {
   'fin.err.arrival':
     'Say when this invoice reached you first, on its page: its VAT goes in the return of that day.',
   'fin.err.arrival_lookup':
-    'Finance is still looking up in your mailbox when this invoice reached you. Try again in a few minutes.',
+    'Finance is still looking up in your mailbox when this invoice reached you. Try again later, or say when it arrived on its page.',
   'fin.err.arrival_day':
     'This invoice goes in the VAT return of the day it reached you, and its booking has another day. Say when it arrived on its page, or change the booking’s date yourself.',
   'fin.err.business_stopped':

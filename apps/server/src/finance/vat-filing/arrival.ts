@@ -82,6 +82,21 @@ export interface ArrivalFacts {
  * its day now, and a folder the owner took out of Finance isn't read.
  */
 export function mailDayToLookUp(): SQL {
+  return mailDayWaits(
+    sql`and ${financeMailSources.enabled} and ${connections.status} = 'active' and 'mail' = any(${connections.services})`,
+  );
+}
+
+/**
+ * A mail's source row whose own date may still be looked up: as `mailDayToLookUp`, also while its source is paused or
+ * its connection signed out or without mail, as the owner can turn those back on. A message is found missing only once
+ * every such place of it answered.
+ */
+export function mailDayAwaited(): SQL {
+  return mailDayWaits(sql``);
+}
+
+function mailDayWaits(now: SQL): SQL {
   const ref = financeDocumentSources.sourceRef;
   return sql`(${financeDocumentSources.source} = 'mail'
     and ${ref}->>'receivedAt' is null
@@ -93,9 +108,7 @@ export function mailDayToLookUp(): SQL {
         and ${financeMailSources.burrowId} = ${financeDocumentSources.burrowId}
         and ${financeMailSources.connectionId} = ${ref}->>'connectionId'
         and ${financeMailSources.folderId} = ${ref}->>'folderId'
-        and ${financeMailSources.enabled}
-        and ${connections.status} = 'active'
-        and 'mail' = any(${connections.services})
+        ${now}
     ))`;
 }
 

@@ -8,8 +8,9 @@
  * - a filed return stays reachable: the picker offers the periods the box names, and a filed return shows after its
  *   period went over to KOR; a reversed settlement and a gap before the period say what to do;
  * - a purchase invoice that arrived after its period asks the day it arrived, and nothing once booked; one that
- *   arrived in the next fiscal year says the accountant places its VAT; its page's header dates a mail by the mailbox's
- *   own day, and says the day Whombat saved it while that day is looked up;
+ *   arrived in the next fiscal year says the accountant places its VAT; one whose mail's day is still looked up lets
+ *   the owner give it; its page's header dates a mail by the mailbox's own day, and says the day Whombat saved it
+ *   while that day is looked up;
  * - the corporate tax year the picker shows is the one it sends.
  */
 import { fireEvent, waitFor, within } from '@testing-library/react';
@@ -371,16 +372,33 @@ describe('a purchase invoice that arrived after its period', () => {
     expect(arrivalCard({ ...asked, state: 'looking_up' }, true)).toBe('none');
   });
 
-  it('says Finance still looks up a mail’s day in the mailbox, and asks nothing meanwhile', async () => {
-    open('/finance/documents/fds_fxenergy');
+  it('says Finance still looks up a mail’s day in the mailbox, and lets the owner give it meanwhile', async () => {
+    const { calls } = open('/finance/documents/fds_fxenergy');
     const card = await waitFor(() => {
       const el = document.querySelector<HTMLElement>('[data-dossier-arrival="looking_up"]');
       expect(el).toBeTruthy();
       return el as HTMLElement;
     });
     expect(card.querySelector('[data-dossier-arrival-lookup]')).toBeTruthy();
+    // Nothing asks, but a lookup that keeps failing mustn't hold the invoice: the owner can give the day.
     expect(card.querySelector('form')).toBeNull();
-    expect(card.querySelector('[data-dossier-arrival-change]')).toBeNull();
+    fireEvent.click(card.querySelector('[data-dossier-arrival-change]') as HTMLButtonElement);
+    const form = await waitFor(() => {
+      const el = card.querySelector<HTMLFormElement>('[data-dossier-arrival-form]');
+      expect(el).toBeTruthy();
+      return el as HTMLFormElement;
+    });
+    expect(form.querySelector('[data-dossier-arrival-lookup]')).toBeTruthy();
+    const day = form.querySelector<HTMLInputElement>('input[type="date"]') as HTMLInputElement;
+    expect(day.value).toBe('');
+    fireEvent.change(day, { target: { value: day.min } });
+    fireEvent.submit(form);
+    await waitFor(() => expect(calls.some((c) => c.path.endsWith('/finance/dossier-arrival'))).toBe(true));
+    expect(calls.find((c) => c.path.endsWith('/finance/dossier-arrival'))?.body).toEqual({
+      dossierId: 'fds_fxenergy',
+      arrivedOn: day.min,
+    });
+    await waitFor(() => expect(document.querySelector('[data-dossier-arrival="on_time"]')).toBeTruthy());
   });
 
   it('asks with no day filled in when the mailbox couldn’t say when the mail came', async () => {

@@ -117,7 +117,7 @@ export const NL_FINANCE = {
   'fin.err.arrival':
     'Zeg eerst op de pagina van deze factuur wanneer hij bij je binnenkwam: de btw hoort in de aangifte van die dag.',
   'fin.err.arrival_lookup':
-    'Financiën zoekt in je mailbox nog op wanneer deze factuur bij je binnenkwam. Probeer het over een paar minuten opnieuw.',
+    'Financiën zoekt in je mailbox nog op wanneer deze factuur bij je binnenkwam. Probeer het later opnieuw, of zeg op de pagina wanneer hij binnenkwam.',
   'fin.err.arrival_day':
     'Deze factuur hoort in de btw-aangifte van de dag waarop hij binnenkwam, en de boeking heeft een andere dag. Zeg op de pagina wanneer hij binnenkwam, of pas zelf de datum van de boeking aan.',
   'fin.err.business_stopped':
