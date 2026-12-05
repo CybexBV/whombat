@@ -3,8 +3,10 @@
  * subject, grouped by the effort it asks. The server reads what waits in scope (filtered by business or staging in SQL;
  * bank lines before a business's first day counted apart from current lines, each bounded by `TODO_SCAN`), evaluates
  * live `look` reasons and blocked bank-line days in one batched pass, lets core's `placeTodo` place each item and cut
- * the page, then fills only the page's objects, line notes and draft account names. Reads only, in one snapshot, so
- * open items, reservations, settled items, own IBANs and counterparty IBANs are loaded once.
+ * the page, then fills only the page's objects, line notes and draft account names. A supplier whose drafts wait on the
+ * suspense account for one plain choice shows as one card instead of those drafts, for an app that shows the cards.
+ * Reads only, in one snapshot, so open items, reservations, settled items, own IBANs and counterparty IBANs are loaded
+ * once.
  */
 import type {
   AccountRole,
