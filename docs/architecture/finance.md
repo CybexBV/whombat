@@ -976,10 +976,13 @@ It never sends, marks, moves or labels anything.
   Finance's hourly rounds, on each box with Finance on, takes up to 1,000 such source rows a box whose mail source is
   still there and on and still reads the folder the row was stored from, on an active connection with mail
   (`mailDayToLookUp`; any other is left as it is: a source the owner pointed at another folder keeps its id, and its
-  earlier folder isn't read), asks the mailbox for each message's header (`folderMessage`) signed by Finance's mail
-  signer, and stores the dates 25 messages a command (`finance_mail_dated`, event `finance.mail_dated` with counts
-  only). The owner may change a source while a round goes: each place is checked against `mailDayToLookUp` again right
-  before its mailbox is asked, and the command dates only rows that still pass it. Copies under one Message-ID take
+  earlier folder isn't read). It takes the box's mailboxes in turn, oldest first (each connection's first row before
+  any connection's second), so a mailbox that stays busy or signed out doesn't keep the others' mail waiting. It asks
+  the mailbox for each message's header (`folderMessage`) signed by Finance's mail signer, and stores the dates 25
+  messages a command, at most 200 copies an item, a message stored more often in parts (`finance_mail_dated`, event
+  `finance.mail_dated` with counts only). The owner may change a source while a round goes: each place is checked
+  against `mailDayToLookUp` again right before every request to its mailbox, a retry after a wait or a new sign-in
+  too, and the command dates only rows that still pass it. Copies under one Message-ID take
   one day, from a copy that has one already without asking. A message that went, left its folder or has no date is
   marked `receivedAtMissing` and isn't asked again, once every place it was stored from answered; one with a place
   that couldn't be asked this round (its mailbox busy or signed out, its folder no longer read) waits for the next.
