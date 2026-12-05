@@ -9,6 +9,7 @@ import type {
 } from '@whombat/core';
 import { emptyInvoiceFields } from '@whombat/core/finance';
 import { describe, expect, it } from 'vitest';
+import { withFolderBusinesses } from '../documents/sources-today';
 import type { DossierRow } from '../documents/views';
 import {
   dossierNeedsAutoAiRead,
@@ -337,6 +338,45 @@ describe('governingAdminIdsOn', () => {
     expect(
       governingAdminIdsOn(unrouted(null), [{ source: 'mail', sourceRef: { adminIds: [HOLDING] } }], admins),
     ).toEqual([]);
+  });
+});
+
+describe('governing businesses of a shared mail folder today', () => {
+  const A = 'fad_0000000000000000000000000a';
+  const B = 'fad_0000000000000000000000000b';
+  const C = 'fad_0000000000000000000000000c';
+  const came = [
+    { source: 'mail', sourceRef: { mailSourceId: 'fml_shared', adminIds: [A, B] } },
+    { source: 'mail', sourceRef: { mailSourceId: 'fml_gone', adminIds: [B] } },
+  ];
+  const admins = new Map([
+    [A, { endedOn: null }],
+    [B, { endedOn: null }],
+    [C, { endedOn: '2025-06-30' }],
+  ]);
+  const unrouted = (issueDate: string | null) => ({ adminId: null, fields: { issueDate } });
+
+  it('counts a business added to the folder after the document came in, as routing does', () => {
+    const today = withFolderBusinesses(came, new Map([['fml_shared', [A, B, C]]]));
+    expect(today[0]?.sourceRef.adminIds).toEqual([A, B, C]);
+    // A folder Finance no longer reads keeps the list the document came in with.
+    expect(today[1]?.sourceRef.adminIds).toEqual([B]);
+    expect(governingAdminIdsOn(unrouted('2025-03-01'), today, admins)).toEqual([A, B, C]);
+  });
+
+  it('still leaves out a business added to the folder that stopped before the document’s day', () => {
+    const today = withFolderBusinesses(came, new Map([['fml_shared', [A, B, C]]]));
+    expect(governingAdminIdsOn(unrouted('2026-02-10'), today, admins)).toEqual([A, B]);
+    expect(governingAdminIdsOn(unrouted(null), today, admins)).toEqual([A, B]);
+  });
+
+  it('leaves uploads and mail without a folder as they came', () => {
+    const upload = { source: 'upload', sourceRef: { administrationId: A, mailSourceId: 'fml_shared' } };
+    const noFolder = { source: 'mail', sourceRef: { adminIds: [B] } };
+    expect(withFolderBusinesses([upload, noFolder], new Map([['fml_shared', [C]]]))).toEqual([
+      upload,
+      noFolder,
+    ]);
   });
 });
 
