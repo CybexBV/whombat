@@ -43,6 +43,7 @@ import {
   periodRange,
   profitAndLoss,
   searchedAmount,
+  setupLaterUntil,
   templateForForm,
   VAT_NL_RUBRIC_COVERAGE,
   vatPeriodOf,
@@ -1742,9 +1743,13 @@ export function createFinanceFixtures(
       case f.setupDismiss.id: {
         const a = adminOf(params.administrationId);
         if (!a) return notFound();
-        const { key } = await body<{ key: string }>(req);
-        setupDismissed.set(a.id, (setupDismissed.get(a.id) ?? new Set()).add(key));
-        return json({ administrationId: a.id, key });
+        const { key, later } = await body<{ key: string; later?: true }>(req);
+        const left = setupDismissed.get(a.id) ?? new Map<string, string | null>();
+        setupDismissed.set(a.id, left);
+        // As the box: left out for good stays so, and *Later* puts it off four weeks from today.
+        if (left.get(key) !== null) left.set(key, later ? setupLaterUntil(today()) : null);
+        const until = left.get(key);
+        return json({ administrationId: a.id, key, ...(until ? { until } : {}) });
       }
       case f.bankLinkAccountRemove.id:
         return ((link) => (link ? json(link) : notFound()))(fixtureForget(links, params));

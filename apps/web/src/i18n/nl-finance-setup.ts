@@ -17,6 +17,8 @@ export const NL_FINANCE_SETUP = {
   'fin.setup.statements_stop': 'De afschriften van {business} houden op op {day}',
   'fin.setup.statements_stop.line':
     'De aangifte over {period} heeft die van {account} nodig tot en met {end}.',
+  'fin.setup.statements_stop.lineNewer':
+    'Importeer nieuwere van {account}, zodat de betalingen gekoppeld kunnen worden.',
   'fin.setup.opening_balance': 'Bestond {business} al vóór {day}?',
   'fin.setup.opening_balance.line':
     'Importeer dan het bestand over {year} van je accountant, zodat de boeken met die saldi beginnen.',
@@ -28,8 +30,11 @@ export const NL_FINANCE_SETUP = {
   'fin.setup.importFile': 'Bestand importeren',
   'fin.setup.importReturns': 'Aangiftes importeren',
   'fin.setup.dismiss': 'Niet nodig',
-  'fin.setup.dismissNo': 'Nee',
+  'fin.setup.dismissNo': 'Nee, toen begon het',
+  'fin.setup.dismissNoneFiled': 'Nee, geen enkele',
   'fin.setup.dismissed': 'Whombat vraagt hier niet meer naar.',
+  'fin.setup.later': 'Later',
+  'fin.setup.laterDone': 'Whombat vraagt het opnieuw op {day}.',
   // Te doen → de volgende btw-aangifte
   'fin.vatLine.title': 'Aangifte {period} · uiterlijk {day}',
   'fin.vatLine.titleOf': '{business} · aangifte {period} · uiterlijk {day}',
