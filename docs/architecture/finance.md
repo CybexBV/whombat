@@ -1671,9 +1671,10 @@ listeners run as background work, one burrow at a time.
   account for a sale, an expense or asset account for a purchase. One that doesn't (a supplier the business now sells
   to, or an account that took a role) is no default, and neither is the VAT code learned with it;
 - the VAT code is the one the invoice reads, else the code of the Dutch rate it names (or its totals work out to), else
-  the counterparty's default there, else that account's own; a stated rate that differs from the counterparty's
-  default is `review`, and so is a default that doesn't fit the invoice: a code that charges VAT on an invoice without
-  VAT or at another named rate, or a code without VAT on one that names a rate above 0%;
+  the counterparty's default there, else that account's own; a stated rate wins over a default that is itself a Dutch
+  rate (21%, 9%, 0%) and is `review` against a default of another kind (VAT-free, reverse charge), and so is a default
+  that doesn't fit the invoice: a code that charges VAT on an invoice without VAT or at another named rate, or a code
+  without VAT on one that names a rate above 0%;
 - where the other party is from is read from a VAT id first (the invoice's, then the counterparty's as saved), then an
   address's country (the same order; core's `partyCountry`). On a purchase a Dutch code, from the rate or learned,
   needs a supplier read as Dutch: from elsewhere or from nowhere, the line is `review`. A sale stays Dutch unless its
@@ -2637,22 +2638,26 @@ business whose purchase invoices or credit notes wait in Whombat's own draft (`m
 `proposed`) on the suspense account as a placeholder, or after a choice on the card that nothing of theirs was booked
 after (`approvedAt` later than the choice). Each names the supplier, how many such drafts the choice makes again, the
 choice made (while it can still change), a suggestion from the same supplier's choice or learned account in another
-business, and its options: the plain choices, each on one account of the chart template found in this chart by code
-and name, else by name (`accountCode: null` when the chart has none), then *Let my accountant decide* on the suspense
-account; *Something else…* is the chart's own picker. Most drafts first, at most 200 cards. While a card waits for its
-first choice the drafts it covers and their documents leave the list and the counts.
+business, and its options: the plain choices, each on one account of the chart template found in this chart by code and
+name, else by name, open on every day the card's drafts book on, as the choice finds it (`accountCode: null` when the
+chart has none such: the choice adds one), then *Let my accountant decide* on the suspense account; *Something else…* is
+the chart's own picker. Most drafts first, at most 200 cards. While a card waits for its first choice the drafts it
+covers and their documents leave the list and the counts.
 
 `finance.supplierChoice` (`financeSupplierChoice`, owner only, no assistant form) locks the supplier, reads the card
-again and refuses as `stale` unless it shows the choice the app sent as `expected`. A plain choice books on its
-account, added to the chart when missing (`addTemplateAccount`, the next free code, no role); `other` on a chosen open
-cost or asset account without a role. The VAT follows where the supplier is (`supplierChoiceVat`): a Dutch one keeps the
-Dutch code most of its drafts show, Insurance `nl_exempt`, one in the EU reverse charge at 21% (`eu_services`, goods
-`eu_goods`), one outside it services only (`non_eu_services`), nothing for a supplier nothing places. The account, the
-code and the rate go where a booking teaches them; *Let my accountant decide* teaches no account and takes back what an
-earlier choice on the card taught. The card's record (`supplier_choice`) keeps the choice, account, VAT, rate and when.
-Then `redraftForSupplierChoice` (`booking/vat-redraft.ts`) makes every untouched rule draft of that supplier's
-purchase invoices and credit notes in that business again; the answer counts them and those without problems
-(`ready`), and the event `finance.supplier_chosen` carries ids, the choice and those counts.
+again and refuses as `stale` unless it shows the choice and account the app sent as `expected` (what the card showed as
+`chosen`; null while it waited). A plain choice books on its account, added to the chart when missing
+(`addTemplateAccount`, the next free code, no role); `other` on a chosen open cost or asset account without a role. The
+VAT follows where the supplier is (`supplierChoiceVat`): a Dutch one keeps the Dutch code most of its drafts show,
+Insurance `nl_exempt`, one in the EU reverse charge at 21% (`eu_services`, goods `eu_goods`), one outside it services
+only (`non_eu_services`), nothing for a supplier nothing places. The account, the code and the rate go where a booking
+teaches them; *Let my accountant decide* teaches no account and takes back what an earlier choice on the card taught,
+and its drafts leave out an account learned from the party's sales and the VAT learned with it (`dossierDraft`), keeping
+the choice's own VAT. The card's record (`supplier_choice`) keeps the choice, account, VAT, rate and when. Then
+`redraftForSupplierChoice` (`booking/vat-redraft.ts`) makes every untouched rule draft of that supplier's purchase
+invoices and credit notes in that business again; the answer counts them and those core's `placeTodo` puts in *Ready*
+(`ready`: no problem, no look reason, nothing approval refuses, no open question about the document), and the event
+`finance.supplier_chosen` carries ids, the choice and those counts.
 
 From `FINANCE_YEAR_END_MINOR` (48), outside staging, To do also returns `yearEnd`: one row per business (narrowed to the
 query's) and fiscal year whose year-end checklist is open and not yet handed to the accountant, with how many of its

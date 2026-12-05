@@ -141,7 +141,7 @@ function SupplierCard({
         body: {
           administrationId: card.administrationId,
           choice: selected,
-          expected: card.chosen?.choice ?? null,
+          expected: card.chosen ? { choice: card.chosen.choice, accountCode: card.chosen.accountCode } : null,
           ...(selected === 'other' && otherAccount ? { accountCode: otherAccount.code } : {}),
         },
       },

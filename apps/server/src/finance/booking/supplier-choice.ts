@@ -8,12 +8,16 @@
  * changed. *Let my accountant decide* books on the suspense account on purpose, with the invoice's own VAT.
  */
 import {
+  type DossierStatus,
   FINANCE_SUPPLIER_CARDS_MAX,
+  type FieldCheck,
+  type FinanceProposal,
   type FinanceSupplierCard,
   type FinanceSupplierOption,
   type InvoiceFields,
   type InvoiceParty,
   type ProposalLine,
+  type QuestionReason,
   type SupplierChoiceKey,
   type SupplierChoiceRecord,
   type VatCode,
@@ -26,6 +30,7 @@ import {
   evidencedCountry,
   fitsSupplierAccount,
   isPlainSupplierChoice,
+  placeTodo,
   SUPPLIER_CHOICE_ACCOUNTS,
   SUPPLIER_CHOICE_ORDER,
   supplierChoiceRule,
@@ -40,6 +45,7 @@ import {
   financeCounterparties,
   financeDossiers,
   financeProposals,
+  financeQuestions,
 } from '../../db/schema/index';
 import { publishHomeChanged } from '../../home/notify';
 import { badRequest, notFound } from '../../lib/errors';
@@ -134,12 +140,16 @@ function choiceAccount(
   );
 }
 
-/** The card's choices in this chart: the plain ones, then the suspense account for *Let my accountant decide*. */
-function cardOptions(chart: readonly ChartAccount[]): FinanceSupplierOption[] {
+/**
+ * The card's choices in this chart: the plain ones, then the suspense account for *Let my accountant decide*. A plain
+ * choice names the account the choice would book on, open on every day its drafts book on, as the choice itself finds
+ * it; none when the choice would add one.
+ */
+function cardOptions(chart: readonly ChartAccount[], days: readonly string[]): FinanceSupplierOption[] {
   const out: FinanceSupplierOption[] = [];
   for (const choice of SUPPLIER_CHOICE_ORDER) {
     if (isPlainSupplierChoice(choice)) {
-      const found = choiceAccount(chart, choice);
+      const found = choiceAccount(chart, choice, days);
       out.push({
         choice,
         accountCode: found?.code ?? null,
@@ -279,7 +289,7 @@ export async function loadSupplierCards(
           : null,
       suggested: suggestion?.choice ?? null,
       suggestedAccountCode: suggestion?.accountCode ?? null,
-      options: cardOptions(chart),
+      options: cardOptions(chart, [...new Set(group.map((d) => d.entryDate))]),
     });
     if (!changeable) for (const d of waiting) covered.add(d.proposalId);
   }
@@ -361,6 +371,74 @@ function statedCode(drafts: readonly WaitingDraft[], mainCodes: ReadonlySet<stri
   );
 }
 
+/**
+ * How many of the drafts a choice made To do puts in *Ready*, placed as To do places them: nothing left to settle, no
+ * reason to look and nothing approval would refuse (a day of arrival still asked or looked up), on a document whose
+ * fields check out and that no open question asks about.
+ */
+async function readyInTodo(
+  db: Reader,
+  burrowId: string,
+  drafts: readonly FinanceProposal[],
+): Promise<number> {
+  const dossierIds = [...new Set(drafts.flatMap((d) => (d.dossierId ? [d.dossierId] : [])))];
+  if (dossierIds.length === 0) return 0;
+  const [dossiers, questions] = await Promise.all([
+    db
+      .select({
+        id: financeDossiers.id,
+        adminId: financeDossiers.adminId,
+        status: financeDossiers.status,
+        issueDate: sql<string | null>`${financeDossiers.fields}->>'issueDate'`,
+        createdAt: financeDossiers.createdAt,
+        checks: financeDossiers.checks,
+        problem: financeDossiers.problem,
+        setAsideAt: financeDossiers.setAsideAt,
+      })
+      .from(financeDossiers)
+      .where(and(eq(financeDossiers.burrowId, burrowId), inArray(financeDossiers.id, dossierIds))),
+    db
+      .select({
+        id: financeQuestions.id,
+        reason: financeQuestions.reason,
+        adminId: financeQuestions.adminId,
+        dossierId: financeQuestions.dossierId,
+        createdAt: financeQuestions.createdAt,
+      })
+      .from(financeQuestions)
+      .where(
+        and(
+          eq(financeQuestions.burrowId, burrowId),
+          eq(financeQuestions.status, 'open'),
+          inArray(financeQuestions.dossierId, dossierIds),
+        ),
+      ),
+  ]);
+  const { items } = placeTodo({
+    questions: questions.map((q) => ({
+      id: q.id,
+      reason: q.reason as QuestionReason,
+      administrationId: q.adminId,
+      dossierId: q.dossierId,
+      createdAt: q.createdAt.toISOString(),
+    })),
+    dossiers: dossiers.map((d) => ({
+      id: d.id,
+      administrationId: d.adminId,
+      status: d.status as DossierStatus,
+      issueDate: d.issueDate,
+      createdAt: d.createdAt.toISOString(),
+      checksOk: (d.checks as FieldCheck[]).every((c) => c.ok),
+      problem: d.problem !== null,
+      setAside: d.setAsideAt !== null,
+    })),
+    drafts,
+    bankLines: [],
+    differences: [],
+  });
+  return items.filter((i) => i.kind === 'draft' && i.group === 'ready').length;
+}
+
 export const financeSupplierChoice = financeCommand({
   name: 'finance_supplier_choice',
   schema: z.object({ counterpartyId: z.string().min(1).max(64), body: FinanceSupplierChoiceBody }),
@@ -381,9 +459,14 @@ export const financeSupplierChoice = financeCommand({
     if (!party) throw notFound('Supplier');
     const before = await loadSupplierCards(tx, ctx.burrow.id, { adminId, counterpartyId });
     const card = before.cards[0];
-    // The card as it was shown: still there, and with the same choice made (or none).
-    if (!card || (card.chosen?.choice ?? null) !== body.expected)
-      throw financeError('stale', 'What this card showed has changed since. Look again.');
+    // The card as it was shown: still there, with the same choice made on the same account (or none).
+    const shown = card?.chosen ?? null;
+    const expected = body.expected;
+    const same =
+      shown === null || expected === null
+        ? shown === expected
+        : shown.choice === expected.choice && shown.accountCode === expected.accountCode;
+    if (!card || !same) throw financeError('stale', 'What this card showed has changed since. Look again.');
 
     const chart = await bookingChart(tx, ctx.burrow.id, adminId);
     const drafts = await waitingDrafts(tx, ctx.burrow.id, { adminId, counterpartyId });
@@ -456,8 +539,7 @@ export const financeSupplierChoice = financeCommand({
       .where(eq(financeCounterparties.id, party.id));
 
     const { made } = await redraftForSupplierChoice(tx, ctx, ownerId, adminId, counterpartyId);
-    const checked = await withProblems(tx, made);
-    const ready = checked.filter((p) => p.problems.length === 0).length;
+    const ready = await readyInTodo(tx, ctx.burrow.id, await withProblems(tx, made));
     // Ids, the choice and counts only: the supplier's name and the amounts stay off the signed trail.
     await ctx.emit({
       type: 'finance.supplier_chosen',

@@ -1,9 +1,9 @@
 /**
  * To do's supplier cards against the fixture world (session minor 88): one card per supplier and business with the
  * plain choices, *Something else…* and *Let my accountant decide* last; a suggestion from another business starts
- * selected but sends nothing; a choice sends what the card showed as expected, and the card then shows the choice with
- * *Change*; *Something else…* offers only accounts a supplier's invoice may take; an older box shows no cards. Facts
- * (which call, which body, which choices), not sentences.
+ * selected but sends nothing; a choice sends what the card showed (the choice and its account) as expected, and the
+ * card then shows the choice with *Change*; *Something else…* offers only accounts a supplier's invoice may take; an
+ * older box shows no cards. Facts (which call, which body, which choices), not sentences.
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -69,10 +69,11 @@ describe('supplier cards in To do', () => {
     await user.click(within(cardOf(CLOUD) as HTMLElement).getByRole('button', { name: 'Hosting' }));
     await user.click(within(cardOf(CLOUD) as HTMLElement).getByRole('button', { name: 'Use this' }));
     await waitFor(() => expect(choiceCalls(calls)).toHaveLength(2));
+    // The fixture chart has no software account yet: the card showed none.
     expect(choiceCalls(calls)[1]?.body).toEqual({
       administrationId: TRADE,
       choice: 'hosting',
-      expected: 'software',
+      expected: { choice: 'software', accountCode: null },
     });
   });
 
@@ -98,6 +99,22 @@ describe('supplier cards in To do', () => {
       choice: 'other',
       expected: null,
       accountCode: '4300',
+    });
+
+    // Another account for something else sends the account the card showed, so another screen's change is seen.
+    await waitFor(() => expect(cardOf(CLOUD)?.getAttribute('data-supplier-chosen')).toBe('other'));
+    await user.click(within(cardOf(CLOUD) as HTMLElement).getByRole('button', { name: 'Change' }));
+    const again = (await within(cardOf(CLOUD) as HTMLElement).findByRole('combobox', {
+      name: 'Account',
+    })) as HTMLSelectElement;
+    await user.selectOptions(again, '4500');
+    await user.click(within(cardOf(CLOUD) as HTMLElement).getByRole('button', { name: 'Use this' }));
+    await waitFor(() => expect(choiceCalls(calls)).toHaveLength(2));
+    expect(choiceCalls(calls)[1]?.body).toEqual({
+      administrationId: TRADE,
+      choice: 'other',
+      expected: { choice: 'other', accountCode: '4300' },
+      accountCode: '4500',
     });
   });
 

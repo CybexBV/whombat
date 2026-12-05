@@ -315,6 +315,9 @@ const positiveRate = (rate: string | null | undefined): rate is string =>
 const dutchRate = (rate: string | null | undefined): rate is string =>
   positiveRate(rate) && dutchRateCode(rate) !== null;
 
+/** The learned codes that only say which Dutch rate earlier invoices showed: an invoice's own Dutch rate beats them. */
+const LEARNED_RATES: ReadonlySet<VatCode> = new Set(['nl_high', 'nl_low', 'nl_zero']);
+
 /** The Dutch rate the totals of a document without a VAT breakdown work out to, to the cent; null otherwise. */
 function rateOfTotals(net: number, vat: number): string | null {
   if (net === 0 || vat === 0) return null;
@@ -323,8 +326,10 @@ function rateOfTotals(net: number, vat: number): string | null {
 
 /**
  * The VAT code a group gets: as read, else the Dutch rate the invoice names, else the counterparty's default, else
- * review. The invoice's own rate wins over what the counterparty's last invoice taught, and where the two disagree (a
- * 9% invoice from a supplier last booked at 21%, an invoice without VAT from one last booked at 21%) the owner decides.
+ * review. The invoice's own rate wins over what the counterparty's last invoices taught: a learned Dutch rate is only
+ * the rate those showed, so a 9% invoice from a supplier last booked at 21% keeps its 9%. Where the invoice names a
+ * rate against a learned code of another kind (VAT-free, reverse charge), or shows no VAT where the learned code
+ * charges it, the owner decides.
  */
 function resolveCode(
   group: { vatCode: VatCode | null; rate: string | null; vat: number },
@@ -352,8 +357,8 @@ function resolveCode(
     return fits ? (learned as VatCode) : 'review';
   }
   const taught = learned !== null && group.vatCode === null && byRate === null;
-  const code =
-    group.vatCode ?? (byRate && learned && learned !== byRate ? 'review' : (byRate ?? learned)) ?? 'review';
+  const conflicts = !!byRate && !!learned && learned !== byRate && !LEARNED_RATES.has(learned);
+  const code = group.vatCode ?? (conflicts ? 'review' : (byRate ?? learned)) ?? 'review';
   const treatment = vatTreatment(code, side);
   if (treatment.review) return 'review';
   // VAT on the invoice where the code says there is none (a foreign supplier's own VAT, a reverse-charge invoice that
