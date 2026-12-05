@@ -41,6 +41,28 @@ describe('paymentFits', () => {
     expect(paymentFits(payment(), invoice())).toBe(true);
   });
 
+  it('fits a nameless card payment by its shop, dated by the card’s day', () => {
+    const card = payment({
+      counterpartyName: null,
+      counterpartyIban: null,
+      bookingDate: '2027-07-19',
+      description:
+        'PAPERCLIP SUPPLIES UTRECHT NLD 17-07-2027 22:04 TERMINALID: Q1W2E3R4 CARD NO: 4000 12** **** 0001 TRANSACTION NO.: I1',
+      endToEndId: null,
+    });
+    // The card was used on 17 July, 60 days after an invoice of 18 May, though the bank booked it on the 19th.
+    expect(paymentFits(card, invoice({ date: '2027-05-18' }))).toBe(true);
+    // A transfer booked that day is two days late for it.
+    expect(
+      paymentFits(
+        { ...card, counterpartyName: 'Paperclip Supplies', description: 'Order 462457' },
+        invoice({ date: '2027-05-18' }),
+      ),
+    ).toBe(false);
+    // A shop that isn't the invoice's tells nothing: no pair on the amount alone.
+    expect(paymentFits(card, invoice({ date: '2027-07-17', counterpartyName: 'Another Shop BV' }))).toBe(false);
+  });
+
   it('needs the exact amount, the right way and in the same currency', () => {
     expect(paymentFits(payment({ amount: -11857 }), invoice())).toBe(false);
     expect(paymentFits(payment({ amount: 11858 }), invoice())).toBe(false);
