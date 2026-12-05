@@ -40,6 +40,7 @@ import {
   relatedInvoice,
   relatedPayment,
   stripRolesFor,
+  type TodoDatedPlace,
   type TodoDraftFacts,
   type TodoPaymentFacts,
   type TodoPlace,
@@ -902,6 +903,23 @@ export async function financeTodo(
     );
     const returns =
       topWanted && loadedDeadlines ? await nextReturns(snapshot, loadedDeadlines, todayDay) : null;
+    // The invoices a supplier's card stands for still book in their return: its line counts them as documents.
+    const coveredPlaces: TodoDatedPlace[] =
+      returns && suppliers
+        ? gathered.dossiers.flatMap((d) =>
+            suppliers.coveredDossiers.has(d.id) && inScope(d.administrationId)
+              ? [
+                  {
+                    kind: 'draft' as const,
+                    administrationId: d.administrationId,
+                    date: d.issueDate,
+                    dossierId: d.id,
+                    bankLineId: null,
+                  },
+                ]
+              : [],
+          )
+        : [];
     const [items, strips, yearEnd, setup] = await Promise.all([
       fill(snapshot, burrowId, page.items, {
         gathered,
@@ -953,7 +971,10 @@ export async function financeTodo(
       ...(setup !== undefined ? { setup: setup.slice(0, FINANCE_SETUP_MAX) } : {}),
       ...(returns
         ? {
-            vatLines: vatLines(returns.next, scoped, dossierDays).slice(0, FINANCE_ADMINISTRATIONS_MAX),
+            vatLines: vatLines(returns.next, [...scoped, ...coveredPlaces], dossierDays).slice(
+              0,
+              FINANCE_ADMINISTRATIONS_MAX,
+            ),
           }
         : {}),
     };

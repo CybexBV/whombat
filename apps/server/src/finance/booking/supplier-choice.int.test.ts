@@ -11,7 +11,7 @@
  * transaction, and the card reads what was booked since through the journal.
  */
 import type { FinanceTodoList, ProposalLine, SupplierChoiceKey } from '@whombat/core';
-import { FINANCE_SUPPLIER_CHOICE_MINOR } from '@whombat/protocol/session';
+import { FINANCE_SUPPLIER_CHOICE_MINOR, SESSION_PROTOCOL } from '@whombat/protocol/session';
 import { eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { financeCounterparties, financeProposals } from '../../db/schema/index';
@@ -259,6 +259,32 @@ describe('a supplier card', () => {
     expect(main?.vatCode).toBe('nl_low');
     // Suspense is never a learned account.
     expect((await partyRow(shop)).defaultAccountCode[admin]).toBeUndefined();
+  });
+});
+
+describe('the next return’s line', () => {
+  it('counts the invoices a supplier card stands for', async () => {
+    const admin = await business('ChoiceLine');
+    const cloud = await seedParty(admin, 'Example Cloud Ltd', { country: 'IE', vatId: 'IE0000000AB' });
+    // Dated today, so they book in the return that comes next.
+    const today = new Date().toISOString().slice(0, 10);
+    for (const n of [1, 2]) {
+      const d = await seedDossier({
+        adminId: admin,
+        counterpartyId: cloud,
+        issueDate: today,
+        invoiceNumber: `IE-L${n}`,
+        net: 10000,
+        vat: 0,
+        vatRate: '0',
+        supplierName: 'Example Cloud Ltd',
+        supplierVatId: 'IE0000000AB',
+      });
+      await draftForDossier(d);
+    }
+    const list = await todo(admin, SESSION_PROTOCOL.minor);
+    expect(list.supplierCards?.find((c) => c.counterpartyId === cloud)?.documents).toBe(2);
+    expect(list.vatLines?.find((l) => l.administrationId === admin)?.documents).toBe(2);
   });
 });
 
