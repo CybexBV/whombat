@@ -53,17 +53,26 @@ function nextReturns(world: World, only: string | null, today: string, deadlines
   );
 }
 
+/** Whether a placed item books in `period`, as the box filters To do (and folds a payment under its invoice). */
+export function fixtureInPeriod(world: World, period: string): (place: TodoDatedPlace) => boolean {
+  const days = dossierDays(world);
+  return (place) => booksInPeriod(place, period as PeriodKey, days);
+}
+
 /** Whether an item books in the period the address asks for (`period`), as the box filters To do. */
 export function fixtureNeeds(world: World, period: string | null): (i: FinanceTodoItem) => boolean {
   if (!period) return () => true;
-  const days = dossierDays(world);
-  return (i) => booksInPeriod(placeOf(i), period as PeriodKey, days);
+  const inPeriod = fixtureInPeriod(world, period);
+  return (i) => inPeriod(placeOf(i));
 }
 
-/** The setup list and the next returns' lines over `scoped` (To do's items of the address's businesses). */
+/**
+ * The setup list and the next returns' lines, each line over what the filter to its period lists (`scopedIn`: To do's
+ * items of the address's businesses, a payment under its invoice only where the period holds the invoice).
+ */
 export function fixtureTodoTop(
   world: World,
-  scoped: readonly FinanceTodoItem[],
+  scopedIn: (period: PeriodKey) => readonly FinanceTodoItem[],
   only: string | null,
   today: string,
   dismissed: FixtureSetupDismissals,
@@ -78,7 +87,6 @@ export function fixtureTodoTop(
     ),
   );
   const days = dossierDays(world);
-  const places = scoped.map(placeOf);
   const vatLines = [...next].flatMap(([administrationId, ret]) =>
     ret
       ? [
@@ -86,7 +94,7 @@ export function fixtureTodoTop(
             administrationId,
             period: ret.period,
             due: ret.due,
-            ...vatLineCounts(places, administrationId, ret.period, days),
+            ...vatLineCounts(scopedIn(ret.period).map(placeOf), administrationId, ret.period, days),
           },
         ]
       : [],

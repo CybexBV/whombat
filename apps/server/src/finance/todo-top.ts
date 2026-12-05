@@ -142,10 +142,13 @@ export async function nextReturns(
   return { next, filed };
 }
 
-/** The next return's line of each business that files one, with what of To do books in its period. */
+/**
+ * The next return's line of each business that files one, with what of To do books in its period: counted over what the
+ * filter to that period lists (`placesIn`), so the line and the filter agree.
+ */
 export function vatLines(
   next: ReadonlyMap<string, { period: PeriodKey; due: FinanceDate } | null>,
-  places: readonly TodoDatedPlace[],
+  placesIn: (period: PeriodKey) => readonly TodoDatedPlace[],
   dossierDays: ReadonlyMap<string, DaySpan | null>,
 ): FinanceTodoVatLine[] {
   return [...next].flatMap(([administrationId, ret]) =>
@@ -155,7 +158,7 @@ export function vatLines(
             administrationId,
             period: ret.period,
             due: ret.due,
-            ...vatLineCounts(places, administrationId, ret.period, dossierDays),
+            ...vatLineCounts(placesIn(ret.period), administrationId, ret.period, dossierDays),
           },
         ]
       : [],

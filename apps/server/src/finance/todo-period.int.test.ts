@@ -1,0 +1,165 @@
+/**
+ * To do beside the filter to one VAT period (*Only what Q4 needs*), and the next return's line that counts what that
+ * filter lists:
+ * - a supplier's card shows only when an invoice it stands for books in that period;
+ * - documents from before the books (their own group) never show beside it;
+ * - a payment waits under its invoice only when the period holds the invoice, else it has a row of its own there, and
+ *   the next return's line counts it so.
+ * Needs Postgres: the cards, the drafts the commit pipeline made, the documents' booking days and the payments' pairs
+ * are read together in To do's one snapshot.
+ */
+import type { FinanceTodoList, SupplierChoiceRecord } from '@whombat/core';
+import { SESSION_PROTOCOL } from '@whombat/protocol/session';
+import { eq } from 'drizzle-orm';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { financeCounterparties, financeDossiers } from '../db/schema/index';
+import { TEST_BURROW_ID } from '../seed/test-world';
+import { financeVatKit } from '../test/finance-vat';
+import { useTestServer } from '../test/harness';
+import { financeTodo } from './todo';
+
+const t = useTestServer({ seed: true });
+const kit = financeVatKit(t);
+const { db, apiCall, adminBody, seedParty, seedDossier, draftForDossier, seedBankLine } = kit;
+
+/** The box's day: Q4 2026's return is the next one. */
+const TODAY = '2026-12-05';
+
+beforeAll(() => kit.init());
+
+async function business(name: string) {
+  const made = await apiCall('finance.administrationsCreate', {
+    body: adminBody(name, { vatSchemes: [{ startsOn: '2026-01-01', endsOn: null, scheme: 'standard' }] }),
+  });
+  return made.administration.id as string;
+}
+
+const todo = (administrationId: string, query: Record<string, unknown> = {}): Promise<FinanceTodoList> =>
+  financeTodo(
+    db(),
+    TEST_BURROW_ID,
+    { administrationId, limit: 100, ...query },
+    SESSION_PROTOCOL.minor,
+    true,
+    TODAY,
+  );
+
+const keys = (list: FinanceTodoList) => list.items.map((i) => i.key);
+const cardsOf = (list: FinanceTodoList) => (list.supplierCards ?? []).map((c) => c.counterpartyId).sort();
+
+/** A supplier's invoice from abroad without VAT, drafted by Whombat on the suspense account. */
+async function draftedInvoice(adminId: string, counterpartyId: string, issueDate: string, n: string) {
+  const id = await seedDossier({
+    adminId,
+    counterpartyId,
+    issueDate,
+    invoiceNumber: `IE-${n}`,
+    net: 10_000,
+    vat: 0,
+    vatRate: '0',
+    supplierName: 'Example Cloud Ltd',
+    supplierVatId: 'IE0000000AB',
+  });
+  await draftForDossier(id);
+  return id;
+}
+
+describe('a supplier’s card beside the period filter', () => {
+  it('shows only when an invoice it stands for books in that period', async () => {
+    const admin = await business('PeriodCards');
+    const spring = await seedParty(admin, 'Example Cloud Ltd', { country: 'IE', vatId: 'IE0000000AB' });
+    const autumn = await seedParty(admin, 'Example Hosting Ltd', { country: 'IE', vatId: 'IE0000000CD' });
+    await draftedInvoice(admin, spring, '2026-05-04', 'S1');
+    await draftedInvoice(admin, spring, '2026-05-05', 'S2');
+    await draftedInvoice(admin, autumn, '2026-11-03', 'A1');
+
+    expect(cardsOf(await todo(admin))).toEqual([spring, autumn].sort());
+    expect(cardsOf(await todo(admin, { period: '2026-Q4' }))).toEqual([autumn]);
+    expect(cardsOf(await todo(admin, { period: '2026-Q2' }))).toEqual([spring]);
+
+    // Once chosen, the card stands for the supplier's drafts made from the choice, back in the list.
+    const record: SupplierChoiceRecord = {
+      choice: 'software',
+      accountCode: '4220',
+      vatCode: null,
+      reverseChargeRate: null,
+      at: new Date().toISOString(),
+    };
+    await db()
+      .update(financeCounterparties)
+      .set({ supplierChoice: { [admin]: record } })
+      .where(eq(financeCounterparties.id, spring));
+    const q2 = await todo(admin, { period: '2026-Q2' });
+    expect(q2.supplierCards?.find((c) => c.counterpartyId === spring)?.chosen?.choice).toBe('software');
+    expect(cardsOf(await todo(admin, { period: '2026-Q4' }))).toEqual([autumn]);
+  });
+});
+
+describe('documents from before the books beside the period filter', () => {
+  it('leave their group out, as they book in none of the books’ returns', async () => {
+    const admin = await business('PeriodBefore');
+    const party = await seedParty(admin, 'Voorbeeld Leverancier B.V.');
+    const old = await seedDossier({
+      adminId: admin,
+      counterpartyId: party,
+      issueDate: '2025-12-10',
+      invoiceNumber: 'OLD-1',
+      net: 10_000,
+      vat: 2_100,
+      vatRate: '21',
+    });
+    const all = await todo(admin);
+    expect(all.beforeStart?.map((g) => [g.administrationId, g.count])).toEqual([[admin, 1]]);
+    const q4 = await todo(admin, { period: '2026-Q4' });
+    expect(q4.beforeStart).toBeUndefined();
+    expect(keys(q4)).not.toContain(`d:${old}`);
+  });
+});
+
+describe('a payment in another period than its invoice', () => {
+  it('waits under the invoice only where the period holds the invoice, and the next return counts it', async () => {
+    const admin = await business('PeriodPayment');
+    const party = await seedParty(admin, 'Voorbeeld Leverancier B.V.');
+    const invoice = await seedDossier({
+      adminId: admin,
+      counterpartyId: party,
+      issueDate: '2026-09-20',
+      invoiceNumber: 'SEP-1',
+      net: 10_000,
+      vat: 2_100,
+      vatRate: '21',
+    });
+    await db().update(financeDossiers).set({ status: 'needs_review' }).where(eq(financeDossiers.id, invoice));
+    const bank = await apiCall('finance.bankAccountsUpsert', {
+      params: { administrationId: admin },
+      body: { iban: 'NL91ABNA0417164300', name: 'Checking', currency: 'EUR', accountCode: '1100' },
+    });
+    const payment = await seedBankLine({
+      adminId: admin,
+      bankAccountId: bank.bankAccount.id,
+      amount: -12_100,
+      bookingDate: '2026-10-05',
+      counterpartyName: 'Voorbeeld Leverancier B.V.',
+      description: 'Factuur SEP-1',
+    });
+
+    const all = await todo(admin);
+    expect(keys(all)).not.toContain(`b:${payment}`);
+    expect(all.items.find((i) => i.key === `d:${invoice}`)?.paymentsHere).toBe(1);
+
+    // Q4 holds the payment and not the invoice: the payment has its own row there.
+    const q4 = await todo(admin, { period: '2026-Q4' });
+    expect(keys(q4)).toEqual([`b:${payment}`]);
+    expect(q4.counts).toEqual(all.counts);
+    expect(all.vatLines?.find((l) => l.administrationId === admin)).toMatchObject({
+      period: '2026-Q4',
+      documents: 0,
+      bankLines: 1,
+    });
+
+    // Q3 holds the invoice: the payment waits under it as without a filter.
+    const q3 = await todo(admin, { period: '2026-Q3' });
+    expect(keys(q3)).toEqual([`d:${invoice}`]);
+    expect(q3.items[0]?.paymentsHere).toBe(1);
+  });
+});

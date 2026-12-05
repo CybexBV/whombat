@@ -11,7 +11,8 @@
  * One item per subject: a question about a dossier hides that dossier's own item and its draft; a question about a bank
  * line hides the line and its draft; a dossier or a bank line with a draft is shown as that draft. With
  * `paymentsUnderInvoice`, a bank line that only waits for its invoice, while that invoice waits in To do itself, is
- * counted on the invoice's item (`paymentsHere`) instead of having one of its own.
+ * counted on the invoice's item (`paymentsHere`) instead of having one of its own; with a filter (`shows`), only while
+ * the filter shows that item.
  */
 import type {
   DossierKind,
@@ -131,6 +132,11 @@ export interface TodoFacts {
    * than in `look` beside it; it comes back once the invoice is booked or set aside.
    */
   paymentsUnderInvoice?: boolean | undefined;
+  /**
+   * A filter on the list (To do's VAT period): whether it shows an item. A payment waits under its invoice's item only
+   * when the filter shows that item; else it keeps a row of its own, which the filter weighs by the payment's own day.
+   */
+  shows?: ((item: TodoPlace) => boolean) | undefined;
 }
 
 /** Where one item goes and what it is about, by id; the server fills in the objects. */
@@ -279,7 +285,7 @@ export function placeTodo(facts: TodoFacts): { items: TodoPlace[]; reading: numb
     const related =
       l.status === 'new' && !l.proposalId && !blocked ? (facts.relatedDossierOf?.get(l.id) ?? null) : null;
     const invoiceItem = related && facts.paymentsUnderInvoice ? itemOfDossier.get(related) : undefined;
-    if (invoiceItem) {
+    if (invoiceItem && (!facts.shows || facts.shows(invoiceItem))) {
       invoiceItem.paymentsHere = (invoiceItem.paymentsHere ?? 0) + 1;
       continue;
     }

@@ -243,6 +243,25 @@ describe('placeTodo', () => {
     expect(older.every((i) => i.paymentsHere === undefined)).toBe(true);
   });
 
+  it('keeps a payment in its own row when a filter leaves its invoice out', () => {
+    const f = facts({
+      dossiers: [dossier('dSeptember', { issueDate: '2026-09-20' })],
+      bankLines: [line('october', { bookingDate: '2026-10-05' })],
+      relatedDossierOf: new Map([['october', 'dSeptember']]),
+      paymentsUnderInvoice: true,
+    });
+    const inQ4 = (i: { date: string | null }) => (i.date ?? '') >= '2026-10-01';
+    const q4 = placeTodo({ ...f, shows: inQ4 }).items;
+    expect(q4.map((i) => [i.key, i.paymentsHere ?? 0])).toEqual([
+      ['d:dSeptember', 0],
+      ['b:october', 0],
+    ]);
+    // Beside a filter that shows the invoice, the payment waits under it as without one.
+    const q3 = placeTodo({ ...f, shows: (i) => !inQ4(i) }).items;
+    expect(q3.map((i) => [i.key, i.paymentsHere ?? 0])).toEqual([['d:dSeptember', 1]]);
+    expect(placeTodo(f).items.map((i) => i.key)).toEqual(['d:dSeptember']);
+  });
+
   it('shows a ready dossier without a draft and a difference as a look', () => {
     expect(
       placed(

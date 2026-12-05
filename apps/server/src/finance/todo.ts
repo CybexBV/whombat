@@ -20,11 +20,13 @@ import type {
   FinanceOverdueInvoice,
   FinanceProposal,
   FinanceRouting,
+  FinanceSupplierCard,
   FinanceTodoBeforeStart,
   FinanceTodoItem,
   FinanceTodoPair,
   FinanceTodoStrip,
   FormKind,
+  PeriodKey,
   QuestionReason,
   TodoGroup,
 } from '@whombat/core';
@@ -43,6 +45,7 @@ import {
   stripRolesFor,
   type TodoDatedPlace,
   type TodoDraftFacts,
+  type TodoFacts,
   type TodoPaymentFacts,
   type TodoPlace,
   todoCounts,
@@ -69,7 +72,7 @@ import { loadOwnTransferSnapshot, type OwnTransferSnapshot } from './bank/own-tr
 import { type BankLineRow, toFinanceBankLine } from './bank/views';
 import { bankLinkNeeds, readsBankLink } from './bank-link/views';
 import { computeBankAnswerFlags } from './booking/answers-read';
-import { readyDossierTodoDetails } from './booking/dossiers';
+import { CHOICE_KINDS, readyDossierTodoDetails } from './booking/dossiers';
 import {
   counterpartyIdOfRef,
   dayBlockedReason,
@@ -80,7 +83,7 @@ import {
 import { evaluateDraftLook, loadLookSnapshot } from './booking/look';
 import { computeCanPaysItem } from './booking/pays-item';
 import { withProblems } from './booking/proposals';
-import { loadSupplierCards } from './booking/supplier-choice';
+import { loadSupplierCards, type SupplierCards } from './booking/supplier-choice';
 import { dayIn } from './dates';
 import { loadBusinessDeadlines, loadOverdueSales } from './deadlines';
 import { isDateBeforeStart, isUntouchedRuleDraft } from './documents/before-start';
@@ -424,6 +427,44 @@ function planPair(
 }
 
 type AccountSummary = { code: string; name: string; type: string; role: string | null };
+
+/** A document as the period filter weighs it where To do lists no row of it: by the day it books on. */
+function documentPlace(d: DossierFacts): TodoDatedPlace {
+  return {
+    kind: 'draft',
+    administrationId: d.administrationId,
+    date: d.issueDate,
+    dossierId: d.id,
+    bankLineId: null,
+  };
+}
+
+/**
+ * The supplier cards beside the filter to a VAT period: those with an invoice that books in it among the ones the card
+ * stands for. While a card waits for its first choice, those are the invoices it covers; once chosen, the supplier's
+ * invoices in that business whose drafts Whombat made from the choice (`madeFromChoice`), back in the list.
+ */
+function supplierCardsIn(
+  suppliers: SupplierCards,
+  period: PeriodKey,
+  dossiers: readonly DossierFacts[],
+  dossierDays: ReadonlyMap<string, DaySpan | null>,
+  madeFromChoice: (d: DossierFacts) => boolean,
+): FinanceSupplierCard[] {
+  const covered = new Set<string>();
+  const chosen = new Set<string>();
+  for (const d of dossiers) {
+    if (!d.administrationId || !d.counterpartyId) continue;
+    if (!booksInPeriod(documentPlace(d), period, dossierDays)) continue;
+    const card = `${d.administrationId}|${d.counterpartyId}`;
+    if (suppliers.coveredDossiers.has(d.id)) covered.add(card);
+    else if (madeFromChoice(d)) chosen.add(card);
+  }
+  return suppliers.cards.filter((c) => {
+    const card = `${c.administrationId}|${c.counterpartyId}`;
+    return covered.has(card) || (c.chosen !== null && chosen.has(card));
+  });
+}
 
 /**
  * The payments that wait only for a ready document draft to be booked (their one reason to look): *Book all* books each
@@ -856,7 +897,18 @@ export async function financeTodo(
       }
     }
 
-    const placed = placeTodo({
+    // The days each document books on, as the VAT return dates them: for the period filter and the next returns.
+    const dossierDays: ReadonlyMap<string, DaySpan | null> =
+      topWanted || period
+        ? await dossierBookingDays(
+            snapshot,
+            gathered.dossiers,
+            gathered.draftRows,
+            waits,
+            await burrowTimeZone(snapshot, burrowId),
+          )
+        : new Map();
+    const placeFacts: TodoFacts = {
       questions: gathered.questions
         .filter((q) => !q.dossierId || q.reason === 'paid_by_other' || !beforeStartIds.has(q.dossierId))
         .map(toFinanceQuestion),
@@ -878,7 +930,8 @@ export async function financeTodo(
       blockedBankLineIds,
       // The bank lines' own list (an Inbox reminder's, the Bank tab's hints) keeps every line in its row.
       paymentsUnderInvoice: setupOn && query.only !== 'bank',
-    });
+    };
+    const placed = placeTodo(placeFacts);
     const inScope = (adminId: string | null) =>
       query.staging ? adminId === null : query.administrationId ? adminId === query.administrationId : true;
     // Open receipts and invoices the bank shows no payment of ask how they were paid (from the receipts minor).
@@ -887,34 +940,37 @@ export async function financeTodo(
         ? await loadItemAsks(snapshot, burrowId, { today: today ?? (await burrowToday(snapshot, burrowId)) })
         : [];
     const itemAsks = new Map(asks.map((a) => [a.place.key, a.ask]));
-    const allPlaced =
-      asks.length > 0 ? [...placed.items, ...asks.map((a) => a.place)].sort(compareTodo) : placed.items;
-    const scoped = allPlaced.filter((i) => inScope(i.administrationId));
+    const inScopeSorted = (items: TodoPlace[]) =>
+      (asks.length > 0 ? [...items, ...asks.map((a) => a.place)].sort(compareTodo) : items).filter((i) =>
+        inScope(i.administrationId),
+      );
+    const scoped = inScopeSorted(placed.items);
+    // What the filter to a VAT period lists: a payment waits under its invoice only when the period holds the invoice,
+    // else it has its own row there. Placed once per period asked for (the filter's, each next return's).
+    const placedIn = new Map<PeriodKey, TodoPlace[]>();
+    const scopedIn = (p: PeriodKey): TodoPlace[] => {
+      let items = placedIn.get(p);
+      if (!items) {
+        items = inScopeSorted(
+          placeTodo({ ...placeFacts, shows: (i) => booksInPeriod(i, p, dossierDays) }).items,
+        ).filter((i) => booksInPeriod(i, p, dossierDays));
+        placedIn.set(p, items);
+      }
+      return items;
+    };
     // Documents still being read aren't To do yet; the overview says how many there are.
     const reading = gathered.dossiers.filter(
       (d) => d.status === 'new' && !d.problem && !askedDossiers.has(d.id) && inScope(d.administrationId),
     ).length;
     const reasonOf = new Map(gathered.questions.map((q) => [q.id, q.reason]));
-    // The days each document books on, as the VAT return dates them: for the period filter and the next returns.
-    const dossierDays: ReadonlyMap<string, DaySpan | null> =
-      topWanted || period
-        ? await dossierBookingDays(
-            snapshot,
-            gathered.dossiers,
-            gathered.draftRows,
-            waits,
-            await burrowTimeZone(snapshot, burrowId),
-          )
-        : new Map();
-    const shown = scoped.filter(
+    const shown = (period ? scopedIn(period) : scoped).filter(
       (i) =>
         (!query.group || i.group === query.group) &&
         (!query.reason || (i.questionId !== null && reasonOf.get(i.questionId) === query.reason)) &&
         (!query.only ||
           (query.only === 'bank' && i.bankLineId !== null && i.questionId === null) ||
           (query.only === 'overdue' && i.kind === 'overdue_invoice') ||
-          (query.only === 'deadlines' && i.kind === 'deadline')) &&
-        (!period || booksInPeriod(i, period, dossierDays)),
+          (query.only === 'deadlines' && i.kind === 'deadline')),
     );
     const page = todoPage(shown, query.cursor, query.limit);
     // “Which business?” in groups, on the first page of everything or of the choices, where staging's questions show.
@@ -954,19 +1010,29 @@ export async function financeTodo(
     const coveredPlaces: TodoDatedPlace[] =
       returns && suppliers
         ? gathered.dossiers.flatMap((d) =>
-            suppliers.coveredDossiers.has(d.id) && inScope(d.administrationId)
-              ? [
-                  {
-                    kind: 'draft' as const,
-                    administrationId: d.administrationId,
-                    date: d.issueDate,
-                    dossierId: d.id,
-                    bankLineId: null,
-                  },
-                ]
-              : [],
+            suppliers.coveredDossiers.has(d.id) && inScope(d.administrationId) ? [documentPlace(d)] : [],
           )
         : [];
+    let cards = suppliers?.cards;
+    if (suppliers && period) {
+      // The documents whose draft is Whombat's own, unchanged: those a choice on their supplier's card makes again.
+      const untouched = new Set(
+        gathered.draftRows.flatMap((p) =>
+          p.dossierId && p.madeBy === 'rule' && !p.edited ? [p.dossierId] : [],
+        ),
+      );
+      cards = supplierCardsIn(
+        suppliers,
+        period,
+        gathered.dossiers,
+        dossierDays,
+        (d) =>
+          untouched.has(d.id) &&
+          d.status === 'proposed' &&
+          CHOICE_KINDS.has(d.kind) &&
+          !beforeStartIds.has(d.id),
+      );
+    }
     const [items, strips, yearEnd, setup] = await Promise.all([
       fill(snapshot, burrowId, page.items, {
         gathered,
@@ -1006,11 +1072,13 @@ export async function financeTodo(
       readsBankLink(protocolMinor) && !query.staging && !query.cursor
         ? await bankLinkNeeds(snapshot, burrowId, now, query.administrationId)
         : undefined;
+    // Documents from before the books never book in one of their returns: not beside the period filter.
     const includeBeforeStart =
       ratesBeforeStartOn &&
       !query.staging &&
       !query.reason &&
       !query.only &&
+      !period &&
       !query.cursor &&
       (!query.group || query.group === 'look');
     let beforeStart: FinanceTodoBeforeStart[] | undefined;
@@ -1056,12 +1124,12 @@ export async function financeTodo(
       ...(strips !== undefined ? { strips } : {}),
       ...(yearEnd !== undefined ? { yearEnd } : {}),
       ...(links !== undefined ? { bankLinks: links } : {}),
-      ...(suppliers && !query.cursor ? { supplierCards: suppliers.cards } : {}),
+      ...(cards && !query.cursor ? { supplierCards: cards } : {}),
       ...(groups ? { businessGroups: toBusinessGroups(groups, pairs.paymentOfDossier) } : {}),
       ...(setup !== undefined ? { setup: setup.slice(0, FINANCE_SETUP_MAX) } : {}),
       ...(returns
         ? {
-            vatLines: vatLines(returns.next, [...scoped, ...coveredPlaces], dossierDays).slice(
+            vatLines: vatLines(returns.next, (p) => [...scopedIn(p), ...coveredPlaces], dossierDays).slice(
               0,
               FINANCE_ADMINISTRATIONS_MAX,
             ),
