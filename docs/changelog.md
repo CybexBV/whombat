@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 5 December 2026
 
+- Projects (Beta): what landed is always read from your repository's main branch, and a step cancelled before T3 Code
+  confirmed its start can't leave a second worker running.
 - Projects (Beta): a step waits for the checks your repository requires, a new lead never starts while the cancelled
   one still works, a landing that dropped reviewed work is caught, and a roadmap with a speed target can be redrafted.
 - Projects (Beta): a paused project no longer moves on behind your back, Go ahead after Cancel starts the stopped work

@@ -51,6 +51,9 @@ import { stepNumber } from './tell';
 /** A commit with no checks on it this long after the lead handed it on: the repository has none to wait for. */
 export const NO_CHECKS_MS = 30 * 60_000;
 
+/** How long a check the default branch requires may take to report: some run hourly, after a long run. */
+export const REQUIRED_WAIT_MS = 3 * 60 * 60_000;
+
 /** Conclusions that mean a check didn't pass. */
 const RED = ['failure', 'cancelled', 'timed_out', 'action_required', 'stale', 'startup_failure'];
 
@@ -348,23 +351,32 @@ async function checks(
       const res = await adapter.checkRuns(repo, sha, null).catch(() => null);
       return res?.modified ? res.data : null;
     };
-    const runs = await runsOf(commit);
+    // A check run again on the same commit counts by its newest run.
+    const all = await runsOf(commit);
+    const runs = all
+      ? [...new Map([...all].sort((a, b) => a.id - b.id).map((r) => [r.name, r] as const)).values()]
+      : null;
     // Statuses are the older way a CI reports on a commit: they count as much as check runs.
     const statuses = await adapter.commitStatuses(repo, commit).catch(() => null);
     if (!runs || !statuses) return;
     const handedAt = Date.parse(String(m.handoffs[stageKey(s, 'At')] ?? '')) || 0;
     const late = services.clock().getTime() - handedAt >= NO_CHECKS_MS;
     // What the default branch requires before a merge must have reported on the commit: a green check beside it isn't
-    // the required one. Not there after the half hour, it failed.
+    // the required one. Some run only on a schedule (hourly) or at the end of a long run, so one not there yet waits
+    // like a check still running, for longer than the half hour; so does a list GitHub doesn't give, then it fails.
+    const longLate = services.clock().getTime() - handedAt >= REQUIRED_WAIT_MS;
     const required = await adapter
       .getRepo(repo)
       .then((r) => adapter.requiredStatusChecks(repo, r.defaultBranch))
       .catch(() => null);
-    if (!required) return;
+    if (!required)
+      return longLate
+        ? fail(services, project, m, s, commit, 'ci', { detail: 'the required checks couldn’t be read' })
+        : undefined;
     const reported = new Set([...runs.map((r) => r.name), ...statuses.map((x) => x.context)]);
     const missing = required.filter((name) => !reported.has(name));
     if (missing.length)
-      return late
+      return longLate
         ? fail(services, project, m, s, commit, 'ci', { detail: `${missing.join(', ')} didn’t run` })
         : undefined;
     const ok = (more: { before?: number | null; after?: number | null; base?: string } = {}) =>
@@ -407,7 +419,9 @@ async function checks(
         (typeof kept === 'string' ? kept : null) ??
         previousDone(m, s) ??
         (head ? await adapter.mergeBase(repo, head, commit) : null);
-      const beforeRun = base ? (await runsOf(base))?.find((r) => r.name === named) : undefined;
+      const beforeRun = base
+        ? (await runsOf(base))?.filter((r) => r.name === named).sort((a, b) => b.id - a.id)[0]
+        : undefined;
       const before =
         beforeRun?.status === 'completed'
           ? (checkNumber(beforeRun.outputSummary) ?? checkNumber(beforeRun.outputTitle))

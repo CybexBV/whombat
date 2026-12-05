@@ -214,7 +214,10 @@ export const startCouncil = defineCommand({
       })
       .returning();
     if (!council) throw new Error('council not kept');
-    if (input.forProject && !(await linkCouncil(tx, ctx, { ...input.forProject, councilId: council.id })))
+    if (
+      input.forProject &&
+      !(await linkCouncil(tx, ctx, { ...input.forProject, question: input.question, councilId: council.id }))
+    )
       throw conflict(
         'The project’s council can’t start now: its project isn’t running or sat its councils today.',
       );

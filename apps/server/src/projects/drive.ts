@@ -30,12 +30,12 @@ import {
   leadReported,
   nextMilestone,
   pauseProject,
-  sendBundle,
   startMilestone,
 } from './commands';
 import { councilsPending } from './councils';
 import { followLanding, landingOnMain, runGate } from './gate';
-import { launchProjectThread, projectCommit, stillWorking } from './launch';
+import { launchProjectThread, projectCommit, send, stillWorking } from './launch';
+import { sendBundle } from './questions';
 import { leadReportOf, loadProject, milestoneOf, sensitiveOf, stageDone } from './record';
 import { roadmapApproved } from './roadmap';
 import { driveStage, previousDone, stageLine, stageWork } from './stages';
@@ -117,15 +117,22 @@ async function landedHead(
   });
 }
 
-/** The full id of a commit a lead named by a short one, as GitHub has it; the id as named when GitHub doesn't say. */
-async function fullSha(services: Services, project: ProjectRow, commit: string): Promise<string> {
+/**
+ * The full id of a commit a lead named by a short one, as GitHub has it; the id as named when GitHub doesn't have it
+ * (its check says so), and null when GitHub didn't answer: the report is read again on the next pass.
+ */
+async function fullSha(services: Services, project: ProjectRow, commit: string): Promise<string | null> {
   const adapter = services.github.adapter;
   const repo = project.repo;
   if (!adapter || !repo || commit.length >= 40) return commit;
-  const [c] = await githubScope
-    .run({ burrowId: project.burrowId }, () => adapter.listCommits(repo, { sha: commit, limit: 1 }))
-    .catch(() => []);
-  return c?.sha.toLowerCase().startsWith(commit) ? c.sha.toLowerCase() : commit;
+  try {
+    const [c] = await githubScope.run({ burrowId: project.burrowId }, () =>
+      adapter.listCommits(repo, { sha: commit, limit: 1 }),
+    );
+    return c?.sha.toLowerCase().startsWith(commit) ? c.sha.toLowerCase() : commit;
+  } catch {
+    return null;
+  }
 }
 
 /** Reads a lead's thread; once a run ended, its report goes to the record (each run once). */
@@ -167,7 +174,11 @@ async function readLead(
     if (head) report = { kind: 'landed', commit: head };
   }
   // GitHub answers some reads only for the full id, so a short one is kept as GitHub has it.
-  if (report.kind !== 'none') report = { ...report, commit: await fullSha(services, project, report.commit) };
+  if (report.kind !== 'none') {
+    const full = await fullSha(services, project, report.commit);
+    if (!full) return;
+    report = { ...report, commit: full };
+  }
   await services.pipeline.commit(
     leadReported,
     { projectId: project.id, stepId: m.stepId, runId, report },
@@ -209,8 +220,18 @@ async function earlierLeadWorks(
     )
     .orderBy(desc(projectLaunches.sentAt))
     .limit(1);
-  if (!prev?.threadId) return false;
-  if (!(await stillWorking(services, connection, prev.threadId).catch(() => false))) return false;
+  if (!prev) return false;
+  if (!prev.threadId) {
+    // Cancel ended it before T3 Code answered: it may have started all the same. Asked again under the same id, T3
+    // Code gives back that thread (which is told to stop) or says it started none; the next lead waits until it knows.
+    // Only on the sign-in it went out on: on another, T3 Code doesn't know the id and would start it anew.
+    if (prev.answeredAt || !project.connectionId || prev.credentialVersion !== connection.credentialVersion)
+      return false;
+    const out = await send(services, project, project.connectionId, prev.requestId, prev.call);
+    return out.status !== 'refused';
+  }
+  // T3 Code not reachable now: wait rather than start a lead beside one that may still work.
+  if (!(await stillWorking(services, connection, prev.threadId).catch(() => true))) return false;
   await stopThreads(services, project, [prev]);
   return true;
 }

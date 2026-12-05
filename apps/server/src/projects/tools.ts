@@ -22,17 +22,9 @@ import { ApiError } from '../lib/errors';
 import type { ToolContext, ToolHandler } from '../mcp/tools';
 import { PERSONS_TURN } from '../t3code/brief';
 import { ownTurn } from '../vault/self-serve';
-import {
-  answerQuestion,
-  askPerson,
-  createProject,
-  draftRoadmap,
-  logDecision,
-  pauseProject,
-  resumeProject,
-  writeBrief,
-} from './commands';
+import { createProject, draftRoadmap, pauseProject, resumeProject, writeBrief } from './commands';
 import { projectContext, projectOfChatThread } from './context';
+import { answerQuestion, askPerson, logDecision } from './questions';
 import { loadProject } from './record';
 import { missingOf } from './roadmap';
 

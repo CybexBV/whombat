@@ -52,7 +52,7 @@ async function connectionOf(services: Services, id: string): Promise<CatalogConn
 }
 
 /** Sends a written launch's call and keeps T3 Code's answer. */
-async function send(
+export async function send(
   services: Services,
   project: ProjectRow,
   connectionId: string,
