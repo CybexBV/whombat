@@ -4,7 +4,9 @@
  * in; mail stored before it kept that date has none, and a stored message is never read again by the intake. A round,
  * at the start and with Finance's hourly rounds, on each box with Finance on, asks the mailbox for those messages'
  * headers through their mail source's connection, signed by Finance's mail signer as the intake is, and stores the date
- * in batches (`finance_mail_dated`), which also dates Whombat's own drafts of those documents again.
+ * in batches (`finance_mail_dated`), which also dates Whombat's own drafts of those documents again. A round takes the
+ * box's mailboxes in turn (the first waiting message of each before the second of any), so a mailbox that can't be
+ * asked for a while doesn't keep the others' mail waiting.
  *
  * Every copy stored under the same Message-ID takes the same day, from a copy that has one already without asking. A
  * message that went, left its folder or has no date is marked as asked, so nobody asks again and the owner is asked
@@ -147,7 +149,12 @@ async function dateBoxMail(
     })
     .from(financeDocumentSources)
     .where(and(eq(financeDocumentSources.burrowId, burrowId), mailDayToLookUp()))
-    .orderBy(asc(financeDocumentSources.id))
+    // Each mailbox in turn, oldest first: a mailbox that stays busy or signed out would otherwise fill every round
+    // with its own rows, and the box's other mailboxes would never be asked.
+    .orderBy(
+      sql`row_number() over (partition by ${ref}->>'connectionId' order by ${financeDocumentSources.id})`,
+      asc(financeDocumentSources.id),
+    )
     .limit(options.perRound ?? MAIL_DATED_PER_ROUND);
   if (rows.length === 0) return run;
   const messages = await messagesOf(services, burrowId, rows);

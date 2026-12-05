@@ -4,8 +4,9 @@
  * through the commit pipeline and dates Whombat's own drafts again; until then nothing asks the owner or suggests the
  * day it was stored. A message gone from its folder falls back to asking, copies under one Message-ID take one day, a
  * paused source or a folder the owner took out of Finance is left alone (also when the owner changes it while the round
- * waits to ask again), and a busy or signed-out mailbox waits for the next round. Needs Postgres: the round reads source
- * rows by their mail source and connection, and every answer is a commit.
+ * waits to ask again), and a busy or signed-out mailbox waits for the next round without holding up the box's other
+ * mailboxes. Needs Postgres: the round reads source rows by their mail source and connection, and every answer is a
+ * commit.
  */
 import { googleScopesFor, newId } from '@whombat/core';
 import { FINANCE_ARRIVAL_LOOKUP_MINOR, FINANCE_RATES_BEFORE_START_MINOR } from '@whombat/protocol/session';
@@ -237,9 +238,9 @@ async function moveSource(id: string, admin: string, folderId: string) {
 }
 
 /** A second Gmail connection of the box, on another account, reading `folderId` of the same fake mailbox. */
-async function secondMailbox(folderId: string) {
+async function secondMailbox(folderId: string, email = 'second@example.com') {
   const accountId = newId('account');
-  await db().insert(accounts).values({ id: accountId, email: 'second@example.com' });
+  await db().insert(accounts).values({ id: accountId, email });
   const conn = await storeGoogleConnection(t.services, {
     accountId,
     requested: ['mail'],
@@ -249,7 +250,7 @@ async function secondMailbox(folderId: string) {
       expiresAt: new Date(Date.now() + 3_600_000),
       scopes: googleScopesFor(['mail']),
     },
-    user: { sub: 'sub-second', email: 'second@example.com', name: 'Second' },
+    user: { sub: `sub-${email}`, email, name: 'Second' },
   });
   return { accountId, connectionId: conn.id, sourceId: await mailSource(folderId, true, conn.id) };
 }
@@ -592,5 +593,44 @@ describe('the day stored mail came in', () => {
     expect(asked).toHaveBeenCalledTimes(1);
     expect(await refOf(two.documentId)).not.toHaveProperty('receivedAt');
     expect(await refOf(two.documentId)).not.toHaveProperty('receivedAtMissing');
+  });
+
+  it('asks every mailbox of the box in a round, while one keeps saying it is busy', async () => {
+    const { admin } = await covered('Mailbox turns BV');
+    const theirs = fake.addUserLabel(FAKE_ACCESS_TOKEN, 'Busy bills');
+    const busy = await secondMailbox(theirs, 'busy@example.com');
+    // The busy mailbox's mail was stored first, more of it than one round reads.
+    const stuck = [];
+    for (const n of [1, 2, 3]) {
+      deliver(`stuck-${n}`, '2025-10-06T09:00:00Z', [theirs]);
+      stuck.push(
+        await storedMail(admin, '2025-10-05', `stuck-${n}`, {
+          source: busy.sourceId,
+          connection: busy.connectionId,
+          folder: theirs,
+        }),
+      );
+    }
+    deliver('free', '2025-10-07T09:00:00Z');
+    const free = await storedMail(admin, '2025-10-05', 'free');
+    const ask = fake.folderMessage.bind(fake);
+    const asked = vi.spyOn(fake, 'folderMessage').mockImplementation(async (token, folderId, messageId) => {
+      if (messageId.startsWith('stuck-')) throw new GoogleApiError(429, 'Too many requests', 'rate_limited');
+      return ask(token, folderId, messageId);
+    });
+    const small = () =>
+      dateStoredMail(t.services, undefined, { perRound: 2, busyWaitsMs: [], sleep: async () => {} });
+
+    expect(await small()).toMatchObject({ dated: 1, failed: 1 });
+    expect(asked.mock.calls.map((c) => c[2])).toEqual(['stuck-1', 'free']);
+    expect(await refOf(free.documentId)).toMatchObject({ receivedAt: '2025-10-07T09:00:00.000Z' });
+    for (const s of stuck) expect(await refOf(s.documentId)).not.toHaveProperty('receivedAt');
+
+    // Once it answers again, the rounds that follow date its mail too.
+    asked.mockRestore();
+    expect(await small()).toMatchObject({ dated: 2, failed: 0 });
+    expect(await small()).toMatchObject({ dated: 1, failed: 0 });
+    for (const s of stuck)
+      expect(await refOf(s.documentId)).toMatchObject({ receivedAt: '2025-10-06T09:00:00.000Z' });
   });
 });
