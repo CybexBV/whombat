@@ -158,27 +158,29 @@ function Businesses({ admins, fmt }: { admins: FinanceAdministration[]; fmt: Fin
               <span className={fin.ic}>
                 <Icon icon={Building2} size={17} />
               </span>
-              <span className={fin.tx}>
-                <b>{a.legalName}</b>
-                <small>
-                  {[
-                    a.legalForm,
-                    a.registrationId ? t('fin.kvk', { number: a.registrationId }) : null,
-                    stopped ||
-                    isNoVatScheme(vatSchemeOn(a.vatSchemes, vatSchemeRefDay(day, a.startDate), a.vatFiling))
-                      ? null
-                      : t(`fin.vatEvery.${a.vatPeriod}`),
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </small>
-              </span>
-              {a.endedOn ? (
-                <span className={cx(fin.chipSt, fin.off)} data-business-stopped={a.endedOn}>
-                  <Dot tone="off" />
-                  {t(stopped ? 'fin.ov.stopped' : 'fin.ov.stopsOn', { date: fmt.dayShort(a.endedOn) })}
+              <span className={fin.rowMain}>
+                <span className={fin.tx}>
+                  <b>{a.legalName}</b>
+                  <small>
+                    {[
+                      a.legalForm,
+                      a.registrationId ? t('fin.kvk', { number: a.registrationId }) : null,
+                      stopped ||
+                      isNoVatScheme(vatSchemeOn(a.vatSchemes, vatSchemeRefDay(day, a.startDate), a.vatFiling))
+                        ? null
+                        : t(`fin.vatEvery.${a.vatPeriod}`),
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </small>
                 </span>
-              ) : null}
+                {a.endedOn ? (
+                  <span className={cx(fin.chipSt, fin.off)} data-business-stopped={a.endedOn}>
+                    <Dot tone="off" />
+                    {t(stopped ? 'fin.ov.stopped' : 'fin.ov.stopsOn', { date: fmt.day(a.endedOn) })}
+                  </span>
+                ) : null}
+              </span>
               <Chevron />
             </BusinessLink>
           );

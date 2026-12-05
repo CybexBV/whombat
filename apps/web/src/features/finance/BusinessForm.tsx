@@ -761,9 +761,9 @@ function Form({
           )}
         </Field>
         {stopOnBox ? (
-          <Field label={t('fin.biz.endedOn')} hint={t('fin.biz.endedOnHint')} full>
-            {(id) => (
-              <>
+          <>
+            <Field label={t('fin.biz.endedOn')} hint={t('fin.biz.endedOnHint')} full>
+              {(id) => (
                 <div className={fin.inline}>
                   <input
                     id={id}
@@ -784,18 +784,18 @@ function Form({
                     </button>
                   ) : null}
                 </div>
-                {endedOnChanging && endedOnNow ? (
-                  <div className={fin.settingsNote} data-business-ended-explain="">
-                    <Notice>{t('fin.biz.endedOnExplain', { date: fmt.day(endedOnNow) })}</Notice>
-                  </div>
-                ) : endedOnChanging && endedOnBefore ? (
-                  <div className={fin.settingsNote} data-business-ended-explain="">
-                    <Notice>{t('fin.biz.endedOnClearing')}</Notice>
-                  </div>
-                ) : null}
-              </>
-            )}
-          </Field>
+              )}
+            </Field>
+            {endedOnChanging && endedOnNow ? (
+              <div className={fin.full} data-business-ended-explain="">
+                <Notice>{t('fin.biz.endedOnExplain', { date: fmt.day(endedOnNow) })}</Notice>
+              </div>
+            ) : endedOnChanging && endedOnBefore ? (
+              <div className={fin.full} data-business-ended-explain="">
+                <Notice>{t('fin.biz.endedOnClearing')}</Notice>
+              </div>
+            ) : null}
+          </>
         ) : null}
         {admin === null ? (
           <Field label={t('fin.biz.chart')} full>

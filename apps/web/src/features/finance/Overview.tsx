@@ -183,7 +183,7 @@ function BusinessHead({
       {endedOn ? (
         <span className={cx(fin.chRight, fin.chipSt, fin.off)} data-business-stopped={endedOn}>
           <Dot tone="off" />
-          {t(stopped ? 'fin.ov.stopped' : 'fin.ov.stopsOn', { date: fmt.dayShort(endedOn) })}
+          {t(stopped ? 'fin.ov.stopped' : 'fin.ov.stopsOn', { date: fmt.day(endedOn) })}
         </span>
       ) : null}
     </div>
@@ -250,7 +250,11 @@ function FiguresCard({
             <ResultValue figures={figures} fmt={fmt} />
             <span className={fin.tileS}>
               {[
-                `${fmt.dayShort(figures.result.from)} – ${fmt.dayShort(figures.result.to)}`,
+                stopped && admin && endedOn < admin.startDate
+                  ? t('fin.ov.stopped', { date: fmt.day(endedOn) })
+                  : figures.result.to.slice(0, 4) !== today().slice(0, 4)
+                    ? `${fmt.day(figures.result.from)} – ${fmt.day(figures.result.to)}`
+                    : `${fmt.dayShort(figures.result.from)} – ${fmt.dayShort(figures.result.to)}`,
                 lastYearWords(figures, fmt),
               ]
                 .filter(Boolean)
@@ -403,7 +407,7 @@ function FiguresCard({
           </div>
         </div>
       ) : null}
-      {deadlinesOn && figures && figures.nextDeadline !== undefined ? (
+      {deadlinesOn && figures && figures.nextDeadline !== undefined && (!stopped || figures.nextDeadline !== null) ? (
         <div
           className={cx(fin.foot, deadlineCss.ovRow)}
           data-overview-deadline={figures.nextDeadline?.kind ?? 'none'}

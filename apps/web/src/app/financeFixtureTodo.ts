@@ -448,7 +448,7 @@ export function businessFigures(
       .sort((x, y) => y.toDate.localeCompare(x.toDate))[0];
     return s ? [s] : [];
   });
-  const gaps = latest.filter((s) => s.gap);
+  const gaps = latest.filter((s) => s.gap && (!a.endedOn || s.toDate <= a.endedOn));
   const stopped = Boolean(a.endedOn && today > a.endedOn);
   const resultEnd = stopped ? (a.endedOn as string) : today;
   const stoppedBeforeBooks = stopped && resultEnd < a.startDate;

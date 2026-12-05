@@ -106,7 +106,10 @@ async function bankFigures(
   });
   // Two bank accounts booked on one ledger account have one balance there between them.
   const fromBooks = new Set(counted.filter((a) => !statementOf.has(a.id)).map((a) => a.accountId));
-  const gaps = withStatement.flatMap((s) => (s.gap ? [s.gap.amount] : []));
+  // Statement gaps after a business stopped are not an alarm on Overview.
+  const gaps = withStatement.flatMap((s) =>
+    s.gap && (!admin.endedOn || s.toDate <= admin.endedOn) ? [s.gap.amount] : [],
+  );
   const days = withStatement.map((s) => s.toDate).sort();
   return {
     amount: exact(() =>
