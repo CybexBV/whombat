@@ -479,6 +479,22 @@ describe('the other half of a payment', () => {
     expect(relatedPayment(invoice('d1'), [payment(), payment({ id: 'l2' })])).toBeNull();
   });
 
+  it('lets the number decide between a supplier’s same-amount bills', () => {
+    const named = { counterpartyName: 'Acme Supplies B.V.' };
+    const monthly = [invoice('d1'), invoice('d2', { invoiceNumber: '2027-0500' })];
+    // Both bills fit by name and amount; the payment's number names the first.
+    expect(relatedInvoice(payment(named), monthly)).toBe('d1');
+    expect(relatedInvoice(payment({ ...named, description: 'Factuur 2027-0500' }), monthly)).toBe('d2');
+    // Without a number nothing says which bill it pays.
+    expect(relatedInvoice(payment({ ...named, description: 'Abonnement' }), monthly)).toBeNull();
+    // The other way round: of two payments by name, the one with the bill's number.
+    const other = payment({ ...named, id: 'l2', description: 'Abonnement' });
+    expect(relatedPayment(invoice('d1'), [payment(named), other])).toBe('l1');
+    expect(
+      relatedPayment(invoice('d1'), [other, payment({ ...named, id: 'l3', description: 'Huur' })]),
+    ).toBeNull();
+  });
+
   it('never relates a bank line naming another of the business’s own bank accounts', () => {
     const checking = 'NL01BANK0000000001';
     const savings = 'NL02BANK0000000002';
