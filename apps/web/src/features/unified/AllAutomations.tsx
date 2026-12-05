@@ -232,7 +232,7 @@ export function AllAutomationsScreen() {
           <>
             {mergedRows.length > 0 ? (
               <section className={styles.section} aria-label={w.allAutomationsTitle}>
-                <div className={styles.listCard}>
+                <div className={styles.card}>
                   {mergedRows.map(({ box, row }) => (
                     <BoxProviders
                       key={`${box.device}:${row.id}`}
@@ -255,8 +255,8 @@ export function AllAutomationsScreen() {
             ) : null}
             {mergedSchedules.length > 0 ? (
               <section className={styles.section} aria-label={w.allAutomationsOnlyTells}>
-                <h2 className={styles.sectionTitle}>{w.allAutomationsOnlyTells}</h2>
-                <div className={styles.listCard}>
+                <h2 className={styles.groupTitle}>{w.allAutomationsOnlyTells}</h2>
+                <div className={styles.card}>
                   {mergedSchedules.map(({ box, schedule, timeZone, agentName }) => (
                     <BoxProviders
                       key={`${box.device}:${schedule.id}`}
