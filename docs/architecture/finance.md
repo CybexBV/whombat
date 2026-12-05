@@ -2595,7 +2595,8 @@ doesn't read the other's lines); a difference at its period's end. Overdue invoi
 deadlines and receipts asking how they were paid book in no period. Beside it a payment waits under its invoice only
 when the period holds the invoice (core's `placeTodo` with `shows`), else it has a row of its own there;
 `supplierCards` keeps only the cards with an invoice that books in the period (one the card covers while it waits for
-the first choice, or, once chosen, one of that supplier's waiting drafts Whombat made); and `beforeStart` isn't sent.
+the first choice, or, once chosen, one of that supplier's waiting drafts Whombat made); and neither `beforeStart` nor
+`businessGroups` is sent.
 The counts stay those of the scope. An older app sends no `period` and gets none of the top.
 
 **A payment and the one invoice it pays** (from `FINANCE_PAYMENT_PAIRS_MINOR`, 86; `todo-pairs.ts`, core's
@@ -2657,7 +2658,8 @@ the row's first, highlighted button; *Book all* books the draft alone, and the p
 
 From `FINANCE_BUSINESS_GROUPS_MINOR` (90), the first page of everything (no business, or only what waits for one) or
 of only “Which business?” questions also carries `businessGroups`, the questions one answer can settle (Dossiers,
-“Which business?” in groups); To do reads its pairs for their payments then too.
+“Which business?” in groups), except beside `period`, as a group gathers documents of every period; To do reads its
+pairs for their payments then too.
 
 **One plain choice per supplier** (from `FINANCE_SUPPLIER_CHOICE_MINOR`, 89; `booking/supplier-choice.ts`, core's
 `finance/supplier-choice.ts`). Outside staging, the first page of To do carries `supplierCards`: one per supplier and
@@ -3671,7 +3673,8 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   to leave it out for good (*Not needed*, *No* for the opening balance) sent as `finance.setupDismiss`; then each
   business's next VAT return (`vatLines`: its period and due day, the business named when To do shows more than one,
   and how many documents, bank lines and other items come before it) with *Only what Q4 needs*, which sets
-  `?admin=<business>&needs=<period>` and sends `period`, and *Show everything* to go back; then the other parts' cards
+  `?admin=<business>&needs=<period>` and sends `period`, and *Show everything* to go back (choosing another business,
+  or all, in the picker goes back too); then the other parts' cards
   (`TodoCards`, `TODO_CARDS` in `TodoTab.tsx`: suppliers' cards, then those of a group of businesses, each deciding
   whether it shows beside a filter and rendering nothing when it has nothing to say); then from minor 44 a *Year end*
   section (`YearEndTodo.tsx`) listing To do's `yearEnd` rows: the year, the business and how many questions are
@@ -3685,7 +3688,8 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   abonnementen”) and *Use this*, which sends the choice with the one the card showed as `expected`. After it the card
   shows the choice with *Change* until something is booked with it. The tab and the overview's bar count each card
   still waiting as one choice (`withSupplierCards`).
-  From minor 90, with no filter or only “Which business?”, a card per `businessGroups` group follows
+  From minor 90, with no filter or only “Which business?” (not beside *Only what Q4 needs*), a card per
+  `businessGroups` group follows
   (`BusinessGroups.tsx`, `whichBusinessModel.ts`): “23 invoices are addressed to Sam de Vries, not to a business” with
   its suppliers, or “Example Webshop B.V. · 12 invoices”; three invoices that open to all with ticks (*Leave some out*),
   a line on what *Private* does there, and a button per business (the one whose account paid most first, highlighted,

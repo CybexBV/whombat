@@ -1001,12 +1001,14 @@ export async function financeTodo(
           (query.only === 'deadlines' && i.kind === 'deadline')),
     );
     const page = todoPage(shown, query.cursor, query.limit);
-    // “Which business?” in groups, on the first page of everything or of the choices, where staging's questions show.
+    // “Which business?” in groups, on the first page of everything or of the choices, where staging's questions show;
+    // not beside the filter to a VAT period: a group gathers documents of every period.
     const groups =
       readsBusinessGroups(protocolMinor) &&
       !query.cursor &&
       !query.administrationId &&
       !query.only &&
+      !period &&
       (!query.group || query.group === 'choice') &&
       (!query.reason || query.reason === 'choose_administration')
         ? await businessGroupsOf(snapshot, burrowId)
