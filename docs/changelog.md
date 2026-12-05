@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 5 December 2026
 
+- In the phone app, Chat's list of rooms no longer stays pushed a third off the screen after you go back from a
+  room; the same fix keeps other sliding parts of the app from getting stuck halfway.
 - New in Settings: Software development. Choose which AI builds and reviews each kind of coding work, how hard it
   thinks, and the rules every coding job follows. Projects moved here from AI and model.
 - A chat no longer stays marked as waiting for you because of an open setup card: it clears once you reply in that
