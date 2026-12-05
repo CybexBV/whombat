@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 5 December 2026
 
+- A supplier’s monthly bills of the same amount each find their own payment in To do, by the bill number the payment
+  names.
 - Finance asks about a year end in To do only once the year is over; you can still fill it in early under Reports →
   For your accountant.
 - Finance asks for newer bank statements only when they can exist, and every question under “Missing from the books”
