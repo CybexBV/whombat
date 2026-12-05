@@ -153,7 +153,7 @@ decision gets a row in the section it belongs to.
 | NM-01…NM-17 | A Whombat moves to Wi-Fi without losing its servers. (`network-move.md`, `network-move-server.md`, `docs/app/decisions/network-move-app.md`) |
 | FIN-* | Finance keeps the owner's books, off until turned on: owner only, the assistant in their own turns and on their card, a journal the database guards, no figures in events. (`finance.md`) |
 | FIN-2184…FIN-2192 | Mail stored without its own date gets it from the mailboxes it was read from; nothing asks or books meanwhile, a later copy's date never counts, and drafts follow the day found. (`finance.md`) |
-| FIN-2220…FIN-2229 | To do groups “Which business?” by addressee or supplier for one answer; *Private* and *Not an invoice* work on Whombat's untouched draft. (`finance.md`) |
+| FIN-2220…FIN-2229 | To do groups “Which business?” by addressee or supplier for one answer, the card standing for its questions; *Private* and *Not an invoice* work on Whombat's untouched draft. (`finance.md`) |
 | FIN-2200…FIN-2214 | One plain choice per supplier in To do teaches its account and VAT at once and drafts its waiting invoices again. (`finance.md`) |
 | FIN-2215 | An invoice's own Dutch rate beats a learned Dutch rate; against a learned VAT-free or reverse-charge code it still asks. (`finance.md`) |
 | FIN-2216…FIN-2218 | A learned reverse charge applies only where the invoice places the supplier, KOR too; a stopped business's card skips what routing moves; *Something else…* lists only open accounts. (`finance.md`) |
@@ -176,6 +176,10 @@ decision gets a row in the section it belongs to.
 | FIN-2284 | A document dated before its business's first day never holds up a VAT return's *Filed*, also with a draft someone made. (`finance.md`) |
 | FIN-2285 | A document set aside as before the books moves to another business only after *Reopen*; its page hides the Business card until then. (`finance.md`) |
 | FIN-2286 | A draft approval refuses for its document (from before the books, or one a stopped business will lose) holds nothing of an invoice anywhere. (`finance.md`) |
+| FIN-2340…FIN-2342 | A bank line is one booked item's payment at most (best fit, a tie none) and waits under its row with one press; an invoice's window opens 14 days before. (`finance.md`) |
+| FIN-2343 | A card payment without a name is named by the shop its words name and dated by the card's day; it never teaches an IBAN. (`finance.md`) |
+| FIN-2344, FIN-2345 | A payment behind a supplier's card waits under the card; a “Which business?” group's card stands for its questions, unless the list is narrowed. (`finance.md`) |
+| FIN-2346 | Session minor 99 gates payments under an item row or a card and groups standing for their rows; older apps keep every row. (`finance.md`) |
 | HRM-01 | Whombat House is gone: its service, screens, contracts, data and pushes; Home Assistant stays a connection like any other. (`house-removed.md`) |
 | HRM-02…HRM-09 | What House left that may still arrive stays readable and is refused or ignored: its backup category and schemas, checkpoint source, topic, upload target, refs and ids. (`house-removed.md`) |
 | HRM-10, HRM-11 | House's migrations stay for good and its tables one more release, unused and named by no code outside the schema. (`house-removed.md`) |

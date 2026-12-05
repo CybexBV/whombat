@@ -853,8 +853,11 @@ a house number), then the rest by supplier
 more, a document is in one at most, and one with neither stays single. Each group (at most 50, largest first) has its
 key (`addressee:<name>|<address>` or `supplier:<counterparty>`), the name most of its documents write
 (`groupName`), how many wait, and its documents (at most 200, oldest first) with id, version, supplier, number, day,
-total and the business whose account paid it when To do knows its one payment. The questions stay rows in *Your
-choice* too. The owner's answer is `dossiersAnswerGroup` (`{ by, key, answer, dossiers: [{ id, version }] }`): one
+total and the business whose account paid it when To do knows its one payment. From minor 99
+(`FINANCE_ONE_PAYMENT_ROW_MINOR`) a group's card stands for its questions: beside every business they leave To do's
+counts, which the app makes up by counting each card as one choice, and its list, unless the list is narrowed to that
+question (`reason`) or to a return's `period`, where they stay rows as no card shows for them there; an older app keeps
+them as rows in *Your choice*, counted. The owner's answer is `dossiersAnswerGroup` (`{ by, key, answer, dossiers: [{ id, version }] }`): one
 `finance_answer_group` command, the owner's only. Under the box's write lock what waits is read again, and each listed
 document still at that version and still under that group's key (core's `waitingUnderKey`: also the last one left when
 the others were answered elsewhere, but not one a new bill put in a person's group since) is answered as alone: `finance_route_dossier`, or `putAsidePrivate` without marking its supplier. *Private* for
@@ -2371,8 +2374,13 @@ new); an account
 closed since, with statements up to its last open day, covers every day after, and when every account did, coverage is
 unbounded while it keeps the last statement day as the real day *Later* reckons from. A business without statements
 never asks. To do (`financeTodo`, given today by its route) and the answers read today in the business's time zone. While a money-out line of exactly the open amount, not paired with anything, able to pay an item as the
-pickers decide (`computeCanPaysItem`) and held by no other receipt, sits between the document's day and that ask day (for an invoice, up to the last
-day statements cover, so a late payment counts), the row points to it (`paidBy`) instead of asking: *Add receipt* for a
+pickers decide (`computeCanPaysItem`) and held by no other receipt, sits between the document's day and that ask day (for an invoice, from 14 days before its date for a purchase paid up
+front, `INVOICE_PAID_BEFORE_DAYS`, up to the last day statements cover, so a late payment counts; a card payment by the
+card's day, `bankLinePaidOn`), the row points to it (`paidBy`) instead of asking. A line is one item's at most (core's
+`itemPayments`): the fits rank by a name that agrees with the item's party (`pairParties` says `same`), then the
+closest day, and a tie at the best rank points neither item to it; an invoice never points to a line whose party is
+known to differ, while a receipt may, as a worse fit. The read weighs every waiting item of the business, also when an
+answer reads one (`itemRef`), so it points where To do did. The row offers *Add receipt* for a
 receipt, *Pays an invoice* with the invoice listed first for an invoice (the list's first read sends it as `itemRef`, so the
 cap of 20 never leaves it out); the answers are then refused (`paid_by_line`). To do shows it as kind
 `item` (key `i:<dossierId>`, group `choice`) with its `itemAsk`; nothing goes to the Inbox but the existing counts. The
@@ -2604,12 +2612,17 @@ staging, reason filters and the filter to a VAT period at minor 94+, eligible wa
 open questions and untouched rule-made drafts, excluding edited, person or assistant drafts) are grouped once per
 business under `beforeStart` (up to 100 summaries oldest first) with one-tap `finance.dossiersSetAsideBeforeStart`. A bank line and a document
 relate when the line doesn't name another of the business's own bank accounts and core's `scoreBankMatch` finds the exact
-amount and one more sign (an invoice number, payment reference, IBAN or name) in the same business, and exactly one
+amount and one more sign (an invoice number, payment reference, IBAN or name; a card payment the bank gave no name has
+the shop its words name, core's `readCardPayment`) in the same business, and exactly one
 fits; a document dated before its business's `startDate` relates to no line either way, as Whombat never books it, so a
 payment of one is a choice of its own rather than waiting in *Needs a look*. From `FINANCE_TODO_SETUP_MINOR` (93) a bank line whose only wait is that document (`relatedDossierOf`) leaves To
 do while the document's own item is in it (beside `period`, while that period holds the item): that item carries
 `paymentsHere` (how many such lines wait under it), and the line comes back once the document is booked, set aside or
-otherwise leaves To do. The bank lines' own list (`only: 'bank'`, which the Bank tab reads for its hints) keeps every
+otherwise leaves To do. From `FINANCE_ONE_PAYMENT_ROW_MINOR` (99) a line that waits for nothing else but that a booked
+invoice's or receipt's question points to (`paidBy`) waits under that `item` row the same way, and one whose invoice a
+supplier's card stands for waits under the card, counted on it (`FinanceSupplierCard.payments`; beside `period` only
+where the card shows, else in its own row). The item asks book in no period, so beside `period` a line pointed to keeps
+its own row. The bank lines' own list (`only: 'bank'`, which the Bank tab reads for its hints) keeps every
 line in its row, and so does an older app. The line stays on the Bank tab and in `finance.bankLines` throughout.
 
 **The top of To do** (from `FINANCE_TODO_SETUP_MINOR`, 93, with the deadlines minor; `todo-top.ts`, core's
@@ -2654,9 +2667,10 @@ The counts stay those of the scope. An older app sends no `period` and gets none
 `finance/payment-pairs.ts`). A waiting payment (a `new` line without a draft or an open question, on a day the books
 take, in the books' currency, not a batch, not to another of the business's own accounts) *fits* an invoice when the
 money is exactly what it comes to (once booked, what is still open on it after pending drafts) the right way, it is
-dated from 14 days before to 60 days after the invoice's date, and the double check on costs calls the two the same
-party (`pairParties`: the line's account is the party's, it names the invoice's number or payment reference in full,
-else the names match; an account another party is known by is another party; a line whose name is exactly another
+dated from 14 days before to 60 days after the invoice's date (a card payment by the card's day, `bankLinePaidOn`), and
+the double check on costs calls the two the same party (`pairParties`: the line's account is the party's, it names the
+invoice's number or payment reference in full, else the names match, a nameless card payment's shop counting only
+toward the same party, never another; an account another party is known by is another party; a line whose name is exactly another
 known party's, or else is another's as bank lines compare names (`counterpartyNamesMatch`, also when it is the invoice
 party's as well), or is the name of several, fits only by the invoice party's own account; an account several parties
 hold fits only with the name or a reference as well; on a line a provider collected (“… via Stichting Mollie
@@ -2690,7 +2704,8 @@ own (`TODO_SCAN`), stops at its limit (`PAIR_SCAN`), nothing pairs: what was lef
   document's party, with none open on that item in the books already and no other draft taking from it (a credit
   note's, a payment's), and its
   payment's row, carry `pair` with the line, the dossier and the draft (`proposal`: id and version);
-- a payment of a booked invoice carries `pair` with the item (`itemRef`, `side`, `open`);
+- a payment of a booked invoice carries `pair` with the item (`itemRef`, `side`, `open`), and from minor 99 so does the
+  `item` row the payment waits under, when the line's pair is that same item at that open amount;
 - “Which business?” carries `paidFrom` (the paying business and its line) and suggests that business, unless the
   routing's candidates leave it out.
 
@@ -3750,7 +3765,10 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   whether it shows beside a filter and rendering nothing when it has nothing to say); then from minor 44 a *Year end*
   section (`YearEndTodo.tsx`) listing To do's `yearEnd` rows: the year, the business and how many questions are
   answered, with *Open* leading to Reports → For your accountant for that fiscal year. A row whose payments wait under
-  it says so (“its payment is here too”).
+  it says so (“its payment is here too”); a booked invoice's or receipt's row names its one payment itself, and with a
+  `pair` it says “Paid by card on 4 Nov.” (the card's day, `readCardPayment`) or “Paid on 4 Nov.” and offers *Book
+  payment* first, *Pays an invoice* beside it for an invoice. A line the bank gave no name is named by the card's shop
+  (`bankLineName`) here, on the Bank tab and in the answers' dialogs.
   From minor 90, without an Inbox item's filter, the *Suppliers* card (`SupplierCards.tsx`) shows each of To do's
   `supplierCards` (beside *Only what Q4 needs*, those the box sends for that period): the
   supplier, how many invoices, “What is this for?”, the plain choices as toggle buttons, *Something else…* (an account
@@ -3759,15 +3777,18 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   selected and marked as chosen in another business; under them what the choice does (“24 invoices get 4220 Software en
   abonnementen”) and *Use this*, which sends the choice with the one the card showed as `expected`; the toast says how
   many invoices were drafted again and how many are ready, or “Choice saved.” when none were (another choice on the
-  same account). After it the card shows the choice with *Change* until something is booked with it. The tab and the overview's bar count each card
-  still waiting as one choice (`withSupplierCards`).
+  same account). After it the card shows the choice with *Change* until something is booked with it. From minor 99 the
+  card's line says how many payments wait under it (“3 payments wait for these”). The tab and the overview's bar count
+  each card still waiting as one choice (`withSupplierCards`).
   From minor 91, with no filter or only “Which business?” (not beside *Only what Q4 needs*), a card per
   `businessGroups` group follows
   (`BusinessGroups.tsx`, `whichBusinessModel.ts`): “23 invoices are addressed to Sam de Vries, not to a business” with
   its suppliers, or “Example Webshop B.V. · 12 invoices”; three invoices that open to all with ticks (*Leave some out*),
   a line on what *Private* does there, and a button per business (the one whose account paid most first, highlighted,
   with how many it paid) and *Private*. A tap sends the ticked ones at their versions to `finance.dossiersAnswerGroup`;
-  a toast says how many it did and how many had changed, and a refusal shows in the card.
+  a toast says how many it did and how many had changed, and a refusal shows in the card. From minor 99 the tab and the
+  overview's bar count each group as one choice (`withBusinessGroups`), as the box leaves its questions out of its
+  counts and its list.
   From minor 94, without a filter, *Before your books start* (`BeforeStartTodo.tsx`) shows each of To do's
   `beforeStart` groups with *Set aside*; the tab and the overview's bar count each group as one thing to look at
   (`withBeforeStart`), as the box leaves its documents out of its counts.
