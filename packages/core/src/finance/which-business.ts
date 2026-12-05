@@ -80,27 +80,35 @@ const ORDINAL = /^\d+(e|ste|de|st|nd|rd|th)$/i;
 
 const hasLetters = (word: string): boolean => /\p{L}/u.test(word);
 
-/** A house number and what follows it as one key: `12 a`, `12-A` → `12a`; `12-14` stays. */
+/**
+ * A house number and what follows it as one key. A letter or word joins its number (`12 a`, `12-A` → `12a`); two
+ * numbers stay apart (`10 1`, `10-1` → `10 1`), so the first flat of number 10 isn't number 101 or the first of 12.
+ * What follows a comma is the postcode or city, not the number.
+ */
 const numberKey = (words: readonly string[]): string =>
-  words
-    .join('')
+  (words.join(' ').split(/[,;]/)[0] as string)
     .toLowerCase()
-    .replace(/[.,;]+$/, '')
-    .replace(/(\d)-(?=\p{L})/gu, '$1');
+    .replace(/[.\s-]+$/, '')
+    .replace(/(\d)[\s-]+(?=\d)/g, '$1 ')
+    .replace(/([\p{L}\d])[\s-]+(?=\p{L})/gu, '$1')
+    .replace(/(\p{L})[\s-]+(?=\d)/gu, '$1');
 
 /**
- * A street line as its street and house number: the last word that starts with a digit after the street's name, with
- * what follows it (`Voorbeeldstraat 12 a`), or a number in front of the name (`12 Example Street`). A number in the
- * street's own name (`2e Daalsedijk 14`, `Plein 1944 12`) isn't the house number. Null when no house number is read:
- * two bills at one postcode are only one household when their house numbers say so.
+ * A street line as its street and house number: from the first word that starts with a digit after the street's name
+ * to the end (`Voorbeeldstraat 12 a`, `Voorbeeldstraat 10 1`), or a number in front of the name (`12 Example Street`).
+ * An ordinal in the street's own name (`2e Daalsedijk 14`) isn't the house number; a year in it (`Plein 1944 12`)
+ * stays part of the key, which still tells the houses on that street apart. Null when no house number is read: two
+ * bills at one postcode are only one household when their house numbers say so.
  */
 function streetAndNumber(line: string | null | undefined): { street: string; number: string } | null {
   const words = line?.trim().split(/\s+/) ?? [];
-  for (let i = words.length - 1; i >= 1; i--) {
+  for (let i = 1; i < words.length; i++) {
     const word = words[i] as string;
     if (!/^\d/.test(word) || ORDINAL.test(word)) continue;
     const street = words.slice(0, i);
-    return street.some(hasLetters) ? { street: street.join(' '), number: numberKey(words.slice(i)) } : null;
+    if (!street.some(hasLetters)) break;
+    const number = numberKey(words.slice(i));
+    return number ? { street: street.join(' '), number } : null;
   }
   const first = words[0];
   if (first && /^\d+$/.test(first) && words.slice(1).some(hasLetters)) {

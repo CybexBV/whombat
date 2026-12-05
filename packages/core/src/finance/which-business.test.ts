@@ -78,9 +78,22 @@ describe('the person a document is addressed to', () => {
     expect(atPostcode('2e Voorbeelddijk')).toBeNull();
     expect(atPostcode('2e Voorbeelddijk 14')).toBe('sam de vries|1234AB 14');
     expect(atPostcode('2e Voorbeelddijk 16')).not.toBe(atPostcode('2e Voorbeelddijk 14'));
-    expect(atPostcode('Plein 1944 12')).toBe('sam de vries|1234AB 12');
+    // A year in the street's name stays in the key: it still tells the houses on that street apart.
+    expect(atPostcode('Plein 1944 12')).toBe('sam de vries|1234AB 1944 12');
+    expect(atPostcode('Plein 1944 14')).not.toBe(atPostcode('Plein 1944 12'));
     expect(atPostcode('Voorbeeldstraat 12-a')).toBe(atPostcode('Voorbeeldstraat 12 A'));
+    expect(atPostcode('Voorbeeldstraat 12, 1234 AB Voorbeeld')).toBe('sam de vries|1234AB 12');
     expect(atPostcode('12 Example Street')).toBe('sam de vries|1234AB 12');
+  });
+
+  it("keeps a flat's number with its house number", () => {
+    const atPostcode = (street: string) =>
+      personAddressee(waiting({ address: { ...HOME, street } }).buyer, BUSINESSES);
+    expect(atPostcode('Voorbeeldstraat 10 1')).toBe('sam de vries|1234AB 10 1');
+    expect(atPostcode('Voorbeeldstraat 10-1')).toBe(atPostcode('Voorbeeldstraat 10 1'));
+    expect(atPostcode('Voorbeeldstraat 12 1')).not.toBe(atPostcode('Voorbeeldstraat 10 1'));
+    expect(atPostcode('Voorbeeldstraat 101')).not.toBe(atPostcode('Voorbeeldstraat 10 1'));
+    expect(atPostcode('Voorbeeldstraat 10 bus 2')).toBe(atPostcode('Voorbeeldstraat 10-bus-2'));
   });
 
   it('reads street, number and city when there is no postcode', () => {

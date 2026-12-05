@@ -844,7 +844,8 @@ business with routing asking, not set aside, private, a duplicate or booked, the
 field the assistant set), oldest first up to 5,000. Core's `whichBusinessGroups` groups them first by the person they
 are billed to (`personAddressee`: a buyer with a name and an address, no VAT id, KVK number or legal form and no
 business's legal, former or trade name; the name without salutations, case or dots, at the same postcode and house
-number with its letter, else street, number and city, and never without a house number), then the rest by supplier
+number with its letter or flat number (`10 1` isn't `12 1` or `101`), else street, number and city, and never without
+a house number), then the rest by supplier
 (counterparty). A group holds two or
 more, a document is in one at most, and one with neither stays single. Each group (at most 50, largest first) has its
 key (`addressee:<name>|<address>` or `supplier:<counterparty>`), the name most of its documents write
