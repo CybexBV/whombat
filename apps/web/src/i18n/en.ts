@@ -1659,6 +1659,12 @@ export const EN = {
   'screenMode.next': 'Next',
   'screenMode.removed': 'This device isn’t a screen any more.',
   'screenMode.page': 'Page {name}',
+  // The apps' Screens page (desk-display.md DK-217)
+  'screensPage.title': 'Screens',
+  'screensPage.which': 'Which screen',
+  'screensPage.settings': 'Settings',
+  'screensPage.reading': 'Reading what it shows…',
+  'screensPage.couldntRead': 'Couldn’t read the screens. It tries again in a moment.',
   // Settings, sharing and team reports
   'agentsNetwork.label': 'LOCAL NETWORK',
   'agentsNetwork.failed': 'That didn’t save. Try again in a moment.',

@@ -94,19 +94,26 @@ export function useDeskScreen(api: DeskApi | null, screen: string | null) {
 
 /** How often a screen's live views are read again in Settings (DK-143: the editor's “live data”). */
 export const DESK_VIEWS_REFRESH_MS = 30_000;
+/** How often the apps' Screens page reads them again (DK-217): as often as a screen itself asks. */
+export const DESK_VIEWS_LIVE_MS = 10_000;
 
 /**
  * The views of a screen's widgets as it draws them now (`desk.screen.views`): a list's thumbnail or the editor's live
- * preview. Kept while the next one loads (a draft's new widget doesn't blank the others), read again every 30 s.
+ * preview. Kept while the next one loads (a draft's new widget doesn't blank the others), read again every 30 s, or
+ * every `refreshMs` (the Screens page).
  */
-export function useDeskScreenViews(api: DeskApi | null, input: DeskScreenViewsInput | null) {
+export function useDeskScreenViews(
+  api: DeskApi | null,
+  input: DeskScreenViewsInput | null,
+  refreshMs: number = DESK_VIEWS_REFRESH_MS,
+) {
   return useQuery({
     queryKey: [QUERY_ROOT, 'desk.screen.views', input ?? {}, {}] as const,
     queryFn: () => (api as DeskApi).screenViews(input as DeskScreenViewsInput),
     enabled: api !== null && input !== null,
     retry: false,
-    staleTime: 10_000,
-    refetchInterval: DESK_VIEWS_REFRESH_MS,
+    staleTime: Math.min(10_000, refreshMs),
+    refetchInterval: refreshMs,
     placeholderData: keepPreviousData,
   });
 }
@@ -131,6 +138,8 @@ export interface DeskScreenActions {
   remove(screen: string): Promise<void>;
   /** *Try on the screen*: until when it shows the draft. */
   tryLayout(input: { screen: string; layout: DeskLayout }): Promise<{ until: string }>;
+  /** *Screens in the app* (DK-217): the switch moves at once and is put back when refused. */
+  setInApp(on: boolean): Promise<DeskScreensList>;
 }
 
 /** Settings → Screens' changes, each keeping `desk.screens` and the screen's own read as the runtime answered. */
@@ -192,6 +201,18 @@ export function useDeskScreenActions(api: DeskApi | null): DeskScreenActions {
         void qc.invalidateQueries({ queryKey: DESK_SCREENS_KEY });
       },
       tryLayout: (input) => need().tryScreen(input),
+      async setInApp(on) {
+        const before = qc.getQueryData<DeskScreensList>(DESK_SCREENS_KEY);
+        if (before) qc.setQueryData<DeskScreensList>(DESK_SCREENS_KEY, { ...before, inApp: on });
+        try {
+          const list = await need().updateScreens({ inApp: on });
+          qc.setQueryData(DESK_SCREENS_KEY, list);
+          return list;
+        } catch (error) {
+          if (before) qc.setQueryData(DESK_SCREENS_KEY, before);
+          throw error;
+        }
+      },
     };
   }, [api, qc]);
 }

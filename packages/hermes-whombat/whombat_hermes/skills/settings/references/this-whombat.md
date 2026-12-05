@@ -140,6 +140,7 @@ The box’s screen and other screens: what they show, the lock, night and Talk.
 - Change what a screen shows — `desk.screen.update` · change
 - Read the views a screen can show — `desk.screen.views` · read
 - Read the screens and what they show — `desk.screens` · read
+- Show the screens in the app, or stop — `desk.screens.update` · change
 - Rename the box’s screen — `desk.setName` · change
 - Set the screen’s PIN — `desk.setPin` · theirs: send them there
 - Switch the box’s screen on or off — `desk.setScreen` · change, always asks

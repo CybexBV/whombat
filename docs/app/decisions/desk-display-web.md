@@ -270,3 +270,20 @@ Whombat desk-display.md DK-180…DK-188. Code: `features/screens/editor/ScreenEd
 Released as **whombat-app 0.103.0** (`app-v0.103.0`), with contracts 0.100.0 (Whombat desk-display.md DK-01…DK-15).
 
 Released as **whombat-app 0.103.1** (`app-v0.103.1`), with contracts 0.100.1: “is this my screen” by `paired.you` (AP-3023, review finding 8).
+
+## Screens in the app (AP-10150…AP-10155)
+
+John, 2026-12-05: “research if we can have the screens in the WEB UI itself at https://home.whombat.app/screens”, then
+“build it at /screens It should be optional, so enabling it should be an option.” Whombat's `desk-display.md` DK-217;
+session minor 87 (`desk.screens.update`, `inApp` on `desk.screens`). Not in the mocks: the page is the places' title
+over the screen as every other screen draws it, and the switch is a Settings switch row.
+
+| ID | Decision | Why |
+|---|---|---|
+| AP-10150 | **The switch**: in Settings → Screens' list, under the screens, a card with one row: “Screens in the app” over “Adds Screens to the menu, to watch every screen here as it shows now.” and the switch, saved at once with a toast (“Screens is in the menu now.”, “Screens is out of the menu.”), put back when refused (`useDeskScreenActions().setInApp`). Only where `desk.screens` says `inApp`. | Settings' switches save as they change; everything about screens is in one place. |
+| AP-10151 | **The place**: *Screens*, with Settings' monitor icon, after Finance and before Files once the switch is on; selected on `/screens` and `/screens/<id>`. The shell reads `desk.screens` (Settings' cache, refetched by `desk.changed`), so the row comes and goes on every device of the person. | It is watched like the other places; the sidebar has no settings of its own. |
+| AP-10152 | **The page**: the places' 36/700 title, the screens as a segmented control when there is more than one (the box's own first), *Settings* opening that screen's own page in Settings, and the screen drawn by `FittedScreen` (`contain`) on a stage of `--code` that fills the rest of the workspace, at the screen's own shape. Its pages turn as its layout says and when touched, and it keeps its page while drawn anew (`keep` `app:<id>`). | One drawing everywhere (DK-141); at its own shape it looks as it does on the wall. |
+| AP-10153 | **Live**: `desk.screen.views` every 10 s (`DESK_VIEWS_LIVE_MS`), the clock each second; until the first answer “Reading what it shows…”, and when it can't be read “Couldn’t read the screens. It tries again in a moment.” | A screen elsewhere asks every 10 s; the runtime answers from what it keeps and reads again behind it. |
+| AP-10154 | **Full screen and touch**: *Full screen* in the screen's own top bar (as a tablet's chip), the Fullscreen API on the stage alone, the display kept awake while it is full (`features/screens/wakeLock.ts`, shared with a tablet's screen). Touching a server opens its page in the app, *All servers* Servers, *Done today* `/done`. Nothing pops up over it by itself (`popups` `none`); in the pill's list *Answer* opens the Inbox and *Open* a server's page. | The app is where the person answers; full screen makes a laptop or a TV by it a screen without enrolling it. |
+| AP-10155 | **Off, or a box without it**: `/screens` opens Settings → Screens, an unknown screen opens `/screens` (both replacing the address). Checks: `features/screens/screensPage.test.ts`, the server's `desk.int.test.ts`; fixture mode (`VITE_FIXTURE_DESK=screens`) at 1440×900, light and dark. | Old links and a switch turned off on another device land where it is turned on. |
+

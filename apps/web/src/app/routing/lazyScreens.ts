@@ -39,6 +39,10 @@ export const ScreenEditorPage = lazyRouteComponent(
   () => import('../../features/screens/editor/ScreenEditor'),
   'ScreenEditorPage',
 );
+export const ScreensPage = lazyRouteComponent(
+  () => import('../../features/screens/ScreensPage'),
+  'ScreensPage',
+);
 export const FixtureScreenMode = lazyRouteComponent(async () => {
   const mode = await fixtureMode?.screenMode();
   return { FixtureScreenMode: mode?.FixtureScreenMode ?? NoFixtureScreen };

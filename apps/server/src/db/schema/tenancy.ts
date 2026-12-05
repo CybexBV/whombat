@@ -56,6 +56,11 @@ export const burrows = pgTable('burrows', {
    */
   agentsReachLan: boolean('agents_reach_lan'),
   /**
+   * *Screens in the app* (docs/decisions/desk-display.md DK-217): the apps' menu has Screens, a page that draws the
+   * Whombat's screens as they show now. Off until the person turns it on (`desk.screens.update`).
+   */
+  screensInApp: boolean('screens_in_app').notNull().default(false),
+  /**
    * The AI gateway's two switches (docs/decisions/ai-gateway.md AIG-05): which gateway connection and whether Claude
    * Code and Codex turns go through it (the person, `burrows.setAiGateway`). Null: none set (both off). Removing the
    * connection clears it.

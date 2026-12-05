@@ -1056,13 +1056,16 @@ export const DeskScreenSummary = z.object({
 export type DeskScreenSummary = z.infer<typeof DeskScreenSummary>;
 
 /**
- * `desk.screens`: every screen, the box's own first, whether another can be added, and whether the Whombat follows a
- * doorbell (`doorbell`: Settings offers *When the doorbell rings*).
+ * `desk.screens`: every screen, the box's own first, whether another can be added, whether the Whombat follows a
+ * doorbell (`doorbell`: Settings offers *When the doorbell rings*), and *Screens in the app* (`inApp`: the apps' menu
+ * has Screens, a page that draws them as they show now). `inApp` is absent from a box that has no such page, so an
+ * app offers the switch only where it is given.
  */
 export const DeskScreensList = z.object({
   screens: z.array(DeskScreenSummary).max(DESK_SCREENS_MAX + 4),
   canAdd: z.boolean(),
   doorbell: z.boolean().optional(),
+  inApp: z.boolean().optional(),
 });
 export type DeskScreensList = z.infer<typeof DeskScreensList>;
 

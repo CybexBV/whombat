@@ -50,6 +50,7 @@ export const DESK_SESSION_HANDLERS: Readonly<Record<string, DeskHandler>> = {
   'desk.setName': (c, i: { name: string }) => deskOf(c).setName(c.principal, i),
   // Settings → Screens and the editor (DK-128, DK-143): the screens of widgets.
   'desk.screens': (c) => deskOf(c).screensList(c.principal),
+  'desk.screens.update': (c, i: { inApp: boolean }) => deskOf(c).screensUpdate(c.principal, i),
   'desk.screen.get': (c, i: { screen: string }) => deskOf(c).screenGet(c.principal, i),
   'desk.screen.update': (
     c,

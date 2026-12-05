@@ -138,6 +138,7 @@ decision gets a row in the section it belongs to.
 | DK-210…DK-214 | Every widget's bar is the server card's blocks, and limits are rows of blocks. (`desk-display.md`) |
 | DK-215 | A screen that turns when touched stays on the chosen page until someone turns it. (`desk-display.md`) |
 | DK-216 | A `house:` widget ref stays valid: nothing makes or draws one, a layout keeps it when saved, and an app below minor 78 doesn't see it. (`desk-display.md`, `house-removed.md`) |
+| DK-217 | Screens in the app is an option, off until turned on: the apps' menu gets Screens, the Whombat's screens drawn live. (`desk-display.md`) |
 | SWP-01…SWP-34 | A GPU-native Software page streams AI model tokens left-to-right into T3 Code, Whombat and the council alongside builds with ETAs and full-width server telemetry. (`software-page.md`) |
 | DT-01…DT-42 | Voice typing on the box: a mic in every composer, speech models downloaded after install. (`dictation.md`) |
 | DN-01…DN-04 | Done today is what the assistant finished, in its own words (`report_done`). (`done-today.md`) |
@@ -337,7 +338,7 @@ decision gets a row in the section it belongs to.
 | STG-08…STG-11 | **Destructive actions in Danger folds; versions, drivers and Google's app setup under Technical details; Spend once, in Advanced.** (`settings-groups.md`) | John, 2026-10-30: make Whombat effortless for people who aren’t developers. |
 | SBT-01…SBT-07 | Services is Connections everywhere, and Settings has a Connections group. (`sidebar-tabs.md`) | John, 2026-11-02: servers by default, connections easy to reach, Connections back in Settings. |
 | SCP-01…SCP-23 | Servers and Connections are places, each a list beside a page; there is no Overview. (`servers-connections-places.md`) | John, 2026-11-27: no row of logos under the menu; servers and connections shown like Chat. John, 2026-11-28: no Overview, no Search or Usage in the phone's Places. |
-| FSW-01…FSW-16, ACM-01…ACM-05 | The web's places are one list: Chat · Inbox · Servers · Connections · Automations · Finance (its owner's, once on) · Files · Vault. (`final-shell-web.md`, `docs/app/decisions/account-menu.md`) | John accepted the final design (2026-11-06) and asked for one way to each thing (2026-11-12, 2026-11-27). |
+| FSW-01…FSW-16, ACM-01…ACM-05 | The web's places are one list: Chat · Inbox · Servers · Connections · Automations · Finance and Screens (once on) · Files · Vault. (`final-shell-web.md`, `docs/app/decisions/account-menu.md`) | John accepted the final design (2026-11-06) and asked for one way to each thing (2026-11-12, 2026-11-27). |
 | ACM-06, ACM-07 | Browser notifications come on by themselves where the browser already allows them. (`docs/app/decisions/account-menu.md`) | John, 2026-11-27: notifications on without a hunt through a menu, never against the person's word. |
 | A-01, C-01 | pnpm monorepo, TypeScript and ESM, Node 24; Fastify, Drizzle, Postgres; React on the web; Expo on the phone. | One language across web, server, runner and mobile; shared contracts. |
 | A-02, C-05 | Plain CSS Modules over design-token CSS variables (the reference's names kept: `--bg`, `--sf2`…). | The mocks' exact fractional values map 1:1. |
