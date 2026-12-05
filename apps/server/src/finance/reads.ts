@@ -62,7 +62,13 @@ import { afterPage, encodePage } from './imports/paging';
 import { untypedReceiptUploads } from './receipts/untyped';
 import { generalLedger, inSnapshot } from './reports/balances';
 import { maskAccount } from './roles';
-import { type AdministrationRow, toFinanceAccount, toFinanceBankAccount, toFinancePeriod } from './views';
+import {
+  type AdministrationRow,
+  readsFinanceRatesBeforeStart,
+  toFinanceAccount,
+  toFinanceBankAccount,
+  toFinancePeriod,
+} from './views';
 
 /** An administration of the burrow, or `not_found`. */
 export async function administrationOf(db: Db, burrowId: string, id: string): Promise<AdministrationRow> {
@@ -181,6 +187,7 @@ const summaryOf = (
   open: Map<string, { n: number; reason: string | null }>,
   aside: Map<string, AsideDetails> = new Map(),
   typeFirst: ReadonlySet<string> = new Set(),
+  includeBeforeStart = true,
 ) => {
   const o = open.get(r.dossier.id);
   return toFinanceDossierSummary(
@@ -190,6 +197,7 @@ const summaryOf = (
     o?.reason ?? null,
     aside.get(r.dossier.id),
     typeFirst.has(r.dossier.id),
+    includeBeforeStart,
   );
 };
 
@@ -326,6 +334,7 @@ export async function listDossiers(
     cursor?: string | undefined;
     limit: number;
   },
+  protocolMinor?: number,
 ): Promise<{ dossiers: FinanceDossierSummary[]; nextCursor: string | null }> {
   const after = pageAfter(query.cursor);
   const typed = query.q?.trim();
@@ -351,7 +360,8 @@ export async function listDossiers(
     page.map((r) => r.dossier.id),
   );
   const aside = await asideDetails(db, page);
-  const dossiers = page.map((r) => summaryOf(r, open, aside));
+  const includeBeforeStart = readsFinanceRatesBeforeStart(protocolMinor);
+  const dossiers = page.map((r) => summaryOf(r, open, aside, undefined, includeBeforeStart));
   const last = page.at(-1)?.dossier;
   return { dossiers, nextCursor: rows.length > query.limit && last ? cursorOf(last) : null };
 }
@@ -393,7 +403,7 @@ export async function dossierSummaries(
   db: Db | Tx,
   burrowId: string,
   ids: string[],
-  options: { receipts?: boolean } = {},
+  options: { receipts?: boolean; beforeStart?: boolean } = {},
 ): Promise<FinanceDossierSummary[]> {
   if (ids.length === 0) return [];
   const rows = await db
@@ -413,7 +423,8 @@ export async function dossierSummaries(
         )
       : new Set<string>(),
   ]);
-  return rows.map((r) => summaryOf(r, open, undefined, typeFirst));
+  const includeBeforeStart = options.beforeStart ?? true;
+  return rows.map((r) => summaryOf(r, open, undefined, typeFirst, includeBeforeStart));
 }
 
 /* Questions -------------------------------------------------------------------------------------------------------- */
@@ -474,7 +485,9 @@ export async function listQuestions(
           .select()
           .from(financeBankLines)
           .where(and(eq(financeBankLines.burrowId, burrowId), inArray(financeBankLines.id, lineIds))),
-    dossierSummaries(db, burrowId, dossierIds),
+    dossierSummaries(db, burrowId, dossierIds, {
+      beforeStart: readsFinanceRatesBeforeStart(protocolMinor),
+    }),
     query.cursor
       ? null
       : db

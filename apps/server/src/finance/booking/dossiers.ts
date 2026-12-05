@@ -20,6 +20,7 @@ import type {
   BookingAccountRole,
   FinanceDate,
   FinanceNoDraftReason,
+  FinanceSuggestedRate,
   ProposalLine,
   VatFiling,
 } from '@whombat/core';
@@ -38,12 +39,13 @@ import {
   MoneyRangeError,
   vatSchemeOn,
 } from '@whombat/core/finance';
-import { and, asc, desc, eq, inArray, isNotNull, notExists, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, notExists, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApplyContext } from '../../commit/types';
 import type { Db, Tx } from '../../db/client';
 import {
   burrows,
+  financeAdministrations,
   financeDossierDocuments,
   financeDossiers,
   financeModule,
@@ -56,6 +58,7 @@ import { saveDossier } from '../documents/save';
 import { dossierUsesDossierKey } from '../documents/twins';
 import { redraftLinkedCredits } from '../fx/credit-redraft';
 import { draftRate } from '../fx/dossier-rate';
+import { receiptNeedsEcbFetch, receiptSuggestedRate } from '../fx/rates';
 import { emitFinanceHook, onFinanceHook } from '../hooks';
 import { financeCommand, publishFinanceChanged } from '../module';
 import { financeSigner } from '../principal';
@@ -163,6 +166,10 @@ export async function dossierDraft(
   // Never draft from a dossier that still has unconfirmed AI-read fields.
   if (hasUnconfirmedAiFields(dossier)) return { ok: false, missing: ['amounts'] };
   const chart = preloadedChart ?? (await bookingChart(tx, burrowId, dossier.adminId));
+  // A document dated before the business's first day can't be booked in these books: never draft it.
+  if (dossier.fields.issueDate && dossier.fields.issueDate < chart.administration.startDate) {
+    return { ok: false, missing: ['before_start'] };
+  }
   const books = chart.administration.baseCurrency;
   const currency = dossier.fields.currency ?? books;
   const foreign = currency !== books;
@@ -339,6 +346,9 @@ export async function buildDossierDraft(
     dossier,
     draft.built.entryDate,
   );
+  if (entryDate < draft.administration.startDate) {
+    return { missing: ['before_start'] };
+  }
   const filing = (draft.administration.vatFiling as VatFiling | null) ?? null;
   if (
     draft.vatSetUnder !== null &&
@@ -478,8 +488,19 @@ export const financeDraftDossiers = financeCommand({
       }
       const out = await draftFromDossier(tx, ctx, dossier, 'rule');
       if ('missing' in out) {
-        // Only an invoice that takes the ECB's rate asks for one: a receipt's question is the owner's.
-        if (out.wantsEcbRate && dossier.fields.currency) wantRates.add(dossier.fields.currency);
+        // Invoices that take the ECB's rate and waiting foreign receipts in euro books both ask for their currency's
+        // rates when missing; receipts still never auto-draft without the owner's tap.
+        if (out.wantsEcbRate && dossier.fields.currency) {
+          wantRates.add(dossier.fields.currency);
+        } else if (
+          dossier.kind === 'receipt' &&
+          out.missing.includes('fx_rate') &&
+          out.baseCurrency &&
+          dossier.fields.currency &&
+          (await receiptNeedsEcbFetch(tx, ctx.burrow.id, dossier, out.baseCurrency))
+        ) {
+          wantRates.add(dossier.fields.currency);
+        }
         // What the invoice it is linked to became since it was ready (paid, moved, set aside) makes the dossier ask,
         // rather than sit ready without a draft.
         if (out.missing.includes('credit_link'))
@@ -571,12 +592,19 @@ export async function draftStrandedDossiers(services: Services, burrowId?: strin
     .select({ id: financeDossiers.id, burrowId: financeDossiers.burrowId })
     .from(financeDossiers)
     .innerJoin(financeModule, eq(financeModule.burrowId, financeDossiers.burrowId))
+    .innerJoin(financeAdministrations, eq(financeAdministrations.id, financeDossiers.adminId))
     .where(
       and(
         eq(financeModule.enabled, true),
         ...(burrowId ? [eq(financeDossiers.burrowId, burrowId)] : []),
         eq(financeDossiers.status, 'ready'),
         isNotNull(financeDossiers.adminId),
+        // Skip documents dated before the business's first day so they never crowd out stranded open-day work.
+        or(
+          sql`${financeDossiers.fields}->>'issueDate' is null`,
+          sql`not (${financeDossiers.fields}->>'issueDate' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$')`,
+          sql`${financeDossiers.fields}->>'issueDate' >= ${financeAdministrations.startDate}::text`,
+        ),
         // No proposal yet, or the last one went because the dossier changed (superseded): never one the owner
         // rejected, posted or still has.
         sql`coalesce((${last}), 'superseded') = 'superseded'`,
@@ -597,6 +625,38 @@ export async function draftStrandedDossiers(services: Services, burrowId?: strin
       draftReadyDossiers(services, { burrowId: box, dossierIds }),
     );
   return stranded.length;
+}
+
+/**
+ * Hands `ready` dossiers in a newly open start-date span (`[from, to]`) to booking when the business's first day moves
+ * earlier, leaving dossiers with rejected, posted or live drafts alone (matching `reopenBankLinesForMatching`).
+ */
+export async function reopenDossiersForDrafting(
+  tx: Tx,
+  ctx: Pick<ApplyContext, 'burrow' | 'background' | 'services'>,
+  adminId: string,
+  range: { from: string; to: string },
+): Promise<string[]> {
+  if (range.from > range.to) return [];
+  const rows = await tx
+    .select({ id: financeDossiers.id })
+    .from(financeDossiers)
+    .where(
+      and(
+        eq(financeDossiers.burrowId, ctx.burrow.id),
+        eq(financeDossiers.adminId, adminId),
+        eq(financeDossiers.status, 'ready'),
+        sql`${financeDossiers.fields}->>'issueDate' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'`,
+        sql`${financeDossiers.fields}->>'issueDate' >= ${range.from}`,
+        sql`${financeDossiers.fields}->>'issueDate' <= ${range.to}`,
+        sql`not exists (select 1 from ${financeProposals} p where p.dossier_id = ${financeDossiers.id} and p.status in ('rejected', 'posted', 'draft', 'approved'))`,
+      ),
+    )
+    .orderBy(asc(financeDossiers.createdAt), asc(financeDossiers.id))
+    .limit(STRANDED_MAX);
+  const ids = rows.map((r) => r.id);
+  if (ids.length > 0) emitFinanceHook(ctx, 'dossiersReady', { burrowId: ctx.burrow.id, dossierIds: ids });
+  return ids;
 }
 
 export function listenForReadyDossiers(): () => void {
@@ -645,19 +705,22 @@ export function noDraftReasonFromMissing(
 }
 
 /**
- * Why each `ready` dossier in `dossierIds` currently has no draft booking, for Finance's To do: evaluates the same
- * `buildDossierDraft` builder booking uses (read-only, including late-purchase booking-day schemes, with each
- * business's chart cached once per call), and when drafting would succeed checks whether the last proposal was
- * rejected or its booking was reversed. Run only for `ready` dossiers on the requested To do page.
+ * Why each `ready` dossier in `dossierIds` currently has no draft booking, and (when asked) any one-tap rate
+ * suggestion for waiting foreign receipts. Evaluates the same `buildDossierDraft` builder booking uses (read-only,
+ * with each business's chart cached once per call). Run only for `ready` dossiers on the requested To do page.
  */
-export async function readyDossierNoDraftReasons(
+export async function readyDossierTodoDetails(
   db: Db | Tx,
   burrowId: string,
   dossierIds: readonly string[],
-  options: { timeZone?: string; loadChart?: typeof bookingChart } = {},
-): Promise<Map<string, FinanceNoDraftReason>> {
-  const out = new Map<string, FinanceNoDraftReason>();
-  if (dossierIds.length === 0) return out;
+  options: { timeZone?: string; loadChart?: typeof bookingChart; suggestReceiptRates?: boolean } = {},
+): Promise<{
+  reasons: Map<string, FinanceNoDraftReason>;
+  suggestedRates: Map<string, FinanceSuggestedRate>;
+}> {
+  const reasons = new Map<string, FinanceNoDraftReason>();
+  const suggestedRates = new Map<string, FinanceSuggestedRate>();
+  if (dossierIds.length === 0) return { reasons, suggestedRates };
   const rows = await db
     .select()
     .from(financeDossiers)
@@ -668,7 +731,7 @@ export async function readyDossierNoDraftReasons(
         inArray(financeDossiers.id, [...dossierIds]),
       ),
     );
-  if (rows.length === 0) return out;
+  if (rows.length === 0) return { reasons, suggestedRates };
   const readyIds = rows.map((r) => r.id);
   const loadChart = options.loadChart ?? bookingChart;
   const adminIds = [
@@ -697,24 +760,64 @@ export async function readyDossierNoDraftReasons(
   const ctx = { burrow: { id: burrowId, timeZone: resolvedTimeZone } };
   for (const dossier of rows) {
     if (hasUnconfirmedAiFields(dossier)) {
-      out.set(dossier.id, { code: 'ai_unconfirmed' });
+      reasons.set(dossier.id, { code: 'ai_unconfirmed' });
       continue;
     }
     if (!dossier.adminId) {
-      out.set(dossier.id, { code: 'kind' });
+      reasons.set(dossier.id, { code: 'kind' });
       continue;
     }
-    const built = await buildDossierDraft(db, ctx, dossier, 'rule', null, {
-      chart: charts.get(dossier.adminId),
-    });
+    const chart = charts.get(dossier.adminId);
+    const built = await buildDossierDraft(db, ctx, dossier, 'rule', null, { chart });
     if ('missing' in built) {
-      out.set(dossier.id, noDraftReasonFromMissing(built, dossier.fields.currency));
+      // Pre-start dossiers are grouped apart at minor 92+ and carry no unknown noDraftReason code on older apps.
+      if (built.missing.includes('before_start')) continue;
+      reasons.set(dossier.id, noDraftReasonFromMissing(built, dossier.fields.currency));
+      if (
+        options.suggestReceiptRates &&
+        dossier.kind === 'receipt' &&
+        built.missing.includes('fx_rate') &&
+        chart
+      ) {
+        const candidate = await receiptSuggestedRate(
+          db,
+          burrowId,
+          dossier,
+          chart.administration.baseCurrency,
+        );
+        if (candidate) {
+          const check = await buildDossierDraft(
+            db,
+            ctx,
+            dossier,
+            'rule',
+            { rate: candidate.rate, source: 'manual' },
+            { chart },
+          );
+          if ('draft' in check) suggestedRates.set(dossier.id, candidate);
+        }
+      }
       continue;
     }
     const prev = lastStatus.get(dossier.id);
-    if (prev === 'rejected') out.set(dossier.id, { code: 'rejected' });
-    else if (prev === 'posted') out.set(dossier.id, { code: 'reversed' });
-    else out.set(dossier.id, { code: 'drafting' });
+    if (prev === 'rejected') reasons.set(dossier.id, { code: 'rejected' });
+    else if (prev === 'posted') reasons.set(dossier.id, { code: 'reversed' });
+    else reasons.set(dossier.id, { code: 'drafting' });
   }
-  return out;
+  return { reasons, suggestedRates };
+}
+
+/**
+ * Why each `ready` dossier in `dossierIds` currently has no draft booking, for Finance's To do: evaluates the same
+ * `buildDossierDraft` builder booking uses (read-only, including late-purchase booking-day schemes, with each
+ * business's chart cached once per call), and when drafting would succeed checks whether the last proposal was
+ * rejected or its booking was reversed. Run only for `ready` dossiers on the requested To do page.
+ */
+export async function readyDossierNoDraftReasons(
+  db: Db | Tx,
+  burrowId: string,
+  dossierIds: readonly string[],
+  options: { timeZone?: string; loadChart?: typeof bookingChart } = {},
+): Promise<Map<string, FinanceNoDraftReason>> {
+  return (await readyDossierTodoDetails(db, burrowId, dossierIds, options)).reasons;
 }

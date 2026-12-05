@@ -23,6 +23,7 @@ import { toFinanceDocument } from '../archive';
 import { toFinanceBankLine } from '../bank/views';
 import { dossierPayment } from '../booking/payment';
 import { financeReserveUpload } from '../commands/documents';
+import { financeSetAsideBeforeStart } from '../documents/before-start';
 import { financeActOnDossier, financeRouteDossier, financeUpdateDossierFields } from '../documents/commands';
 import {
   type AnsweredWithOffer,
@@ -38,7 +39,13 @@ import { financeRoute, staleError } from '../module';
 import { documentContent, documentOf, dossierCounts, dossierOf, listDossiers, listQuestions } from '../reads';
 import { archiveList, archiveTree } from '../shelf';
 import { paymentOfDossier } from '../todo-pairs';
-import { readsEcbRates, readsFinanceAiReading, readsFinanceAiSharedMail, routingFor } from '../views';
+import {
+  readsEcbRates,
+  readsFinanceAiReading,
+  readsFinanceAiSharedMail,
+  readsFinanceRatesBeforeStart,
+  routingFor,
+} from '../views';
 
 const F = api.finance;
 
@@ -168,12 +175,12 @@ export const financeDocumentRoutes: RouteDef[] = [
     archiveTree(services.db, access.burrow.id, access.burrow.timeZone),
   ),
 
-  financeRoute(F.archiveList, async ({ access, services, query }) =>
-    archiveList(services.db, access.burrow.id, access.burrow.timeZone, query),
+  financeRoute(F.archiveList, async ({ access, services, query, protocolMinor }) =>
+    archiveList(services.db, access.burrow.id, access.burrow.timeZone, query, protocolMinor),
   ),
 
-  financeRoute(F.dossiersList, async ({ access, services, query }) => {
-    const list = await listDossiers(services.db, access.burrow.id, query);
+  financeRoute(F.dossiersList, async ({ access, services, query, protocolMinor }) => {
+    const list = await listDossiers(services.db, access.burrow.id, query, protocolMinor);
     // The first page says what each filter holds over every page, so the chips never count only what was read.
     return query.cursor
       ? list
@@ -189,10 +196,21 @@ export const financeDocumentRoutes: RouteDef[] = [
     const aiConsent = readsFinanceAiSharedMail(protocolMinor)
       ? await dossierAiConsentFor(services.db, access.burrow.id, row)
       : null;
+    const rates = readsEcbRates(protocolMinor) ? await dossierRates(services.db, row) : null;
+    const rateFields = rates
+      ? {
+          ecbRate: rates.ecbRate,
+          invoiceRate: rates.invoiceRate,
+          ...(rates.rateRefused !== undefined ? { rateRefused: rates.rateRefused } : {}),
+          ...(readsFinanceRatesBeforeStart(protocolMinor)
+            ? { suggestedRate: rates.suggestedRate ?? null }
+            : {}),
+        }
+      : {};
     return {
       dossier: dossierFor(dossier, protocolMinor),
       payment: await dossierPayment(services.db, row, protocolMinor),
-      ...(readsEcbRates(protocolMinor) ? await dossierRates(services.db, row) : {}),
+      ...rateFields,
       ...(paidFrom ? { paidFrom } : {}),
       ...(aiConsent ? { aiConsent } : {}),
     };
@@ -228,6 +246,12 @@ export const financeDocumentRoutes: RouteDef[] = [
   ),
 
   financeRoute(F.dossiersAnswerGroup, (ctx) => commitAs(ctx, financeAnswerGroup, ctx.body)),
+  financeRoute(F.dossiersSetAsideBeforeStart, (ctx) =>
+    commitAs(ctx, financeSetAsideBeforeStart, {
+      administrationId: ctx.params.administrationId,
+      ...ctx.body,
+    }),
+  ),
 
   financeRoute(F.questionsList, async ({ access, services, query, protocolMinor }) =>
     listQuestions(services.db, access.burrow.id, query, protocolMinor),

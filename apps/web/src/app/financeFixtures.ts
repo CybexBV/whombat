@@ -60,7 +60,7 @@ import {
 } from './financeFixtureAnswers';
 import { fixtureForget, fixtureLinksAnswer, fixtureSaveLink, seedBankLinks } from './financeFixtureBankLink';
 import { createFixtureDeadlines, fixtureOpenItems } from './financeFixtureDeadlines';
-import { fixtureAtRate, fixtureEcbRate } from './financeFixtureFx';
+import { fixtureAtRate, fixtureEcbRate, fixtureSuggestedRate } from './financeFixtureFx';
 import {
   fixtureEuKorCsv,
   fixtureIcpCsv,
@@ -75,7 +75,14 @@ import {
   fixtureWaitsForBusiness,
 } from './financeFixtureSameSupplier';
 import { fixtureSupplierChoice, seedSupplierCards } from './financeFixtureSupplierChoice';
-import { businessFigures, fixtureCanPaysItem, todoAnswer, todoItems } from './financeFixtureTodo';
+import {
+  businessFigures,
+  fixtureBeforeStartDossiers,
+  fixtureCanPaysItem,
+  isUntouchedRuleDraft,
+  todoAnswer,
+  todoItems,
+} from './financeFixtureTodo';
 import type { FixtureSetupDismissals } from './financeFixtureTodoTop';
 import { createVatFilingFixture } from './financeFixtureVatFiling';
 import { fixtureAnswerGroup, fixtureBusinessGroups, seedWhichBusiness } from './financeFixtureWhichBusiness';
@@ -257,6 +264,7 @@ export function createFinanceFixtures(
     d.status = 'not_invoice';
     d.setAside = true;
     d.private = true;
+    delete d.beforeStart;
     answerQuestions(d);
     bump(d);
   };
@@ -599,10 +607,12 @@ export function createFinanceFixtures(
         const asks = d.questions.some((x) => x.reason === 'choose_administration' && x.status === 'open');
         const paidFrom = asks ? paidFromOf().get(d.id) : undefined;
         const aiConsent = fixtureDossierAiConsent(d, world.admins, world.mail);
+        const admin = adminOf(d.administrationId ?? undefined);
         return json({
           dossier: d,
           payment: paymentOf(d),
-          ecbRate: fixtureEcbRate(d, adminOf(d.administrationId ?? undefined)),
+          ecbRate: fixtureEcbRate(d, admin),
+          suggestedRate: fixtureSuggestedRate(d, admin, world.lines),
           ...(paidFrom ? { paidFrom } : {}),
           ...(aiConsent ? { aiConsent } : {}),
         });
@@ -663,19 +673,58 @@ export function createFinanceFixtures(
             ...(waited ? fixtureSameSupplier(world.dossiers, d, { to: 'private' }) : {}),
           });
         }
-        if (b.action === 'not_invoice') d.status = 'not_invoice';
-        else if (b.action === 'duplicate') {
+        if (b.action === 'not_invoice') {
+          d.status = 'not_invoice';
+          delete d.beforeStart;
+        } else if (b.action === 'duplicate') {
           d.status = 'duplicate';
           d.duplicateOf = b.of ?? null;
+          delete d.beforeStart;
         } else if (b.action === 'ready' || b.action === 'not_duplicate') d.status = 'ready';
         else if (b.action === 'reopen') {
           d.status = 'needs_review';
           delete d.setAside;
           delete d.private;
+          delete d.beforeStart;
         }
         if (b.action !== 'reopen') answerQuestions(d);
         bump(d);
         return json({ dossier: d });
+      }
+      case f.dossiersSetAsideBeforeStart.id: {
+        const a = adminOf(params.administrationId);
+        if (!a) return notFound();
+        const b = await body<{ expectedStartDate: string }>(req);
+        if (b.expectedStartDate !== a.startDate) return stale(a);
+        const eligible = fixtureBeforeStartDossiers(world, a.id);
+        let supersededDrafts = 0;
+        for (const d of eligible) {
+          const draft = world.proposals.find((p) => p.dossierId === d.id && p.status === 'draft');
+          if (draft && isUntouchedRuleDraft(draft)) {
+            draft.status = 'superseded';
+            draft.version += 1;
+            supersededDrafts += 1;
+          }
+          d.status = 'not_invoice';
+          d.beforeStart = true;
+          delete d.setAside;
+          delete d.private;
+          d.proposalId = null;
+          answerQuestions(d);
+          bump(d);
+        }
+        const skippedEdited = world.dossiers.filter((d) => {
+          if (d.administrationId !== a.id || !d.fields.issueDate || d.fields.issueDate >= a.startDate)
+            return false;
+          const draft = world.proposals.find((p) => p.dossierId === d.id && p.status === 'draft');
+          return !!draft && !isUntouchedRuleDraft(draft);
+        }).length;
+        return json({
+          setAside: eligible.length,
+          supersededDrafts,
+          skippedEdited,
+          remaining: 0,
+        });
       }
       case f.questionsList.id: {
         const only = q('administrationId');

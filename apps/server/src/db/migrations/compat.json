@@ -663,6 +663,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Whombat Finance (docs/decisions/finance.md): a new table finance_setup_dismissals, the facts of To do's setup list (a bank account without statements, statements that stop early, the opening balance, earlier returns) the owner left out for good, per business and fact. The release before it never reads or writes it, so its To do has no setup list. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0109_finance_before_start": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat Finance (docs/decisions/finance.md): nullable finance_dossiers.before_start_at marking a document set aside as dated before its business's first day (status not_invoice, set_aside_at null, so it stays in the archive and Files). The release before it reads and writes past the column and sees such a row as an ordinary not-an-invoice kept in the archive. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

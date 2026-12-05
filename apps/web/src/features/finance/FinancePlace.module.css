@@ -390,6 +390,108 @@ a.todoTitle:focus-visible {
   flex-wrap: wrap;
 }
 
+/* A To do button with a longer one-tap suggestion wraps cleanly instead of overflowing the action column. */
+.todoBtnWrap {
+  height: auto;
+  min-height: 32px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+  white-space: normal;
+  text-align: center;
+  line-height: 1.3;
+  max-width: 100%;
+}
+
+/* Invoices dated before a business's first day: one grouped block per business with its list underneath. */
+.beforeStartGroup + .beforeStartGroup {
+  border-top: 1px solid var(--line);
+}
+
+.beforeStartGroup > .todoRow {
+  border-top: 0;
+}
+
+.beforeStartList {
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+  background: var(--sf2);
+}
+
+.beforeStartList li + li {
+  border-top: 1px solid var(--line);
+}
+
+.beforeStartItem {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 8px 20px 8px 126px;
+  color: var(--ink);
+  font-size: 13.5px;
+  text-decoration: none;
+}
+
+.beforeStartItem:hover {
+  background: var(--sel);
+}
+
+.beforeStartItem:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+
+.beforeStartMain {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  min-width: 0;
+}
+
+.beforeStartMain b {
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.beforeStartNum {
+  color: var(--mut);
+  font-size: 12.5px;
+}
+
+.beforeStartDate {
+  flex: none;
+  color: var(--mut);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.beforeStartAmt {
+  flex: none;
+  width: 104px;
+  font: 400 13.5px var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.beforeStartMore {
+  margin: 0;
+  padding: 8px 20px 10px 126px;
+  border-top: 1px solid var(--line);
+  background: var(--sf2);
+  color: var(--mut);
+  font-size: 12.5px;
+}
+
+.beforeStartGroup:last-child .beforeStartList:last-child,
+.beforeStartGroup:last-child .beforeStartMore:last-child {
+  border-radius: 0 0 calc(var(--radius-card) - 1px) calc(var(--radius-card) - 1px);
+  overflow: hidden;
+}
+
 @media (max-width: 720px) {
   .wait {
     flex-wrap: wrap;
@@ -464,6 +566,57 @@ a.todoTitle:focus-visible {
 
   .todoActs > :only-child {
     grid-column: 1 / -1;
+  }
+
+  .todoBtnWrap {
+    height: auto;
+    min-height: 44px;
+    padding: 8px 14px;
+  }
+
+  .todoActs > .todoBtnWrap {
+    grid-column: 1 / -1;
+    height: auto;
+    min-height: 44px;
+    padding: 8px 12px;
+  }
+
+  .todoActs > .todoBtnWrap + :last-child {
+    grid-column: 1 / -1;
+  }
+
+  .beforeStartGroup {
+    margin-bottom: 10px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+    background: var(--sf);
+    overflow: hidden;
+  }
+
+  .beforeStartGroup + .beforeStartGroup {
+    border-top: 1px solid var(--line);
+  }
+
+  .beforeStartGroup > .todoRow,
+  .beforeStartGroup > .todoRow:first-child {
+    margin-bottom: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+
+  .beforeStartItem {
+    min-height: 44px;
+    align-items: center;
+    padding: 10px 16px;
+  }
+
+  .beforeStartAmt {
+    width: auto;
+  }
+
+  .beforeStartMore {
+    padding: 8px 16px 10px;
   }
 
   /* A section's heading keeps its title and action on one line, its line on the next. */

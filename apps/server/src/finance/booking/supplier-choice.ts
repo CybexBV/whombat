@@ -15,6 +15,7 @@ import {
   type InvoiceParty,
   type ProposalLine,
   type SupplierChoiceKey,
+  type SupplierChoiceRecord,
   type VatCode,
 } from '@whombat/core';
 import { FinanceSupplierChoiceBody } from '@whombat/core/contracts';
@@ -39,7 +40,6 @@ import {
   financeCounterparties,
   financeDossiers,
   financeProposals,
-  type SupplierChoiceRecord,
 } from '../../db/schema/index';
 import { publishHomeChanged } from '../../home/notify';
 import { badRequest, notFound } from '../../lib/errors';
@@ -67,7 +67,10 @@ interface WaitingDraft {
   supplier: InvoiceFields['supplier'] | null;
 }
 
-/** The drafts a supplier's choice makes again, in scope: Whombat's own, unchanged, of a dossier still proposed. */
+/**
+ * The drafts a supplier's choice makes again, in scope: Whombat's own, unchanged, of a dossier still proposed and dated
+ * on or after its business's first day (those from before it wait in To do to be set aside, not booked).
+ */
 async function waitingDrafts(
   db: Reader,
   burrowId: string,
@@ -85,11 +88,13 @@ async function waitingDrafts(
     })
     .from(financeProposals)
     .innerJoin(financeDossiers, eq(financeDossiers.id, financeProposals.dossierId))
+    .innerJoin(financeAdministrations, eq(financeAdministrations.id, financeProposals.adminId))
     .where(
       and(
         eq(financeProposals.burrowId, burrowId),
         eq(financeProposals.status, 'draft'),
         eq(financeProposals.madeBy, 'rule'),
+        sql`coalesce(${financeDossiers.fields}->>'issueDate' >= ${financeAdministrations.startDate}::text, true)`,
         eq(financeProposals.edited, false),
         eq(financeDossiers.status, 'proposed'),
         inArray(financeDossiers.kind, [...CHOICE_KINDS]),

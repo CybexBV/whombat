@@ -510,6 +510,7 @@ export async function putAsidePrivate(
       duplicateOf: null,
       setAsideAt: ctx.now,
       privateAt: ctx.now,
+      beforeStartAt: null,
       receipt: withoutLine(row.receipt),
     },
     {
@@ -626,7 +627,13 @@ export const financeActOnDossier = financeCommand({
         await letDraftGo(tx, ctx, row, ownerId);
         // Set aside, a receipt lets the bank line it was added to go.
         const saved = await save(
-          { ...bumped, status: 'not_invoice', duplicateOf: null, receipt: withoutLine(row.receipt) },
+          {
+            ...bumped,
+            status: 'not_invoice',
+            duplicateOf: null,
+            beforeStartAt: null,
+            receipt: withoutLine(row.receipt),
+          },
           {},
           {
             action: 'not_invoice',
@@ -663,6 +670,7 @@ export const financeActOnDossier = financeCommand({
             ...bumped,
             status: 'duplicate',
             duplicateOf: original,
+            beforeStartAt: null,
             receipt: withoutLine(row.receipt),
             ...(across ? { adminId: of.adminId } : {}),
           },
@@ -689,6 +697,7 @@ export const financeActOnDossier = financeCommand({
             duplicateOf: null,
             setAsideAt: null,
             privateAt: null,
+            beforeStartAt: null,
           };
           next = { ...next, relatedDossierId: await creditedInvoice(tx, next) };
           const saved = await save(next, { promote: true, duplicates: 'keep' }, null);
@@ -721,6 +730,7 @@ export const financeActOnDossier = financeCommand({
           ...bumped,
           status,
           duplicateOf: null,
+          beforeStartAt: null,
           ...(row.status === 'duplicate' ? { adminId: ownBusiness(row) } : {}),
         };
         // Every live invoice there with its supplier, kind and number keeps it from going live, unless it is the

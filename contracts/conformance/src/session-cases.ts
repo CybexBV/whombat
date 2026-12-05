@@ -202,6 +202,7 @@ export const SECRET_OPS = [
   'finance.dossiersReadWithAi',
   'finance.dossiersRoute',
   'finance.dossiersSameSupplier',
+  'finance.dossiersSetAsideBeforeStart',
   'finance.dossiersUpdateFields',
   'finance.entriesReverse',
   'finance.entriesSetVat',

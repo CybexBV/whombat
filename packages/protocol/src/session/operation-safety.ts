@@ -979,6 +979,8 @@ const TABLE = {
   // The same answer for a supplier's other waiting invoices (session minor 74).
   'finance.dossiersSameSupplier': NEVER,
   'finance.dossiersAnswerGroup': NEVER,
+  // Setting aside documents dated before a business's first day in one tap (session minor 92).
+  'finance.dossiersSetAsideBeforeStart': NEVER,
   'finance.questionsList': READ,
   // To do and the figures read what the other reads read (session minor 33).
   'finance.todo': READ,

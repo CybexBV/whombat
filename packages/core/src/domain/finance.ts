@@ -33,6 +33,7 @@ import {
   FinanceProposalId,
   FinanceQuestionId,
   FinanceStatementId,
+  FinanceSuggestedRate,
   FormerName,
   FormKind,
   FxRate,
@@ -534,6 +535,8 @@ export const FinanceDossier = z.object({
   setAside: z.boolean().optional(),
   /** The owner said it is private, for none of their businesses (see `FinanceDossierSummary.private`). */
   private: z.boolean().optional(),
+  /** Set aside as dated before the business's books start; kept in the archive and Files (from minor 92). */
+  beforeStart: z.boolean().optional(),
   /** Why its document couldn't be read, while that holds (status `error`, or `needs_review` for `no_text`). */
   problem: DossierProblem.nullable().optional(),
   /** A receipt the owner typed: what they typed, its VAT decision and checks (from FINANCE_RECEIPTS_MINOR). */
@@ -571,6 +574,8 @@ export const FinanceDossierSummary = z.object({
    * leaves alone the next invoices of its supplier that name none of the businesses either. Absent on an older box.
    */
   private: z.boolean().optional(),
+  /** Set aside as dated before the business's books start; kept in the archive and Files (from minor 92). */
+  beforeStart: z.boolean().optional(),
   sender: Text(320).nullable().optional(),
   fileName: Text(255).nullable().optional(),
   /**
@@ -1365,6 +1370,8 @@ export const FinanceTodoItem = z.object({
   paidFrom: z.object({ administrationId: FinanceAdministrationId, bankLine: FinanceBankLine }).optional(),
   /** An invoice's: its payments that wait in To do under this row instead of their own (from FINANCE_TODO_SETUP_MINOR). */
   paymentsHere: z.number().int().min(1).optional(),
+  /** One-tap rate suggestion on a waiting foreign receipt: linked bank line first, else stored ECB rate (minor 92). */
+  suggestedRate: FinanceSuggestedRate.optional(),
 });
 export type FinanceTodoItem = z.infer<typeof FinanceTodoItem>;
 

@@ -61,6 +61,7 @@ import {
   FinanceQuestion,
   FinanceStatementId,
   FinanceStatus,
+  FinanceSuggestedRate,
   FxRate,
   Iban,
   ImportKind,
@@ -85,6 +86,7 @@ import { BurrowParam, endpoint, limitQuery, QueryBool } from './endpoint.js';
 import { financeAiReadingEndpoints } from './finance-ai-reading.js';
 import { FinanceBankAnswerBody, financeAnswerEndpoints } from './finance-answers.js';
 import { financeBankLinkEndpoints } from './finance-bank-link.js';
+import { financeBeforeStartEndpoints } from './finance-before-start.js';
 import { financeBookPairEndpoints } from './finance-book-pair.js';
 import { financeDeadlineEndpoints } from './finance-deadlines.js';
 import { financeIcpEndpoints } from './finance-icp-kor.js';
@@ -432,6 +434,8 @@ export const FinanceArchiveEntry = z.object({
   /** Who the invoice is from or to, and its number, when Finance knows them. */
   counterpartyName: z.string().max(200).nullable(),
   invoiceNumber: z.string().max(80).nullable(),
+  /** Set aside as dated before the business's books start; kept in Files with this mark (from minor 92). */
+  beforeStart: z.boolean().optional(),
 });
 export type FinanceArchiveEntry = z.infer<typeof FinanceArchiveEntry>;
 
@@ -503,6 +507,11 @@ export const FinanceDossierAnswer = z.object({
    * owner gives one; `ecbRate` and `invoiceRate` are then null (ECB minor).
    */
   rateRefused: z.enum(['fx_too_small', 'fx_too_large']).nullable().optional(),
+  /**
+   * One-tap rate suggestion on a foreign receipt (linked euro bank line first, else stored ECB rate); the tap stores it
+   * as the owner's own rate (`fx_from: 'person'`). Absent below `FINANCE_RATES_BEFORE_START_MINOR`.
+   */
+  suggestedRate: FinanceSuggestedRate.nullable().optional(),
   /**
    * After the owner's answer to “Which business?” (a business, or private) for something bought: the box's offer for
    * the other invoices from the same supplier that still wait for it, for *Do the same?* (`finance.dossiersSameSupplier`
@@ -1463,6 +1472,8 @@ export const financeEndpoints = {
   // The same answer for a supplier's other invoices that wait for “Which business?” (session minor 74).
   ...financeSameSupplierEndpoints,
   ...financeWhichBusinessEndpoints,
+  // Setting aside documents dated before a business's first day in one tap (session minor 92).
+  ...financeBeforeStartEndpoints,
 } as const;
 
 /** Every Finance op name, for the tables that list them. */

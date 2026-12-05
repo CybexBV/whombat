@@ -113,6 +113,8 @@ export type BookingMissing =
   | 'fx_rate'
   // A credit note linked to an invoice it can't settle safely: the owner decides first.
   | 'credit_link'
+  // Dated before the business's first day: can't be booked in these books.
+  | 'before_start'
   | `role:${AccountRole}`;
 
 /** What the owner should know about a proposal that was built. */

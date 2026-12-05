@@ -25,6 +25,7 @@ import type {
   FinanceEcbRate,
   FinanceInvoiceRate,
   FinanceProposal,
+  FinanceSuggestedRate,
   VatCode,
 } from '@whombat/core';
 import { api, type FinanceDossierAnswer } from '@whombat/core/contracts';
@@ -64,6 +65,7 @@ export function WhatGetsBooked({
   currency,
   ecbRate,
   invoiceRate,
+  suggestedRate = null,
   rateRefused,
   startMonth,
   assistant,
@@ -75,13 +77,15 @@ export function WhatGetsBooked({
   dossier: FinanceDossier;
   proposal: FinanceProposal | null;
   payment: DossierPayment | null;
-  admin?: Pick<FinanceAdministration, 'vatFiling' | 'vatSchemes'> | null;
+  admin?: Pick<FinanceAdministration, 'name' | 'startDate' | 'vatFiling' | 'vatSchemes'> | null;
   /** The business's own currency, which the booking's amounts are in. */
   currency: string | undefined;
   /** The ECB rate the document takes now, when it is in another currency and the box has one. */
   ecbRate: FinanceEcbRate | null;
   /** The rate a credit note linked to its invoice takes from it (named before the ECB's, which it may be too). */
   invoiceRate: FinanceInvoiceRate | null;
+  /** One-tap suggested rate for a foreign receipt (linked bank line first, else stored ECB). */
+  suggestedRate?: FinanceSuggestedRate | null;
   /** Why the rate it would take by itself can't book it: then it has neither, and the owner gives one. */
   rateRefused: FinanceDossierAnswer['rateRefused'];
   /** The month its fiscal year starts in, which the months are read by. */
@@ -120,7 +124,16 @@ export function WhatGetsBooked({
   // Saying the fields are right again hands a ready dossier to booking, which drafts it anew: after the owner rejected
   // its draft, or reversed its entry.
   const propose = useFinanceChange(burrow, f.dossiersAct);
-  const canPropose = dossier.status === 'ready' && !!adminId && (!proposal || proposal.status === 'posted');
+  const beforeStartWait =
+    !proposal &&
+    !!admin?.startDate &&
+    !!dossier.fields.issueDate &&
+    dossier.fields.issueDate < admin.startDate;
+  const canPropose =
+    !beforeStartWait &&
+    dossier.status === 'ready' &&
+    !!adminId &&
+    (!proposal || proposal.status === 'posted');
   // An invoice in another currency than the books' is booked at the ECB's rate where the box has one, a credit note
   // linked to its invoice at the invoice's (an ECB rate too, then, but the invoice's), else at a rate only the owner
   // gives.
@@ -193,16 +206,59 @@ export function WhatGetsBooked({
           </div>
         ) : null}
       </>
-    ) : canPropose && foreign ? (
-      <div className={fin.form} data-fx-rate="">
+    ) : canPropose && foreign && currency ? (
+      <div
+        className={fin.form}
+        data-fx-rate=""
+        data-suggested-rate={
+          !atEcb && !atInvoice && suggestedRate?.currency === invoiceCurrency
+            ? suggestedRate.source
+            : undefined
+        }
+      >
         <p className={cx(fin.txt, fin.full)} data-rate-refused={rateRefused ?? undefined}>
           {rateRefused
             ? t(rateRefused === 'fx_too_small' ? 'fin.dos.fx.autoTooSmall' : 'fin.dos.fx.autoTooLarge', {
                 currency: invoiceCurrency,
                 base: currency,
               })
-            : t('fin.dos.fxNeeded', { currency: invoiceCurrency, base: currency })}
+            : suggestedRate && suggestedRate.currency === invoiceCurrency
+              ? suggestedRate.source === 'bank_line'
+                ? t('fin.dos.fx.bankTookHint', { amount: fmt.money(suggestedRate.bankAmount, currency) })
+                : t('fin.dos.fx.ecbSuggestionHint', { currency: invoiceCurrency, base: currency })
+              : t('fin.dos.fxNeeded', { currency: invoiceCurrency, base: currency })}
         </p>
+        {suggestedRate && suggestedRate.currency === invoiceCurrency ? (
+          <div className={fin.full}>
+            <button
+              type="button"
+              className={cx(fin.btn, fin.small, fin.primary, fin.todoBtnWrap)}
+              data-use-suggested-rate={suggestedRate.source}
+              disabled={propose.isPending}
+              onClick={() =>
+                propose.mutate({
+                  params: { dossierId: dossier.id },
+                  body: {
+                    action: 'ready',
+                    expectedVersion: dossier.version,
+                    fxRate: suggestedRate.rate,
+                  },
+                })
+              }
+            >
+              {suggestedRate.source === 'bank_line'
+                ? t('fin.dos.fx.useBankSuggestion', {
+                    currency: suggestedRate.currency,
+                    rate: fmt.rateIn(suggestedRate.rate, currency),
+                  })
+                : t('fin.dos.fx.useEcbSuggestion', {
+                    date: fmt.dayShort(suggestedRate.date),
+                    currency: suggestedRate.currency,
+                    rate: fmt.rateIn(suggestedRate.rate, currency),
+                  })}
+            </button>
+          </div>
+        ) : null}
         {rateInput(invoiceCurrency, currency)}
       </div>
     ) : null;
@@ -295,7 +351,11 @@ export function WhatGetsBooked({
               </p>
             ) : null}
             {rateField}
-            {canPropose ? (
+            {beforeStartWait && admin ? (
+              <p className={cx(fin.txt, fin.pad, fin.muted)} data-before-start-wait="">
+                {t('fin.dos.beforeStartCantBook', { business: admin.name, date: fmt.day(admin.startDate) })}
+              </p>
+            ) : canPropose ? (
               lastRejected || foreign ? null : (
                 <p className={cx(fin.txt, fin.pad, fin.muted)}>{t('fin.dos.noDraft')}</p>
               )
@@ -402,6 +462,7 @@ export function WhatGetsBooked({
         proposal={proposal}
         base={currency}
         ecbRate={ecbRate}
+        suggestedRate={suggestedRate}
         canChange={rateChangeOn}
       />
       {proposal.status === 'posted' && entry.data ? (

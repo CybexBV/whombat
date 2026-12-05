@@ -168,8 +168,12 @@ describe('the cards’ slot', () => {
     expect(container.innerHTML).toBe('');
   });
 
-  it('lists the suppliers’ cards, then the groups of businesses', () => {
-    expect(TODO_CARDS.map((c) => c.name)).toEqual(['SupplierCards', 'BusinessGroupCards']);
+  it('lists the suppliers’ cards, the groups of businesses, then what is from before the books', () => {
+    expect(TODO_CARDS.map((c) => c.name)).toEqual([
+      'SupplierCards',
+      'BusinessGroupCards',
+      'BeforeStartCards',
+    ]);
   });
 });
 

@@ -5,7 +5,7 @@
  * receivables or payables account with the same `item_ref`, and what is open is their sum, so a partial payment leaves
  * the rest open and a reversal puts it back. Reads only; inside a command they read the command's transaction.
  */
-import type { AccountRole, DossierKind, OpenItem, VatCode } from '@whombat/core';
+import type { AccountRole, DossierKind, OpenItem, SupplierChoiceRecord, VatCode } from '@whombat/core';
 import {
   type BookingAccount,
   type BookingCounterparty,
@@ -51,7 +51,6 @@ import {
   financePostings,
   financeProposals,
   financeQuestions,
-  type SupplierChoiceRecord,
 } from '../../db/schema/index';
 import { notFound } from '../../lib/errors';
 import { dossiersUsingDossierKey, type LiveTwinInput } from '../documents/twins';

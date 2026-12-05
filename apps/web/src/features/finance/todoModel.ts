@@ -11,6 +11,7 @@ import type {
   FinanceNoDraftReason,
   FinanceProposal,
   FinancePurchasePairBody,
+  FinanceSuggestedRate,
   FinanceTodoItem,
   PeriodKey,
   SamePurchaseReason,
@@ -86,6 +87,7 @@ export type TodoAction =
   | { kind: 'not_duplicate'; dossierId: string }
   | { kind: 'ready'; dossierId: string }
   | { kind: 'propose_dossier'; dossierId: string }
+  | { kind: 'use_rate'; dossierId: string; suggestedRate: FinanceSuggestedRate; baseCurrency: string }
   | { kind: 'settings'; administrationId: string }
   | { kind: 'propose'; bankLineId: string }
   | { kind: 'own_transfer'; bankLineId: string; expectedDraft: { id: string; version: number } | null }
@@ -119,6 +121,8 @@ export interface TodoContext {
   period: (key: string) => string;
   /** An exchange rate in the page's language. */
   rate?: (rate: string) => string;
+  /** An exchange rate with the books' currency sign (e.g. `€0.87`). */
+  rateIn?: (rate: string, base: string) => string;
   admins: readonly (Pick<FinanceAdministration, 'id' | 'name' | 'legalName' | 'baseCurrency'> & {
     officialFiler?: FinanceAdministration['officialFiler'];
     fiscalYearStartMonth?: FinanceAdministration['fiscalYearStartMonth'];
@@ -142,6 +146,8 @@ export interface TodoContext {
   receiptsOn?: boolean;
   /** Whether the box speaks overdue sales invoices and tax/KVK/handover dates (FINANCE_DEADLINES_MINOR+). */
   deadlinesOn?: boolean;
+  /** Whether the box offers foreign receipt rate suggestions and before-start grouping. */
+  ratesBeforeStartOn?: boolean;
 }
 
 const KIND_CHIP: Record<FinanceDossierSummary['kind'], TodoChip> = {
@@ -654,13 +660,27 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
         ...openAction,
       ]);
     if (item.dossier.status === 'ready' && item.noDraftReason) {
-      const { line, actions } = noDraftRow(
+      const suggestedRate = ctx.ratesBeforeStartOn !== false ? (item.suggestedRate ?? null) : null;
+      const { line, actions, omitTypeReceipt } = noDraftRow(
         item.noDraftReason,
         item.dossier.id,
         item.administrationId,
-        t,
+        suggestedRate,
+        ctx,
         openAction,
       );
+      if (omitTypeReceipt) {
+        return {
+          key: item.key,
+          group: item.group,
+          chip: todoChip(item),
+          title,
+          line,
+          amount: amountOf(item),
+          actions,
+          target: open,
+        };
+      }
       return row(line, actions);
     }
     return row(item.dossier.status === 'error' ? t('fin.todo.unread') : t('fin.todo.checkFails'), openAction);
@@ -790,12 +810,31 @@ function noDraftRow(
   reason: FinanceNoDraftReason,
   dossierId: string,
   administrationId: string | null,
-  t: TodoContext['t'],
+  suggestedRate: FinanceSuggestedRate | null,
+  ctx: TodoContext,
   openAction: readonly TodoAction[],
-): { line: string; actions: TodoAction[] } {
+): { line: string; actions: TodoAction[]; omitTypeReceipt?: boolean } {
+  const { t } = ctx;
   const propose: TodoAction[] = [{ kind: 'propose_dossier', dossierId }, ...openAction];
   switch (reason.code) {
     case 'fx_rate': {
+      if (suggestedRate && !reason.rateProblem && suggestedRate.currency === reason.currency) {
+        const line =
+          suggestedRate.source === 'bank_line'
+            ? t('fin.dos.fx.bankTook', { amount: ctx.money(suggestedRate.bankAmount, reason.baseCurrency) })
+            : t('fin.todo.noDraft.fxRateSuggest', {
+                currency: reason.currency,
+                base: reason.baseCurrency,
+              });
+        return {
+          line,
+          actions: [
+            { kind: 'use_rate', dossierId, suggestedRate, baseCurrency: reason.baseCurrency },
+            ...openAction,
+          ],
+          omitTypeReceipt: true,
+        };
+      }
       const line =
         reason.rateProblem === 'too_small'
           ? t('fin.todo.noDraft.fxTooSmall')

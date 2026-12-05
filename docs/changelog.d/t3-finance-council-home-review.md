@@ -16,3 +16,7 @@
   shows just that.
 - A payment that waits for its invoice now waits under that invoice in To do instead of on a row of its own.
 - The overview says “No statements yet” for a business whose bank account has no statements, instead of an amount.
+- A receipt in another currency offers its exchange rate in one tap: what your bank took when the payment is linked,
+  else the ECB rate of that day.
+- Invoices dated before a business's books start are grouped in To do, so you can set them all aside in one tap. They
+  stay in your archive and Files.

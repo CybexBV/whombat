@@ -12,9 +12,9 @@
  */
 import type { FinanceTodoList, ProposalLine, SupplierChoiceKey } from '@whombat/core';
 import { FINANCE_SUPPLIER_CHOICE_MINOR, SESSION_PROTOCOL } from '@whombat/protocol/session';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { financeCounterparties, financeProposals } from '../../db/schema/index';
+import { financeCounterparties, financeDossiers, financeProposals } from '../../db/schema/index';
 import { IDS } from '../../seed/test-world';
 import { financeVatKit } from '../../test/finance-vat';
 import { useTestServer } from '../../test/harness';
@@ -259,6 +259,25 @@ describe('a supplier card', () => {
     expect(main?.vatCode).toBe('nl_low');
     // Suspense is never a learned account.
     expect((await partyRow(shop)).defaultAccountCode[admin]).toBeUndefined();
+  });
+});
+
+describe('an invoice from before the books', () => {
+  it('stays off the supplier’s card', async () => {
+    const admin = await business('ChoiceEarly');
+    const cloud = await seedParty(admin, 'Example Cloud Ltd', { country: 'IE', vatId: 'IE0000000AB' });
+    const inside = await irishInvoice(admin, cloud, 1);
+    const early = await irishInvoice(admin, cloud, 2);
+    for (const d of [inside, early]) await draftForDossier(d);
+    // Its draft was made before Finance stopped drafting such invoices; the kit's books start on 1 Jan 2026.
+    await db()
+      .update(financeDossiers)
+      .set({ fields: sql`jsonb_set(${financeDossiers.fields}, '{issueDate}', '"2025-12-15"')` })
+      .where(eq(financeDossiers.id, early));
+    const card = (await todo(admin, SESSION_PROTOCOL.minor)).supplierCards?.find(
+      (c) => c.counterpartyId === cloud,
+    );
+    expect(card?.documents).toBe(1);
   });
 });
 

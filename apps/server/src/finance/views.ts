@@ -44,6 +44,7 @@ import {
   FINANCE_NUMBERLESS_MINOR,
   FINANCE_PAYMENT_PAIRS_MINOR,
   FINANCE_PAYS_ITEM_MINOR,
+  FINANCE_RATES_BEFORE_START_MINOR,
   FINANCE_RECEIPTS_MINOR,
   FINANCE_REMATCH_MINOR,
   FINANCE_SUPPLIER_CHOICE_MINOR,
@@ -175,6 +176,10 @@ export const readsFinanceBusinessStop = (minor: number | undefined): boolean =>
  */
 export const readsFinanceTodoSetup = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_TODO_SETUP_MINOR;
+
+/** Whether the caller reads foreign-receipt rate suggestions (`suggestedRate`) and grouped pre-start documents (`beforeStart`). */
+export const readsFinanceRatesBeforeStart = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_RATES_BEFORE_START_MINOR;
 
 const RELEASE_B_LOOK_REASONS: ReadonlySet<DraftLookReasonCode> = new Set([
   'vat_unconfirmed',

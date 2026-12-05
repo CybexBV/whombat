@@ -31,7 +31,7 @@ import type {
   PostalAddress,
   ProposalLine,
   RevenueKind,
-  SupplierChoiceKey,
+  SupplierChoiceRecord,
   VatCode,
   VatManualFigure,
   VatRubricRow,
@@ -239,18 +239,6 @@ export const financeBankAccounts = pgTable(
   (t) => [uniqueIndex('finance_bank_accounts_iban_idx').on(t.burrowId, t.iban)],
 );
 
-/** The owner's choice on a supplier's card in one business, and what it set (`finance_counterparties.supplier_choice`). */
-export interface SupplierChoiceRecord {
-  choice: SupplierChoiceKey;
-  /** The account it books on; null for *Let my accountant decide*, which books on the suspense account. */
-  accountCode: string | null;
-  /** The VAT it teaches (null: each invoice keeps its own) and the reverse-charge rate with it. */
-  vatCode: VatCode | null;
-  reverseChargeRate: string | null;
-  /** When the owner chose it (ISO time): something booked with it after that makes it the books' own. */
-  at: string;
-}
-
 /** Suppliers and customers, shared by the burrow's administrations (one supplier can bill several). */
 export const financeCounterparties = pgTable(
   'finance_counterparties',
@@ -417,6 +405,11 @@ export const financeDossiers = pgTable(
      * It counts only while the status is `not_invoice`; the owner's reopen clears both.
      */
     privateAt: ts('private_at'),
+    /**
+     * When the owner set aside this document as dated before its business's books start: `status` is `not_invoice` and
+     * `set_aside_at` stays null, so it stays in the archive and Files marked as before the books. Reopen clears it.
+     */
+    beforeStartAt: ts('before_start_at'),
     /**
      * The day the business received it, as the owner gave it on the document's page: asked for a purchase Whombat stored
      * only after its invoice's VAT period ended, since the return its input VAT goes in follows that day.

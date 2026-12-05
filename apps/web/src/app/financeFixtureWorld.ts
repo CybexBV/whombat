@@ -1105,6 +1105,7 @@ export function summary(d: FinanceDossier): FinanceDossierSummary {
     ...(d.setAside
       ? { setAside: true, ...(d.private ? { private: true } : {}), sender: null, fileName: null }
       : {}),
+    ...(d.beforeStart ? { beforeStart: true } : {}),
     createdAt: d.createdAt,
   };
 }
@@ -1310,7 +1311,7 @@ function shelved(world: World): Shelved[] {
     // A duplicate's copy, and mail Finance put aside, stay out of Files.
     if (d.status === 'duplicate' || (d.status === 'not_invoice' && d.setAside)) continue;
     const folder: FinanceArchiveFolder =
-      d.status === 'not_invoice' || d.kind === 'other'
+      (d.status === 'not_invoice' && !d.beforeStart) || d.kind === 'other'
         ? 'other'
         : d.kind.startsWith('purchase')
           ? 'purchases'
@@ -1332,6 +1333,7 @@ function shelved(world: World): Shelved[] {
           counterpartyName:
             (d.kind.startsWith('sales') ? d.fields.buyer.name : d.fields.supplier.name) ?? null,
           invoiceNumber: d.fields.invoiceNumber,
+          ...(d.beforeStart ? { beforeStart: true } : {}),
         },
       });
   }

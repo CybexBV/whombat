@@ -7,7 +7,7 @@
  * file-size cap. Pure.
  */
 import { z } from 'zod';
-import { AccountCode } from './finance.js';
+import { AccountCode, type VatCode } from './finance.js';
 import { FinanceAdministrationId, FinanceCounterpartyId } from './finance-types.js';
 
 /**
@@ -29,6 +29,18 @@ export const SupplierChoiceKey = z.enum([
   'for_accountant',
 ]);
 export type SupplierChoiceKey = z.infer<typeof SupplierChoiceKey>;
+
+/** The owner's choice on a supplier's card in one business, and what it set (`finance_counterparties.supplier_choice`). */
+export interface SupplierChoiceRecord {
+  choice: SupplierChoiceKey;
+  /** The account it books on; null for *Let my accountant decide*, which books on the suspense account. */
+  accountCode: string | null;
+  /** The VAT it teaches (null: each invoice keeps its own) and the reverse-charge rate with it. */
+  vatCode: VatCode | null;
+  reverseChargeRate: string | null;
+  /** When the owner chose it (ISO time): something booked with it after that makes it the books' own. */
+  at: string;
+}
 
 /** One choice the card offers, with the account it books on in this business. */
 export const FinanceSupplierOption = z.object({

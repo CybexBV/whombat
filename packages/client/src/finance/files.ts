@@ -39,6 +39,7 @@ export function financeFilesCopy(locale?: string | null) {
     open: w.open,
     download: w.download,
     openInFinance: w.openInFinance,
+    beforeStart: w.beforeStart,
     kept: w.kept,
   };
 }
@@ -227,12 +228,20 @@ export function shelfUploadBusiness(place: FinanceShelfPlace): string | undefine
 }
 
 /**
- * An entry's line under its name: who it is from or to and its number, then its day when the row shows no column of its
- * own for it (“Acme B.V. · 2026-104 · 1 Dec 2026”).
+ * An entry's line under its name: who it is from or to, its number, whether it is from before the books start, then
+ * its day when the row shows no column of its own for it (“Acme B.V. · 2026-104 · 1 Dec 2026”).
  */
 export function shelfEntryLine(
-  entry: Pick<FinanceArchiveEntry, 'counterpartyName' | 'invoiceNumber'>,
+  entry: Pick<FinanceArchiveEntry, 'counterpartyName' | 'invoiceNumber' | 'beforeStart'>,
   day?: string,
+  locale?: string | null,
 ): string {
-  return [entry.counterpartyName, entry.invoiceNumber, day].filter(Boolean).join(' · ');
+  return [
+    entry.counterpartyName,
+    entry.invoiceNumber,
+    entry.beforeStart ? words(locale).beforeStart : null,
+    day,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 }

@@ -175,6 +175,9 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * Minor 91 (`FINANCE_TODO_SETUP_MINOR`) is To do starting with what the next VAT return needs: its `setup` list and
  * `finance.setupDismiss`, `vatLines`, the `period` filter, a payment waiting under its invoice (`paymentsHere`) and the
  * overview bank's `withoutStatements`.
+ * Minor 92 (`FINANCE_RATES_BEFORE_START_MINOR`) is one-tap rate suggestions on foreign receipts (`suggestedRate` on
+ * To do items and dossier answers) and grouped pre-start documents (`beforeStart` on To do, dossiers and Files, and
+ * `finance.dossiersSetAsideBeforeStart`).
  * Minor 93 (`FINANCE_AI_SHARED_MAIL_MINOR`) is AI reading on shared mail folders and reading waiting documents on
  * tap: `finance.aiReadingReadWaiting`, `waiting` and `sharedBlocked` on `finance.aiReadingModels`, `waiting` on
  * `finance.aiReadingSet`, and `aiConsent` on `finance.dossiersGet`.
@@ -460,6 +463,13 @@ export const FINANCE_BUSINESS_STOP_MINOR = 90;
  * (`withoutStatements`). Below it all are left out and every payment keeps its own row.
  */
 export const FINANCE_TODO_SETUP_MINOR = 91;
+
+/**
+ * Session protocol minor (major 5) for foreign-receipt rate suggestions and documents dated before a business's books
+ * start: `suggestedRate` on To do items and `finance.dossiersGet`, `beforeStart` on To do, dossiers and Files, and
+ * `finance.dossiersSetAsideBeforeStart`. Below it every new field is omitted and the web sends no new op.
+ */
+export const FINANCE_RATES_BEFORE_START_MINOR = 92;
 
 /**
  * Session protocol minor (major 5) for Finance AI reading on shared mail folders and reading waiting documents on tap:

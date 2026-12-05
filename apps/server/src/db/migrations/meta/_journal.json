@@ -764,6 +764,13 @@
       "when": 1796480189439,
       "tag": "0108_finance_setup_dismissals",
       "breakpoints": true
+    },
+    {
+      "idx": 109,
+      "version": "7",
+      "when": 1796481122469,
+      "tag": "0109_finance_before_start",
+      "breakpoints": true
     }
   ]
 }

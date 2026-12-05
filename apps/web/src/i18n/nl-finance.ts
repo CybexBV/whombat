@@ -217,6 +217,7 @@ export const NL_FINANCE = {
   'fin.st.not': 'Geen factuur',
   'fin.st.aside': 'Apart gelegd',
   'fin.st.private': 'Privé',
+  'fin.st.beforeStart': 'Voor de boekhouding',
   'fin.st.duplicate': 'Dubbel',
   'fin.up.sending': '{name} toevoegen… {pct} %',
   'fin.up.done': '{name} staat erin. Whombat leest het nu.',
@@ -362,6 +363,19 @@ export const NL_FINANCE = {
   'fin.dos.fx.why': 'Elk bedrag in {currency} wordt opnieuw omgerekend tegen deze koers.',
   'fin.dos.fx.ecbIs': 'De ECB-koers van {date} is {rate} {base} voor 1 {currency}.',
   'fin.dos.fx.useEcb': 'ECB-koers gebruiken',
+  'fin.dos.fx.useEcbSuggestion': 'Gebruik ECB-koers van {date}: 1 {currency} = {rate}',
+  'fin.dos.fx.useBankSuggestion': 'Gebruik bankkoers: 1 {currency} = {rate}',
+  'fin.dos.fx.bankTook': 'De bank schreef {amount} af.',
+  'fin.dos.fx.bankTookHint':
+    'De bank schreef {amount} af. Gebruik die koers, of vul hieronder je eigen koers in.',
+  'fin.dos.fx.ecbSuggestionHint':
+    'Dit bonnetje is in {currency}. Gebruik de ECB-koers hieronder, of vul je eigen koers in om het in {base} te boeken.',
+  'fin.dos.fx.bankIs': 'De bank schreef {amount} af (1 {currency} = {rate}).',
+  'fin.dos.fx.useBank': 'Bankkoers gebruiken',
+  'fin.dos.beforeStartNotice':
+    'Dit document is van voor het begin van je boekhouding en wordt niet geboekt. Het blijft in je archief en Bestanden.',
+  'fin.dos.beforeStartCantBook':
+    'Gedateerd voor het begin van de boekhouding van {business} ({date}). Dit kan hier niet worden geboekt.',
   'fin.dos.fx.ownAfterReject': 'Liever je eigen koers? Vul hem hier in voordat je de boeking voorstelt.',
   'fin.dos.fx.withQuestion':
     'Zeg je dat het klopt, dan wordt hij tegen deze koers geboekt. Laat hem leeg voor de koers die Whombat zou gebruiken.',
@@ -1127,6 +1141,18 @@ export const NL_FINANCE = {
     'Wacht op de wisselkoers van {currency} naar {base}, of open het om er een in te vullen.',
   'fin.todo.noDraft.fxRate':
     'Heeft een wisselkoers van {currency} naar {base} nodig. Open het om er een in te vullen.',
+  'fin.todo.noDraft.fxRateSuggest': 'Heeft een wisselkoers van {currency} naar {base} nodig.',
+  'fin.todo.beforeStart.title': 'Voor het begin van je boekhouding',
+  'fin.todo.beforeStart.line':
+    'Documenten van voor de eerste dag van een bedrijf kunnen niet worden geboekt. Zet ze opzij; ze blijven in je archief en Bestanden.',
+  'fin.todo.beforeStart.row': {
+    one: '1 factuur is van voor het begin van je boekhouding ({date})',
+    other: '{n} facturen zijn van voor het begin van je boekhouding ({date})',
+  },
+  'fin.todo.beforeStart.setAside': 'Opzijzetten',
+  'fin.todo.beforeStart.settingAside': 'Opzijzetten…',
+  'fin.todo.beforeStart.more': { one: 'en nog 1 andere', other: 'en nog {n} andere' },
+  'fin.todo.beforeStart.chip': 'Voor start',
   'fin.todo.noDraft.fxTooSmall':
     'Te klein om te boeken tegen de wisselkoers. Open het om een koers in te vullen.',
   'fin.todo.noDraft.fxTooLarge':

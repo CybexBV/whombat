@@ -16,6 +16,7 @@ import {
   TodoGroup,
 } from '../domain/finance.js';
 import { FINANCE_BANK_LINKS_MAX, FinanceTodoBankLink } from '../domain/finance-bank-link.js';
+import { FinanceTodoBeforeStart } from '../domain/finance-before-start.js';
 import { FinanceBusinessFigures } from '../domain/finance-figures.js';
 import {
   FINANCE_SETUP_MAX,
@@ -85,6 +86,8 @@ export const FinanceTodoList = z.object({
   setup: z.array(FinanceSetupFact).max(FINANCE_SETUP_MAX).optional(),
   /** On the first page: each business's next VAT return and how much of To do books in it (from session minor 91). */
   vatLines: z.array(FinanceTodoVatLine).max(FINANCE_ADMINISTRATIONS_MAX).optional(),
+  /** Documents dated before each business's first day, grouped once per business with *Set aside* (from minor 92). */
+  beforeStart: z.array(FinanceTodoBeforeStart).max(FINANCE_ADMINISTRATIONS_MAX).optional(),
 });
 export type FinanceTodoList = z.infer<typeof FinanceTodoList>;
 

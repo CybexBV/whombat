@@ -36,6 +36,7 @@ import {
   FINANCE_GUARDS_MINOR,
   FINANCE_PAYS_ITEM_MINOR,
   FINANCE_PRIVATE_MINOR,
+  FINANCE_RATES_BEFORE_START_MINOR,
   FINANCE_RECEIPTS_MINOR,
   FINANCE_TODO_SETUP_MINOR,
   FINANCE_YEAR_END_MINOR,
@@ -48,6 +49,7 @@ import { useWebI18n } from '../../i18n/provider';
 import { readDismissedAiHints, todoAiHintRows, writeDismissedAiHints } from './aiReadingModel';
 import { BankAnswerModal } from './BankAnswerModal';
 import { BankLinkTodo, useBankLinkOn } from './BankLink';
+import { BeforeStartTodo } from './BeforeStartTodo';
 import { BusinessGroups } from './BusinessGroups';
 import { BusinessStrip } from './BusinessStrip';
 import { runBookAll } from './bookAll';
@@ -118,14 +120,30 @@ export interface TodoCardProps {
 
 /**
  * The cards other parts of Finance put at the top of To do, below the next VAT return's lines and above the year end,
- * in this order: the suppliers' cards (`SupplierCards`), then the cards of each group of businesses
- * (`BusinessGroupCards`). Each card decides whether it shows beside a filter and renders nothing when it has nothing to
- * say.
+ * in this order: the suppliers' cards (`SupplierCards`), the cards of each group of businesses (`BusinessGroupCards`),
+ * then the documents from before each business's books (`BeforeStartCards`). Each card decides whether it shows beside a
+ * filter and renders nothing when it has nothing to say.
  */
 export const TODO_CARDS: readonly { name: string; Card: ComponentType<TodoCardProps> }[] = [
   { name: 'SupplierCards', Card: SupplierCardsSlot },
   { name: 'BusinessGroupCards', Card: BusinessGroupCards },
+  { name: 'BeforeStartCards', Card: BeforeStartCards },
 ];
+
+/** Documents dated before a business's books, once per business (from the rates minor); not beside a filter. */
+function BeforeStartCards({ burrow, admins, search, first, fmt }: TodoCardProps) {
+  const on = protocolAtLeast(useSessionProtocol(), FINANCE_RATES_BEFORE_START_MINOR);
+  if (!on || search.reason || search.only) return null;
+  return (
+    <BeforeStartTodo
+      burrow={burrow}
+      groups={first.find((p) => p.beforeStart)?.beforeStart ?? []}
+      admins={admins}
+      search={search}
+      fmt={fmt}
+    />
+  );
+}
 
 /** Suppliers waiting for one plain choice (from the supplier-choice minor); not while a filter is shown. */
 function SupplierCardsSlot({ burrow, admins, search, first, fmt }: TodoCardProps) {
@@ -212,6 +230,7 @@ export function TodoTab({
   const setupOn = protocolAtLeast(protocol, FINANCE_TODO_SETUP_MINOR);
   // Only what one VAT return needs: the box filters by the days the return dates each item on (an older box can't).
   const needs = setupOn ? search.needs : undefined;
+  const ratesBeforeStartOn = protocolAtLeast(protocol, FINANCE_RATES_BEFORE_START_MINOR);
   // Where Book all stopped and which rows it passed over for needing a look, kept here across refetches.
   const [stopped, setStopped] = useState<string | null>(null);
   const [skipped, setSkipped] = useState<Record<string, string>>({});
@@ -272,6 +291,14 @@ export function TodoTab({
         sections.look.pages[0]?.yearEnd ??
         [])
       : [];
+  // Documents dated before a business's start date, grouped once per business with one-tap Set aside.
+  const beforeStart =
+    ratesBeforeStartOn && !search.reason && !search.only
+      ? (sections.ready.pages[0]?.beforeStart ??
+        sections.choice.pages[0]?.beforeStart ??
+        sections.look.pages[0]?.beforeStart ??
+        [])
+      : [];
   const stripAdminIds = new Set(strips.map((st) => st.administrationId));
   // A bank link that needs the owner, on a box that has the link; a question's own filter leaves it out.
   const linkOn = useBankLinkOn();
@@ -310,6 +337,7 @@ export function TodoTab({
   const empty =
     loaded &&
     !same &&
+    beforeStart.length === 0 &&
     yearEnd.length === 0 &&
     bankLinks.length === 0 &&
     supplierCards.length === 0 &&
@@ -534,6 +562,7 @@ function TodoSection({
   const answersOn = protocolAtLeast(protocol, FINANCE_ANSWERS_MINOR);
   const receiptsOn = protocolAtLeast(protocol, FINANCE_RECEIPTS_MINOR);
   const deadlinesOn = protocolAtLeast(protocol, FINANCE_DEADLINES_MINOR);
+  const ratesBeforeStartOn = protocolAtLeast(protocol, FINANCE_RATES_BEFORE_START_MINOR);
   // From the Finance guards minor, To do carries each draft's account code and name from the server.
   const charts = useCharts(burrow, guardsOn ? [] : items);
   const ctx: TodoContext = {
@@ -543,6 +572,7 @@ function TodoSection({
     money: fmt.money,
     period: fmt.period,
     rate: fmt.rate,
+    rateIn: fmt.rateIn,
     admins,
     assistant: words.name,
     account: (admin, code) => charts(admin)?.find((a) => a.code === code) ?? null,
@@ -553,6 +583,7 @@ function TodoSection({
     answersOn,
     receiptsOn,
     deadlinesOn,
+    ratesBeforeStartOn,
   };
   const rows = items.map((i) => todoRow(i, ctx));
   return (
@@ -859,6 +890,16 @@ function useTodoAnswer(burrow: string, guardsOn: boolean, onSame: (ask: SameSupp
         if (a.kind === 'private') onSame(sameSupplierAsk(reply, a.dossierId, sameOn));
         return;
       }
+      case 'use_rate': {
+        const expectedVersion = await version(a.dossierId);
+        ok(
+          await client.request(f.dossiersAct, {
+            params: { burrow, dossierId: a.dossierId },
+            body: { action: 'ready', expectedVersion, fxRate: a.suggestedRate.rate },
+          }),
+        );
+        return;
+      }
       case 'propose':
         ok(
           await client.request(f.bankAct, {
@@ -1021,6 +1062,17 @@ function TodoRowView({
         return t('fin.todo.looksRight');
       case 'propose_dossier':
         return t('fin.dos.propose');
+      case 'use_rate':
+        return a.suggestedRate.source === 'bank_line'
+          ? t('fin.dos.fx.useBankSuggestion', {
+              currency: a.suggestedRate.currency,
+              rate: fmt.rateIn(a.suggestedRate.rate, a.baseCurrency),
+            })
+          : t('fin.dos.fx.useEcbSuggestion', {
+              date: fmt.dayShort(a.suggestedRate.date),
+              currency: a.suggestedRate.currency,
+              rate: fmt.rateIn(a.suggestedRate.rate, a.baseCurrency),
+            });
       case 'settings':
         return t('fin.todo.noDraft.goSettings');
       case 'propose':
@@ -1058,11 +1110,15 @@ function TodoRowView({
           a.kind === 'route' && a.suggested && fin.suggested,
           // A payment with its one invoice is the likely answer: it stands out as a suggested business does.
           a.kind === 'book_pair' && fin.suggested,
+          // A foreign receipt's suggested rate is the one-tap answer and wraps cleanly inside the action column.
+          a.kind === 'use_rate' && fin.suggested,
+          a.kind === 'use_rate' && fin.todoBtnWrap,
           // Private is the quiet answer beside the businesses, like Not an invoice beside Approve.
           a.kind === 'private' && pg.ghost,
         )}
         disabled={pending}
         data-todo-action={a.kind}
+        {...(a.kind === 'use_rate' ? { 'data-use-rate': a.suggestedRate.source } : {})}
         {...(a.kind === 'item_answer' ? { 'data-answer': a.answer } : {})}
         {...(a.kind === 'route'
           ? { 'data-business': a.administrationId, ...(a.suggested ? { 'data-suggested': '' } : {}) }
