@@ -1069,7 +1069,11 @@ kept as a business of its own, without an IBAN another business already has. A p
 customer's items teaches that row the bank line's IBAN (`booking/learn-iban.ts`, from `afterPosting`), up to ten: never
 an IBAN that isn't well formed, one a payment provider collects on for many shops (the line's name says “via” or names
 Mollie, Stripe, PayPal and the like, core's `collectedByProvider`), a batch's, one of the burrow's own accounts, or one
-any counterparty already holds.
+any counterparty already holds. A row's name follows its documents (`counterparty-names.ts`): an hourly round, first
+soon after a start, gives each row the name most of its documents give (copies counted once), the newest of them when
+as many give another, through `finance_name_counterparty_again` signed by Finance's signer. A sighting never renames a
+row, so without the round a first reading that got the name wrong (the bank's name, the buyer's, a name cut at an `&`)
+would keep it after the documents were read again right. Nobody renames a row by hand.
 
 ## Imports
 
@@ -2439,7 +2443,9 @@ party (`pairParties`: the line's account is the party's, it names the invoice's 
 else the names match; an account another party is known by is another party). Invoices are the dossiers not booked yet
 (`needs_review`, `ready`, `proposed`, not set aside) and the open items of booked ones (receipts and items two documents
 share left out); a line fits only its own business's invoices, and an invoice that waits for “Which business?” fits any
-business's line. A pair is a line and an invoice that each fit only the other. To do reads the pairs only when its page
+business's line. A pair is a line and an invoice that each fit only the other; one supplier's bills of the same amount
+(a monthly fee) pair in date order when as many payments as bills, of one business, fit only among themselves and the
+oldest payment fits the oldest bill, the next the next. To do reads the pairs only when its page
 has a bank line, a ready draft or a “Which business?” question, from what it read already plus what its scope left out:
 a business's To do adds the dossiers in staging, and staging's To do reads every business's waiting lines, their
 dossiers, open items, own accounts and posting bounds (without reservations, which only ever pairs less). Then:
