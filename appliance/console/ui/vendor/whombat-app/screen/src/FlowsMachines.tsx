@@ -5,28 +5,27 @@
  */
 
 import { ScopeCanvas } from './FlowsCanvas';
-import { Note } from './FlowsParts';
+import { LiveEta, Note } from './FlowsParts';
 import f from './flows.module.css';
 import { BAND_H, BAND_Y, LEFT, r1, STAGE_W } from './flowsLayout';
-import { branch, etaText, type FlowWords, type Words } from './flowsText';
+import { branch, type FlowWords, type Words } from './flowsText';
 import fm from './machines.module.css';
-import { cx, keyed, Mark } from './parts';
+import { cx, keyed, Mark, useEnv } from './parts';
 import type { DeskFlowMachine, DeskFlowMachineWork, DeskFlowsView } from './types';
 import { fillWords, screenNumberText } from './words';
 
 export function Machines({
   v,
   words,
-  tickS,
   still,
   locale,
 }: {
   v: DeskFlowsView;
   words: Words;
-  tickS: number;
   still: boolean;
   locale: string | undefined;
 }) {
+  const env = useEnv();
   const fw = words.flows;
   const machines = (v.machines ?? []).slice(0, 2);
 
@@ -47,7 +46,15 @@ export function Machines({
       style={{ left: LEFT, top: BAND_Y, width: STAGE_W, height: BAND_H }}
     >
       {machines.map((m) => (
-        <MachineCard key={m.id} m={m} words={words} tickS={tickS} still={still} locale={locale} />
+        <MachineCard
+          key={m.id}
+          m={m}
+          at={v.at}
+          words={words}
+          still={still}
+          locale={locale}
+          onSelect={!env.editing && env.onServer ? () => env.onServer?.(m.id) : undefined}
+        />
       ))}
     </div>
   );
@@ -87,16 +94,18 @@ const SERVER = (
 
 export function MachineCard({
   m,
+  at,
   words,
-  tickS,
   still,
   locale,
+  onSelect,
 }: {
   m: DeskFlowMachine;
+  at: string | undefined;
   words: Words;
-  tickS: number;
   still: boolean;
   locale: string | undefined;
+  onSelect?: (() => void) | undefined;
 }) {
   const fw = words.flows;
   const w = fw.machine;
@@ -113,12 +122,13 @@ export function MachineCard({
 
   return (
     <div
-      className={cx(f.card, fm.machine)}
+      className={cx(f.card, fm.machine, onSelect && f.interactive)}
       data-machine={m.id}
       data-state={m.state}
       data-busy={(!off && (m.cpu ?? 0) >= 60) || undefined}
       data-hot={(!off && m.hot) || undefined}
     >
+      {onSelect && <button type="button" className={f.hit} aria-label={m.name} onClick={onSelect} />}
       <div className={fm.head}>
         <span className={fm.mark}>{m.mark ? <Mark mark={m.mark} name={m.name} size={18} /> : SERVER}</span>
         <b className={fm.name}>{m.name}</b>
@@ -178,7 +188,7 @@ export function MachineCard({
           <span className={fm.workNone}>{w.nothing}</span>
         ) : (
           keyed(work, (x) => `${x.kind}:${x.label ?? ''}:${x.what ?? ''}`).map(([key, x]) => (
-            <WorkChip key={key} x={x} words={words} tickS={tickS} />
+            <WorkChip key={key} x={x} at={at} still={still} words={words} />
           ))
         )}
       </section>
@@ -186,7 +196,17 @@ export function MachineCard({
   );
 }
 
-export function WorkChip({ x, words, tickS }: { x: DeskFlowMachineWork; words: Words; tickS: number }) {
+export function WorkChip({
+  x,
+  at,
+  still,
+  words,
+}: {
+  x: DeskFlowMachineWork;
+  at: string | undefined;
+  still: boolean;
+  words: Words;
+}) {
   const fw = words.flows;
   const name =
     x.kind === 'app'
@@ -201,19 +221,21 @@ export function WorkChip({ x, words, tickS }: { x: DeskFlowMachineWork; words: W
           x.helpers ? fillWords(fw.helpers, { n: x.helpers }) : undefined,
         ]
       : [x.what ? branch(x.what) : undefined, x.step];
-  const eta =
-    x.state === 'running' && x.etaS !== undefined
-      ? etaText(Math.max(5, x.etaS - tickS), fw)
-      : x.state !== 'running'
-        ? fw.job[x.state]
-        : undefined;
+  const runningEta = x.state === 'running' && x.etaS !== undefined ? x.etaS : undefined;
+  const fallback = x.state !== 'running' ? fw.job[x.state] : undefined;
 
   return (
     <div className={fm.workChip} data-state={x.state} data-kind={x.kind}>
       <i className={fm.workDot} />
       <b>{x.label ?? name}</b>
       <span className={fm.workDetail}>{detail.filter(Boolean).join(' · ')}</span>
-      {eta && <em>{eta}</em>}
+      {runningEta !== undefined ? (
+        <em>
+          <LiveEta baseS={runningEta} at={at} still={still} words={fw} />
+        </em>
+      ) : (
+        fallback && <em>{fallback}</em>
+      )}
     </div>
   );
 }
