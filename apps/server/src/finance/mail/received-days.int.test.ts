@@ -4,9 +4,9 @@
  * through the commit pipeline and dates Whombat's own drafts again; until then nothing asks the owner or suggests the
  * day it was stored. A message gone from its folder falls back to asking, copies under one Message-ID take one day, a
  * paused source or a folder the owner took out of Finance is left alone (also when the owner changes it while the round
- * waits to ask again), and a busy or signed-out mailbox waits for the next round without holding up the box's other
- * mailboxes. Needs Postgres: the round reads source rows by their mail source and connection, and every answer is a
- * commit.
+ * waits to ask again), a busy or signed-out mailbox waits for the next round without holding up the box's other
+ * mailboxes, and a message stored hundreds of times is dated in parts. Needs Postgres: the round reads source rows by
+ * their mail source and connection, and every answer is a commit.
  */
 import { googleScopesFor, newId } from '@whombat/core';
 import { FINANCE_ARRIVAL_LOOKUP_MINOR, FINANCE_RATES_BEFORE_START_MINOR } from '@whombat/protocol/session';
@@ -632,5 +632,42 @@ describe('the day stored mail came in', () => {
     expect(await small()).toMatchObject({ dated: 1, failed: 0 });
     for (const s of stuck)
       expect(await refOf(s.documentId)).toMatchObject({ receivedAt: '2025-10-06T09:00:00.000Z' });
+  });
+
+  it('dates a message stored more often than one command item holds', async () => {
+    const { admin } = await covered('Mailbox many copies BV');
+    deliver('many', '2025-11-04T09:00:00Z');
+    const { documentId } = await storedMail(admin, '2025-11-03', 'many');
+    const [first] = await db()
+      .select({ ref: financeDocumentSources.sourceRef })
+      .from(financeDocumentSources)
+      .where(eq(financeDocumentSources.documentId, documentId));
+    if (!first) throw new Error('no source row');
+    // The same mail stored over and over under its Message-ID: more copies than one item of the command holds.
+    await db()
+      .insert(financeDocumentSources)
+      .values(
+        Array.from({ length: 250 }, (_, i) => ({
+          burrowId: TEST_BURROW_ID,
+          documentId,
+          source: 'mail' as const,
+          sourceRef: { ...first.ref, attachmentId: `att-many-${i}` },
+          seenAt: STORED,
+        })),
+      );
+    const asks = vi.spyOn(fake, 'folderMessage');
+
+    expect(await round()).toMatchObject({ dated: 251, missing: 0, failed: 0 });
+    expect(asks).toHaveBeenCalledTimes(1);
+    const undated = await db()
+      .select({ id: financeDocumentSources.id })
+      .from(financeDocumentSources)
+      .where(
+        and(
+          eq(financeDocumentSources.documentId, documentId),
+          sql`${financeDocumentSources.sourceRef}->>'receivedAt' is null`,
+        ),
+      );
+    expect(undated).toHaveLength(0);
   });
 });

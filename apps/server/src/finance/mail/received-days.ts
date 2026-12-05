@@ -29,7 +29,7 @@ import {
 } from '../../connectors/types';
 import { connections, financeDocumentSources, financeModule } from '../../db/schema/index';
 import type { Services } from '../../services';
-import { financeMailDated, MAIL_DATED_MAX } from '../commands/mail';
+import { financeMailDated, MAIL_DATED_MAX, MAIL_DATED_ROWS_MAX } from '../commands/mail';
 import { loggedError } from '../log';
 import { mailDayToLookUp } from '../vat-filing/arrival';
 import { BUSY_WAITS_MS, isRateLimited, patiently, sleepFor } from './busy';
@@ -185,8 +185,11 @@ async function dateBoxMail(
     if (signal?.aborted) break;
     const receivedAt = message.known ?? (await askMailbox(services, message, mailboxes, run, options));
     if (receivedAt === undefined) continue;
-    found.push({ sourceRowIds: message.rows, receivedAt });
-    if (found.length >= batch && !(await commit())) return run;
+    // A message stored more often than one item holds goes in parts.
+    for (let i = 0; i < message.rows.length; i += MAIL_DATED_ROWS_MAX) {
+      found.push({ sourceRowIds: message.rows.slice(i, i + MAIL_DATED_ROWS_MAX), receivedAt });
+      if (found.length >= batch && !(await commit())) return run;
+    }
   }
   await commit();
   return run;
