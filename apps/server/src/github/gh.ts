@@ -772,6 +772,42 @@ export class GhCliGitHub implements GitHubAdapter {
     }
   }
 
+  async commitParents(repo: string, sha: string): Promise<string[] | null> {
+    try {
+      const data = await this.get<{ parents?: { sha: string }[] }>(
+        `${repoPath(repo)}/commits/${encodeURIComponent(sha)}`,
+        { per_page: 1 },
+      );
+      return (data.parents ?? []).map((p) => p.sha);
+    } catch (err) {
+      if (err instanceof GitHubError && (err.status === 404 || err.status === 422)) return null;
+      throw wrap(err, `read commit ${sha.slice(0, 7)}`);
+    }
+  }
+
+  async compareFiles(
+    repo: string,
+    base: string,
+    head: string,
+  ): Promise<{ files: string[]; truncated: boolean } | null> {
+    try {
+      const data = await this.get<{ files?: { filename?: string; previous_filename?: string }[] }>(
+        `${repoPath(repo)}/compare/${refPath(base)}...${refPath(head)}`,
+        { per_page: 1 },
+      );
+      const files = new Set<string>();
+      for (const f of data.files ?? []) {
+        if (f.filename) files.add(f.filename);
+        if (f.previous_filename) files.add(f.previous_filename);
+      }
+      // GitHub lists at most 300 files of a compare and says nothing when it stopped.
+      return { files: [...files], truncated: (data.files?.length ?? 0) >= 300 };
+    } catch (err) {
+      if (err instanceof GitHubError && (err.status === 404 || err.status === 422)) return null;
+      throw wrap(err, `compare ${base.slice(0, 7)}...${head.slice(0, 7)}`);
+    }
+  }
+
   async commitParent(repo: string, sha: string): Promise<string | null> {
     try {
       const data = await this.get<{ parents?: { sha: string }[] }>(

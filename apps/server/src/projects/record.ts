@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import {
+  type ProjectDay,
   type ProjectLaunchKind,
   type ProjectMilestone,
   type ProjectRow,
@@ -59,9 +60,22 @@ export function isSensitivePath(path: string, sensitive: readonly string[]): boo
   return sensitive.some((p) => (p.endsWith('/') ? path.startsWith(p) : path === p));
 }
 
-/** The sensitive list of one milestone: the project's and its own. Pure. */
-export function sensitiveOf(project: Pick<ProjectRow, 'sensitive'>, milestone?: ProjectMilestone): string[] {
-  return [...new Set([...project.sensitive, ...(milestone?.sensitive ?? [])])];
+/**
+ * The sensitive list of one milestone: Whombat's own in its own repository, the project's and the milestone's. A list
+ * only grows. Pure.
+ */
+export function sensitiveOf(
+  project: Pick<ProjectRow, 'sensitive'>,
+  milestone?: Pick<ProjectMilestone, 'sensitive'>,
+  ownRepository = false,
+): string[] {
+  return [
+    ...new Set([
+      ...(ownRepository ? WHOMBAT_SENSITIVE : []),
+      ...project.sensitive,
+      ...(milestone?.sensitive ?? []),
+    ]),
+  ];
 }
 
 export async function loadProject(db: Db | Tx, burrowId: string, id: string): Promise<ProjectRow | null> {
@@ -132,3 +146,65 @@ export function newMilestone(
     ...input,
   };
 }
+
+/* The brakes ---------------------------------------------------------------------------------- */
+
+/** What a project may use in one day (the box's date): launches, councils and wakes of the agent. */
+export const DAY_CAPS = { launches: 6, councils: 2, wakes: 12 } as const;
+export type DayCounter = keyof typeof DAY_CAPS;
+
+/** Today's counts: a day that isn't today counts nothing. Pure. */
+export function dayOf(project: Pick<ProjectRow, 'day'>, at: string): ProjectDay {
+  const day = at.slice(0, 10);
+  return project.day?.day === day ? project.day : { day, launches: 0, councils: 0, wakes: 0 };
+}
+
+/** Today's counts with one more `what`, or null when the cap is reached. Pure. */
+export function spendDay(project: Pick<ProjectRow, 'day'>, at: string, what: DayCounter): ProjectDay | null {
+  const today = dayOf(project, at);
+  if (today[what] >= DAY_CAPS[what]) return null;
+  return { ...today, [what]: today[what] + 1 };
+}
+
+/** A milestone is stopped after this many failed tries, and the person is asked. */
+export const MAX_TRIES = 3;
+
+/** Failed tries of a milestone, all stages together. Pure. */
+export const triesOf = (m: Pick<ProjectMilestone, 'fails'>) =>
+  Object.values(m.fails).reduce<number>((n, f) => n + (f ?? 0), 0);
+
+/**
+ * What a lead says at the end of a run, on a line of its own: its work is pushed and ready (`ready`, with the commit),
+ * or it landed (`landed`, with the commit the landing pushed). The last such line counts.
+ */
+export const READY_MARK = '[whombat: ready to land';
+export const LANDED_MARK = '[whombat: landed';
+const MARK = /^\s*\[whombat: (ready to land|landed) ([0-9a-f]{7,64})\]\s*$/gim;
+
+export type LeadReport = { kind: 'ready' | 'landed'; commit: string } | { kind: 'none' };
+
+/** The lead's report in its answer. Pure. */
+export function leadReportOf(answer: string | null | undefined): LeadReport {
+  let last: LeadReport = { kind: 'none' };
+  for (const m of (answer ?? '').matchAll(MARK)) {
+    const commit = (m[2] ?? '').toLowerCase();
+    last = { kind: m[1]?.toLowerCase() === 'landed' ? 'landed' : 'ready', commit };
+  }
+  return last;
+}
+
+/**
+ * What a landing may add on top of the approved commit besides merging the default branch in: the What's new lines
+ * and the translations' bookkeeping. Anything else means what landed isn't what was checked.
+ */
+const AFTER_LANDING: readonly RegExp[] = [
+  /^docs\/changelog\.md$/,
+  /^docs\/changelog\.d\//,
+  /^CHANGELOG\.md$/i,
+  /^scripts\/i18n\/source-hashes\.json$/,
+  /(^|\/)i18n\//,
+];
+
+/** Whether a commit's files are only what a landing adds by itself. Pure. */
+export const onlyLandingFiles = (files: readonly string[]) =>
+  files.every((f) => AFTER_LANDING.some((re) => re.test(f)));

@@ -10,7 +10,16 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createPlan } from '../commands/plans';
 import { startT3Code, type T3CodeStub } from '../connections/testing/t3code-stub';
-import { catalogConnections, plans, projectLaunches, projects, vaultNetworks } from '../db/schema/index';
+import type { CatalogConnectionRow } from '../connections/types';
+import {
+  burrows,
+  catalogConnections,
+  type ProjectMilestone,
+  plans,
+  projectLaunches,
+  projects,
+  vaultNetworks,
+} from '../db/schema/index';
 import { IDS } from '../seed/test-world';
 import { useFinishOverridesForTests } from '../t3code/finish';
 import { setConnectionKeys } from '../test/connections';
@@ -20,6 +29,7 @@ import { agentTokenFor, sessionFor } from '../test/tokens';
 import { useVaultNetForTests } from '../vault/net';
 import { createProject, launchEnded, launchSent } from './commands';
 import { followMilestones } from './follow';
+import { followLanding } from './gate';
 import { launchProjectThread, type ProjectLaunch } from './launch';
 import { newMilestone } from './record';
 import { projectsPass } from './sweep';
@@ -83,6 +93,7 @@ beforeAll(async () => {
     .where(eq(catalogConnections.catalogId, 't3code'));
   connectionId = row?.id ?? '';
   await fake().addRepo({ fullName: REPO, defaultBranch: 'main' });
+  await db().update(burrows).set({ projects: true }).where(eq(burrows.id, t.burrowId));
 });
 
 afterAll(async () => {
@@ -287,7 +298,7 @@ describe('the project’s threads are Whombat’s', () => {
 });
 
 describe('followed until the project ends', () => {
-  it('follows a 31-day-old milestone to landed and then into this box’s build', async () => {
+  it('checks a 31-day-old milestone’s landing and follows it into this box’s build', async () => {
     const { project, stepIds } = await aProject(1);
     const step = stepIds[0] as string;
     const approved = await fake().simulateCommitOn({ repo: REPO, branch: 'main', message: 'Merge branch x' });
@@ -302,6 +313,8 @@ describe('followed until the project ends', () => {
           approvedCommit: approved,
           runtime: true,
           checkedAt: monthAgo,
+          // The lead was told a month ago and said it landed exactly the approved commit.
+          handoffs: { landTold: approved, landedReport: approved },
         })),
       })
       .where(eq(projects.id, project.id));
@@ -310,7 +323,17 @@ describe('followed until the project ends', () => {
       buildSha: () => build,
       channel: async () => 'development',
     });
-    await followMilestones(t.services);
+    const [connection] = await db()
+      .select()
+      .from(catalogConnections)
+      .where(eq(catalogConnections.id, connectionId));
+    const landing = await reload(project.id);
+    await followLanding(
+      t.services,
+      connection as CatalogConnectionRow,
+      landing,
+      landing.milestones[0] as ProjectMilestone,
+    );
     let m = (await reload(project.id)).milestones[0];
     expect(m).toMatchObject({ stepId: step, state: 'landed', landedCommit: approved });
     // A month after it landed, still followed: the box takes a build with it.
@@ -324,7 +347,7 @@ describe('followed until the project ends', () => {
         })),
       })
       .where(eq(projects.id, project.id));
-    await followMilestones(t.services);
+    await followMilestones(t.services, [await reload(project.id)]);
     expect((await reload(project.id)).milestones[0]?.state).toBe('landed');
     build = await fake().simulateCommitOn({ repo: REPO, branch: 'main', message: 'later' });
     await db()
@@ -333,7 +356,7 @@ describe('followed until the project ends', () => {
         milestones: (await reload(project.id)).milestones.map((x) => ({ ...x, checkedAt: monthAgo })),
       })
       .where(eq(projects.id, project.id));
-    await followMilestones(t.services);
+    await followMilestones(t.services, [await reload(project.id)]);
     m = (await reload(project.id)).milestones[0];
     expect(m?.state).toBe('in_beta');
     expect(m?.inBetaAt).not.toBeNull();

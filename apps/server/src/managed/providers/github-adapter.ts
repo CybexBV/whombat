@@ -210,6 +210,12 @@ export class ManagedGitHub implements GitHubAdapter {
   async commitParent(repo: string, sha: string) {
     return (await this.forRepo(repo)).commitParent(repo, sha);
   }
+  async commitParents(repo: string, sha: string) {
+    return (await this.forRepo(repo)).commitParents(repo, sha);
+  }
+  async compareFiles(repo: string, base: string, head: string) {
+    return (await this.forRepo(repo)).compareFiles(repo, base, head);
+  }
   async branchFiles(repo: string, branch: string) {
     return (await this.forRepo(repo)).branchFiles(repo, branch);
   }
