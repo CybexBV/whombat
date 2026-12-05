@@ -165,6 +165,7 @@ decision gets a row in the section it belongs to.
 | FIN-2243 | Overview shows a stopped business calmly without post-stop alarms and hides the VAT tile once its final return is done; mail sources keep listing it. (`finance.md`) |
 | FIN-2244 | Imports include other businesses' `vatTaxNumber` in `othersVatIds` alongside `vatId`, matching routing without nagging for a separate VAT id. (`finance.md`) |
 | FIN-2245 | “Which business?” in To do, its group cards and the document page leaves out a business that stopped before the invoice's day. (`finance.md`) |
+| FIN-2246 | An earlier first day or a reopened month opens a stopped business only up to its stop day; later set-aside documents are routed again, not drafted. (`finance.md`) |
 | FIN-2260…FIN-2269 | To do opens with what is missing from the books and each business's next VAT return with its filter; a payment waits under its invoice's row. (`finance.md`) |
 | FIN-2270…FIN-2272 | Beside To do's filter to a period, a supplier's card shows only with an invoice in that period; documents from before the books and “Which business?” groups not at all. (`finance.md`) |
 | FIN-2273 | To do never holds a payment behind a document from before the books. (`finance.md`) |

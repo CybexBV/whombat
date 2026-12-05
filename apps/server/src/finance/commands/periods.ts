@@ -113,11 +113,11 @@ export const financeReopenPeriod = financeCommand({
         ),
       )
       .returning({ id: financeProposals.id });
-    // `new` bank lines in the reopened month (on or after the books' first day) that never had a rejected or reversed
-    // draft have their looked-at mark cleared and go back to matching.
+    // `new` bank lines in the reopened month (on or after the books' first day, and on or before a stopped business's
+    // stop day) that never had a rejected or reversed draft have their looked-at mark cleared and go back to matching.
     await reopenBankLinesForMatching(tx, ctx, admin.id, {
       from: month.startsOn > admin.startDate ? month.startsOn : admin.startDate,
-      to: month.endsOn,
+      to: admin.endedOn && admin.endedOn < month.endsOn ? admin.endedOn : month.endsOn,
     });
     await ctx.emit({
       type: 'finance.period_reopened',

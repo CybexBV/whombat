@@ -239,7 +239,9 @@ A stale `expectedVersion` gets the object as it is now in `details.current`.
   (`reopenBankLinesForMatching`), re-queues eligible `ready` dossiers in the newly open range for drafting
   (`reopenDossiersForDrafting`), and brings back the documents set aside as before the books that are dated on or after
   the new first day (`reopenBeforeStartDossiers`): the mark goes and each is planned again as on arrival, so one with
-  nothing missing is `ready` and drafted like the others, and one that needs the owner waits in *Needs a look*. The start date also stays while an opening import (`xaf` or `opening_csv`) hasn't
+  nothing missing is `ready` and drafted like the others, and one that needs the owner waits in *Needs a look*. In a
+  stopped business the open range ends at `endedOn`, and a document dated after it comes back without becoming `ready`
+  and is routed again after the change commits (`routeWaitingAgainAfter`), so it never drafts there. The start date also stays while an opening import (`xaf` or `opening_csv`) hasn't
   finished: one running, or a part of the opening (its balances or its open items) an import posted only partly
   (`import_unfinished`, with the `part`; see Imports). A base currency, like a bank account's, must be one whose
   decimals core knows (`KnownCurrencyCode`).
@@ -300,8 +302,9 @@ A stale `expectedVersion` gets the object as it is now in `details.current`.
 - **Months.** Months open by default. Closing one writes a `finance_periods` row; closing it again changes nothing.
   No month closes while an opening import is unfinished (`import_unfinished`), since that would make half an opening
   count as final. Reopening needs a reason. Approved proposals dated in a reopened month that weren't posted yet go
-  back to draft, and eligible `new` bank lines in that month (those with no rejected, posted or live draft) have their
-  looked-at mark cleared and are handed to matching (`reopenBankLinesForMatching`).
+  back to draft, and eligible `new` bank lines in that month (those with no rejected, posted or live draft, and none
+  after a stopped business's `endedOn`) have their looked-at mark cleared and are handed to matching
+  (`reopenBankLinesForMatching`).
 - **Tax and filing dates.** `deadlines.ts`, `commands/deadlines.ts` and `routes/deadlines.ts` (`finance.deadlinesList`,
   `finance.deadlinesSet`, `finance.deadlineFilerSet`, owner-only with no assistant tool) track what applies to each
   business, who files it (`finance_deadline_filers` overriding the business's `officialFiler`, including on Reports →
