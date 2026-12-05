@@ -74,6 +74,12 @@ import {
   fixtureSameSupplier,
   fixtureWaitsForBusiness,
 } from './financeFixtureSameSupplier';
+import {
+  financeSameWaySeeded,
+  fixtureAnswerSameWay,
+  fixtureSameWayOffer,
+  seedSameWay,
+} from './financeFixtureSameWay';
 import { fixtureSupplierChoice, seedSupplierCards } from './financeFixtureSupplierChoice';
 import {
   businessFigures,
@@ -185,13 +191,20 @@ const FIXTURE_REGISTER: Record<string, { street: string; city: string }> = {
 };
 
 export function createFinanceFixtures(
-  options: { kind?: FinanceFixtureKind; now?: number; groups?: boolean; aiShared?: boolean } = {},
+  options: {
+    kind?: FinanceFixtureKind;
+    now?: number;
+    groups?: boolean;
+    aiShared?: boolean;
+    sameWay?: boolean;
+  } = {},
 ) {
   const kind = financeFixtureKind(options.kind);
   const startedAt = options.now ?? Date.now();
   const world = seedWorld(startedAt, kind);
   if (kind === 'seeded' && (options.groups ?? financeGroupsSeeded())) seedWhichBusiness(world, startedAt);
   if (kind === 'seeded' && financeAiSharedOn(options.aiShared)) seedAiSharedExtras(world, startedAt);
+  if (kind === 'seeded' && (options.sameWay ?? financeSameWaySeeded())) seedSameWay(world);
   const deadlines = createFixtureDeadlines(world, startedAt);
   const links = seedBankLinks(world, startedAt, kind === 'seeded');
   const suppliers = seedSupplierCards(world.accounts, kind === 'seeded');
@@ -1383,7 +1396,12 @@ export function createFinanceFixtures(
             ? stale(res.current)
             : refuse(409, 'conflict', 'in_use', { reason: 'missing_transit_role' });
         }
-        return json(res.data);
+        return json({ ...res.data, ...fixtureSameWayOffer(world, params.bankLineId as string, b) });
+      }
+      case f.bankAnswerSame.id: {
+        const b = await body<Parameters<typeof fixtureAnswerSameWay>[2]>(req);
+        const done = fixtureAnswerSameWay(world, params.bankLineId as string, b);
+        return done ? json(done) : refuse(409, 'conflict', 'not_ready', { reason: 'same_way_changed' });
       }
       case f.importsList.id: {
         const only = q('administrationId');

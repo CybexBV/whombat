@@ -68,7 +68,15 @@ describe('the sure answer on To do’s bank row', () => {
     dayShort: (d) => d,
     money: (c) => String(c),
     period: (p) => p,
-    admins: [{ id: HOLD, name: 'Voorbeeld Holding', baseCurrency: 'EUR', officialFiler: 'accountant' }],
+    admins: [
+      {
+        id: HOLD,
+        name: 'Voorbeeld Holding',
+        legalName: 'Voorbeeld Holding B.V.',
+        baseCurrency: 'EUR',
+        officialFiler: 'accountant',
+      },
+    ],
     assistant: 'Dusty',
     answersOn: true,
   };
