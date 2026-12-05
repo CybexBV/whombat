@@ -43,6 +43,7 @@ import { useToast } from '../../components/Toast';
 import { useWebI18n } from '../../i18n/provider';
 import { BankAnswerModal } from './BankAnswerModal';
 import { BankLinkTodo, useBankLinkOn } from './BankLink';
+import { BusinessGroups } from './BusinessGroups';
 import { BusinessStrip } from './BusinessStrip';
 import { runBookAll } from './bookAll';
 import pg from './FinancePages.module.css';
@@ -286,6 +287,15 @@ export function TodoTab({
         </p>
       ) : null}
       <BankLinkTodo burrow={burrow} links={bankLinks} fmt={fmt} />
+      {/* “Which business?” in groups: only beside everything, or beside that question's own filter. */}
+      {!search.only && (!search.reason || search.reason === 'choose_administration') ? (
+        <BusinessGroups
+          burrow={burrow}
+          groups={sections.choice.pages[0]?.businessGroups ?? []}
+          admins={admins}
+          fmt={fmt}
+        />
+      ) : null}
       {empty ? (
         <EmptyCard title={t('fin.ov.nothing')} />
       ) : (

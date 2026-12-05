@@ -28,8 +28,10 @@ import type {
   FinancePeriod,
   FinanceProposal,
   FinanceQuestion,
+  FinanceRouting,
   ImportSummary,
   InvoiceFields,
+  InvoiceParty,
   ProposalLine,
   QuestionReason,
   VatCode,
@@ -690,7 +692,7 @@ export function importSummary(done: Partial<ImportSummary>): ImportSummary {
   };
 }
 
-interface DossierSeed {
+export interface DossierSeed {
   key: string;
   sup: string;
   no: string | null;
@@ -704,6 +706,10 @@ interface DossierSeed {
   account?: string;
   /** What the lines are off from the total by (an invoice that doesn't add up). */
   off?: number;
+  /** Who it is billed to, over what the seed's business gives. */
+  buyer?: Partial<InvoiceParty>;
+  /** How Finance placed it, over the seed's own placing. */
+  routing?: FinanceRouting;
 }
 
 interface BankSeed {
@@ -783,9 +789,11 @@ const PARTY = { vatId: null, registrationId: null, address: null, iban: null, em
 export function addDossier(world: World, seed: DossierSeed) {
   const buyerAdmin = world.admins.find((a) => a.id === seed.admin);
   const buyerName =
-    seed.admin === null && seed.ask === 'choose_administration'
-      ? 'Voorbeeld B.V.'
-      : (buyerAdmin?.legalName ?? null);
+    seed.buyer && 'name' in seed.buyer
+      ? (seed.buyer.name ?? null)
+      : seed.admin === null && seed.ask === 'choose_administration'
+        ? 'Voorbeeld B.V.'
+        : (buyerAdmin?.legalName ?? null);
   const gross = seed.gross;
   const net = gross === null ? null : Math.round(gross / 1.21);
   const vat = gross === null || net === null ? null : gross - net;
@@ -795,6 +803,13 @@ export function addDossier(world: World, seed: DossierSeed) {
     `Invoice ${seed.no ?? ''}`,
     `Date ${seed.date}`,
     `To ${buyerName ?? ''}`,
+    ...(seed.buyer?.address
+      ? [
+          [seed.buyer.address.street, seed.buyer.address.postcode, seed.buyer.address.city]
+            .filter(Boolean)
+            .join(', '),
+        ]
+      : []),
     `Net EUR ${((net ?? 0) / 100).toFixed(2)}`,
     `VAT 21% EUR ${((vat ?? 0) / 100).toFixed(2)}`,
     `Total EUR ${((gross ?? 0) / 100).toFixed(2)}`,
@@ -809,7 +824,7 @@ export function addDossier(world: World, seed: DossierSeed) {
     dueDate: seed.status === 'error' ? null : addDays(seed.date, 30),
     currency: 'EUR',
     supplier: { ...PARTY, name: seed.sup, iban: 'NL02RABO0123456789' },
-    buyer: { ...PARTY, name: buyerName, vatId: buyerAdmin?.vatId ?? null },
+    buyer: { ...PARTY, vatId: buyerAdmin?.vatId ?? null, ...seed.buyer, name: buyerName },
     totalNet: net,
     totalVat: vat,
     totalGross: gross,
@@ -871,8 +886,9 @@ export function addDossier(world: World, seed: DossierSeed) {
       { id: 'dates', ok: seed.status !== 'error', fields: ['issueDate', 'dueDate'] },
     ],
     counterpartyId: null,
-    routing:
-      seed.admin === null && seed.ask === 'choose_administration'
+    routing: seed.routing
+      ? seed.routing
+      : seed.admin === null && seed.ask === 'choose_administration'
         ? { decision: 'ask', rule: null, evidence: [], candidates: [HOLD, TRADE], reason: 'no_evidence' }
         : seed.admin
           ? {
