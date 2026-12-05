@@ -66,7 +66,7 @@ import {
   supersedeUnfittingAnswerDrafts,
 } from '../booking/answers';
 import { reopenBankLinesForMatching } from '../booking/bank-lines';
-import { draftStrandedDossiers } from '../booking/dossiers';
+import { draftStrandedDossiers, reopenDossiersForDrafting } from '../booking/dossiers';
 import { catchUpDraftsOnEnable, markLearnedDefaultsCaughtUp } from '../booking/learned-update-redraft';
 import { redraftForSchemeChange } from '../booking/vat-redraft';
 import { normalizeIban } from '../counterparties';
@@ -660,12 +660,11 @@ export const financeUpdateAdministration = financeCommand({
           )
         : 0;
     await recordChange(tx, ctx, row, updated.version, changed, from);
-    // Moving the books' first day earlier opens `new` bank lines in the newly open span for matching.
+    // Moving the books' first day earlier opens `new` bank lines and `ready` dossiers in the newly open span.
     if (changed.startDate && updated.startDate < row.startDate) {
-      await reopenBankLinesForMatching(tx, ctx, row.id, {
-        from: updated.startDate,
-        to: addDays(row.startDate, -1),
-      });
+      const openedRange = { from: updated.startDate, to: addDays(row.startDate, -1) };
+      await reopenBankLinesForMatching(tx, ctx, row.id, openedRange);
+      await reopenDossiersForDrafting(tx, ctx, row.id, openedRange);
     }
     // Changing the form supersedes unedited pending answer drafts that no longer fit.
     let freedAnswerDrafts = 0;

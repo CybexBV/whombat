@@ -2,6 +2,7 @@ import type { JsonValue } from '@whombat/core';
 import { isCostAnswer } from '@whombat/core/finance';
 import {
   FINANCE_AI_READING_MINOR,
+  FINANCE_RATES_BEFORE_START_MINOR,
   FINANCE_RECEIPTS_MINOR,
   FINANCE_REMATCH_MINOR,
 } from '@whombat/protocol/session';
@@ -13,13 +14,15 @@ const RECEIPTS_ONLY = new Set(['receipt', 'typeFirst', 'waitsFor', 'bookAfter', 
  * An error's details as a caller's session minor reads them: a stale change answers with the dossier or draft as it is
  * now, and a line a receipt holds is refused naming that receipt, so what came with receipts (a typed receipt's facts,
  * whether it is typed first, an own-money origin, what a draft waits for, the receipt holding a line) is left out below
- * the receipts minor, a cost answer's origin (*Receipt lost*, *No receipt for this kind*) below the double check's, and
- * what came with AI reading (a read, a receipt typed with AI's help) below its minor, as in every other answer.
+ * the receipts minor, a cost answer's origin (*Receipt lost*, *No receipt for this kind*) below the double check's,
+ * what came with AI reading (a read, a receipt typed with AI's help) below its minor, and `beforeStart` / `suggestedRate`
+ * below minor 92, as in every other answer.
  */
 export function detailsForMinor(details: JsonValue, protocolMinor?: number): JsonValue {
-  if (protocolMinor === undefined || protocolMinor >= FINANCE_AI_READING_MINOR) return details;
+  if (protocolMinor === undefined || protocolMinor >= FINANCE_RATES_BEFORE_START_MINOR) return details;
   const knowsReceipts = protocolMinor >= FINANCE_RECEIPTS_MINOR;
   const knowsCostAnswers = protocolMinor >= FINANCE_REMATCH_MINOR;
+  const knowsAi = protocolMinor >= FINANCE_AI_READING_MINOR;
   const unknownOrigin = (v: JsonValue): boolean => {
     if (v === null || typeof v !== 'object' || Array.isArray(v)) return false;
     if (v.kind === 'item_answer') return !knowsReceipts;
@@ -31,7 +34,8 @@ export function detailsForMinor(details: JsonValue, protocolMinor?: number): Jso
     const out: { [key: string]: JsonValue } = {};
     for (const [key, v] of Object.entries(value)) {
       if (v === undefined) continue;
-      if (key === 'aiRead' || key === 'aiPrefilled') continue;
+      if (key === 'beforeStart' || key === 'suggestedRate') continue;
+      if (!knowsAi && (key === 'aiRead' || key === 'aiPrefilled')) continue;
       if (!knowsReceipts && RECEIPTS_ONLY.has(key)) continue;
       out[key] = key === 'origin' && unknownOrigin(v) ? null : walk(v);
     }

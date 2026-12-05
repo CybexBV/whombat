@@ -22,7 +22,7 @@ import {
 } from '../../db/schema/index';
 import { toFinanceDocument } from '../archive';
 import { untypedReceiptUpload } from '../receipts/untyped';
-import { readsFinanceAiReading, readsFinanceReceipts } from '../views';
+import { readsFinanceAiReading, readsFinanceRatesBeforeStart, readsFinanceReceipts } from '../views';
 
 export type DossierRow = typeof financeDossiers.$inferSelect;
 export type QuestionRow = typeof financeQuestions.$inferSelect;
@@ -96,6 +96,7 @@ export async function toFinanceDossier(db: Reader, row: DossierRow): Promise<Fin
     proposalId: proposals[0]?.id ?? null,
     problem: row.problem ?? null,
     ...(isSetAside(row) ? { setAside: true, ...(row.privateAt ? { private: true } : {}) } : {}),
+    ...(isBeforeStart(row) ? { beforeStart: true } : {}),
     ...(row.receipt ? { receipt: row.receipt } : {}),
     ...(row.aiRead ? { aiRead: row.aiRead } : {}),
     ...(typeFirst ? { typeFirst: true } : {}),
@@ -149,6 +150,7 @@ export function toFinanceDossierSummary(
   openReason: string | null = null,
   aside?: { sender: string | null; fileName: string | null },
   typeFirst = false,
+  includeBeforeStart = true,
 ): FinanceDossierSummary {
   const f = row.fields;
   return {
@@ -173,6 +175,7 @@ export function toFinanceDossierSummary(
           fileName: aside?.fileName ?? null,
         }
       : {}),
+    ...(includeBeforeStart && isBeforeStart(row) ? { beforeStart: true } : {}),
     ...(typeFirst ? { typeFirst: true } : {}),
     createdAt: row.createdAt.toISOString(),
   };
@@ -183,17 +186,28 @@ export function isSetAside(row: Pick<DossierRow, 'status' | 'setAsideAt'>): bool
   return row.status === 'not_invoice' && row.setAsideAt !== null;
 }
 
+/** Whether the dossier was set aside as dated before its business's first day and hasn't been reopened. */
+export function isBeforeStart(row: Pick<DossierRow, 'status' | 'beforeStartAt'>): boolean {
+  return row.status === 'not_invoice' && row.beforeStartAt !== null;
+}
+
 /**
  * A dossier as a caller's session minor reads it:
  * - below `FINANCE_RECEIPTS_MINOR`, `receipt` and `typeFirst` are omitted;
  * - below `FINANCE_AI_READING_MINOR`, `aiRead` and a typed receipt's `aiPrefilled` are omitted and `'ai'` evidence maps
- *   to `'assistant'`.
+ *   to `'assistant'`;
+ * - below `FINANCE_RATES_BEFORE_START_MINOR`, `beforeStart` is omitted.
  */
 export function dossierForMinor(dossier: FinanceDossier, protocolMinor: number | undefined): FinanceDossier {
   const keepsReceipts = readsFinanceReceipts(protocolMinor);
   const keepsAi = readsFinanceAiReading(protocolMinor);
-  if (keepsReceipts && keepsAi) return dossier;
+  const keepsBeforeStart = readsFinanceRatesBeforeStart(protocolMinor);
+  if (keepsReceipts && keepsAi && keepsBeforeStart) return dossier;
   let next: FinanceDossier = dossier;
+  if (!keepsBeforeStart && next.beforeStart !== undefined) {
+    const { beforeStart: _, ...rest } = next;
+    next = rest;
+  }
   if (!keepsReceipts && (next.receipt !== undefined || next.typeFirst !== undefined)) {
     const { receipt: _, typeFirst: __, ...rest } = next;
     next = rest;

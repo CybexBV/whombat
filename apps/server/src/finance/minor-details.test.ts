@@ -1,6 +1,7 @@
 import type { JsonValue } from '@whombat/core';
 import {
   FINANCE_AI_READING_MINOR,
+  FINANCE_RATES_BEFORE_START_MINOR,
   FINANCE_RECEIPTS_MINOR,
   FINANCE_REMATCH_MINOR,
 } from '@whombat/protocol/session';
@@ -17,11 +18,28 @@ describe('a refusal’s details as an older app reads them', () => {
   const own = { kind: 'item_answer', answer: 'own_money' };
   const suspense = { kind: 'answer', answer: 'for_accountant' };
 
-  it('leaves everything for an app that knows AI reading, and for an internal call', () => {
+  it('leaves everything for an app at the current minor, and for an internal call', () => {
     const details = stale(cost);
-    expect(detailsForMinor(details, FINANCE_AI_READING_MINOR)).toBe(details);
+    expect(detailsForMinor(details, FINANCE_RATES_BEFORE_START_MINOR)).toBe(details);
     expect(detailsForMinor(details, undefined)).toBe(details);
+    expect(detailsForMinor(details, FINANCE_AI_READING_MINOR)).toEqual(details);
     expect(detailsForMinor(details, FINANCE_REMATCH_MINOR)).toEqual(details);
+  });
+
+  it('drops beforeStart and suggestedRate below minor 92, keeping the rest', () => {
+    const details: JsonValue = {
+      code: 'stale',
+      current: {
+        id: 'fds_1',
+        beforeStart: true,
+        suggestedRate: { source: 'ecb', currency: 'USD', rate: '0.87', date: '2026-11-02' },
+        aiRead: { state: 'reading' },
+      },
+    };
+    expect(detailsForMinor(details, FINANCE_RATES_BEFORE_START_MINOR - 1)).toEqual({
+      code: 'stale',
+      current: { id: 'fds_1', aiRead: { state: 'reading' } },
+    });
   });
 
   it('drops what AI read below AI reading, keeping the rest', () => {

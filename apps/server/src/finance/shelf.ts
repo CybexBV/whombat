@@ -18,6 +18,7 @@ import type { Db } from '../db/client';
 import { financeAdministrations, financeDocuments } from '../db/schema/index';
 import { badRequest } from '../lib/errors';
 import { toFinanceDocument } from './archive';
+import { readsFinanceRatesBeforeStart } from './views';
 
 /** The order a business's folders are listed in. */
 export const FOLDER_ORDER: readonly FinanceArchiveFolder[] = [
@@ -40,7 +41,7 @@ export const dossierShelf = {
     ),
   folder: (x: string): SQL =>
     sql.raw(`case
-          when ${x}.status = 'not_invoice' or ${x}.kind = 'other' then 'other'
+          when (${x}.status = 'not_invoice' and ${x}.before_start_at is null) or ${x}.kind = 'other' then 'other'
           when ${x}.kind in ('purchase_invoice', 'purchase_credit_note') then 'purchases'
           when ${x}.kind in ('sales_invoice', 'sales_credit_note') then 'sales'
           when ${x}.kind = 'receipt' then 'receipts'
@@ -68,13 +69,14 @@ function placed(burrowId: string, timeZone: string): SQL {
         ${dossierShelf.folder('x')} as folder,
         ${dossierShelf.issueDay('x')} as issue_day,
         ${dossierShelf.party('x', 'c')} as party,
-        x.fields->>'invoiceNumber' as invoice_number
+        x.fields->>'invoiceNumber' as invoice_number,
+        (x.status = 'not_invoice' and x.before_start_at is not null) as before_start
       from finance_dossier_documents dd
       join finance_dossiers x on x.id = dd.dossier_id
       left join finance_counterparties c on c.id = x.counterparty_id
       where dd.burrow_id = ${burrowId} and ${dossierShelf.kept('x')}
       union all
-      select i.document_id, i.admin_id, null::text, i.id, 'imports', null::text, null::text, null::text
+      select i.document_id, i.admin_id, null::text, i.id, 'imports', null::text, null::text, null::text, false
       from finance_imports i
       where i.burrow_id = ${burrowId}
     ),
@@ -164,6 +166,7 @@ interface EntryRow extends Record<string, unknown> {
   day: string;
   party: string | null;
   invoice_number: string | null;
+  before_start: boolean;
 }
 
 /** A page's cursor: the last row's day and document. */
@@ -189,13 +192,14 @@ export async function archiveList(
     cursor?: string | undefined;
     limit: number;
   },
+  protocolMinor?: number,
 ): Promise<{ documents: FinanceArchiveEntry[]; nextCursor: string | null }> {
   if (!query.administrationId && !query.staging)
     throw badRequest('Say which business, or staging for the documents waiting for theirs.');
   const from = after(query.cursor);
   const found = await db.execute<EntryRow>(sql`
     with ${placed(burrowId, timeZone)}
-    select document_id, dossier_id, import_id, day, party, invoice_number
+    select document_id, dossier_id, import_id, day, party, invoice_number, before_start
     from filed
     where ${query.administrationId ? sql`admin_id = ${query.administrationId}` : sql`admin_id is null`}
       and folder = ${query.folder}
@@ -212,6 +216,7 @@ export async function archiveList(
         .where(and(eq(financeDocuments.burrowId, burrowId), inArray(financeDocuments.id, ids)))
     : [];
   const byId = new Map(docs.map((d) => [d.id, d]));
+  const knowsBeforeStart = readsFinanceRatesBeforeStart(protocolMinor);
   const documents = rows.flatMap((r): FinanceArchiveEntry[] => {
     const doc = byId.get(r.document_id);
     if (!doc) return [];
@@ -223,6 +228,7 @@ export async function archiveList(
         importId: r.import_id,
         counterpartyName: r.party?.slice(0, 200) ?? null,
         invoiceNumber: r.invoice_number?.slice(0, 80) ?? null,
+        ...(knowsBeforeStart && r.before_start ? { beforeStart: true } : {}),
       },
     ];
   });

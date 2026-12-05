@@ -17,6 +17,7 @@ import type {
   FinanceOverdueInvoice,
   FinanceProposal,
   FinanceRouting,
+  FinanceTodoBeforeStart,
   FinanceTodoItem,
   FinanceTodoPair,
   FinanceTodoStrip,
@@ -61,7 +62,7 @@ import { loadOwnTransferSnapshot, type OwnTransferSnapshot } from './bank/own-tr
 import { type BankLineRow, toFinanceBankLine } from './bank/views';
 import { bankLinkNeeds, readsBankLink } from './bank-link/views';
 import { computeBankAnswerFlags } from './booking/answers-read';
-import { readyDossierNoDraftReasons } from './booking/dossiers';
+import { readyDossierTodoDetails } from './booking/dossiers';
 import {
   counterpartyIdOfRef,
   dayBlockedReason,
@@ -74,6 +75,7 @@ import { computeCanPaysItem } from './booking/pays-item';
 import { withProblems } from './booking/proposals';
 import { dayIn } from './dates';
 import { loadBusinessDeadlines, loadOverdueSales } from './deadlines';
+import { isDateBeforeStart, isUntouchedRuleDraft } from './documents/before-start';
 import { toFinanceQuestion } from './documents/views';
 import { inSnapshot } from './ledger/snapshot';
 import { dossierSummaries } from './reads';
@@ -101,6 +103,7 @@ import {
   readsFinanceNoDraftReason,
   readsFinancePaymentPairs,
   readsFinancePaysItem,
+  readsFinanceRatesBeforeStart,
   readsFinanceReceipts,
   readsFinanceVatFiled,
   readsFinanceVatScheme,
@@ -651,12 +654,29 @@ export async function financeTodo(
     const guards = readsFinanceGuards(protocolMinor);
     const forms = readsFinanceForms(protocolMinor);
     const deadlinesOn = readsFinanceDeadlines(protocolMinor);
+    const ratesBeforeStartOn = readsFinanceRatesBeforeStart(protocolMinor);
     const todayDay = today ?? new Date().toISOString().slice(0, 10);
-    const [gathered, loadedDeadlines] = await Promise.all([
+    const [gathered, loadedDeadlines, adminStartRows] = await Promise.all([
       gather(snapshot, burrowId, query),
       deadlinesOn && !query.staging
         ? loadBusinessDeadlines(snapshot, burrowId, todayDay, query.administrationId, { allowMissing: true })
         : null,
+      ratesBeforeStartOn && !query.staging
+        ? snapshot
+            .select({
+              id: financeAdministrations.id,
+              name: financeAdministrations.name,
+              startDate: financeAdministrations.startDate,
+            })
+            .from(financeAdministrations)
+            .where(
+              and(
+                eq(financeAdministrations.burrowId, burrowId),
+                ...(query.administrationId ? [eq(financeAdministrations.id, query.administrationId)] : []),
+              ),
+            )
+            .orderBy(asc(financeAdministrations.name))
+        : [],
     ]);
     const toBookRows = gathered.lineRows.filter((l) => l.status === 'new' && !l.proposalId);
     const toBookAdminIds = [...new Set(toBookRows.map((l) => l.adminId))];
@@ -747,10 +767,36 @@ export async function financeTodo(
       if (id) relatedDossierOf.set(line.id, id);
     }
 
+    // Pre-start dossiers without an edited/person/assistant draft are grouped once per business at minor 92+
+    // (when not filtering to a single Inbox question reason), matching pre-start bank lines.
+    const startDateByAdmin = new Map(adminStartRows.map((a) => [a.id, a.startDate]));
+    const protectedBeforeStart = new Set(
+      gathered.draftRows.flatMap((p) => (p.dossierId && !isUntouchedRuleDraft(p) ? [p.dossierId] : [])),
+    );
+    const askedDossiers = new Set(gathered.questions.map((q) => q.dossierId));
+    const beforeStartByAdmin = new Map<string, DossierFacts[]>();
+    const beforeStartIds = new Set<string>();
+    if (ratesBeforeStartOn && !query.staging && !query.reason) {
+      for (const d of gathered.dossiers) {
+        if (!d.administrationId || d.setAside) continue;
+        if (d.status === 'booked' || d.status === 'not_invoice' || d.status === 'duplicate') continue;
+        if (d.status === 'new' && !d.problem && !askedDossiers.has(d.id)) continue;
+        const startDate = startDateByAdmin.get(d.administrationId);
+        if (!startDate || !isDateBeforeStart(d.issueDate, startDate)) continue;
+        if (protectedBeforeStart.has(d.id)) continue;
+        beforeStartIds.add(d.id);
+        const list = beforeStartByAdmin.get(d.administrationId) ?? [];
+        list.push(d);
+        beforeStartByAdmin.set(d.administrationId, list);
+      }
+    }
+
     const placed = placeTodo({
-      questions: gathered.questions.map(toFinanceQuestion),
-      dossiers: gathered.dossiers,
-      drafts: draftFacts,
+      questions: gathered.questions
+        .filter((q) => !q.dossierId || q.reason === 'paid_by_other' || !beforeStartIds.has(q.dossierId))
+        .map(toFinanceQuestion),
+      dossiers: gathered.dossiers.filter((d) => !beforeStartIds.has(d.id)),
+      drafts: draftFacts.filter((p) => !p.dossierId || !beforeStartIds.has(p.dossierId)),
       bankLines: lineViews,
       differences: gathered.differences.map(toFinanceDifference),
       ...(deadlinesOn
@@ -774,9 +820,8 @@ export async function financeTodo(
       asks.length > 0 ? [...placed.items, ...asks.map((a) => a.place)].sort(compareTodo) : placed.items;
     const scoped = allPlaced.filter((i) => inScope(i.administrationId));
     // Documents still being read aren't To do yet; the overview says how many there are.
-    const asked = new Set(gathered.questions.map((q) => q.dossierId));
     const reading = gathered.dossiers.filter(
-      (d) => d.status === 'new' && !d.problem && !asked.has(d.id) && inScope(d.administrationId),
+      (d) => d.status === 'new' && !d.problem && !askedDossiers.has(d.id) && inScope(d.administrationId),
     ).length;
     const reasonOf = new Map(gathered.questions.map((q) => [q.id, q.reason]));
     const shown = scoped.filter(
@@ -845,6 +890,49 @@ export async function financeTodo(
       readsBankLink(protocolMinor) && !query.staging && !query.cursor
         ? await bankLinkNeeds(snapshot, burrowId, now, query.administrationId)
         : undefined;
+    const includeBeforeStart =
+      ratesBeforeStartOn &&
+      !query.staging &&
+      !query.reason &&
+      !query.only &&
+      !query.cursor &&
+      (!query.group || query.group === 'look');
+    let beforeStart: FinanceTodoBeforeStart[] | undefined;
+    if (includeBeforeStart) {
+      const groupedAdmins = adminStartRows.filter((a) => (beforeStartByAdmin.get(a.id)?.length ?? 0) > 0);
+      const sortedByAdmin = new Map<string, DossierFacts[]>();
+      const summaryIds: string[] = [];
+      for (const a of groupedAdmins) {
+        const sorted = [...(beforeStartByAdmin.get(a.id) ?? [])].sort(
+          (x, y) =>
+            (x.issueDate ?? '').localeCompare(y.issueDate ?? '') ||
+            x.createdAt.localeCompare(y.createdAt) ||
+            x.id.localeCompare(y.id),
+        );
+        sortedByAdmin.set(a.id, sorted);
+        for (const d of sorted.slice(0, 100)) summaryIds.push(d.id);
+      }
+      const loadedSummaries =
+        summaryIds.length > 0
+          ? await dossierSummaries(snapshot, burrowId, summaryIds, {
+              receipts: readsFinanceReceipts(protocolMinor),
+              beforeStart: true,
+            })
+          : [];
+      const summaryMap = new Map(loadedSummaries.map((s) => [s.id, s]));
+      beforeStart = groupedAdmins.map((a): FinanceTodoBeforeStart => {
+        const list = sortedByAdmin.get(a.id) ?? [];
+        return {
+          administrationId: a.id,
+          startDate: a.startDate,
+          count: list.length,
+          dossiers: list
+            .slice(0, 100)
+            .map((d) => summaryMap.get(d.id))
+            .filter((s): s is FinanceDossierSummary => s !== undefined),
+        };
+      });
+    }
     return {
       items,
       nextCursor: page.nextCursor,
@@ -852,6 +940,7 @@ export async function financeTodo(
       ...(strips !== undefined ? { strips } : {}),
       ...(yearEnd !== undefined ? { yearEnd } : {}),
       ...(links !== undefined ? { bankLinks: links } : {}),
+      ...(beforeStart !== undefined ? { beforeStart } : {}),
     };
   });
 }
@@ -982,9 +1071,12 @@ async function fill(
   const ownRead = pageLineRows.every((l) => ctx.allAdminIds.includes(l.adminId))
     ? ctx.ownAccounts
     : undefined;
-  const [summariesList, notesByLine, canPaysByLine, answerFlagsByLine, accountRows, noDraftByDossier] =
+  const [summariesList, notesByLine, canPaysByLine, answerFlagsByLine, accountRows, readyDetails] =
     await Promise.all([
-      dossierSummaries(db, burrowId, [...dossierIds], { receipts: readsFinanceReceipts(protocolMinor) }),
+      dossierSummaries(db, burrowId, [...dossierIds], {
+        receipts: readsFinanceReceipts(protocolMinor),
+        beforeStart: readsFinanceRatesBeforeStart(protocolMinor),
+      }),
       guards && pageLineRows.length > 0
         ? computeBankLineNotes(db, burrowId, pageLineRows, {
             ownAccounts: ctx.ownAccounts,
@@ -1021,8 +1113,14 @@ async function fill(
             .from(financeAccounts)
             .where(inArray(financeAccounts.adminId, [...pageDraftAdminIds]))
         : [],
-      readyDossierIds.length > 0 ? readyDossierNoDraftReasons(db, burrowId, readyDossierIds) : new Map(),
+      readyDossierIds.length > 0
+        ? readyDossierTodoDetails(db, burrowId, readyDossierIds, {
+            suggestReceiptRates: readsFinanceRatesBeforeStart(protocolMinor),
+          })
+        : { reasons: new Map(), suggestedRates: new Map() },
     ]);
+  const noDraftByDossier = readyDetails.reasons;
+  const suggestedRateByDossier = readyDetails.suggestedRates;
 
   const accountsByAdmin = new Map<string, Map<string, AccountSummary>>();
   for (const a of accountRows) {
@@ -1113,6 +1211,9 @@ async function fill(
         : {}),
       ...(place.kind === 'dossier' && place.dossierId && noDraftByDossier.has(place.dossierId)
         ? { noDraftReason: noDraftByDossier.get(place.dossierId) }
+        : {}),
+      ...(place.kind === 'dossier' && place.dossierId && suggestedRateByDossier.has(place.dossierId)
+        ? { suggestedRate: suggestedRateByDossier.get(place.dossierId) }
         : {}),
       ...(pair ? { pair } : {}),
       ...(payer && payerLine
