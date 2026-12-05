@@ -37,6 +37,7 @@ export const FINANCE_SETTINGS = {
   'finance.dossiersRoute': NONE,
   'finance.dossiersAct': NONE,
   'finance.dossiersSameSupplier': NONE,
+  'finance.dossiersSetAsideBeforeStart': NONE,
   'finance.questionsList': NONE,
   'finance.todo': NONE,
   'finance.overview': NONE,

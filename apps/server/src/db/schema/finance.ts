@@ -390,6 +390,11 @@ export const financeDossiers = pgTable(
      */
     privateAt: ts('private_at'),
     /**
+     * When the owner set aside this document as dated before its business's books start: `status` is `not_invoice` and
+     * `set_aside_at` stays null, so it stays in the archive and Files marked as before the books. Reopen clears it.
+     */
+    beforeStartAt: ts('before_start_at'),
+    /**
      * The day the business received it, as the owner gave it on the document's page: asked for a purchase Whombat stored
      * only after its invoice's VAT period ended, since the return its input VAT goes in follows that day.
      */

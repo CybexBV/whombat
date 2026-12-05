@@ -42,6 +42,7 @@ function dossier(over: Partial<DossierRow> = {}): DossierRow {
     problem: null,
     setAsideAt: null,
     privateAt: null,
+    beforeStartAt: null,
     arrivedOn: null,
     receipt: null,
     aiRead: null,

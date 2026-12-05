@@ -165,14 +165,16 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * (`FINANCE_NO_DRAFT_REASON_MINOR`), omitted below it;
  * minor 86 (`FINANCE_PAYMENT_PAIRS_MINOR`) is a payment and the one invoice it pays booked in one tap:
  * `finance.bookPair`, and To do's `pair` and `paidFrom`; minor 87 (`SCREENS_IN_APP_MINOR`) is *Screens in the app*:
- * `desk.screens.update` and `inApp` on `desk.screens`.
+ * `desk.screens.update` and `inApp` on `desk.screens`; minor 92 (`FINANCE_RATES_BEFORE_START_MINOR`) is one-tap rate
+ * suggestions on foreign receipts (`suggestedRate` on To do items and dossier answers) and grouped pre-start documents
+ * (`beforeStart` on To do, dossiers and Files, and `finance.dossiersSetAsideBeforeStart`).
  *
  * Retired: minors 42, 46 to 51, 53, 55 to 60, 63, 64, 69 and 76 to 85 were Whombat House's, whose Beta trial ended. Its
  * ops, events and fields are gone and an app that asks for one gets `unknown_op`; the numbers stay used, so the major
  * stays 5 and no new feature takes them. Only Beta boxes and the apps talking to them ever spoke them.
  */
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 87 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 92 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -414,6 +416,13 @@ export const FINANCE_PAYMENT_PAIRS_MINOR = 86;
  * out, so an older app offers neither the switch nor the page.
  */
 export const SCREENS_IN_APP_MINOR = 87;
+
+/**
+ * Session protocol minor (major 5) for foreign-receipt rate suggestions and documents dated before a business's books
+ * start: `suggestedRate` on To do items and `finance.dossiersGet`, `beforeStart` on To do, dossiers and Files, and
+ * `finance.dossiersSetAsideBeforeStart`. Below it every new field is omitted and the web sends no new op.
+ */
+export const FINANCE_RATES_BEFORE_START_MINOR = 92;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

@@ -645,6 +645,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Projects (docs/decisions/projects.md): new tables projects (a project Whombat runs through T3 Code: its brief, roadmap fingerprint and approval, milestones, decisions, questions, nudges and daily counts, tied to the plan whose steps are its milestones) and project_launches (each T3 Code thread a project starts, written before the call goes out). The release before it never reads or writes them. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0111_finance_before_start": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat Finance (docs/decisions/finance.md): nullable finance_dossiers.before_start_at marking a document set aside as dated before its business's first day (status not_invoice, set_aside_at null, so it stays in the archive and Files). The release before it reads and writes past the column and sees such a row as an ordinary not-an-invoice kept in the archive. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }
