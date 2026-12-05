@@ -7,6 +7,7 @@
     "NSPhotoLibraryAddUsageDescription": "Whombat slaat een afbeelding alleen bij je foto’s op als je ‘Bewaar afbeelding’ kiest.",
     "NSLocationWhenInUseUsageDescription": "Whombat gebruikt je locatie alleen als je Thuis of Weg deelt: je telefoon kijkt of je bij het huis bent en vertelt je Whombat alleen Thuis of Weg. Waar je bent, blijft op je telefoon.",
     "NSLocationAlwaysAndWhenInUseUsageDescription": "Kies ‘Altijd’, dan vertelt je telefoon je Whombat Thuis of Weg als je aankomt of weggaat, ook als de app dicht is. Je Whombat hoort alleen Thuis of Weg, nooit waar je bent.",
-    "NSLocationAlwaysUsageDescription": "Kies ‘Altijd’, dan vertelt je telefoon je Whombat Thuis of Weg als je aankomt of weggaat, ook als de app dicht is. Je Whombat hoort alleen Thuis of Weg, nooit waar je bent."
+    "NSLocationAlwaysUsageDescription": "Kies ‘Altijd’, dan vertelt je telefoon je Whombat Thuis of Weg als je aankomt of weggaat, ook als de app dicht is. Je Whombat hoort alleen Thuis of Weg, nooit waar je bent.",
+    "NSMotionUsageDescription": "Whombat leest je beweging en activiteit niet. Thuis of Weg gebruikt alleen je locatie, en je Whombat hoort alleen Thuis of Weg."
   }
 }

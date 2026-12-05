@@ -247,13 +247,17 @@ describe('Home or Away from the phone (the house’s circle)', () => {
       locationWhenInUsePermission: words.NSLocationWhenInUseUsageDescription,
       locationAlwaysAndWhenInUsePermission: words.NSLocationAlwaysAndWhenInUseUsageDescription,
       locationAlwaysPermission: words.NSLocationAlwaysAndWhenInUseUsageDescription,
-      // No motion prompt: Home or Away reads none.
-      motionUsagePermission: false,
+      // Home or Away reads no motion, but Apple refuses the app without a motion text: ours says so.
+      motionUsagePermission: words.NSMotionUsageDescription,
       isIosBackgroundLocationEnabled: true,
       isAndroidBackgroundLocationEnabled: true,
       isAndroidForegroundServiceEnabled: false,
     });
     // The renewal's task.
     expect(plugins).toContain('expo-background-task');
+    // Apple refuses an iPhone build whose code could read motion without a motion text, even when nothing reads it.
+    const { ios } = require('../../app.config.cjs') as { ios: { infoPlist: Record<string, unknown> } };
+    expect(words.NSMotionUsageDescription).toMatch(/\S/);
+    expect(ios.infoPlist.NSMotionUsageDescription).toBe(words.NSMotionUsageDescription);
   });
 });
