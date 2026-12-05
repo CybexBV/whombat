@@ -34,6 +34,7 @@ import { FINANCE_ADMINISTRATIONS_MAX, FINANCE_SETUP_MAX } from '@whombat/core';
 import type { FinanceTodoList } from '@whombat/core/contracts';
 import {
   activeDeadlineReminders,
+  administrationActiveOn,
   booksInPeriod,
   compareTodo,
   type DaySpan,
@@ -1056,12 +1057,23 @@ export async function financeTodo(
           p.dossierId && p.madeBy === 'rule' && !p.edited ? [p.dossierId] : [],
         ),
       );
+      // A stopped business's document after its stop day, or undated, is routing's to move: no card's, as the cards
+      // themselves read it.
+      const stopped = await snapshot
+        .select({ id: financeAdministrations.id, endedOn: financeAdministrations.endedOn })
+        .from(financeAdministrations)
+        .where(and(eq(financeAdministrations.burrowId, burrowId), isNotNull(financeAdministrations.endedOn)));
+      const endedOn = new Map(stopped.map((a) => [a.id, a.endedOn]));
       cards = supplierCardsIn(
         suppliers,
         period,
         gathered.dossiers,
         dossierDays,
-        (d) => untouched.has(d.id) && d.status === 'proposed' && CHOICE_KINDS.has(d.kind),
+        (d) =>
+          untouched.has(d.id) &&
+          d.status === 'proposed' &&
+          CHOICE_KINDS.has(d.kind) &&
+          administrationActiveOn({ endedOn: endedOn.get(d.administrationId ?? '') ?? null }, d.issueDate),
       );
     }
     const [items, strips, yearEnd, setup] = await Promise.all([

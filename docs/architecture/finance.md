@@ -2634,7 +2634,8 @@ doesn't read the other's lines); a difference at its period's end. Overdue invoi
 deadlines and receipts asking how they were paid book in no period. Beside it a payment waits under its invoice only
 when the period holds the invoice (core's `placeTodo` with `shows`), else it has a row of its own there;
 `supplierCards` keeps only the cards with an invoice that books in the period (one the card covers while it waits for
-the first choice, or, once chosen, one of that supplier's waiting drafts Whombat made); and neither `beforeStart` nor
+the first choice, or, once chosen, one of that supplier's waiting drafts Whombat made, in a stopped business only one
+dated on or before its `endedOn`, as the cards count them); and neither `beforeStart` nor
 `businessGroups` is sent.
 The counts stay those of the scope. An older app sends no `period` and gets none of the top.
 
