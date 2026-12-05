@@ -524,31 +524,33 @@ export function BoxRoot({ env }: { env: BoxEnvironment }) {
       }}
     />
   );
-  if (!ownHost || connectReturn) return appNode;
+  if (!ownHost) return appNode;
   return (
     <div className={styles.boxHandoffWrap}>
-      <BoxAppHandoffBanner
-        host={ownHost}
-        peerId={known.peerId}
-        name={known.name}
-        onOpenApp={async () => {
-          const s = sessionRef.current;
-          if (s?.state().status !== 'open') return null;
-          const link = await sessionOps.linkCreate(s).then(
-            (l) => l.link,
-            () => null,
-          );
-          if (!link) return null;
-          const parsed = readLocalLink(link);
-          if (parsed?.kind !== 'device' || parsed.appliance !== known.peerId) return null;
-          try {
-            const u = new URL(link);
-            return `${ACCOUNT_SITE_URL}${u.pathname}${u.hash}`;
-          } catch {
-            return null;
-          }
-        }}
-      />
+      {!connectReturn && (
+        <BoxAppHandoffBanner
+          host={ownHost}
+          peerId={known.peerId}
+          name={known.name}
+          onOpenApp={async () => {
+            const s = sessionRef.current;
+            if (s?.state().status !== 'open') return null;
+            const link = await sessionOps.linkCreate(s).then(
+              (l) => l.link,
+              () => null,
+            );
+            if (!link) return null;
+            const parsed = readLocalLink(link);
+            if (parsed?.kind !== 'device' || parsed.appliance !== known.peerId) return null;
+            try {
+              const u = new URL(link);
+              return `${ACCOUNT_SITE_URL}${u.pathname}${u.hash}`;
+            } catch {
+              return null;
+            }
+          }}
+        />
+      )}
       <div className={styles.boxHandoffBody}>{appNode}</div>
     </div>
   );

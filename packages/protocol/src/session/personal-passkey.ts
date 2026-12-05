@@ -55,11 +55,10 @@ export function isPersonalPasskeyRpId(rpId: string | null | undefined): boolean 
  */
 export const PERSONAL_PASSKEY_IOS_ORIGIN = `https://${PERSONAL_PASSKEY_RP_ID}`;
 
-/** The apps' origins for your passkey: the Android release app's signing key, and the iPhone app's. */
+/** The apps' origins for your passkey under `whombat.app`: the Android release app's signing key, and the iPhone app's. */
 export const PERSONAL_PASSKEY_APP_ORIGINS = [
   ...PASSKEY_ANDROID_ORIGINS,
   PERSONAL_PASSKEY_IOS_ORIGIN,
-  HOSTED_APP_ORIGIN,
 ] as const;
 
 /** How long a personal passkey ceremony may wait for the person's touch (`timeout`). */
@@ -92,7 +91,14 @@ export function personalPasskeyOrigins(
   hosts: readonly string[],
   extraOrigins: readonly string[] = [],
 ): string[] {
-  return [...new Set([...hosts.map(ownAddressOrigin), ...PERSONAL_PASSKEY_APP_ORIGINS, ...extraOrigins])];
+  return [
+    ...new Set([
+      ...hosts.map(ownAddressOrigin),
+      HOSTED_APP_ORIGIN,
+      ...PERSONAL_PASSKEY_APP_ORIGINS,
+      ...extraOrigins,
+    ]),
+  ];
 }
 
 export const PERSONAL_PASSKEY_REGISTER_PURPOSE = 'whombat-personal-passkey-register/1';

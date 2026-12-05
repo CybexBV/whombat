@@ -28,7 +28,7 @@ import {
   type WebAuthnRegistrationResponse,
   type WebAuthnRequestOptions,
 } from '@whombat/protocol/session';
-import { and, desc, eq, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, isNull, or, sql } from 'drizzle-orm';
 import type { Tx } from '../db/client';
 import { accounts, appliancePasskeys, applianceState } from '../db/schema/index';
 import type { EndpointPlatform } from '../db/schema/managed';
@@ -499,22 +499,17 @@ export class PasskeyService {
   }
 
   /**
-   * Whether the account protects this Whombat with another live passkey that cannot run on this origin, preventing a
-   * silent dialog-only step-up downgrade. On a browser page (such as `app.whombat.com` or Tailscale), any live passkey
-   * counts; in native relay sessions without a page, box-host passkeys are excluded by design (own-address.md) while
-   * personal passkeys still block downgrade.
+   * Whether the account protects this Whombat with another live passkey that cannot run on this browser origin,
+   * preventing a silent dialog-only step-up downgrade on a browser page (such as `app.whombat.com` or Tailscale).
+   * Non-page sessions (phone apps over the relay) stay on the dialog confirmation path when they hold no Control RP
+   * passkey, so a phone whose owner only registered a `whombat.app` personal passkey is not locked out of remote help.
    */
   async hasOtherPasskey(accountId: string, onBrowserPage = false): Promise<boolean> {
+    if (!onBrowserPage) return false;
     const [row] = await this.db
       .select({ id: appliancePasskeys.id })
       .from(appliancePasskeys)
-      .where(
-        and(
-          eq(appliancePasskeys.accountId, accountId),
-          isNull(appliancePasskeys.removedAt),
-          ...(onBrowserPage ? [] : [isNotNull(appliancePasskeys.ownerHandle)]),
-        ),
-      )
+      .where(and(eq(appliancePasskeys.accountId, accountId), isNull(appliancePasskeys.removedAt)))
       .limit(1);
     return row !== undefined;
   }

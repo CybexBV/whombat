@@ -510,12 +510,18 @@ export class BoxPasskeyService {
   }
 
   /**
-   * Whether the account protects this box with an earlier `whombat.app` personal passkey or a box-host passkey that
-   * cannot run on `app.whombat.com`, so remote help refuses a dialog-only downgrade instead of skipping step-up.
+   * Whether the account protects this box with a live passkey scoped to the other browser origin (`whombat.app` or
+   * box-host when on `app.whombat.com`, or `app.whombat.com` when on the box's own page), so remote help refuses a
+   * silent dialog-only downgrade in both directions.
    */
   async hasOtherPasskey(accountId: string, at?: string, personalRpId?: string): Promise<boolean> {
-    if (personalRpId !== HOSTED_APP_RP_ID) return false;
-    return (await this.stepUpRows(accountId, at, PERSONAL_PASSKEY_RP_ID)).rows.length > 0;
+    if (personalRpId === HOSTED_APP_RP_ID) {
+      return (await this.stepUpRows(accountId, at, PERSONAL_PASSKEY_RP_ID)).rows.length > 0;
+    }
+    if (personalRpId === PERSONAL_PASSKEY_RP_ID) {
+      return (await this.trust.personalPasskeys.liveRows(accountId, HOSTED_APP_RP_ID)).length > 0;
+    }
+    return false;
   }
 
   /** What `navigator.credentials.get` needs to confirm `challenge` with one of them, or null when it has none. */

@@ -155,14 +155,24 @@ const sameKey = (encoded: string, key: Uint8Array) =>
 /** Which list went out, and for whom: the list's signature (it covers the owner handle) and the row's account. */
 const sentAs = (accountId: string, list: PersonalPasskeyList) => `${accountId} ${list.record.signature}`;
 
+const HOSTED_PASSKEY_USER_SUFFIX = ' · Whombats';
+
 /**
  * The name a new credential gets in the password manager: the person's email where this box knows a real one, else
- * their name (a member's address is made up and never shown).
+ * their name (a member's address is made up and never shown). Under `app.whombat.com`, add a short suffix so personal
+ * Whombat passkeys stay unmistakable beside Control's account passkeys on the same RP ID.
  */
-export function personalPasskeyUserName(account: Pick<AccountRow, 'email' | 'name'>): string {
+export function personalPasskeyUserName(
+  account: Pick<AccountRow, 'email' | 'name'>,
+  rpId?: string | null,
+): string {
   const email = account.email.trim();
-  if (email.includes('@') && email.length <= 254 && !isMemberAccountEmail(email)) return email;
-  return account.name.replace(/\s+/g, ' ').trim().slice(0, 254) || 'Whombat';
+  const base =
+    email.includes('@') && email.length <= 254 && !isMemberAccountEmail(email)
+      ? email
+      : account.name.replace(/\s+/g, ' ').trim().slice(0, 254) || 'Whombat';
+  if (rpId !== HOSTED_APP_RP_ID) return base;
+  return `${base.slice(0, 254 - HOSTED_PASSKEY_USER_SUFFIX.length)}${HOSTED_PASSKEY_USER_SUFFIX}`;
 }
 
 export class PersonalPasskeyService {
@@ -386,7 +396,7 @@ export class PersonalPasskeyService {
       rpId,
       appliance: this.trust.appliancePeerId,
       host,
-      user: { name: personalPasskeyUserName(account) },
+      user: { name: personalPasskeyUserName(account, rpId) },
       excludeCredentialIds: (await this.liveIds(account.id)).slice(0, PASSKEYS_PER_ACCOUNT_MAX),
       timeoutMs: PERSONAL_PASSKEY_TIMEOUT_MS,
     };

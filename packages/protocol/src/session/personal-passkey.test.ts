@@ -4,6 +4,7 @@ import {
   HOSTED_APP_ORIGIN,
   HOSTED_APP_RP_ID,
   isPersonalPasskeyRpId,
+  PERSONAL_PASSKEY_APP_ORIGINS,
   PERSONAL_PASSKEY_IOS_ORIGIN,
   PERSONAL_PASSKEY_RP_ID,
   PersonalPasskeyLinkItems,
@@ -43,6 +44,7 @@ describe('your passkey (one-passkey.md)', () => {
     expect(origins).toContain('https://old-home.box.whombat.app');
     expect(origins).toContain(HOSTED_APP_ORIGIN);
     expect(origins).toContain(PERSONAL_PASSKEY_IOS_ORIGIN);
+    expect(PERSONAL_PASSKEY_APP_ORIGINS).not.toContain(HOSTED_APP_ORIGIN);
     for (const o of PASSKEY_ANDROID_ORIGINS) expect(origins).toContain(o);
     expect(origins).not.toContain('https://other.whombat.app');
     expect(() => personalPasskeyOrigins(['app.whombat.com'])).toThrow();

@@ -879,10 +879,11 @@ describe('app.whombat.com personal passkey', () => {
     const relayKey = owned();
     const relayClient = await m.client(mara);
     try {
-      const b = out<{ nonce: string; rpId: string; host: string; ownerId: string }>(
+      const b = out<{ nonce: string; rpId: string; host: string; user: { name: string } }>(
         await relayClient.request('personalPasskey.begin', { rpId: HOSTED_APP_RP_ID }),
       );
       expect(b.rpId).toBe(HOSTED_APP_RP_ID);
+      expect(b.user.name).toContain(' · Whombats');
       const response = relayKey.auth.create({
         rpId: HOSTED_APP_RP_ID,
         origin: HOSTED_APP_ORIGIN,
@@ -934,6 +935,17 @@ describe('app.whombat.com personal passkey', () => {
       expect(codeOf(await appDoor.request('remoteHelp.confirmBegin', choice))).toBe('passkey_required');
       expect(codeOf(await appDoor.request('remoteHelp.start', choice))).toBe('passkey_required');
 
+      // Over a non-browser relay session (phone app), a whombat.app personal passkey does not lock out dialog step-up.
+      const relayClient = await m.client(mara);
+      try {
+        expect(out(await relayClient.request('remoteHelp.confirmBegin', choice))).toEqual({
+          nonce: null,
+          options: null,
+        });
+      } finally {
+        relayClient.close();
+      }
+
       // Once an app.whombat.com passkey is registered, confirmBegin returns app.whombat.com options and start verifies it.
       const appKey = owned();
       const b = out<{ nonce: string; rpId: string }>(await appDoor.request('personalPasskey.begin', {}));
@@ -973,6 +985,12 @@ describe('app.whombat.com personal passkey', () => {
         output: { grant: { level: 'look' } },
       });
       await appDoor.request('remoteHelp.stop', {});
+
+      // Symmetric no-downgrade: removing the whombat.app passkey leaves only the app.whombat.com passkey; on the box's
+      // own page, remoteHelp MUST NOT downgrade to dialog-only either.
+      await m.t.services.db.delete(appliancePasskeys).where(eq(appliancePasskeys.id, legacy.auth.id));
+      expect(codeOf(await owner.request('remoteHelp.confirmBegin', choice))).toBe('passkey_required');
+      expect(codeOf(await owner.request('remoteHelp.start', choice))).toBe('passkey_required');
     } finally {
       appDoor.close();
       m.runtime.dispatcher.remoteHelp = prevRemoteHelp;

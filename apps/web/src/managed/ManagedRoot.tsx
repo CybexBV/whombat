@@ -1131,7 +1131,11 @@ function SignedIn({
         onSignOut={signOut}
       />
     );
-  const canOpenUnified = enrolledAll.length > 0 && (enrolledAll.length > 1 || path === '/all');
+  // Step 1 quiet rollout: keep existing signed-in Production org accounts on their familiar single-Whombat flow unless
+  // they explicitly open `/all` or have added a direct-door Link Whombat (`orgId === ''`).
+  const hasDirectEnrolled = enrolledAll.some((a) => !a.orgId);
+  const canOpenUnified =
+    enrolledAll.length > 0 && (path === '/all' || (enrolledAll.length > 1 && hasDirectEnrolled));
   if (!active && !canOpenUnified) return <GoTo navigate={navigate} to="/" />;
   if (active && !active.enrolled)
     return <GoTo navigate={navigate} to={`/appliances/${encodeURIComponent(active.device)}/pair`} />;
