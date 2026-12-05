@@ -5,17 +5,28 @@
  * - the choice teaches the supplier's account, VAT and reverse-charge rate, redrafts its untouched drafts at once and
  *   they are ready to book; an edited draft is left alone;
  * - the card keeps the choice, can change it until something is booked with it, and refuses a stale press;
- * - a Dutch supplier's 21% stays on its suspense draft, so choosing the account is the only question left;
+ * - a Dutch supplier's 21% stays on its suspense draft, so choosing the account is the only question left, and each of
+ *   its invoices keeps its own Dutch rate after the choice;
+ * - a press is stale when the card showed another choice or another account for *Something else…*;
+ * - the answer counts as ready only what To do puts in *Ready*;
+ * - *Let my accountant decide* keeps reverse charge for a supplier that is also a customer;
+ * - a card names no account of the chart that isn't open on its invoices' days, as the choice adds one then;
  * - a reverse-charge booking teaches its rate, so the supplier's next invoice drafts complete.
  * Needs Postgres: the choice runs `learnDefaults`'s store, the redraft and To do's snapshot together in one
  * transaction, and the card reads what was booked since through the journal.
  */
-import type { FinanceTodoList, ProposalLine, SupplierChoiceKey } from '@whombat/core';
+import { type FinanceTodoList, newId, type ProposalLine, type SupplierChoiceKey } from '@whombat/core';
 import { FINANCE_SUPPLIER_CHOICE_MINOR, SESSION_PROTOCOL } from '@whombat/protocol/session';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { financeCounterparties, financeDossiers, financeProposals } from '../../db/schema/index';
-import { IDS } from '../../seed/test-world';
+import {
+  financeAccounts,
+  financeCounterparties,
+  financeDossiers,
+  financeProposals,
+  financeQuestions,
+} from '../../db/schema/index';
+import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
 import { financeVatKit } from '../../test/finance-vat';
 import { useTestServer } from '../../test/harness';
 import { financeApproveProposal, financeUpdateProposal } from '../commands/booking';
@@ -47,16 +58,20 @@ async function todo(adminId: string, minor = FINANCE_SUPPLIER_CHOICE_MINOR): Pro
 const listed = (list: FinanceTodoList) =>
   new Set(list.items.flatMap((i) => [i.proposal?.id, i.dossier?.id].filter((x): x is string => !!x)));
 
+/** What a card showed as chosen: the choice and its account. */
+type Shown = { choice: SupplierChoiceKey; accountCode: string | null } | null;
+const shown = (choice: SupplierChoiceKey, accountCode: string | null): Shown => ({ choice, accountCode });
+
 function choose(
   adminId: string,
   counterpartyId: string,
   choice: SupplierChoiceKey,
-  expected: SupplierChoiceKey | null,
-  actor: string = IDS.mara,
+  expected: Shown,
+  { actor = IDS.mara, accountCode }: { actor?: string; accountCode?: string } = {},
 ) {
   return t.commit(actor, financeSupplierChoice, {
     counterpartyId,
-    body: { administrationId: adminId, choice, expected },
+    body: { administrationId: adminId, choice, expected, ...(accountCode ? { accountCode } : {}) },
   });
 }
 
@@ -176,10 +191,10 @@ describe('a supplier card', () => {
     // A press on what the card showed before is refused; a change from what it shows now goes through.
     await expect(choose(admin, cloud, 'hosting', null)).rejects.toMatchObject(refused('stale'));
     // The assistant gets no say in it.
-    await expect(choose(admin, cloud, 'hosting', 'software', IDS.dusty)).rejects.toMatchObject(
-      refused('owner_only'),
-    );
-    const changed = await choose(admin, cloud, 'accountant', 'software');
+    await expect(
+      choose(admin, cloud, 'hosting', shown('software', '4220'), { actor: IDS.dusty }),
+    ).rejects.toMatchObject(refused('owner_only'));
+    const changed = await choose(admin, cloud, 'accountant', shown('software', '4220'));
     if (changed.status !== 'ok') throw new Error('change failed');
     expect((await partyRow(cloud)).defaultAccountCode[admin]).toBe('4600');
     expect(brief((await pendingDraftOf(d1))?.lines ?? [])[0]).toEqual(['4600', 'eu_services']);
@@ -195,7 +210,9 @@ describe('a supplier card', () => {
     expect(booked.status).toBe('ok');
     const later = await todo(admin);
     expect(later.supplierCards?.some((c) => c.counterpartyId === cloud)).toBe(false);
-    await expect(choose(admin, cloud, 'software', 'accountant')).rejects.toMatchObject(refused('stale'));
+    await expect(choose(admin, cloud, 'software', shown('accountant', '4600'))).rejects.toMatchObject(
+      refused('stale'),
+    );
   });
 
   it('suggests the choice made for the supplier in another business without applying it', async () => {
@@ -259,6 +276,173 @@ describe('a supplier card', () => {
     expect(main?.vatCode).toBe('nl_low');
     // Suspense is never a learned account.
     expect((await partyRow(shop)).defaultAccountCode[admin]).toBeUndefined();
+  });
+
+  it('keeps each Dutch invoice’s own rate when the choice learns the rate most of them show', async () => {
+    const admin = await business('ChoiceRates');
+    const telco = await seedParty(admin, 'Voorbeeld Telecom B.V.', {
+      country: 'NL',
+      vatId: 'NL001122339B01',
+    });
+    // As a PDF reads them: the rate without a VAT code.
+    const invoice = (n: number, rate: '21' | '9') =>
+      seedDossier({
+        adminId: admin,
+        counterpartyId: telco,
+        issueDate: `2026-06-0${n}`,
+        invoiceNumber: `TR-${n}`,
+        net: 10000,
+        vat: rate === '21' ? 2100 : 900,
+        vatRate: rate,
+        supplierName: 'Voorbeeld Telecom B.V.',
+        supplierVatId: 'NL001122339B01',
+      });
+    const dossiers = [await invoice(1, '21'), await invoice(2, '21'), await invoice(3, '9')];
+    for (const d of dossiers) await draftForDossier(d);
+
+    const done = await choose(admin, telco, 'phone_internet', null);
+    if (done.status !== 'ok') throw new Error('choice failed');
+    expect(done.result).toMatchObject({ redrafted: 3, ready: 3 });
+    expect((await partyRow(telco)).defaultVatCode[admin]).toBe('nl_high');
+    const low = await pendingDraftOf(dossiers[2] as string);
+    expect(brief(low?.lines ?? []).slice(0, 2)).toEqual([
+      ['4210', 'nl_low'],
+      ['1520', 'nl_low'],
+    ]);
+    expect(await problemsOf(dossiers[2] as string)).toEqual([]);
+  });
+
+  it('refuses a press when another screen changed the account of something else since', async () => {
+    const admin = await business('ChoiceOther');
+    const cloud = await seedParty(admin, 'Example Cloud Ltd', { country: 'IE', vatId: 'IE0000000AB' });
+    for (const n of [1, 2]) await draftForDossier(await irishInvoice(admin, cloud, n));
+
+    const first = await choose(admin, cloud, 'other', null, { accountCode: '4600' });
+    if (first.status !== 'ok') throw new Error('choice failed');
+    expect(first.result.card?.chosen).toMatchObject({ choice: 'other', accountCode: '4600' });
+    // A second screen moves it to another account, from what both screens showed.
+    const second = await choose(admin, cloud, 'other', shown('other', '4600'), { accountCode: '4210' });
+    expect(second.status).toBe('ok');
+    // The first screen still shows the old account: the same choice, but not what the card shows now.
+    await expect(
+      choose(admin, cloud, 'other', shown('other', '4600'), { accountCode: '4220' }),
+    ).rejects.toMatchObject(refused('stale'));
+    expect((await partyRow(cloud)).defaultAccountCode[admin]).toBe('4210');
+    const fresh = await choose(admin, cloud, 'other', shown('other', '4210'), { accountCode: '4220' });
+    expect(fresh.status).toBe('ok');
+  });
+
+  it('counts as ready only the drafts To do puts in Ready', async () => {
+    const admin = await business('ChoiceReady');
+    const cloud = await seedParty(admin, 'Example Cloud Ltd', { country: 'IE', vatId: 'IE0000000AB' });
+    const free = await irishInvoice(admin, cloud, 1);
+    const asked = await irishInvoice(admin, cloud, 2);
+    for (const d of [free, asked]) await draftForDossier(d);
+    // A question about one of the documents holds its draft back until it is answered.
+    await db()
+      .insert(financeQuestions)
+      .values({
+        id: newId('financeQuestion'),
+        burrowId: TEST_BURROW_ID,
+        dossierId: asked,
+        adminId: admin,
+        reason: 'possible_duplicate',
+        status: 'open',
+        dossierVersion: 1,
+        createdAt: new Date(),
+      });
+
+    const done = await choose(admin, cloud, 'software', null);
+    if (done.status !== 'ok') throw new Error('choice failed');
+    expect(done.result).toMatchObject({ redrafted: 2, ready: 1 });
+    const readyIds = new Set(
+      (await todo(admin)).items.filter((i) => i.group === 'ready').flatMap((i) => i.proposal?.id ?? []),
+    );
+    const mine = await Promise.all([free, asked].map(pendingDraftOf));
+    expect(mine.filter((p) => p && readyIds.has(p.id))).toHaveLength(done.result.ready);
+  });
+
+  it('keeps reverse charge on purpose for a supplier the business also sells to', async () => {
+    const admin = await business('ChoiceBothSides');
+    // A sale to the same company taught a revenue account and its VAT.
+    const cloud = await seedParty(admin, 'Example Cloud Ltd', {
+      country: 'IE',
+      vatId: 'IE0000000AB',
+      accountCode: '8000',
+      vatCode: 'eu_services',
+    });
+    const d1 = await irishInvoice(admin, cloud, 1);
+    await draftForDossier(d1);
+    const done = await choose(admin, cloud, 'for_accountant', null);
+    if (done.status !== 'ok') throw new Error('choice failed');
+    expect(done.result).toMatchObject({ redrafted: 1, ready: 1 });
+    const next = await pendingDraftOf(d1);
+    expect(brief(next?.lines ?? [])).toEqual([
+      ['1990', 'eu_services'],
+      ['1520', 'eu_services'],
+      ['1530', 'eu_services'],
+      ['1600', null],
+    ]);
+    expect(next?.lines[0]?.placeholder).toBeFalsy();
+    expect((await partyRow(cloud)).defaultAccountCode[admin]).toBe('8000');
+
+    // The VAT a sale taught is no purchase's: a Dutch invoice whose rate nothing names asks for it.
+    const shop = await seedParty(admin, 'Voorbeeld Klant B.V.', {
+      country: 'NL',
+      vatId: 'NL001122341B01',
+      accountCode: '8000',
+      vatCode: 'nl_high',
+    });
+    const d2 = await seedDossier({
+      adminId: admin,
+      counterpartyId: shop,
+      issueDate: '2026-06-12',
+      invoiceNumber: 'VK-1',
+      net: 10000,
+      vat: 2000,
+      vatRate: null,
+      vatCode: null,
+      supplierName: 'Voorbeeld Klant B.V.',
+      supplierVatId: 'NL001122341B01',
+    });
+    await draftForDossier(d2);
+    const asked = await choose(admin, shop, 'for_accountant', null);
+    if (asked.status !== 'ok') throw new Error('choice failed');
+    expect((await pendingDraftOf(d2))?.lines[0]).toMatchObject({ accountCode: '1990', vatCode: 'review' });
+  });
+
+  it('names no account of the chart that opens only after its invoices, as the choice adds one then', async () => {
+    const admin = await business('ChoiceLater');
+    const telco = await seedParty(admin, 'Voorbeeld Telecom B.V.', {
+      country: 'NL',
+      vatId: 'NL001122342B01',
+    });
+    const d1 = await seedDossier({
+      adminId: admin,
+      counterpartyId: telco,
+      issueDate: '2026-06-01',
+      invoiceNumber: 'TL-1',
+      net: 10000,
+      vat: 2100,
+      vatRate: '21',
+      supplierName: 'Voorbeeld Telecom B.V.',
+      supplierVatId: 'NL001122342B01',
+    });
+    await draftForDossier(d1);
+    // The chart's own phone account is used only from the autumn on.
+    await db()
+      .update(financeAccounts)
+      .set({ activeFrom: '2026-09-01' })
+      .where(and(eq(financeAccounts.adminId, admin), eq(financeAccounts.code, '4210')));
+
+    const card = (await todo(admin)).supplierCards?.find((c) => c.counterpartyId === telco);
+    expect(card?.options.find((o) => o.choice === 'phone_internet')?.accountCode).toBeNull();
+    const done = await choose(admin, telco, 'phone_internet', null);
+    if (done.status !== 'ok') throw new Error('choice failed');
+    expect(done.result.card?.chosen?.accountCode).not.toBe('4210');
+    expect(brief((await pendingDraftOf(d1))?.lines ?? [])[0]?.[0]).toBe(
+      done.result.card?.chosen?.accountCode,
+    );
   });
 });
 

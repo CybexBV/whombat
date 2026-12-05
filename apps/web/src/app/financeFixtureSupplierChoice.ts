@@ -81,7 +81,7 @@ export function fixtureSupplierCardsAnswer(
   return staging ? [] : store.cards.filter((c) => !only || c.administrationId === only);
 }
 
-/** A choice on a card: refused as stale when the card shows another choice than the one sent as expected. */
+/** A choice on a card: refused as stale when the card shows another choice or account than the one sent as expected. */
 export function fixtureSupplierChoice(
   store: FixtureSupplierCards,
   accounts: readonly FinanceAccount[],
@@ -91,7 +91,15 @@ export function fixtureSupplierChoice(
   const card = store.cards.find(
     (c) => c.counterpartyId === counterpartyId && c.administrationId === body.administrationId,
   );
-  if (!card || (card.chosen?.choice ?? null) !== body.expected) return 'stale';
+  const shown = card?.chosen ?? null;
+  const expected = body.expected;
+  if (
+    !card ||
+    (shown === null || expected === null
+      ? shown !== expected
+      : shown.choice !== expected.choice || shown.accountCode !== expected.accountCode)
+  )
+    return 'stale';
   let accountCode: string | null;
   let accountName: string | null;
   if (body.choice === 'other') {

@@ -218,13 +218,18 @@ export async function dossierDraft(
     choice?.choice === 'for_accountant' &&
     CHOICE_KINDS.has(dossier.kind) &&
     !(learnedAccount && fitsSupplierAccount(learnedAccount));
+  // On purpose, an account learned here is never a purchase's (a sale's, or one with a role): it stays out, and the VAT
+  // learned with it too, so the purchase keeps the choice's VAT rather than losing it with that account.
+  const otherSide = !!learned?.defaultAccountCode;
   const counterparty = receipt
     ? receipt.counterparty
     : onPurpose && learned && choice
       ? {
           ...learned,
-          defaultVatCode: choice.vatCode ?? learned.defaultVatCode,
-          reverseChargeRate: choice.reverseChargeRate ?? learned.reverseChargeRate ?? null,
+          defaultAccountCode: null,
+          defaultVatCode: choice.vatCode ?? (otherSide ? null : learned.defaultVatCode),
+          reverseChargeRate:
+            choice.reverseChargeRate ?? (otherSide ? null : (learned.reverseChargeRate ?? null)),
         }
       : learned;
   const suspenseCode = chart.role('suspense')?.code ?? null;

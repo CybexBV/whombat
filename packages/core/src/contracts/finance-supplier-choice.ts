@@ -21,8 +21,16 @@ export const FinanceSupplierChoiceBody = z
     choice: SupplierChoiceKey,
     /** The account picked from the chart: only with `other`, and only there. */
     accountCode: AccountCode.optional(),
-    /** The card's choice as it was shown (null while it waited): another since refuses as `stale`. */
-    expected: SupplierChoiceKey.nullable(),
+    /**
+     * The card's choice as it was shown, with the account it showed (null while it waited): another choice or account
+     * since refuses as `stale`, so two screens never overwrite each other's *Something else…* unseen.
+     */
+    expected: z
+      .strictObject({
+        choice: SupplierChoiceKey,
+        accountCode: AccountCode.nullable(),
+      })
+      .nullable(),
   })
   .refine((b) => (b.choice === 'other') === (b.accountCode !== undefined), {
     message: 'An account goes with Something else, and only there.',
