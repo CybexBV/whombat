@@ -16,6 +16,7 @@ import type {
 import { commandWriter, newStep, type PlanRow, type StoredStep, savePlan } from '../domain/plans';
 import { type ServerMessageKey, tServer } from '../i18n/catalog';
 import { burrowLocale } from '../i18n/locale';
+import { ownModelsKey } from './models';
 
 /** What the interview hasn't filled yet: brief fields, and the T3 Code project the work happens in. Pure. */
 export function missingOf(project: Pick<ProjectRow, 'brief' | 't3ProjectId' | 'repo'>): string[] {
@@ -47,6 +48,8 @@ export function roadmapFingerprint(
       councils: m.councils.map((c) => ({ title: c.title, question: c.question })),
     })),
     sensitive: [...sensitive].sort(),
+    // Only a project with its own builders has the key, so a roadmap from before keeps its fingerprint.
+    ...(ownModelsKey(place.brief) ? { software: ownModelsKey(place.brief) } : {}),
   });
   return createHash('sha256').update(body).digest('hex').slice(0, 32);
 }

@@ -2,7 +2,14 @@
  * A project's writes (docs/decisions/projects.md), each one commit through the pipeline, signed as the agent (Whombat
  * acting for the project) unless it is the person's own. The record is the only place a milestone's state comes from.
  */
-import { newId, PROJECT_FIELD_MAX, ProjectRoadmapInput, projectsOn } from '@whombat/core';
+import {
+  newId,
+  PROJECT_FIELD_MAX,
+  ProjectRoadmapInput,
+  projectsOn,
+  SoftwareKindSetup,
+  softwareOn,
+} from '@whombat/core';
 import { and, eq, inArray, ne } from 'drizzle-orm';
 import { z } from 'zod';
 import { makePlan } from '../commands/plans';
@@ -25,6 +32,8 @@ import { wakeQuietly } from '../domain/wake';
 import { ApiError, conflict, forbidden, notFound } from '../lib/errors';
 import { loadConversationRow } from '../read/conversations';
 import { loadPrincipalRow } from '../read/principals';
+import { softwareSetupOf } from '../software/setup';
+import { stageModelsOf } from './models';
 import {
   AT_WORK,
   LANDED,
@@ -382,6 +391,12 @@ export const resumeProject = defineCommand({
           m.state === 'gate' ? m.handoffs.ready : m.stage ? m.handoffs[stageKey(m.stage, 'Commit')] : null;
         return { ...m, handoffs: { ...m.handoffs, earlyOk: typeof looked === 'string' ? looked : null } };
       }
+      // Paused because its builder couldn't run: the person changed Settings or waited, so it takes Settings as now.
+      if (project.pausedWhy === 'model' && m.state === 'running')
+        return {
+          ...m,
+          software: stageModelsOf(softwareOn(ctx.burrow) ? softwareSetupOf(ctx.burrow) : null, project.brief),
+        };
       if (m.state !== 'running' || project.pausedWhy !== 'launch_lost') return m;
       const round = m.stage ? stageKey(m.stage, 'Round') : null;
       return {
@@ -539,6 +554,7 @@ export const writeBrief = defineCommand({
       constraints: Field.optional(),
       design: Field.optional(),
       success: Field.optional(),
+      software: z.partialRecord(Stage, SoftwareKindSetup).optional(),
     }),
     place: z
       .object({ connectionId: Id, t3ProjectId: z.string().min(1).max(300), repo: z.string().min(3).max(200) })

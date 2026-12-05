@@ -3,6 +3,7 @@
  * steps are its milestones, and its launches of T3 Code threads. Written only through `projects/commands.ts`; what the
  * plan shows is the plan's, what the project decided and where each milestone stands is here and nowhere else.
  */
+import type { SoftwareKindSetup } from '@whombat/core';
 import { sql } from 'drizzle-orm';
 import { index, integer, jsonb, pgTable, text, uniqueIndex } from 'drizzle-orm/pg-core';
 import { ts } from './common';
@@ -27,7 +28,15 @@ export interface ProjectBrief {
   constraints?: string;
   design?: string;
   success?: string;
+  /**
+   * Who builds and reviews a stage of this project where it differs from Settings → Software development
+   * (docs/decisions/software-development.md): the interview asks only whether it should.
+   */
+  software?: StageModels;
 }
+
+/** Who builds and reviews each stage: Settings → Software development's kinds, a project's own where it differs. */
+export type StageModels = Partial<Record<ProjectStage, SoftwareKindSetup>>;
 
 /** Where a milestone stands, from the record only (never from the plan step). */
 export type MilestoneState =
@@ -80,6 +89,11 @@ export interface ProjectMilestone {
   runtime: boolean | null;
   /** When Whombat last looked at it on GitHub or this box's build. */
   checkedAt: string | null;
+  /**
+   * Who builds and reviews its stages, copied when the person approved the roadmap and kept from then on, so a change
+   * in Settings never alters a milestone already under way; absent: T3 Code's own choice.
+   */
+  software?: StageModels | null;
 }
 
 /** A decision the project took: small ones logged, big technical ones by a council, product ones by the person. */

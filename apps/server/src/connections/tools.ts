@@ -37,6 +37,7 @@ import { projectThreadRefusal } from '../projects/guards';
 import { loadConversationRow } from '../read/conversations';
 import { loadGrants, shortName } from '../read/principals';
 import { dispatchPerson } from '../runtime/person';
+import { softwareHandover } from '../software/handover';
 import { takeFinishLine } from '../t3code/brief';
 import { followT3Call, t3CallArgs } from '../t3code/follow';
 import { goAheadRefusal } from '../t3code/go-ahead';
@@ -260,11 +261,24 @@ export const CONNECTION_TOOL_HANDLERS: {
       throw err;
     }
     let finishLine: T3FinishLine | undefined;
+    let softwareNote: string | null = null;
     if (c.row.catalogId === 't3code') {
       const taken = takeFinishLine(tool.name, args);
       if (!taken.ok) return failed('invalid_arguments', taken.message);
       finishLine = taken.finishLine;
       args = taken.args;
+      // Software development: the job's kind of work picks who builds it, and the standing rules apply.
+      const sw = await softwareHandover(
+        services,
+        { burrowId: ctx.burrowId, connection: c.row, reportTurn: !!c.reportTurn },
+        tool.name,
+        args,
+        finishLine,
+      );
+      if (!sw.ok) return failed('invalid_arguments', sw.message);
+      args = sw.args;
+      finishLine = sw.finishLine;
+      softwareNote = sw.note;
       // A person's turn that follows up on a report's fix that didn't land hands that fix over again.
       const followsUpFix =
         !c.reportTurn &&
@@ -478,7 +492,8 @@ export const CONNECTION_TOOL_HANDLERS: {
       });
     const answer = {
       status: 'ok' as const,
-      content: out.content,
+      // Who builds it, for the agent's line (software development).
+      content: softwareNote && !out.isError ? `${out.content}\n\n${softwareNote}` : out.content,
       ...(out.structured && !textRepeatsStructured(out.content, out.structured)
         ? { structured: out.structured }
         : {}),

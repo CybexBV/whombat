@@ -20,6 +20,7 @@ import {
   DELEGATION_WHY_MAX,
 } from '../domain/delegation.js';
 import { SUGGESTIONS_MAX, Suggestion } from '../domain/message.js';
+import { WorkKind } from '../domain/software.js';
 import { CouncilId, DelegationId, MessageId } from '../ids.js';
 import type { McpTool } from './mcp.js';
 import { DelegationDispatchContext } from './runner.js';
@@ -49,6 +50,11 @@ export const DelegateTaskInput = z.object({
   after: N.optional(),
   /** The files, folders or parts it changes: a task with another AI sharing one with an earlier task waits for it. */
   areas: z.array(z.string().trim().min(1).max(DELEGATION_AREA_MAX)).max(DELEGATION_AREAS_MAX).optional(),
+  /**
+   * Its kind of work (Whombat software-development.md): with software development on, every task names it, and Whombat
+   * picks the AI that builds it unless the person named one.
+   */
+  kind: WorkKind.optional(),
   /** Only when the person named the AI for it: T3 Code's provider, and its model. */
   provider: z.string().trim().min(1).max(40).optional(),
   model: z.string().trim().min(1).max(80).optional(),

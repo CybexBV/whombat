@@ -38,6 +38,8 @@ import { GitHubError } from '../github/adapter';
 import { githubRefused } from '../github/service';
 import { githubScope } from '../managed/providers/github-adapter';
 import type { Services } from '../services';
+import { softwareFor } from '../software/choose';
+import { withRules } from '../software/handover';
 import { launchTitle } from '../t3code/threads';
 import { callT3, T3Failure } from '../things/kinds/business/t3code';
 import { rec, str } from '../things/words';
@@ -211,14 +213,17 @@ async function launchTask(
       : d.aiProvider && d.aiModel
         ? { modelSelection: { instanceId: d.aiProvider, model: d.aiModel, options: d.aiOptions ?? [] } }
         : {};
+  // Software development's standing rules: full access, and the line to start from the latest code.
+  const standing = (await softwareFor(services, d.burrowId))?.rules ?? null;
   let body: unknown;
   for (const [i, place] of places.entries()) {
     try {
+      const call = { ...placeArgs(place), title, message, ...model };
       body = await callT3(
         services,
         connection,
         't3_thread_launch',
-        { ...placeArgs(place), title, message, ...model },
+        standing ? withRules(call, standing, false) : call,
         'things.action',
       );
       break;

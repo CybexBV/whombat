@@ -4,6 +4,7 @@
  * gives either: not a member, not the agent, not a turn Whombat started. Nothing is posted in their name, and the
  * steps change only as the record says.
  */
+import { softwareOn } from '@whombat/core';
 import { and, eq, inArray } from 'drizzle-orm';
 import type { ApplyContext } from '../commit/types';
 import type { CatalogConnectionRow } from '../connections/types';
@@ -17,8 +18,10 @@ import {
 import type { PlanRow } from '../domain/plans';
 import { conflict, forbidden } from '../lib/errors';
 import type { Services } from '../services';
+import { softwareSetupOf } from '../software/setup';
 import { callT3 } from '../things/kinds/business/t3code';
 import { restarted } from './commands';
+import { stageModelsOf, withModels } from './models';
 import { projectOfPlan, sendRequestId } from './record';
 import { roadmapApproved, syncPlan } from './roadmap';
 
@@ -66,7 +69,9 @@ export async function projectGoAhead(
       set.pausedFrom = 'running';
     // A milestone Cancel stopped starts again where it was, under the new approval; one whose lead wasn't told to land
     // yet goes through the gate again, as the roadmap now says (its sensitive files, its councils).
-    milestones = milestones.map((m) =>
+    // Who builds and reviews each stage, as Settings and the project say now, for the milestones not started yet.
+    const setup = softwareOn(ctx.burrow) ? softwareSetupOf(ctx.burrow) : null;
+    milestones = withModels(milestones, stageModelsOf(setup, project.brief)).map((m) =>
       m.state === 'stopped'
         ? restarted(m)
         : m.state === 'landing' && m.handoffs.landTold !== m.approvedCommit

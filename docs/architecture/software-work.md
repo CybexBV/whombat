@@ -71,6 +71,23 @@ moves `burrows.projects` with it: on where projects may run, off always, so proj
 development (`setProjects` refuses to turn them on alone). The assistant reads the page through its settings tools and
 may only suggest a change, which waits for the owner's yes (access `ask`).
 
+While it is on, every coding job reads it (`software/choose.ts`, `software/handover.ts`). The agent's turns say so
+(`softwareDevelopment` in the dispatch context), and each `t3_thread_launch` names its kind of work as `workKind` and
+each checklist task its `kind`; Whombat takes `workKind` (and `defaultModel`) out before T3 Code sees the call.
+`chooseModel` picks who builds from the kind's builder and what T3 Code runs now: the builder at its effort (its own
+effort when it no longer takes that one), T3 Code's own choice when the model is gone, the fallback when the builder's
+company can't run, and otherwise nothing, so the launch is refused and the agent asks the person. A `modelSelection`
+or `defaultModel` the agent passes for the person stands. The launch gets the standing rules (`withRules`: full access,
+a worktree from origin, a line to pull first), a change without a finish line gets its repository's usual one, and the
+call's answer ends with who builds it, which the agent names in its line. A checklist's task takes its builder when it
+is offered (`delegate/tools.ts`), so the card shows it and the person can change it there; its launches keep the
+standing rules too. A council started with no members sits Settings' members, rounds and score
+(`council/tools.ts`), and T3 Code's own council when they can't sit now. A project copies the setup per stage
+(`projects/models.ts`, the project's own where the interview found it needs something else, kept in its brief) onto
+the milestones not started yet when the person approves the roadmap; its lead and its review launch from that copy
+(`projects/drive.ts`, `projects/stages.ts`), a fallback or a gone model is told once in the project's thread, and a
+stage nothing can build pauses the project (`model`), which takes Settings as they are when the person carries on.
+
 ## Projects (`apps/server/src/projects/`)
 
 A project is Whombat running a large piece of work from interview to Beta ([projects.md](../decisions/projects.md)).

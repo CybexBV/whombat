@@ -18,6 +18,9 @@ export type ProjectNotice =
   | 'project.paused.tries'
   | 'project.paused.landedDiffers'
   | 'project.paused.landedEarly'
+  | 'project.paused.model'
+  | 'project.model.fellBack'
+  | 'project.model.gone'
   | 'project.ask.sensitive'
   | 'project.ask.design'
   | 'project.ask.contract'
@@ -60,6 +63,7 @@ export const PAUSE_NOTICE: Record<string, ProjectNotice> = {
   tries: 'project.paused.tries',
   landed_differs: 'project.paused.landedDiffers',
   landed_early: 'project.paused.landedEarly',
+  model: 'project.paused.model',
 };
 
 /**

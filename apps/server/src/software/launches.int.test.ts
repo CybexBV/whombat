@@ -1,0 +1,310 @@
+/**
+ * Coding jobs under Settings → Software development (docs/decisions/software-development.md) against a real Postgres
+ * and a stand-in T3 Code: a hand-over names its kind of work and goes out with that kind's builder, its fallback or T3
+ * Code's own choice, under the standing rules and the repository's usual finish line; a checklist's task is offered with
+ * its kind's builder; a council nobody named members for sits the one in Settings. Postgres because the launches,
+ * watches, checklists and councils are commits; the stand-in because which models run is read live.
+ */
+import { api, buildPath } from '@whombat/core';
+import { eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { startT3Code, type T3CodeStub } from '../connections/testing/t3code-stub';
+import { councils, delegationTasks, dispatches, t3Watches, vaultNetworks } from '../db/schema/index';
+import { buildDispatchContext } from '../runtime/context';
+import { IDS } from '../seed/test-world';
+import { setConnectionKeys } from '../test/connections';
+import { useTestServer } from '../test/harness';
+import { mcpClient } from '../test/mcp';
+import { accountOf, agentTokenFor, sessionFor } from '../test/tokens';
+import { useVaultNetForTests } from '../vault/net';
+
+const t = useTestServer({ seed: true, listen: true });
+
+const HOSTS: Record<string, string> = { 't3.launches.test': '192.168.97.10' };
+const ROOT = 'msg_dm-mara-1402';
+
+// biome-ignore lint/suspicious/noExplicitAny: untyped JSON answers in a test
+type Json = Record<string, any>;
+
+let t3: T3CodeStub;
+let cookie = '';
+let mara = '';
+const db = () => t.services.db;
+const launches = () => t3.calls.filter((c) => c.name === 't3_thread_launch');
+
+/** A turn of Dusty's for Mara in the thread: its tools, a T3 Code call through the connection, and its context. */
+async function turn() {
+  const d = await agentTokenFor(t.services, t.burrowId, IDS.dusty, IDS.dmDusty, {
+    onBehalfOfAccountId: mara,
+    threadRootId: ROOT,
+  });
+  const mcp = await mcpClient(t.baseUrl, d.token);
+  return {
+    async call(name: string, args: Record<string, unknown>): Promise<Json> {
+      const res = await mcp.client.callTool({ name, arguments: args });
+      return (res.structuredContent ?? {}) as Json;
+    },
+    async t3(tool: string, args: Record<string, unknown>): Promise<Json> {
+      const res = await mcp.client.callTool({
+        name: 'connection_call',
+        arguments: { connection: 't3', tool, arguments: args },
+      });
+      return (res.structuredContent ?? {}) as Json;
+    },
+    async context() {
+      const [row] = await db().select().from(dispatches).where(eq(dispatches.id, d.dispatchId));
+      return buildDispatchContext(t.services, row as NonNullable<typeof row>);
+    },
+    async end() {
+      await mcp.close();
+      await db().update(dispatches).set({ state: 'done' }).where(eq(dispatches.id, d.dispatchId));
+    },
+  };
+}
+
+async function put(
+  ep: typeof api.software.save | typeof api.software.setOn,
+  payload: Record<string, unknown>,
+) {
+  const res = await t.api.inject({
+    method: ep.method,
+    url: `${ep.base}${buildPath(ep.path, { burrow: 'burrow-hq' })}`,
+    headers: { cookie },
+    payload,
+  });
+  expect(res.statusCode).toBe(200);
+}
+
+const opus = { provider: 'claudeAgent', model: 'claude-opus-5-5', effort: 'high' };
+const sol = { provider: 'codex', model: 'gpt-6.1-sol', effort: 'xhigh' };
+/** Cursor is switched off in the stand-in: its company can't run now. */
+const cursor = { provider: 'cursor', model: 'cursor-fast', effort: null };
+
+beforeAll(async () => {
+  t3 = await startT3Code();
+  t3.knobs.projects = [
+    {
+      id: 'mcp:project-1',
+      title: 'Demo site',
+      workspaceRoot: '/srv/demo',
+      repositoryIdentity: { displayName: 'acme/site' },
+    },
+  ];
+  useVaultNetForTests(t.services, {
+    resolve: async (host) => {
+      const address = HOSTS[host];
+      if (!address) throw Object.assign(new Error(`getaddrinfo ENOTFOUND ${host}`), { code: 'ENOTFOUND' });
+      return [{ address, family: 4 }];
+    },
+    dialAddress: (address) => (address.startsWith('192.168.97.') ? '127.0.0.1' : address),
+    deadlineMs: 5000,
+  });
+  await db()
+    .insert(vaultNetworks)
+    .values({
+      id: 'vnw_software_launches_test',
+      cidr: '192.168.97.0/24',
+      ports: [t3.port],
+      note: 'T3 Code stand-in',
+      addedAt: t.services.clock(),
+    });
+  ({ cookie } = await sessionFor(t.services, IDS.mara));
+  mara = await accountOf(t.services, IDS.mara);
+  await setConnectionKeys(t.services, IDS.dusty, { read: 'can', write: 'can' });
+  const ep = api.connections.create;
+  const res = await t.api.inject({
+    method: ep.method,
+    url: `${ep.base}${buildPath(ep.path, { burrow: 'burrow-hq' })}`,
+    headers: { cookie },
+    payload: {
+      catalogId: 't3code',
+      signIn: 'password',
+      fields: { url: `http://t3.launches.test:${t3.port}` },
+      login: { password: t3.pairingCode() },
+      access: 'manage',
+    },
+  });
+  expect(res.statusCode).toBe(201);
+  await put(api.software.setOn, { on: true });
+  await put(api.software.save, {
+    setup: {
+      kinds: {
+        backend: { builder: sol, reviewers: [], mustAgree: false, fallback: null },
+        frontend: { builder: cursor, reviewers: [], mustAgree: false, fallback: opus },
+        design: { builder: cursor, reviewers: [], mustAgree: false, fallback: null },
+        optimisation: {
+          builder: { provider: 'codex', model: 'gpt-9-gone', effort: null },
+          reviewers: [],
+          mustAgree: false,
+          fallback: null,
+        },
+      },
+      council: { seats: [sol, opus], rounds: 2, target: 8 },
+      rules: { pullFirst: true, fullAccess: true, finishLines: [{ repo: 'acme/site', finishLine: 'pr' }] },
+    },
+  });
+});
+
+afterAll(async () => {
+  await t3?.close();
+});
+
+const job = (workKind: string | undefined, extra: Record<string, unknown> = {}) => ({
+  projectId: 'mcp:project-1',
+  title: `A ${workKind ?? 'nameless'} job`,
+  message: 'Do the work.',
+  workspaceStrategy: { type: 'worktree', branch: `work/${workKind ?? 'none'}` },
+  ...(workKind ? { workKind } : {}),
+  ...extra,
+});
+
+async function watchOf(threadId: string) {
+  const [w] = await db().select().from(t3Watches).where(eq(t3Watches.threadId, threadId));
+  return w;
+}
+
+describe('a hand-over to T3 Code', () => {
+  it('tells the agent to name the kind of work', async () => {
+    const a = await turn();
+    const ctx = await a.context();
+    await a.end();
+    expect(ctx.softwareDevelopment).toBe(true);
+  });
+
+  it('is refused without its kind of work, and nothing runs', async () => {
+    const a = await turn();
+    const before = launches().length;
+    const res = await a.t3('t3_thread_launch', job(undefined));
+    await a.end();
+    expect(res.status).not.toBe('ok');
+    expect(JSON.stringify(res)).toContain('workKind');
+    expect(launches()).toHaveLength(before);
+  });
+
+  it('goes out with its kind’s builder, the standing rules and the repository’s usual finish line', async () => {
+    const a = await turn();
+    const res = await a.t3('t3_thread_launch', job('backend'));
+    await a.end();
+    expect(res).toMatchObject({ status: 'ok', isError: false });
+    const call = launches().at(-1);
+    expect(call?.args).toMatchObject({
+      modelSelection: {
+        instanceId: 'codex',
+        model: 'gpt-6.1-sol',
+        options: expect.arrayContaining([{ id: 'reasoningEffort', value: 'xhigh' }]),
+      },
+      runtimeMode: 'full-access',
+      workspaceStrategy: { type: 'worktree', startFromOrigin: true },
+    });
+    // Whombat's own argument never reaches T3 Code.
+    expect(call?.args).not.toHaveProperty('workKind');
+    expect(String(call?.args.message)).toContain('Start from the latest code:');
+    // The agent reads who builds it, to name in its line.
+    expect(res.content).toContain('GPT 6.1 Sol at xhigh');
+    const threadId = JSON.parse(String(res.content).split('\n\n')[0] as string).threadId as string;
+    expect((await watchOf(threadId))?.finishLine).toBe('pr');
+  });
+
+  it('leaves the AI to the person when they named one, or chose T3 Code’s own', async () => {
+    const a = await turn();
+    await a.t3(
+      't3_thread_launch',
+      job('backend', {
+        modelSelection: { instanceId: 'claudeAgent', model: 'claude-opus-5-5', options: [] },
+      }),
+    );
+    expect(launches().at(-1)?.args.modelSelection).toMatchObject({ instanceId: 'claudeAgent' });
+    await a.t3('t3_thread_launch', job('backend', { defaultModel: true }));
+    await a.end();
+    expect(launches().at(-1)?.args).not.toHaveProperty('modelSelection');
+    expect(launches().at(-1)?.args).not.toHaveProperty('defaultModel');
+  });
+
+  it('is built by the fallback when the builder’s company can’t run, and says so', async () => {
+    const a = await turn();
+    const res = await a.t3('t3_thread_launch', job('frontend'));
+    await a.end();
+    expect(launches().at(-1)?.args.modelSelection).toMatchObject({
+      instanceId: 'claudeAgent',
+      model: 'claude-opus-5-5',
+    });
+    expect(res.content).toContain('fallback');
+  });
+
+  it('waits for the person when the builder can’t run and has no fallback', async () => {
+    const a = await turn();
+    const before = launches().length;
+    const res = await a.t3('t3_thread_launch', job('design'));
+    await a.end();
+    expect(launches()).toHaveLength(before);
+    expect(JSON.stringify(res)).toContain('defaultModel');
+  });
+
+  it('runs on T3 Code’s own choice when the saved model is gone from it', async () => {
+    const a = await turn();
+    const res = await a.t3('t3_thread_launch', job('optimisation'));
+    await a.end();
+    expect(launches().at(-1)?.args).not.toHaveProperty('modelSelection');
+    expect(res.content).toContain('no longer in T3 Code');
+  });
+
+  it('gives a look no finish line', async () => {
+    const a = await turn();
+    const res = await a.t3('t3_thread_launch', job('research'));
+    await a.end();
+    const threadId = JSON.parse(String(res.content).split('\n\n')[0] as string).threadId as string;
+    expect((await watchOf(threadId))?.finishLine ?? null).toBeNull();
+  });
+});
+
+describe('a checklist’s tasks', () => {
+  it('need their kind of work, and are offered with its builder', async () => {
+    const a = await turn();
+    const nameless = await a.call('delegate_offer', {
+      title: 'Tidy the site',
+      intro: 'Tick the ones you want.',
+      project: 'Demo site',
+      tasks: [{ title: 'Faster pages', brief: 'Make the pages load faster.' }],
+    });
+    expect(nameless.status).not.toBe('offered');
+    expect(JSON.stringify(nameless)).toContain('kind');
+    const res = await a.call('delegate_offer', {
+      title: 'Tidy the site',
+      intro: 'Tick the ones you want.',
+      project: 'Demo site',
+      tasks: [
+        { title: 'Faster answers', brief: 'Make the API answer faster.', kind: 'backend' },
+        { title: 'Tidier screens', brief: 'Tidy the screens.', kind: 'frontend' },
+      ],
+    });
+    await a.end();
+    expect(res).toMatchObject({ status: 'offered' });
+    const tasks = await db()
+      .select()
+      .from(delegationTasks)
+      .where(eq(delegationTasks.delegationId, res.delegationId));
+    const byTitle = Object.fromEntries(tasks.map((x) => [x.title, x]));
+    expect(byTitle['Faster answers']).toMatchObject({ provider: 'codex', model: 'gpt-6.1-sol' });
+    expect(byTitle['Tidier screens']).toMatchObject({ provider: 'claudeAgent', model: 'claude-opus-5-5' });
+  });
+});
+
+describe('a council nobody named members for', () => {
+  it('sits the members, rounds and score in Settings', async () => {
+    const a = await turn();
+    const res = await a.call('council_start', {
+      kind: 'research',
+      title: 'Which queue',
+      question: 'Which queue should the jobs use?',
+      intro: 'I asked the council.',
+    });
+    await a.end();
+    expect(res).toMatchObject({ status: 'started' });
+    expect(res.members.map((m: Json) => [m.name, m.effort])).toEqual([
+      ['GPT 6.1 Sol', 'xhigh'],
+      ['Claude Opus 5.5', 'high'],
+    ]);
+    const [row] = await db().select().from(councils).where(eq(councils.id, res.councilId));
+    expect(row).toMatchObject({ roundsMax: 2, target: 8, setupName: null });
+  });
+});

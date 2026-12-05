@@ -87,6 +87,7 @@ import { searchResults } from '../read/search';
 import { loadPlan, loadRun, toApproval } from '../read/work';
 import { scheduleContextOf } from '../schedules/ticker';
 import type { Services } from '../services';
+import { loadSoftware } from '../software/setup';
 import { personWordsFor, t3ThreadsOf } from '../t3code/follow';
 import { t3HandoffsOf } from '../t3code/handoffs';
 import { trackerDispatchContext } from '../trackers/access';
@@ -674,6 +675,11 @@ export async function buildDispatchContext(
     !outside && connectionsOfTurn.connections?.some((c) => c.catalogId === 't3code')
       ? (await personWordsFor(db, { agentId: agentRow.id, dispatch: row, reportTurn: false })) !== null
       : false;
+  // Software development: the agent names each job's kind of work, and Whombat picks who builds it.
+  const softwareDevelopment =
+    !outside && connectionsOfTurn.connections?.some((c) => c.catalogId === 't3code')
+      ? (await loadSoftware(db, row.burrowId))?.on === true
+      : false;
   // The turn's token, and a run's tracker report: which report, and for a step that
   // asks, the organization access the tracker granted now (or why not). Both write, so they come after the reads.
   const token = await issueDispatchToken(services, row.id);
@@ -774,6 +780,7 @@ export async function buildDispatchContext(
     ...(t3Threads ? { t3Threads } : {}),
     ...(t3Handoffs ? { t3Handoffs } : {}),
     ...(t3PersonWords ? { t3PersonWords } : {}),
+    ...(softwareDevelopment ? { softwareDevelopment } : {}),
     ...(council ? { council } : {}),
     ...(project ? { project } : {}),
     ...(delegation ? { delegation } : {}),
