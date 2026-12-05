@@ -478,8 +478,22 @@ describe('stopping a business from a date', () => {
 
     const read = async () => {
       const [active, old, status, groups] = await Promise.all([
-        financeTodo(db(), TEST_BURROW_ID, { administrationId: activeCoId, limit: 200 }, MINOR, true, '2026-12-05'),
-        financeTodo(db(), TEST_BURROW_ID, { administrationId: oldCoId, limit: 200 }, MINOR, true, '2026-12-05'),
+        financeTodo(
+          db(),
+          TEST_BURROW_ID,
+          { administrationId: activeCoId, limit: 200 },
+          MINOR,
+          true,
+          '2026-12-05',
+        ),
+        financeTodo(
+          db(),
+          TEST_BURROW_ID,
+          { administrationId: oldCoId, limit: 200 },
+          MINOR,
+          true,
+          '2026-12-05',
+        ),
         apiCall('finance.status', {}, MINOR),
         questionGroups(db(), TEST_BURROW_ID),
       ]);

@@ -303,7 +303,9 @@ describe('a VAT return marked filed', () => {
     await statement(admin, later, '2025-11-20', '2025-12-20', { opening: 30_000, closing: 30_000 });
     const before = await view(admin, '2025-Q4');
     expect(
-      before.blocks.filter((b: { kind: string; confirmable?: boolean }) => b.kind === 'statements' && !b.confirmable),
+      before.blocks.filter(
+        (b: { kind: string; confirmable?: boolean }) => b.kind === 'statements' && !b.confirmable,
+      ),
     ).toHaveLength(2);
 
     await update(admin, { endedOn: '2025-11-15' });

@@ -948,26 +948,24 @@ describe('invoices from before the books start', () => {
     // One the owner made before this rule waits in Needs a look with its reason, and approving it is refused.
     const proposalId = newId('financeProposal');
     const now = new Date('2026-11-10T10:00:00Z');
-    await db()
-      .insert(financeProposals)
-      .values({
-        id: proposalId,
-        burrowId: TEST_BURROW_ID,
-        adminId: holding,
-        kind: 'purchase',
-        status: 'draft',
-        version: 1,
-        entryDate: draft.entryDate,
-        description: draft.description,
-        lines,
-        madeBy: 'person',
-        edited: true,
-        dossierId,
-        counterpartyId: supplier,
-        invoiceNumber: 'PRE-LATE',
-        createdAt: now,
-        updatedAt: now,
-      });
+    await db().insert(financeProposals).values({
+      id: proposalId,
+      burrowId: TEST_BURROW_ID,
+      adminId: holding,
+      kind: 'purchase',
+      status: 'draft',
+      version: 1,
+      entryDate: draft.entryDate,
+      description: draft.description,
+      lines,
+      madeBy: 'person',
+      edited: true,
+      dossierId,
+      counterpartyId: supplier,
+      invoiceNumber: 'PRE-LATE',
+      createdAt: now,
+      updatedAt: now,
+    });
     const todo = await apiCall<FinanceTodoList>('finance.todo', { query: { administrationId: holding } });
     const row = todo.items.find((i) => i.proposal?.id === proposalId);
     expect(row).toMatchObject({ group: 'look', proposal: { problems: ['before_start'] } });
