@@ -1068,9 +1068,11 @@ VAT id or registration id differs from the sighting's is another business: the s
 kept as a business of its own, without an IBAN another business already has. A posted payment of one supplier's or
 customer's items teaches that row the bank line's IBAN (`booking/learn-iban.ts`, from `afterPosting`), up to ten: never
 an IBAN that isn't well formed, one a payment provider collects on for many shops (the line's name says “via” or names
-Mollie, Stripe, PayPal and the like, core's `collectedByProvider`), a batch's, one of the burrow's own accounts, or one
-any counterparty already holds. A row's name follows its documents (`counterparty-names.ts`): an hourly round, first
-soon after a start, gives each row the name most of its documents give (copies counted once), the newest of them when
+Mollie, Stripe, PayPal, escrow foundations (“derdengelden”) and the like, core's `collectedByProvider`), a batch's, one
+of the burrow's own accounts, one any counterparty already holds, or one on a line whose name isn't the row's. A row's
+name follows its documents (`counterparty-names.ts`): an hourly round, first soon after a start, gives each row the
+name most of its invoices, credit notes and receipts give (copies, letters that are no invoice and unreadable files
+left out), the newest of them when
 as many give another, through `finance_name_counterparty_again` signed by Finance's signer. A sighting never renames a
 row, so without the round a first reading that got the name wrong (the bank's name, the buyer's, a name cut at an `&`)
 would keep it after the documents were read again right. Nobody renames a row by hand.
@@ -2440,26 +2442,32 @@ take, in the books' currency, not a batch, not to another of the business's own 
 money is exactly what it comes to (once booked, what is still open on it after pending drafts) the right way, it is
 dated from 14 days before to 60 days after the invoice's date, and the double check on costs calls the two the same
 party (`pairParties`: the line's account is the party's, it names the invoice's number or payment reference in full,
-else the names match; an account another party is known by is another party). Invoices are the dossiers not booked yet
-(`needs_review`, `ready`, `proposed`, not set aside) and the open items of booked ones (receipts and items two documents
-share left out); a line fits only its own business's invoices, and an invoice that waits for “Which business?” fits any
-business's line. A pair is a line and an invoice that each fit only the other; one supplier's bills of the same amount
-(a monthly fee) pair in date order when as many payments as bills, of one business, fit only among themselves and the
-oldest payment fits the oldest bill, the next the next. To do reads the pairs only when its page
-has a bank line, a ready draft or a “Which business?” question, from what it read already plus what its scope left out:
-a business's To do adds the dossiers in staging, and staging's To do reads every business's waiting lines, their
-dossiers, open items, own accounts and posting bounds (without reservations, which only ever pairs less). Then:
+else the names match; an account another party is known by is another party). A line held by a receipt, or one whose
+reference hits only a bill paid already (its `settled_reference` note), is no waiting payment. Invoices are the
+dossiers not booked yet (`needs_review`, `ready`, `proposed`, not set aside) and the open items of booked ones
+(receipts and items two documents share left out); a line fits only its own business's invoices, and an invoice that
+waits for “Which business?” fits any business's line. A pair is a line and an invoice that each fit only the other,
+after naming narrows them: a line that names exactly one of the invoices it fits fits only that one, and an invoice
+several lines fit takes the one line that names it. So one supplier's bills of the same amount (a monthly fee) pair
+only with payments that name them. To do reads the pairs only when its page has a bank line, a ready draft or a “Which
+business?” question, from what it read already plus what its scope left out: a business's To do adds the dossiers in
+staging, and staging's To do reads every business's waiting lines, their dossiers, open items with their
+reservations, own accounts and posting bounds. Then:
 
-- a `ready` invoice draft whose booking leaves one open item the payment settles exactly (`draftSettledBy`), and its
-  payment's row, carry `pair` with the line, the dossier and the draft (`proposal`: id and version);
+- a `ready` invoice draft whose booking leaves one open item the payment settles exactly (`draftSettledBy`), and none
+  open on that item in the books already, and its payment's row, carry `pair` with the line, the dossier and the draft
+  (`proposal`: id and version);
 - a payment of a booked invoice carries `pair` with the item (`itemRef`, `side`, `open`);
 - “Which business?” carries `paidFrom` (the paying business and its line) and suggests that business, unless the
   routing's candidates leave it out.
 
 `finance.bookPair` (`booking/book-pair.ts`, owner only, no assistant form) books what the row showed in the command's
-one transaction, or refuses as `stale`: with the draft, the invoice is booked as *Book* books it (`approveDraft`,
+one transaction, or refuses as `stale`. With the line locked it weighs the line's pair again as its business's To do
+weighs it (`pairOfLine`) and refuses unless it is still the row's. With the draft, the invoice is booked with what
+*Book all* checks (`approveDraft` with `checkAsBookAll`: the draft's problems and live `look` reasons;
 `booking/approve-draft.ts`, which `finance_approve_proposal` uses too), then the payment of the item that booking made
-is drafted as *Pays an invoice* drafts it (`payBankLineItem`) and booked; with an item, only the payment. The payment
+(its document as the books now name it) is drafted as *Pays an invoice* drafts it (`payBankLineItem`) and booked; with
+an item, only the payment. The payment
 must take exactly what is open. The tap's key books the invoice under `<key>-inv` and the payment under `<key>-pay`, so
 the same tap again answers the first one (`replay`). The web offers *Book invoice and payment* (or *Book payment*) as
 the row's first, highlighted button; *Book all* books the draft alone, and the payment then pairs with its item.

@@ -191,6 +191,8 @@ function target(item: FinanceTodoItem): TodoTarget | null {
   }
   if (item.dossier) return { dossierId: item.dossier.id };
   if (item.itemAsk) return { dossierId: item.itemAsk.dossierId };
+  // A payment opens the invoice it pays: the one it pairs with first, else the one it probably pays.
+  if (item.pair?.dossier && item.kind === 'bank_line') return { dossierId: item.pair.dossier.id };
   if (item.related?.dossier && item.kind === 'bank_line') return { dossierId: item.related.dossier.id };
   if (item.bankLine) return { tab: 'bank', search: { admin: item.bankLine.administrationId } };
   if (item.difference)
@@ -680,21 +682,25 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
         return false;
       })
       .map((n) => bankLineNoteText(n, line.amount, t));
+    // The invoice it pays wins over the one it probably pays, which may be another of the same amount.
     const invoice = item.related?.dossier;
     const paysAction: TodoAction | null =
       ctx.paysItemOn && line.canPaysItem
-        ? { kind: 'pays_item', bankLine: line, relatedDossier: invoice ?? null }
+        ? { kind: 'pays_item', bankLine: line, relatedDossier: pair?.dossier ?? invoice ?? null }
         : null;
     // Its invoice's draft is ready: the two are booked in one tap.
     if (pairAction && pair?.proposal) {
       return row(
-        [t('fin.todo.pairDraft', { day: day(line.bookingDate), number: pairNumber }), ...extraNotes].join(
-          ' · ',
-        ),
+        [
+          pairNumber
+            ? t('fin.todo.pairDraft', { day: day(line.bookingDate), number: pairNumber })
+            : t('fin.todo.pairDraftUnnamed', { day: day(line.bookingDate) }),
+          ...extraNotes,
+        ].join(' · '),
         [pairAction, ...openAction],
       );
     }
-    if (invoice) {
+    if (invoice && !(pairAction && pair?.item)) {
       const base = t(ctx.paysItemOn ? 'fin.todo.probablyInvoicePays' : 'fin.todo.probablyInvoice', {
         day: day(line.bookingDate),
         number: invoice.invoiceNumber ?? invoice.counterpartyName ?? '',
@@ -711,7 +717,9 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
     const ignoreAction: TodoAction = { kind: 'ignore', bankLineId: line.id };
     // A payment of a booked invoice in full is booked in one tap, before the other answers.
     const pairText = pair?.item
-      ? t('fin.todo.pairItem', { day: day(line.bookingDate), number: pairNumber })
+      ? pairNumber
+        ? t('fin.todo.pairItem', { day: day(line.bookingDate), number: pairNumber })
+        : t('fin.todo.pairItemUnnamed', { day: day(line.bookingDate) })
       : null;
     const text =
       pairText || extraNotes.length > 0

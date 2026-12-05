@@ -8,9 +8,15 @@ import { eq } from 'drizzle-orm';
 import { burrows } from '../db/schema/index';
 import type { Services } from '../services';
 import { dayIn } from './dates';
+import { financeEnabled } from './module';
 import { financeTodo } from './todo';
 
 type Answer = { status: number; body: unknown };
+
+const OFF: Answer = {
+  status: 409,
+  body: { error: { code: 'finance_off', message: 'Finance is off on this box.' } },
+};
 
 /** `GET /finance/todo?…`: To do's own query (`administrationId`, `staging`, `group`, `only`, `limit`, `cursor`). */
 export async function todoRootAnswer(
@@ -32,6 +38,8 @@ export async function todoRootAnswer(
     .from(burrows)
     .where(eq(burrows.id, id));
   if (!burrow) return { status: 404, body: { error: { code: 'not_found', message: 'No such burrow.' } } };
+  // As the app's read: nothing of Finance while it is off, also when it is switched off during the read.
+  if (!(await financeEnabled(services.db, id))) return OFF;
   const now = services.clock();
   const list = await financeTodo(
     services.db,
@@ -42,5 +50,6 @@ export async function todoRootAnswer(
     dayIn(now, burrow.timeZone),
     now,
   );
+  if (!(await financeEnabled(services.db, id))) return OFF;
   return { status: 200, body: list };
 }

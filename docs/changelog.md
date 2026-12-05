@@ -7,8 +7,8 @@ them once they have been tried on Beta.
 
 - The Beta trial of Whombat House, a Home Assistant replacement, has ended; Home Assistant stays one of your
   connections.
-- Finance's To do also pairs bills of the same amount that come every month, such as a subscription, with their
-  payments in date order, so each can be booked in one tap.
+- Finance's To do also pairs bills of the same amount that come every month, such as a subscription, with a payment
+  that names its bill, so each can be booked in one tap.
 - Suppliers in Finance now show the name their invoices give, so an invoice no longer shows its supplier's bank or
   another business's name after the first reading got it wrong.
 - Work Whombat hands to T3 Code asks the council only when you ask for one, not by itself for bigger changes.

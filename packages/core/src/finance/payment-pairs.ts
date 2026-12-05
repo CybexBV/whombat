@@ -10,15 +10,16 @@
  * business?”) fits a line of any business, which then tells whose it is. A *pair* is a line and an invoice that each
  * fit only the other: two invoices of the same price, or two payments that could be the one, pair with nothing.
  *
- * One supplier's bills of the same amount (a subscription, a monthly fee) fit each other's payments too. When such a
- * group of lines and invoices fit only among themselves, hold as many payments as invoices, all of one supplier and one
- * business, and the oldest payment fits the oldest invoice, the next the next, and so on, they pair in that order: bills
- * are paid in the order they come.
+ * One supplier's bills of the same amount (a subscription, a monthly fee) fit each other's payments too. A payment that
+ * names one of them in full (its number or payment reference, as `pairParties` reads it) is that one's: among the
+ * invoices it fits it takes the one it names, and an invoice that several payments fit takes the one payment that names
+ * it. Without such a name they stay unpaired: a bill skipped or paid twice would shift every guess by one.
  *
  * Receipts never pair: one may have been paid in cash or privately, and a receipt finds its payment its own way. Pure.
  */
 import type { DossierKind, FinanceDate } from '../domain/finance.js';
 import { DOCUMENT_FIT_AFTER_DAYS, DOCUMENT_FIT_BEFORE_DAYS } from './answers.js';
+import { isStrongReference, mentionsReference } from './booking.js';
 import { type PairLineFacts, pairParties } from './pairs.js';
 import { addDays, isCalendarDate } from './periods.js';
 
@@ -101,7 +102,22 @@ export interface PaymentPairs {
 
 const amountKey = (amount: number, currency: string) => `${Math.abs(amount)}|${currency.toUpperCase()}`;
 
-/** The payments and invoices that fit each other and nothing else (`paymentFits`). Pure. */
+/** Whether `line` names `invoice` in full: its number or payment reference, as strongly as `pairParties` needs. */
+function namesInvoice(line: PairPaymentFacts, invoice: PairInvoiceFacts): boolean {
+  const text = `${line.description} ${line.endToEndId ?? ''}`;
+  const named = (ref: string | null, minLength: number) =>
+    mentionsReference(text, ref, minLength) && isStrongReference(ref, { iban: false, exactAmount: true });
+  return named(invoice.invoiceNumber, 5) || named(invoice.paymentReference, 6);
+}
+
+/** Of `fits`, the one `isNamed` picks when it picks exactly one, else all of them. */
+function narrowed<T>(fits: readonly T[], isNamed: (fit: T) => boolean): readonly T[] {
+  if (fits.length < 2) return fits;
+  const named = fits.filter(isNamed);
+  return named.length === 1 ? named : fits;
+}
+
+/** The payments and invoices that fit each other and nothing else (`paymentFits`, narrowed by name). Pure. */
 export function paymentPairs(
   payments: readonly PairPaymentFacts[],
   invoices: readonly PairInvoiceFacts[],
@@ -113,104 +129,27 @@ export function paymentPairs(
     const key = amountKey(invoice.amount, invoice.currency);
     byAmount.set(key, [...(byAmount.get(key) ?? []), invoice]);
   }
-  const fitsOf = new Map<string, string[]>();
-  const paymentsOf = new Map<string, string[]>();
+  const fitsOf = new Map<PairPaymentFacts, PairInvoiceFacts[]>();
+  const paymentsOf = new Map<PairInvoiceFacts, PairPaymentFacts[]>();
   for (const line of payments) {
     const fits = (byAmount.get(amountKey(line.amount, line.currency)) ?? []).filter((invoice) =>
       paymentFits(line, invoice),
     );
-    fitsOf.set(
-      line.id,
-      fits.map((f) => f.id),
-    );
-    for (const invoice of fits) paymentsOf.set(invoice.id, [...(paymentsOf.get(invoice.id) ?? []), line.id]);
+    fitsOf.set(line, fits);
+    for (const invoice of fits) paymentsOf.set(invoice, [...(paymentsOf.get(invoice) ?? []), line]);
   }
   const invoiceOf = new Map<string, string>();
   const paymentOf = new Map<string, string>();
-  for (const [lineId, fits] of fitsOf) {
-    const [invoiceId] = fits;
-    if (fits.length !== 1 || !invoiceId) continue;
-    const lines = paymentsOf.get(invoiceId) ?? [];
-    if (lines.length !== 1) continue;
-    invoiceOf.set(lineId, invoiceId);
-    paymentOf.set(invoiceId, lineId);
-  }
-  const lineById = new Map(payments.map((p) => [p.id, p]));
-  const invoiceById = new Map(invoices.map((i) => [i.id, i]));
-  for (const group of fitGroups(fitsOf, paymentsOf, invoiceOf)) {
-    const order = inDateOrder(group, lineById, invoiceById, fitsOf);
-    for (const [lineId, invoiceId] of order) {
-      invoiceOf.set(lineId, invoiceId);
-      paymentOf.set(invoiceId, lineId);
-    }
+  for (const [line, fits] of fitsOf) {
+    const mine = narrowed(fits, (invoice) => namesInvoice(line, invoice));
+    const [invoice] = mine;
+    if (mine.length !== 1 || !invoice) continue;
+    const theirs = narrowed(paymentsOf.get(invoice) ?? [], (other) => namesInvoice(other, invoice));
+    if (theirs.length !== 1 || theirs[0] !== line) continue;
+    invoiceOf.set(line.id, invoice.id);
+    paymentOf.set(invoice.id, line.id);
   }
   return { invoiceOf, paymentOf };
-}
-
-/** The lines and invoices that fit one another, directly or through others: each group once, without the pairs made. */
-function fitGroups(
-  fitsOf: ReadonlyMap<string, readonly string[]>,
-  paymentsOf: ReadonlyMap<string, readonly string[]>,
-  paired: ReadonlyMap<string, string>,
-): { lines: string[]; invoices: string[] }[] {
-  const seenLines = new Set<string>(paired.keys());
-  const seenInvoices = new Set<string>();
-  const groups: { lines: string[]; invoices: string[] }[] = [];
-  for (const [start, fits] of fitsOf) {
-    if (seenLines.has(start) || fits.length === 0) continue;
-    const group = { lines: [] as string[], invoices: [] as string[] };
-    const lines = [start];
-    seenLines.add(start);
-    for (let lineId = lines.pop(); lineId !== undefined; lineId = lines.pop()) {
-      group.lines.push(lineId);
-      for (const invoiceId of fitsOf.get(lineId) ?? []) {
-        if (seenInvoices.has(invoiceId)) continue;
-        seenInvoices.add(invoiceId);
-        group.invoices.push(invoiceId);
-        for (const other of paymentsOf.get(invoiceId) ?? []) {
-          if (seenLines.has(other)) continue;
-          seenLines.add(other);
-          lines.push(other);
-        }
-      }
-    }
-    if (group.lines.length > 1) groups.push(group);
-  }
-  return groups;
-}
-
-/**
- * A group's pairs in date order (see the header): none unless it holds as many payments as invoices, of one supplier
- * and one business, and each payment fits the invoice at its place.
- */
-function inDateOrder(
-  group: { lines: string[]; invoices: string[] },
-  lineById: ReadonlyMap<string, PairPaymentFacts>,
-  invoiceById: ReadonlyMap<string, PairInvoiceFacts>,
-  fitsOf: ReadonlyMap<string, readonly string[]>,
-): [string, string][] {
-  if (group.lines.length !== group.invoices.length) return [];
-  const lines = group.lines.flatMap((id) => lineById.get(id) ?? []);
-  const invoices = group.invoices.flatMap((id) => invoiceById.get(id) ?? []);
-  if (lines.length !== group.lines.length || invoices.length !== group.invoices.length) return [];
-  const [first] = invoices;
-  if (!first?.counterpartyId) return [];
-  if (
-    invoices.some(
-      (i) => i.counterpartyId !== first.counterpartyId || i.administrationId !== first.administrationId,
-    )
-  )
-    return [];
-  if (lines.some((l) => l.administrationId !== lines[0]?.administrationId)) return [];
-  lines.sort((a, b) => a.bookingDate.localeCompare(b.bookingDate) || a.id.localeCompare(b.id));
-  invoices.sort((a, b) => (a.date ?? '').localeCompare(b.date ?? '') || a.id.localeCompare(b.id));
-  const order: [string, string][] = [];
-  for (const [k, line] of lines.entries()) {
-    const invoice = invoices[k];
-    if (!invoice || !(fitsOf.get(line.id) ?? []).includes(invoice.id)) return [];
-    order.push([line.id, invoice.id]);
-  }
-  return order;
 }
 
 /**
@@ -218,7 +157,7 @@ function inDateOrder(
  * Payments”, “Secretlab EU via Stripe Technology Europe”): its account is the provider's, which many shops share.
  */
 const PROVIDER_WORDS =
-  /\bvia\b|\b(mollie|stripe|adyen|paypal|buckaroo|multisafepay|pay\.nl|ccv|worldline|klarna|riverty|afterpay|ingenico|sisow|targetpay|icepay|ogone|globalcollect|paddle|lemon ?squeezy|chargebee|gocardless|tikkie)\b/i;
+  /\bvia\b|\b(mollie|stripe|adyen|paypal|buckaroo|multisafepay|pay\.nl|ccv|worldline|worldpay|klarna|riverty|afterpay|billie|ingenico|sisow|targetpay|icepay|ogone|globalcollect|paddle|lemon ?squeezy|chargebee|gocardless|tikkie|sumup|zettle|mangopay|cm\.com|cm payments|derdengelden|online ?betaalplatform)\b/i;
 
 /** Whether a bank line's party is a payment provider collecting for someone else, as its name says. Pure. */
 export function collectedByProvider(counterpartyName: string | null | undefined): boolean {

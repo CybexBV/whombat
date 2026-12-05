@@ -3,16 +3,18 @@
  * - To do offers a ready invoice draft and its one waiting payment as a pair, on both rows, and only from the payment
  *   pairs minor; one tap books the invoice, then the payment in full; the same key again books nothing more;
  * - a payment of an invoice booked already pairs with what is open on it, and a tap on what changed is refused whole;
+ * - a tap weighs the pair again: another invoice of the same amount since To do read it refuses it, nothing booked;
+ * - when the payment's part fails after the invoice's booking, neither is booked;
  * - two invoices of the same price, or a payment its draft took, pair with nothing;
  * - “Which business?” names the business whose account paid, and suggests it;
- * - a booked payment teaches its supplier's account, never a payment provider's.
+ * - a booked payment teaches its supplier's account, never a payment provider's nor one under another name.
  * Needs Postgres: the pairs read open items, reservations and drafts in To do's snapshot, and the tap posts through the
  * ledger and the write lock.
  */
 import { newId } from '@whombat/core';
 import { FINANCE_PAYMENT_PAIRS_MINOR } from '@whombat/protocol/session';
 import { eq } from 'drizzle-orm';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   financeCounterparties,
   financeDossiers,
@@ -24,6 +26,19 @@ import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { financeVatKit } from '../test/finance-vat';
 import { useTestServer } from '../test/harness';
 import { financeApproveProposal, financeBookPair } from './commands/booking';
+
+// The payment's part of a tap fails on demand, after the invoice's booking went through.
+const failPayment = vi.hoisted(() => ({ on: false }));
+vi.mock('./booking/pays-item', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./booking/pays-item')>();
+  return {
+    ...actual,
+    payBankLineItem: async (...args: Parameters<typeof actual.payBankLineItem>) => {
+      if (failPayment.on) throw new Error('the payment step failed');
+      return actual.payBankLineItem(...args);
+    },
+  };
+});
 
 const t = useTestServer({ seed: true });
 const kit = financeVatKit(t);
@@ -207,6 +222,137 @@ describe('payment pairs in To do', () => {
     expect(booked.payment).toMatchObject({ status: 'posted' });
     expect(booked.line.status).toBe('booked');
     // Many shops share a payment provider's account: it never becomes this supplier's.
+    expect(await ibansOf(party)).toEqual([]);
+  });
+
+  it('refuses a tap when another invoice of the same amount came in since To do read it, booking nothing', async () => {
+    const party = await seedParty(adminId, 'Voorbeeld Schoonmaak B.V.', {
+      accountCode: '4220',
+      vatCode: 'nl_high',
+    });
+    const invoice = (number: string) =>
+      seedDossier({
+        adminId,
+        counterpartyId: party,
+        issueDate: '2026-07-01',
+        invoiceNumber: number,
+        net: 4_000,
+        vat: 840,
+        vatRate: '21',
+        supplierName: 'Voorbeeld Schoonmaak B.V.',
+      });
+    const dossierId = await invoice('SC-301');
+    const draft = await draftForDossier(dossierId);
+    const lineId = await seedBankLine({
+      adminId,
+      bankAccountId,
+      amount: -4_840,
+      bookingDate: '2026-07-08',
+      counterpartyName: 'Voorbeeld Schoonmaak B.V.',
+      description: 'Schoonmaak juli',
+    });
+    expect(row(await todo({ administrationId: adminId }), `b:${lineId}`)?.pair).toMatchObject({
+      proposal: { id: draft.id },
+    });
+
+    await invoice('SC-302');
+    await expect(
+      t.commit(IDS.mara, financeBookPair, {
+        bankLineId: lineId,
+        proposal: { id: draft.id, expectedVersion: draft.version },
+        item: null,
+        idempotencyKey: key(),
+      }),
+    ).rejects.toMatchObject({ extra: { details: { code: 'stale' } } });
+    const [still] = await db().select().from(financeProposals).where(eq(financeProposals.id, draft.id));
+    expect(still?.status).toBe('draft');
+  });
+
+  it('books neither when the payment’s part fails after the invoice’s booking', async () => {
+    const party = await seedParty(adminId, 'Voorbeeld Catering B.V.', {
+      accountCode: '4220',
+      vatCode: 'nl_high',
+    });
+    const dossierId = await seedDossier({
+      adminId,
+      counterpartyId: party,
+      issueDate: '2026-07-15',
+      invoiceNumber: 'CT-88',
+      net: 7_000,
+      vat: 1_470,
+      vatRate: '21',
+      supplierName: 'Voorbeeld Catering B.V.',
+    });
+    const draft = await draftForDossier(dossierId);
+    const lineId = await seedBankLine({
+      adminId,
+      bankAccountId,
+      amount: -8_470,
+      bookingDate: '2026-07-20',
+      counterpartyName: 'Voorbeeld Catering B.V.',
+      description: 'Factuur CT-88',
+    });
+    failPayment.on = true;
+    try {
+      await expect(
+        t.commit(IDS.mara, financeBookPair, {
+          bankLineId: lineId,
+          proposal: { id: draft.id, expectedVersion: draft.version },
+          item: null,
+          idempotencyKey: key(),
+        }),
+      ).rejects.toThrow();
+    } finally {
+      failPayment.on = false;
+    }
+    const [still] = await db().select().from(financeProposals).where(eq(financeProposals.id, draft.id));
+    expect(still).toMatchObject({ status: 'draft', entryId: null });
+    const [dossier] = await db().select().from(financeDossiers).where(eq(financeDossiers.id, dossierId));
+    expect(dossier?.status).not.toBe('booked');
+    expect(row(await todo({ administrationId: adminId }), `b:${lineId}`)?.pair).toMatchObject({
+      proposal: { id: draft.id },
+    });
+  });
+
+  it('pairs a payment from another name by the invoice number it names, without learning that account', async () => {
+    const party = await seedParty(adminId, 'Voorbeeld Verhuur B.V.', {
+      accountCode: '4220',
+      vatCode: 'nl_high',
+    });
+    const dossierId = await seedDossier({
+      adminId,
+      counterpartyId: party,
+      issueDate: '2026-08-03',
+      invoiceNumber: 'VH-2026080',
+      net: 9_000,
+      vat: 1_890,
+      vatRate: '21',
+      supplierName: 'Voorbeeld Verhuur B.V.',
+    });
+    const draft = await draftForDossier(dossierId);
+    const lineId = await seedBankLine({
+      adminId,
+      bankAccountId,
+      amount: -10_890,
+      bookingDate: '2026-08-05',
+      counterpartyName: 'J. Voorbeeldman',
+      counterpartyIban: 'NL02ABNA0123400003',
+      description: 'Factuur VH-2026080',
+    });
+    const booked = await apiCall(
+      'finance.bookPair',
+      {
+        params: { bankLineId: lineId },
+        body: {
+          proposal: { id: draft.id, expectedVersion: draft.version },
+          item: null,
+          idempotencyKey: key(),
+        },
+      },
+      MINOR,
+    );
+    expect(booked.line.status).toBe('booked');
+    // Someone else paid for them: that account isn't the supplier's.
     expect(await ibansOf(party)).toEqual([]);
   });
 

@@ -2,10 +2,16 @@
  * A booked payment of one supplier's or customer's invoices teaches Whombat the account the money went to or came
  * from (docs/architecture/finance.md, Counterparties): the bank line's IBAN joins that counterparty's known accounts, so
  * its next payment pairs by the account and not only by name. Never for an account a payment provider collects on for
- * many shops (“Allekabels B.V. via Stichting Mollie Payments”), a batch, one of this Whombat's own accounts, or an
- * account another supplier or customer already holds.
+ * many shops (“Allekabels B.V. via Stichting Mollie Payments”), a batch, one of this Whombat's own accounts, an
+ * account another supplier or customer already holds, or a line whose name isn't the party's: a payment paired by the
+ * invoice number it names may come from an account nobody else should be known by.
  */
-import { collectedByProvider, isValidIban, normalizeIban } from '@whombat/core/finance';
+import {
+  collectedByProvider,
+  counterpartyNamesMatch,
+  isValidIban,
+  normalizeIban,
+} from '@whombat/core/finance';
 import { and, eq, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
 import type { Tx } from '../../db/client';
@@ -57,11 +63,16 @@ export async function learnPaymentIban(
   if (own.length > 0 || holder.length > 0) return;
 
   const [party] = await tx
-    .select({ id: financeCounterparties.id, ibans: financeCounterparties.ibans })
+    .select({
+      id: financeCounterparties.id,
+      name: financeCounterparties.name,
+      ibans: financeCounterparties.ibans,
+    })
     .from(financeCounterparties)
     .where(and(eq(financeCounterparties.id, counterpartyId), eq(financeCounterparties.burrowId, burrowId)))
     .for('update');
   if (!party || party.ibans.length >= IBANS_MAX) return;
+  if (!counterpartyNamesMatch(line.name, party.name)) return;
   await tx
     .update(financeCounterparties)
     .set({ ibans: [...party.ibans, iban], updatedAt: ctx.now })

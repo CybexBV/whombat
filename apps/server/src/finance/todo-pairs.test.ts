@@ -88,6 +88,8 @@ const world = (over: Partial<PairWorld> = {}): PairWorld => ({
   baseCurrency: new Map([['fad_a', 'EUR']]),
   askedLineIds: new Set(),
   ibanHolders: new Map(),
+  heldLineIds: new Set(),
+  settled: [],
   ...over,
 });
 
@@ -96,6 +98,7 @@ describe('waitingPayments', () => {
     expect(waitingPayments(world())).toHaveLength(1);
     expect(waitingPayments(world({ lines: [line({ proposalId: 'fpp_1' })] }))).toHaveLength(0);
     expect(waitingPayments(world({ askedLineIds: new Set(['fbl_1']) }))).toHaveLength(0);
+    expect(waitingPayments(world({ heldLineIds: new Set(['fbl_1']) }))).toHaveLength(0);
     expect(waitingPayments(world({ lines: [line({ transactionCount: 3 })] }))).toHaveLength(0);
     expect(waitingPayments(world({ lines: [line({ currency: 'USD' })] }))).toHaveLength(0);
     expect(waitingPayments(world({ lines: [line({ bookingDate: '2026-12-31' })] }))).toHaveLength(0);
@@ -143,6 +146,25 @@ describe('findTodoPairs', () => {
   it('leaves out receipts and an item two documents share', () => {
     expect(findTodoPairs(world({ items: [item({ documentKind: 'receipt' })] })).ofLine.size).toBe(0);
     expect(findTodoPairs(world({ items: [item({ documentCount: 2 })] })).ofLine.size).toBe(0);
+  });
+
+  it('pairs nothing for a payment that names a bill paid already', () => {
+    const paid = {
+      administrationId: 'fad_a',
+      itemRef: 'fcp_1:F-7700000',
+      side: 'payable' as const,
+      counterpartyId: 'fcp_1',
+      counterpartyName: 'Paperclip Supplies BV',
+      counterpartyIbans: [],
+      invoiceNumber: 'F-7700000',
+      paymentReference: null,
+      currency: 'EUR',
+      original: 11_858,
+      lastDate: '2027-04-30',
+    };
+    const twice = world({ lines: [line({ description: 'Factuur F-7700000' })], dossiers: [dossier()] });
+    expect(findTodoPairs(twice).ofLine.size).toBe(1);
+    expect(findTodoPairs({ ...twice, settled: [paid] }).ofLine.size).toBe(0);
   });
 
   it('pairs nothing when an invoice and a booked one of the same price could both be the one', () => {
