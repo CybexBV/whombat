@@ -2691,7 +2691,8 @@ after (`approvedAt` later than the choice). In a business that stopped, only dra
 count (`beforeBusinessStop`): a later or undated one is routing's to move. Each names the supplier, how many such
 drafts the choice makes again, the first and last day they book on (`firstDay`, `lastDay`), the choice made (while it
 can still change), a suggestion from the same supplier's choice or learned account in another
-business, and its options: the plain choices, each on one account of the chart template found in this chart by code and
+business (an account for *Something else…* only when this chart has it, without a role and open on every day the card's
+drafts book on, as the picker lists it), and its options: the plain choices, each on one account of the chart template found in this chart by code and
 name, else by name, open on every day the card's drafts book on, as the choice finds it (`accountCode: null` when the
 chart has none such: the choice adds one), then *Let my accountant decide* on the suspense account; *Something else…* is
 the chart's own picker. Most drafts first, at most 200 cards. While a card waits for its first choice the drafts it
