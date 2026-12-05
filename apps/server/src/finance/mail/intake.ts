@@ -142,7 +142,8 @@ export function isRefused(err: unknown): boolean {
   return err instanceof ApiError && (err.code === 'bad_request' || err.code === 'too_large');
 }
 
-function isFinanceOff(err: unknown): boolean {
+/** A refusal because Finance is off on the box: whatever was being read stops, nothing is wrong. */
+export function isFinanceOff(err: unknown): boolean {
   return (
     err instanceof ApiError && (err.extra.details as { code?: string } | undefined)?.code === 'finance_off'
   );

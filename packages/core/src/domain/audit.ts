@@ -297,6 +297,8 @@ export const EVENT_TYPES = {
   'finance.difference_explained': 'System',
   'finance.mail_source_saved': 'System',
   'finance.mail_stored': 'System',
+  // The days stored mail came in, looked up again in the mailbox, and the drafts dated again: counts only.
+  'finance.mail_dated': 'System',
   'finance.reference_set': 'System',
   // A VAT return marked filed or taken back, and a provisional assessment entered: ids only.
   'finance.vat_filed': 'System',
