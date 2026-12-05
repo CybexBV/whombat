@@ -1,0 +1,180 @@
+import type { ProposalLine } from '@whombat/core';
+import { describe, expect, it } from 'vitest';
+import type { BankLineRow } from './bank/views';
+import type { OpenItemRow } from './booking/facts';
+import { itemReservationKey, type ReservationResult } from './booking/reservations';
+import {
+  draftSettledBy,
+  findTodoPairs,
+  type PairDossier,
+  type PairWorld,
+  waitingPayments,
+} from './todo-pairs';
+
+const at = new Date('2027-05-20T10:00:00Z');
+
+const line = (over: Partial<BankLineRow> = {}): BankLineRow => ({
+  id: 'fbl_1',
+  burrowId: 'brw_1',
+  statementId: 'fst_1',
+  bankAccountId: 'fba_1',
+  adminId: 'fad_a',
+  bookingDate: '2027-05-18',
+  valueDate: null,
+  amount: -11_858,
+  currency: 'EUR',
+  counterpartyName: 'Paperclip Supplies B.V.',
+  counterpartyIban: null,
+  description: 'Order 462457',
+  endToEndId: null,
+  bankRef: null,
+  transactionCount: null,
+  lineHash: 'h1',
+  status: 'new',
+  proposalId: null,
+  ignoredAt: null,
+  waitingSince: null,
+  providerTxId: null,
+  providerRef: null,
+  createdAt: at,
+  updatedAt: at,
+  ...over,
+});
+
+const dossier = (over: Partial<PairDossier> = {}): PairDossier => ({
+  id: 'fds_1',
+  administrationId: 'fad_a',
+  status: 'proposed',
+  kind: 'purchase_invoice',
+  setAside: false,
+  totalGross: 11_858,
+  currency: 'EUR',
+  issueDate: '2027-05-15',
+  createdAt: at.toISOString(),
+  counterpartyId: 'fcp_1',
+  counterpartyName: 'Paperclip Supplies BV',
+  counterpartyIbans: [],
+  invoiceNumber: 'F-77001',
+  paymentReference: null,
+  ...over,
+});
+
+const item = (over: Partial<OpenItemRow> = {}): OpenItemRow => ({
+  administrationId: 'fad_a',
+  itemRef: 'fcp_1:F-77001',
+  side: 'payable',
+  counterpartyId: 'fcp_1',
+  counterpartyName: 'Paperclip Supplies BV',
+  invoiceNumber: 'F-77001',
+  open: 11_858,
+  currency: 'EUR',
+  entryDate: '2027-05-15',
+  original: 11_858,
+  dossierId: 'fds_1',
+  dueDate: null,
+  documentKind: 'purchase_invoice',
+  documentDate: '2027-05-15',
+  documentCount: 1,
+  ...over,
+});
+
+const world = (over: Partial<PairWorld> = {}): PairWorld => ({
+  lines: [line()],
+  dossiers: [],
+  items: [],
+  reservations: undefined,
+  ownAccounts: new Map(),
+  bounds: new Map([['fad_a', { startDate: '2027-01-01', closedMonths: new Set<string>() }]]),
+  baseCurrency: new Map([['fad_a', 'EUR']]),
+  askedLineIds: new Set(),
+  ibanHolders: new Map(),
+  ...over,
+});
+
+describe('waitingPayments', () => {
+  it('keeps only a payment that waits for an answer the books can take', () => {
+    expect(waitingPayments(world())).toHaveLength(1);
+    expect(waitingPayments(world({ lines: [line({ proposalId: 'fpp_1' })] }))).toHaveLength(0);
+    expect(waitingPayments(world({ askedLineIds: new Set(['fbl_1']) }))).toHaveLength(0);
+    expect(waitingPayments(world({ lines: [line({ transactionCount: 3 })] }))).toHaveLength(0);
+    expect(waitingPayments(world({ lines: [line({ currency: 'USD' })] }))).toHaveLength(0);
+    expect(waitingPayments(world({ lines: [line({ bookingDate: '2026-12-31' })] }))).toHaveLength(0);
+  });
+});
+
+describe('findTodoPairs', () => {
+  it('pairs a payment with an invoice not booked yet, each way', () => {
+    const pairs = findTodoPairs(world({ dossiers: [dossier()] }));
+    expect(pairs.ofLine.get('fbl_1')).toEqual({ kind: 'dossier', dossierId: 'fds_1' });
+    expect(pairs.paymentOfDossier.get('fds_1')).toEqual({
+      bankLineId: 'fbl_1',
+      administrationId: 'fad_a',
+      amount: -11_858,
+    });
+  });
+
+  it('pairs a payment with what is open on a booked invoice, after what drafts take', () => {
+    expect(findTodoPairs(world({ items: [item()] })).ofLine.get('fbl_1')).toMatchObject({
+      kind: 'item',
+      itemRef: 'fcp_1:F-77001',
+      side: 'payable',
+      open: 11_858,
+    });
+    const taken: ReservationResult = {
+      byItem: new Map([
+        [
+          itemReservationKey('fad_a', 'payable', 'fcp_1:F-77001'),
+          {
+            adminId: 'fad_a',
+            side: 'payable',
+            itemRef: 'fcp_1:F-77001',
+            open: 11_858,
+            remaining: 0,
+            reserved: 11_858,
+            holders: [],
+          },
+        ],
+      ]),
+      takenByOlder: new Map(),
+    };
+    expect(findTodoPairs(world({ items: [item()], reservations: taken })).ofLine.size).toBe(0);
+  });
+
+  it('leaves out receipts and an item two documents share', () => {
+    expect(findTodoPairs(world({ items: [item({ documentKind: 'receipt' })] })).ofLine.size).toBe(0);
+    expect(findTodoPairs(world({ items: [item({ documentCount: 2 })] })).ofLine.size).toBe(0);
+  });
+
+  it('pairs nothing when an invoice and a booked one of the same price could both be the one', () => {
+    const pairs = findTodoPairs(world({ dossiers: [dossier({ id: 'fds_2' })], items: [item()] }));
+    expect(pairs.ofLine.size).toBe(0);
+  });
+});
+
+describe('draftSettledBy', () => {
+  const pl = (debit: number, credit: number, itemRef: string | null): ProposalLine => ({
+    accountCode: itemRef ? '1600' : '4000',
+    debit,
+    credit,
+    description: '',
+    vatCode: null,
+    vatRate: null,
+    vatBase: null,
+    sourceCurrency: null,
+    sourceAmount: null,
+    fxRate: null,
+    fxSource: null,
+    counterpartyId: null,
+    itemRef,
+    documentId: null,
+    bankLineId: null,
+  });
+
+  it('holds when booking the draft leaves exactly what the payment settles open', () => {
+    const draft = { bankLineId: null, lines: [pl(11_858, 0, null), pl(0, 11_858, 'fcp_1:F-77001')] };
+    expect(draftSettledBy(draft, 'purchase_invoice', -11_858)).toBe(true);
+    expect(draftSettledBy(draft, 'purchase_invoice', -11_000)).toBe(false);
+    expect(draftSettledBy(draft, 'purchase_invoice', 11_858)).toBe(false);
+    expect(draftSettledBy({ ...draft, bankLineId: 'fbl_1' }, 'purchase_invoice', -11_858)).toBe(false);
+  });
+});

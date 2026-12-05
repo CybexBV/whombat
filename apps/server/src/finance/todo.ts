@@ -8,7 +8,6 @@
  */
 import type {
   AccountRole,
-  DossierKind,
   DossierStatus,
   FieldCheck,
   FinanceBankLine,
@@ -19,6 +18,7 @@ import type {
   FinanceProposal,
   FinanceRouting,
   FinanceTodoItem,
+  FinanceTodoPair,
   FinanceTodoStrip,
   FormKind,
   QuestionReason,
@@ -35,7 +35,6 @@ import {
   relatedPayment,
   stripRolesFor,
   type TodoDraftFacts,
-  type TodoInvoiceFacts,
   type TodoPaymentFacts,
   type TodoPlace,
   todoCounts,
@@ -69,7 +68,7 @@ import { computeCanPaysItem } from './booking/pays-item';
 import { withProblems } from './booking/proposals';
 import { dayIn } from './dates';
 import { loadBusinessDeadlines, loadOverdueSales } from './deadlines';
-import { SALES_KINDS, toFinanceQuestion } from './documents/views';
+import { toFinanceQuestion } from './documents/views';
 import { inSnapshot } from './ledger/snapshot';
 import { dossierSummaries } from './reads';
 import { loadItemAsks } from './receipts/asks';
@@ -77,6 +76,15 @@ import { exactCents } from './reports/balances';
 import { toFinanceDifference } from './reports/comparison';
 import { yearEndTodo } from './reports/year-end';
 import { roleVisibleTo } from './roles';
+import {
+  draftSettledBy,
+  loadTodoPairs,
+  NO_PAIRS,
+  PAIR_DOSSIER_COLUMNS,
+  type PairDossier,
+  type TodoPairs,
+  toPairDossier,
+} from './todo-pairs';
 import { arrivalWaits } from './vat-filing/late';
 import { hasPostedPurchaseDocument } from './vat-schemes';
 import {
@@ -85,6 +93,7 @@ import {
   readsFinanceForms,
   readsFinanceGuards,
   readsFinanceNoDraftReason,
+  readsFinancePaymentPairs,
   readsFinancePaysItem,
   readsFinanceReceipts,
   readsFinanceVatFiled,
@@ -115,9 +124,7 @@ interface TodoQuery {
 }
 
 /** A dossier as To do weighs it: its status, checks and what a payment of it would name. */
-interface DossierFacts extends TodoInvoiceFacts {
-  issueDate: string | null;
-  createdAt: string;
+interface DossierFacts extends PairDossier {
   checksOk: boolean;
   problem: boolean;
   routing: FinanceRouting | null;
@@ -126,7 +133,6 @@ interface DossierFacts extends TodoInvoiceFacts {
 
 /** What waits in scope, each kind bounded, filtered by business/staging in SQL and with pre-start lines counted apart. */
 async function gather(db: Reader, burrowId: string, query: TodoQuery) {
-  const f = financeDossiers.fields;
   const adminId = query.administrationId;
   const staging = Boolean(query.staging);
 
@@ -160,25 +166,11 @@ async function gather(db: Reader, burrowId: string, query: TodoQuery) {
       // Only what To do and a payment's match need: an invoice's lines and text stay where they are.
       db
         .select({
-          id: financeDossiers.id,
-          adminId: financeDossiers.adminId,
-          status: financeDossiers.status,
-          kind: financeDossiers.kind,
+          ...PAIR_DOSSIER_COLUMNS,
           checks: financeDossiers.checks,
           problem: financeDossiers.problem,
-          setAsideAt: financeDossiers.setAsideAt,
           routing: financeDossiers.routing,
           duplicateOf: financeDossiers.duplicateOf,
-          createdAt: financeDossiers.createdAt,
-          issueDate: sql<string | null>`${f}->>'issueDate'`,
-          invoiceNumber: sql<string | null>`${f}->>'invoiceNumber'`,
-          currency: sql<string | null>`${f}->>'currency'`,
-          paymentReference: sql<string | null>`${f}->>'paymentReference'`,
-          total: sql<string | null>`coalesce(${f}->>'totalGross', ${f}->>'amountDue')`,
-          buyer: sql<string | null>`${f}->'buyer'->>'name'`,
-          supplier: sql<string | null>`${f}->'supplier'->>'name'`,
-          party: financeCounterparties.name,
-          ibans: financeCounterparties.ibans,
         })
         .from(financeDossiers)
         .leftJoin(financeCounterparties, eq(financeCounterparties.id, financeDossiers.counterpartyId))
@@ -268,28 +260,15 @@ async function gather(db: Reader, burrowId: string, query: TodoQuery) {
             .orderBy(asc(financeDifferences.periodKey), asc(financeDifferences.id))
             .limit(TODO_SCAN),
     ]);
-  const dossiers = dossierRows.map((d): DossierFacts => {
-    const total = d.total !== null && /^-?\d+$/.test(d.total) ? Number(d.total) : null;
-    return {
-      id: d.id,
-      administrationId: d.adminId,
-      status: d.status as DossierStatus,
-      kind: d.kind as DossierKind,
-      issueDate: d.issueDate && /^\d{4}-\d{2}-\d{2}$/.test(d.issueDate) ? d.issueDate : null,
-      createdAt: d.createdAt.toISOString(),
+  const dossiers = dossierRows.map(
+    (d): DossierFacts => ({
+      ...toPairDossier(d),
       checksOk: (d.checks as FieldCheck[]).every((c) => c.ok),
       problem: d.problem !== null,
-      setAside: d.setAsideAt !== null,
-      totalGross: total !== null && Number.isSafeInteger(total) ? total : null,
-      currency: d.currency,
-      invoiceNumber: d.invoiceNumber,
-      paymentReference: d.paymentReference,
-      counterpartyName: d.party ?? (SALES_KINDS.has(d.kind) ? d.buyer : d.supplier),
-      counterpartyIbans: d.ibans ?? [],
       routing: d.routing,
       duplicateOf: d.duplicateOf,
-    };
-  });
+    }),
+  );
   return {
     questions,
     dossiers,
@@ -317,6 +296,61 @@ function leansTo(routing: FinanceRouting | null): string | null {
   if (routing?.decision !== 'ask' || routing.candidates.length !== 1) return null;
   if (routing.reason === 'no_evidence' || routing.reason === 'not_ours') return null;
   return routing.candidates[0] ?? null;
+}
+
+/**
+ * The business “Which business?” suggests: the one whose account paid the invoice, when the document doesn't point at
+ * other businesses only; else the one its routing leans to.
+ */
+function suggestedBusiness(routing: FinanceRouting | null, paidBy: string | null): string | null {
+  const candidates = routing?.candidates ?? [];
+  if (paidBy && (candidates.length === 0 || candidates.includes(paidBy))) return paidBy;
+  return leansTo(routing);
+}
+
+/** What a row's pair of a payment and its invoice is made of, before the page's objects are read. */
+interface PairPlan {
+  bankLineId: string;
+  dossierId: string | null;
+  proposal: { id: string; version: number } | null;
+  item: { itemRef: string; side: 'receivable' | 'payable'; open: number } | null;
+}
+
+/**
+ * The pair a row offers: on a ready invoice draft, its one waiting payment; on a payment, its one invoice, booked
+ * already or with a ready draft that leaves exactly what the payment settles.
+ */
+function planPair(
+  place: TodoPlace,
+  ctx: { pairs: TodoPairs; readyDraftOf: ReadonlyMap<string, string> },
+  dossierOf: ReadonlyMap<string, DossierFacts>,
+  draftOf: ReadonlyMap<string, FinanceProposal>,
+): PairPlan | null {
+  const withDraft = (dossierId: string, proposalId: string | undefined): PairPlan | null => {
+    const pay = ctx.pairs.paymentOfDossier.get(dossierId);
+    const draft = proposalId ? draftOf.get(proposalId) : undefined;
+    const dossier = dossierOf.get(dossierId);
+    if (!pay || !draft || !dossier || !draftSettledBy(draft, dossier.kind, pay.amount)) return null;
+    return {
+      bankLineId: pay.bankLineId,
+      dossierId,
+      proposal: { id: draft.id, version: draft.version },
+      item: null,
+    };
+  };
+  if (place.kind === 'draft' && place.group === 'ready' && place.dossierId && place.proposalId) {
+    return place.bankLineId === null ? withDraft(place.dossierId, place.proposalId) : null;
+  }
+  if (place.kind !== 'bank_line' || !place.bankLineId) return null;
+  const target = ctx.pairs.ofLine.get(place.bankLineId);
+  if (target?.kind === 'dossier') return withDraft(target.dossierId, ctx.readyDraftOf.get(target.dossierId));
+  if (target?.kind !== 'item') return null;
+  return {
+    bankLineId: place.bankLineId,
+    dossierId: target.dossierId,
+    proposal: null,
+    item: { itemRef: target.itemRef, side: target.side, open: target.open },
+  };
 }
 
 type AccountSummary = { code: string; name: string; type: string; role: string | null };
@@ -724,6 +758,40 @@ export async function financeTodo(
           (query.only === 'deadlines' && i.kind === 'deadline')),
     );
     const page = todoPage(shown, query.cursor, query.limit);
+    // A payment and the one invoice it pays: read only when the page has a row that can show one.
+    const pairsWanted =
+      readsFinancePaymentPairs(protocolMinor) &&
+      page.items.some(
+        (i) =>
+          i.kind === 'bank_line' ||
+          (i.kind === 'draft' && i.group === 'ready') ||
+          (i.questionId !== null && reasonOf.get(i.questionId) === 'choose_administration'),
+      );
+    const pairs = pairsWanted
+      ? await loadTodoPairs(
+          snapshot,
+          burrowId,
+          query,
+          {
+            lines: toBookRows,
+            dossiers: gathered.dossiers,
+            items: allOpenItems,
+            reservations: lookSnap?.reservations,
+            ownAccounts,
+            bounds: boundsByAdmin,
+            askedLineIds: new Set(gathered.questions.flatMap((q) => (q.bankLineId ? [q.bankLineId] : []))),
+          },
+          TODO_SCAN,
+        )
+      : NO_PAIRS;
+    // An invoice's draft that *Book* books as it is: the one a pair with its payment books first.
+    const readyDraftOf = new Map(
+      placed.items.flatMap((i) =>
+        i.kind === 'draft' && i.group === 'ready' && i.dossierId && i.proposalId && i.bankLineId === null
+          ? [[i.dossierId, i.proposalId] as const]
+          : [],
+      ),
+    );
     const [items, strips, yearEnd] = await Promise.all([
       fill(snapshot, burrowId, page.items, {
         gathered,
@@ -744,6 +812,8 @@ export async function financeTodo(
         overdueByKey,
         deadlineByKey,
         itemAsks,
+        pairs,
+        readyDraftOf,
       }),
       forms && !query.staging
         ? buildTodoStrips(snapshot, burrowId, scoped, draftFacts, rolesReady, protocolMinor)
@@ -794,6 +864,9 @@ async function fill(
     overdueByKey: ReadonlyMap<string, FinanceOverdueInvoice>;
     deadlineByKey: ReadonlyMap<string, FinanceDeadlineReminder>;
     itemAsks: ReadonlyMap<string, FinanceItemAsk>;
+    pairs: TodoPairs;
+    /** By dossier id: its draft when To do lists it ready to book. */
+    readyDraftOf: ReadonlyMap<string, string>;
   },
 ): Promise<FinanceTodoItem[]> {
   const { gathered, drafts, toBookViews, ownIbansByAdmin, protocolMinor, guards } = ctx;
@@ -821,9 +894,26 @@ async function fill(
     if (question?.reason !== 'possible_duplicate' || !place.dossierId) return null;
     return dossierOf.get(place.dossierId)?.duplicateOf ?? null;
   };
+  const pairPlans = new Map<string, PairPlan>();
+  const paidFrom = new Map<string, { administrationId: string; bankLineId: string }>();
+  for (const place of places) {
+    const plan = planPair(place, ctx, dossierOf, draftOf);
+    if (plan) pairPlans.set(place.key, plan);
+    const question = place.questionId ? questionOf.get(place.questionId) : undefined;
+    const pay =
+      question?.reason === 'choose_administration' && place.dossierId
+        ? ctx.pairs.paymentOfDossier.get(place.dossierId)
+        : undefined;
+    if (pay) paidFrom.set(place.key, pay);
+  }
   const dossierIds = new Set<string>();
   const lineIds = new Set<string>();
   const pageDraftAdminIds = new Set<string>();
+  for (const plan of pairPlans.values()) {
+    lineIds.add(plan.bankLineId);
+    if (plan.dossierId) dossierIds.add(plan.dossierId);
+  }
+  for (const pay of paidFrom.values()) lineIds.add(pay.bankLineId);
   for (const place of places) {
     if (place.dossierId) dossierIds.add(place.dossierId);
     if (place.relatedDossierId) dossierIds.add(place.relatedDossierId);
@@ -937,6 +1027,14 @@ async function fill(
       : null;
     const difference = place.differenceId ? differenceOf.get(place.differenceId) : undefined;
     const pays = place.dossierId ? (paymentOf.get(place.dossierId) ?? null) : null;
+    const plan = pairPlans.get(place.key);
+    const pairLine = plan ? bankLine(plan.bankLineId) : null;
+    const pair: FinanceTodoPair | null =
+      plan && pairLine
+        ? { bankLine: pairLine, dossier: summary(plan.dossierId), proposal: plan.proposal, item: plan.item }
+        : null;
+    const payer = paidFrom.get(place.key);
+    const payerLine = payer ? bankLine(payer.bankLineId) : null;
     const related =
       place.relatedDossierId !== null
         ? { dossier: summary(place.relatedDossierId), bankLine: null }
@@ -956,7 +1054,9 @@ async function fill(
       difference: difference ? toFinanceDifference(difference) : null,
       checksOk: dossier ? dossier.checksOk : null,
       suggestedAdministrationId:
-        question?.reason === 'choose_administration' && dossier ? leansTo(dossier.routing) : null,
+        question?.reason === 'choose_administration' && dossier
+          ? suggestedBusiness(dossier.routing, payerLine ? (payer?.administrationId ?? null) : null)
+          : null,
       duplicateOf: summary(duplicateOf(place)),
       related: related && (related.dossier || related.bankLine) ? related : null,
       ...(place.proposalId !== null && ctx.waitsOnArrival.has(place.proposalId)
@@ -983,6 +1083,10 @@ async function fill(
         : {}),
       ...(place.kind === 'dossier' && place.dossierId && noDraftByDossier.has(place.dossierId)
         ? { noDraftReason: noDraftByDossier.get(place.dossierId) }
+        : {}),
+      ...(pair ? { pair } : {}),
+      ...(payer && payerLine
+        ? { paidFrom: { administrationId: payer.administrationId, bankLine: payerLine } }
         : {}),
     };
   });

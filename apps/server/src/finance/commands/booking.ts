@@ -11,6 +11,7 @@ import {
   FinanceBankAnswerBody,
   FinanceBankLineId,
   FinanceBankPayItemBody,
+  FinanceBookPairBody,
   FinanceDate,
   FinanceEntryId,
   FinanceLineId,
@@ -30,30 +31,28 @@ import { conflict, notFound } from '../../lib/errors';
 import { askBankLine, askPost, askReject, askReverse } from '../assistant/cards';
 import { toFinanceBankLine } from '../bank/views';
 import { applyBankLineAnswer } from '../booking/answers-command';
+import { approveDraft, settledQuestions } from '../booking/approve-draft';
 import {
   type BankLineRow,
   financeMatchBankLines,
   proposeForBankLine,
   settleBankLineQuestions,
 } from '../booking/bank-lines';
+import { bookPair } from '../booking/book-pair';
 import { financeDraftDossiers } from '../booking/dossiers';
 import { dayBlockedReason, postingBounds } from '../booking/facts';
 import { payBankLineItem } from '../booking/pays-item';
 import {
-  afterPosting,
   afterReversal,
   createProposal,
   rejectProposal,
   updateProposal,
   withProblems,
 } from '../booking/proposals';
-import { emitItemsBooked } from '../booking/rematch';
 import { financeRedraftForVatSchemes } from '../booking/vat-update-redraft';
-import { redraftLinkedCredits } from '../fx/credit-redraft';
-import { approveAndPost, reverseEntry } from '../ledger/approve';
+import { reverseEntry } from '../ledger/approve';
 import { setEntryVat } from '../ledger/correct';
 import { financeCommand, financeError, publishFinanceChanged, staleError } from '../module';
-import { fuelVatOnApproval } from '../receipts/fuel';
 import { endLineHold } from '../receipts/holds';
 import type { ProposalRow } from '../views';
 
@@ -108,29 +107,12 @@ export const financeApproveProposal = financeCommand({
   assistant: askPost,
   async apply(tx, ctx, input, { ownerId }) {
     // Posted on the owner's card: the entry's trail names that yes.
-    const decisionRef = input.decisionRef ?? ctx.approvalId ?? null;
-    // Fuel paid with own money: its VAT goes out together with the payment, never before it is approved.
-    await fuelVatOnApproval(tx, ctx, input, ownerId);
-    const out = await approveAndPost(tx, ctx, { ...input, decisionRef }, ownerId);
-    if (!out.replay) {
-      await afterPosting(tx, ctx, out.proposal, ownerId);
-      // A booked invoice's credit notes Whombat drafted at another rate are drafted again at the booked one.
-      await redraftLinkedCredits(tx, ctx, out.proposal.dossierId, ownerId);
-      emitItemsBooked(ctx, out.proposal);
-      // A line booked is done: a receipt added to it lets it go, so its reversal leaves the line free.
-      if (out.proposal.bankLineId)
-        await endLineHold(tx, ctx, out.proposal.bankLineId, ownerId, out.proposal.adminId);
-      if (out.proposal.bankLineId) {
-        await settledQuestions(ctx, ownerId, () =>
-          settleBankLineQuestions(tx, ctx, out.proposal.bankLineId as string, 'booked'),
-        );
-      }
-      // Posting a bank line or an open-item line can change waiting-line or overdue-sales Inbox reminders.
-      if (out.proposal.bankLineId || out.proposal.lines.some((l) => l.itemRef !== null)) {
-        publishHomeChanged(ctx, [ownerId], ['needsYou']);
-      }
-    }
-    return out;
+    return approveDraft(
+      tx,
+      ctx,
+      { ...input, decisionRef: input.decisionRef ?? ctx.approvalId ?? null },
+      ownerId,
+    );
   },
 });
 
@@ -186,17 +168,6 @@ export const financeSetEntryVat = financeCommand({
     return setEntryVat(tx, ctx, input, ownerId);
   },
 });
-
-/** Settles questions and tells the owner's apps and Inbox about the administrations whose questions closed. */
-async function settledQuestions(
-  ctx: ApplyContext,
-  ownerId: string,
-  settle: () => Promise<string[]>,
-): Promise<void> {
-  const admins = await settle();
-  for (const admin of admins) publishFinanceChanged(ctx, ownerId, admin, ['questions', 'bank', 'proposals']);
-  if (admins.length > 0) publishHomeChanged(ctx, [ownerId], ['needsYou']);
-}
 
 /** What the owner does with a bank line: set it aside, bring it back, or ask for a draft. */
 export const financeBankAct = financeCommand({
@@ -322,6 +293,22 @@ export const financeBankPayItem = financeCommand({
 });
 
 /**
+ * A payment and the one invoice it pays, booked in one tap (`booking/book-pair.ts`): the invoice's draft first when it
+ * isn't booked, then the payment. Only the owner: no assistant form is offered, and an agent calling it is refused.
+ */
+export const financeBookPair = financeCommand({
+  name: 'finance_book_pair',
+  schema: FinanceBookPairBody.extend({
+    bankLineId: FinanceBankLineId,
+    /** The booking app's session minor: what a refusal's `needs_look` reasons may hold. */
+    protocolMinor: z.number().int().min(0).optional(),
+  }),
+  async apply(tx, ctx, input, { ownerId }) {
+    return bookPair(tx, ctx, input, ownerId);
+  },
+});
+
+/**
  * Quick answers on a bank line (owner only, no assistant form; release B starts with `own_transfer`, C1 extends it):
  * makes a balanced draft with VAT code `none` and `origin: { kind: 'answer', answer }`, checking `expectedDraft` under
  * the bank line's write lock and superseding an unedited `fallback` placeholder in the same transaction.
@@ -343,6 +330,7 @@ export const FINANCE_BOOKING_COMMANDS = [
   financeSetEntryVat,
   financeBankAct,
   financeBankPayItem,
+  financeBookPair,
   financeBankAnswer,
   financeDraftDossiers,
   financeMatchBankLines,
