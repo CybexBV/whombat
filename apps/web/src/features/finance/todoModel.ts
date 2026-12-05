@@ -13,6 +13,7 @@ import type {
   FinancePurchasePairBody,
   FinanceSuggestedRate,
   FinanceTodoItem,
+  FinanceWhoFrom,
   PeriodKey,
   SamePurchaseReason,
 } from '@whombat/core';
@@ -28,6 +29,7 @@ import {
 } from './lookWords';
 import { type ItemAnswerAction, itemAnswerActions, itemAskLine, type ReceiptBankLine } from './receiptModel';
 import type { FinanceReport, FinanceSearch } from './search';
+import { supplierHintLine } from './supplierHintModel';
 
 /** The kind chip at a row's left. */
 export type TodoChip =
@@ -88,6 +90,8 @@ export type TodoAction =
   | { kind: 'ready'; dossierId: string }
   | { kind: 'propose_dossier'; dossierId: string }
   | { kind: 'use_rate'; dossierId: string; suggestedRate: FinanceSuggestedRate; baseCurrency: string }
+  /** The box's suggestion of who a purchase is from, saved as the owner's own name for its supplier. */
+  | { kind: 'use_supplier'; dossierId: string; name: string }
   | { kind: 'settings'; administrationId: string }
   | { kind: 'propose'; bankLineId: string }
   | { kind: 'own_transfer'; bankLineId: string; expectedDraft: { id: string; version: number } | null }
@@ -255,6 +259,28 @@ export function purchasePairBody(a: Extract<TodoAction, { kind: 'purchase_pair' 
 }
 
 /** A row of To do for one item. */
+/**
+ * A `check_fields` row of a purchase without a supplier: with the box's suggestion, “{name}? · invoice {number}”, what it
+ * rests on and *Yes, {name}*; without one, while the supplier is all it waits for, the plain question. Null otherwise.
+ */
+function whoFromRow(
+  d: FinanceDossierSummary,
+  who: FinanceWhoFrom,
+  ctx: TodoContext,
+): { title: string | null; line: string; actions: TodoAction[] } | null {
+  const { t } = ctx;
+  const hint = who.hint;
+  if (hint)
+    return {
+      title: d.invoiceNumber
+        ? t('fin.who.title', { name: hint.name, number: d.invoiceNumber })
+        : t('fin.who.titleNoNumber', { name: hint.name }),
+      line: supplierHintLine(hint, ctx),
+      actions: [{ kind: 'use_supplier', dossierId: d.id, name: hint.name }],
+    };
+  return who.onlySupplier ? { title: null, line: t('fin.who.ask'), actions: [] } : null;
+}
+
 export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
   const { t } = ctx;
   const admin = (id: string | null | undefined) => ctx.admins.find((a) => a.id === id);
@@ -604,6 +630,11 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
     }
   }
   if (q) {
+    // A purchase whose text names no supplier: who it may be from, in one tap, or the plain question when only that waits.
+    if (q.reason === 'check_fields' && item.whoFrom && item.dossier) {
+      const who = whoFromRow(item.dossier, item.whoFrom, ctx);
+      if (who) return { ...row(who.line, [...who.actions, ...openAction]), title: who.title ?? title };
+    }
     // A `paid_by_other` question answered with *For my accountant* / *Decide later* shows the owner's draft on its row.
     const payer = admin(item.bankLine?.administrationId);
     if (q.reason === 'paid_by_other' && p) {

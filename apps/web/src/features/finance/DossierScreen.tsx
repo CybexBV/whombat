@@ -35,6 +35,7 @@ import {
   FINANCE_PRIVATE_MINOR,
   FINANCE_RATES_BEFORE_START_MINOR,
   FINANCE_RECEIPTS_MINOR,
+  FINANCE_SUPPLIER_HINT_MINOR,
   FINANCE_VAT_FILED_MINOR,
   protocolAtLeast,
 } from '@whombat/protocol/session';
@@ -94,6 +95,7 @@ import {
 } from './SameSupplierOffer';
 import type { FinanceSearch } from './search';
 import { useSettled } from './settled';
+import { supplierHintLine } from './supplierHintModel';
 import { WhatGetsBooked } from './WhatGetsBooked';
 import { businessesOn, buyerPointers } from './whichBusinessModel';
 
@@ -135,6 +137,8 @@ export function DossierScreen({
   const act = useFinanceChange(burrow, f.dossiersAct);
   const route = useFinanceChange(burrow, f.dossiersRoute);
   const readAi = useFinanceChange(burrow, f.dossiersReadWithAi);
+  // The box's suggestion of who it is from, saved as the owner's own name for its supplier.
+  const useName = useFinanceChange(burrow, f.dossiersUpdateFields);
   const approve = useApproveProposal(burrow);
   // The owner's choice that settles a draft held for VAT put in the cost on a KOR or exempt day.
   const keepVat = useFinanceChange(burrow, f.proposalsUpdate);
@@ -144,6 +148,7 @@ export function DossierScreen({
   const aiReadingMinor = protocolAtLeast(protocol, FINANCE_AI_READING_MINOR);
   const sharedAiMinor = protocolAtLeast(protocol, FINANCE_AI_SHARED_MAIL_MINOR);
   const ratesBeforeStartOn = protocolAtLeast(protocol, FINANCE_RATES_BEFORE_START_MINOR);
+  const supplierHintOn = protocolAtLeast(protocol, FINANCE_SUPPLIER_HINT_MINOR);
   const [typing, setTyping] = useState(false);
   // After the owner answered “Which business?” here: the offer to do the same for the supplier's other invoices.
   const sameOn = useSameSupplierOn();
@@ -153,7 +158,7 @@ export function DossierScreen({
   const groupsOn = useBusinessGroupsOn();
   // The day a purchase invoice arrived decides its VAT return: a newer box's (`finance.dossierArrival`).
   const arrivalOn = protocolAtLeast(protocol, FINANCE_VAT_FILED_MINOR);
-  const error = act.error ?? route.error ?? readAi.error ?? approve.error ?? keepVat.error;
+  const error = act.error ?? route.error ?? readAi.error ?? useName.error ?? approve.error ?? keepVat.error;
   const stale = financeRefusal(error)?.code === 'stale';
 
   const checksOk = dossier ? checkLines(dossier, String).every((c) => c.ok) : false;
@@ -227,6 +232,7 @@ export function DossierScreen({
   const selected = field ? (shown.evidence[field] ?? null) : null;
   const admin = admins.find((a) => a.id === dossier.administrationId) ?? null;
   const aiConsent = sharedAiMinor ? (query.data?.aiConsent ?? null) : null;
+  const supplierHint = supplierHintOn ? (query.data?.supplierHint ?? null) : null;
   const aiRead = dossier.aiRead ?? null;
   const hasUnconfirmedAi = dossierHasUnconfirmedAi(dossier);
   const showReadWithAi = aiReadingMinor && canOfferReadWithAi(dossier, admin, aiConsent);
@@ -401,6 +407,33 @@ export function DossierScreen({
           <Notice warn>
             <span data-dossier-problem={dossier.problem}>
               {t(`fin.dos.problem.${dossier.problem}`)} {t('fin.dos.problemNext', { assistant: words.name })}
+            </span>
+          </Notice>
+        ) : null}
+        {supplierHint ? (
+          <Notice>
+            <span data-supplier-hint={supplierHint.from}>
+              {supplierHintLine(supplierHint, { ...fmt, t: (k, v) => t(k as never, v) })}{' '}
+              <button
+                type="button"
+                className={fin.linkish}
+                data-use-supplier=""
+                disabled={useName.isPending}
+                onClick={() =>
+                  useName.mutate({
+                    params: { dossierId },
+                    body: {
+                      expectedVersion: dossier.version,
+                      fields: {
+                        ...dossier.fields,
+                        supplier: { ...dossier.fields.supplier, name: supplierHint.name },
+                      },
+                    },
+                  })
+                }
+              >
+                {t('fin.who.use', { name: supplierHint.name })}
+              </button>
             </span>
           </Notice>
         ) : null}

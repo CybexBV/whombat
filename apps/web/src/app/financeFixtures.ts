@@ -76,6 +76,11 @@ import {
 } from './financeFixtureSameSupplier';
 import { fixtureSupplierChoice, seedSupplierCards } from './financeFixtureSupplierChoice';
 import {
+  financeSupplierHintOn,
+  fixtureSupplierHint,
+  seedSupplierHintExtras,
+} from './financeFixtureSupplierHint';
+import {
   businessFigures,
   fixtureBeforeStartDossiers,
   fixtureCanPaysItem,
@@ -185,13 +190,21 @@ const FIXTURE_REGISTER: Record<string, { street: string; city: string }> = {
 };
 
 export function createFinanceFixtures(
-  options: { kind?: FinanceFixtureKind; now?: number; groups?: boolean; aiShared?: boolean } = {},
+  options: {
+    kind?: FinanceFixtureKind;
+    now?: number;
+    groups?: boolean;
+    aiShared?: boolean;
+    supplierHint?: boolean;
+  } = {},
 ) {
   const kind = financeFixtureKind(options.kind);
   const startedAt = options.now ?? Date.now();
   const world = seedWorld(startedAt, kind);
   if (kind === 'seeded' && (options.groups ?? financeGroupsSeeded())) seedWhichBusiness(world, startedAt);
   if (kind === 'seeded' && financeAiSharedOn(options.aiShared)) seedAiSharedExtras(world, startedAt);
+  if (kind === 'seeded' && financeSupplierHintOn(options.supplierHint))
+    seedSupplierHintExtras(world, startedAt);
   const deadlines = createFixtureDeadlines(world, startedAt);
   const links = seedBankLinks(world, startedAt, kind === 'seeded');
   const suppliers = seedSupplierCards(world.accounts, kind === 'seeded');
@@ -608,6 +621,7 @@ export function createFinanceFixtures(
         const paidFrom = asks ? paidFromOf().get(d.id) : undefined;
         const aiConsent = fixtureDossierAiConsent(d, world.admins, world.mail);
         const admin = adminOf(d.administrationId ?? undefined);
+        const supplierHint = fixtureSupplierHint(world, d);
         return json({
           dossier: d,
           payment: paymentOf(d),
@@ -615,6 +629,7 @@ export function createFinanceFixtures(
           suggestedRate: fixtureSuggestedRate(d, admin, world.lines),
           ...(paidFrom ? { paidFrom } : {}),
           ...(aiConsent ? { aiConsent } : {}),
+          ...(supplierHint ? { supplierHint } : {}),
         });
       }
       case f.dossiersUpdateFields.id: {

@@ -43,6 +43,7 @@ import { type FixtureBankLinks, fixtureTodoLinks } from './financeFixtureBankLin
 import type { FixtureDeadlinesStore } from './financeFixtureDeadlines';
 import { fixtureSuggestedRate } from './financeFixtureFx';
 import { type FixtureSupplierCards, fixtureSupplierCardsAnswer } from './financeFixtureSupplierChoice';
+import { fixtureWhoFrom } from './financeFixtureSupplierHint';
 import {
   type FixtureSetupDismissals,
   fixtureInPeriod,
@@ -401,6 +402,10 @@ export function todoItems(
           ? { dossier: null, bankLine: paidBy }
           : null,
       ...(pair ? { pair } : {}),
+      ...(() => {
+        const who = q?.reason === 'check_fields' && d ? fixtureWhoFrom(world, d) : null;
+        return who ? { whoFrom: who } : {};
+      })(),
       ...(place.paymentsHere ? { paymentsHere: place.paymentsHere } : {}),
       ...(payerLine
         ? { paidFrom: { administrationId: payerLine.administrationId, bankLine: payerLine } }

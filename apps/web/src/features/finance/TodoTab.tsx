@@ -902,6 +902,20 @@ function useTodoAnswer(burrow: string, guardsOn: boolean, onSame: (ask: SameSupp
         if (a.kind === 'private') onSame(sameSupplierAsk(reply, a.dossierId, sameOn));
         return;
       }
+      case 'use_supplier': {
+        // Saved as the owner's own name for its supplier, through the field save, which plans it again.
+        const { dossier } = ok(
+          await client.request(f.dossiersGet, { params: { burrow, dossierId: a.dossierId } }),
+        );
+        const fields = { ...dossier.fields, supplier: { ...dossier.fields.supplier, name: a.name } };
+        ok(
+          await client.request(f.dossiersUpdateFields, {
+            params: { burrow, dossierId: a.dossierId },
+            body: { expectedVersion: dossier.version, fields },
+          }),
+        );
+        return;
+      }
       case 'use_rate': {
         const expectedVersion = await version(a.dossierId);
         ok(
@@ -1074,6 +1088,8 @@ function TodoRowView({
         return t('fin.todo.looksRight');
       case 'propose_dossier':
         return t('fin.dos.propose');
+      case 'use_supplier':
+        return t('fin.who.yes', { name: a.name });
       case 'use_rate':
         return a.suggestedRate.source === 'bank_line'
           ? t('fin.dos.fx.useBankSuggestion', {
@@ -1125,6 +1141,8 @@ function TodoRowView({
           // A foreign receipt's suggested rate is the one-tap answer and wraps cleanly inside the action column.
           a.kind === 'use_rate' && fin.suggested,
           a.kind === 'use_rate' && fin.todoBtnWrap,
+          // Who it is from, as the box suggests it, is the one-tap answer too.
+          a.kind === 'use_supplier' && fin.suggested,
           // Private is the quiet answer beside the businesses, like Not an invoice beside Approve.
           a.kind === 'private' && pg.ghost,
         )}

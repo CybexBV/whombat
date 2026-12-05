@@ -15,6 +15,7 @@ import { EN_FINANCE_RECEIPTS } from './en-finance-receipts';
 import { EN_FINANCE_SAME_SUPPLIER } from './en-finance-same-supplier';
 import { EN_FINANCE_SETUP } from './en-finance-setup';
 import { EN_FINANCE_SUPPLIER_CHOICE } from './en-finance-supplier-choice';
+import { EN_FINANCE_SUPPLIER_HINT } from './en-finance-supplier-hint';
 import { EN_FINANCE_VAT_FILING } from './en-finance-vat-filing';
 import { EN_FINANCE_VAT_SCHEME } from './en-finance-vat-scheme';
 import { EN_FINANCE_YEAR_END } from './en-finance-year-end';
@@ -1380,6 +1381,7 @@ export const EN_FINANCE = {
   ...EN_FINANCE_AI_READING,
   ...EN_FINANCE_VAT_FILING,
   ...EN_FINANCE_SAME_SUPPLIER,
+  ...EN_FINANCE_SUPPLIER_HINT,
   ...EN_FINANCE_GROUPS,
   ...EN_FINANCE_SUPPLIER_CHOICE,
   ...EN_FINANCE_SETUP,
