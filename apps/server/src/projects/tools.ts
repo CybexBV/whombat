@@ -3,16 +3,17 @@
  * `project_read`, served while projects are on and T3 Code manages. Starting, briefing and drafting are the person's
  * own turns' (the interview); approving is never a tool. Each refusal says in a line what to do instead.
  */
-import type {
-  McpToolName,
-  ProjectAnswerOutput,
-  ProjectAskOutput,
-  ProjectBriefOutput,
-  ProjectDecideOutput,
-  ProjectPauseOutput,
-  ProjectReadOutput,
-  ProjectRoadmapOutput,
-  ProjectStartOutput,
+import {
+  isValidSensitivePath,
+  type McpToolName,
+  type ProjectAnswerOutput,
+  type ProjectAskOutput,
+  type ProjectBriefOutput,
+  type ProjectDecideOutput,
+  type ProjectPauseOutput,
+  type ProjectReadOutput,
+  type ProjectRoadmapOutput,
+  type ProjectStartOutput,
 } from '@whombat/core';
 import { eq } from 'drizzle-orm';
 import { councilConnection, findProject, t3Projects } from '../council/run';
@@ -134,14 +135,43 @@ const projectRoadmap: ToolHandler<'project_roadmap'> = async (ctx, input): Promi
     return refuse('not_now', 'The roadmap is drafted in the person’s own turns.');
   const project = await loadProject(ctx.services.db, ctx.burrowId, input.projectId);
   if (!project || project.endedAt) return refuse('not_found', 'That project isn’t here.');
+  const badSensitive = [
+    ...(input.sensitive ?? []),
+    ...input.milestones.flatMap((m) => m.sensitive ?? []),
+  ].filter((p) => !isValidSensitivePath(p));
+  if (badSensitive.length)
+    return refuse(
+      'missing',
+      `sensitive takes repo-relative file or folder paths (like "apps/server/src/db/" or "package.json"), not sentences (${badSensitive.slice(0, 2).join('; ')}). Put behavioural rules in the brief’s constraints instead.`,
+    );
   const unchecked = input.milestones.filter((m) => m.stages.includes('optimisation') && !m.check);
   if (unchecked.length)
     return refuse(
       'missing',
       `An optimisation stage needs its named check and target (${unchecked.map((m) => m.title).join(', ')}).`,
     );
+  let places: Record<string, { t3ProjectId: string; repo: string }> | undefined;
+  if (input.milestones.some((m) => m.project)) {
+    const connection = await councilConnection(ctx.services.db, ctx.burrowId);
+    if (!connection) return refuse('no_t3', 'T3 Code isn’t connected at Manage.');
+    const list = await t3Projects(ctx.services, connection);
+    places = {};
+    for (let i = 0; i < input.milestones.length; i++) {
+      const name = input.milestones[i]?.project;
+      if (!name) continue;
+      const found = findProject(list, name);
+      if (!found) return refuse('not_found', `T3 Code has no project called “${name}” (milestone ${i + 1}).`);
+      if (!found.repo)
+        return refuse('missing', `T3 Code project “${name}” has no GitHub repository (milestone ${i + 1}).`);
+      places[String(i)] = { t3ProjectId: found.id, repo: found.repo };
+    }
+  }
   try {
-    const res = await ctx.services.pipeline.commit(draftRoadmap, input, opts(ctx));
+    const res = await ctx.services.pipeline.commit(
+      draftRoadmap,
+      places ? { ...input, places } : input,
+      opts(ctx),
+    );
     if (res.status !== 'ok') return refuse('not_now', 'The roadmap couldn’t be drafted.');
     return {
       status: 'drafted',

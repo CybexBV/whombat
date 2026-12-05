@@ -62,6 +62,18 @@ export const PROJECTS = splitPairs({
     '“{title}” is finished: every step landed, and what changes Whombat itself is on Beta. Production stays yours to choose.',
     '“{title}” is klaar: elke stap is binnen, en wat Whombat zelf verandert staat op Beta. Productie blijft jouw keuze.',
   ],
+  'project.milestone.started': [
+    'Started step {step} of “{title}”: {stepTitle} ({stage}). I’ll post updates here as it moves along.',
+    'Gestart met stap {step} van “{title}”: {stepTitle} ({stage}). Ik houd je hier op de hoogte terwijl het loopt.',
+  ],
+  'project.milestone.startedWith': [
+    'Started step {step} of “{title}”: {stepTitle} ({stage}, with {builder}). I’ll post updates here as it moves along.',
+    'Gestart met stap {step} van “{title}”: {stepTitle} ({stage}, met {builder}). Ik houd je hier op de hoogte terwijl het loopt.',
+  ],
+  'project.stage.moved': [
+    'Step {step} of “{title}” finished {from} and moved to {to}.',
+    'Stap {step} van “{title}” heeft {from} afgerond en gaat door naar {to}.',
+  ],
   'project.step.queued': ['Queued', 'In de wachtrij'],
   'project.step.running': ['In progress', 'Bezig'],
   'project.step.gate': ['Checking', 'Wordt gecontroleerd'],

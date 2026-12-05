@@ -1,19 +1,23 @@
 /**
  * What wakes a project's agent (docs/decisions/projects.md): a milestone landed, a stage of it passed, a try of it
- * failed, or it stalled (no job event for six hours while at work, and not waiting for the person). Each event has a
- * key kept on its milestone, so the same event wakes the agent once whatever runs twice; nothing wakes a paused project. Whombat starts the leads
- * itself: a wake is for what only the agent does (decisions, questions for the person, a word to them).
+ * failed, a periodic progress check-in while it is actively working, or it stalled (no job event for six hours while
+ * at work, and not waiting for the person). Each event has a key kept on its milestone, so the same event wakes the
+ * agent once whatever runs twice; nothing wakes a paused project. Whombat starts the leads itself: a wake is for what
+ * only the agent does (decisions, questions for the person, updates in plain words).
  */
-import type { ProjectMilestone, ProjectRow } from '../db/schema/index';
+import type { ProjectMilestone, ProjectRow, ProjectStage } from '../db/schema/index';
 import type { Services } from '../services';
 import { wakeProject } from './commands';
 import { projectCommit } from './launch';
 import { waitsOnPerson } from './nudges';
-import { AT_WORK, LANDED, stageDone, triesOf } from './record';
+import { AT_WORK, LANDED, MAX_TRIES, stageDone, stageWaits } from './record';
 import { stepNumber } from './tell';
 
 /** No job event this long while a milestone is at work is a stall. */
 export const STALL_MS = 6 * 3600_000;
+
+/** How often Dusty posts a calm progress check-in while a milestone is actively working with no recent thread news. */
+export const PROGRESS_WAKE_MS = 30 * 60_000;
 
 export interface WakeEvent {
   stepId: string;
@@ -31,33 +35,88 @@ export function wakeEvents(
     if (!m.handoffs[key]) events.push({ stepId: m.stepId, key });
   };
   for (const m of project.milestones) {
+    const before = events.length;
     if (LANDED.includes(m.state)) add(m, 'woke:landed');
     // A stage that passed its review and checks (and the person's approval): the moment for a council it names.
     else if (AT_WORK.includes(m.state))
       for (const st of m.stages) if (stageDone(m, st)) add(m, `woke:stage:${st}`);
-    const tries = triesOf(m);
-    if (tries > 0 && m.state === 'running') add(m, `woke:failed:${tries}`);
+    if (m.state === 'running' && !waitsOnPerson(project)) {
+      const st = m.stage ?? m.stages[0] ?? 'backend';
+      const count = m.fails[st];
+      if (typeof count === 'number' && count > 0 && !stageDone(m, st)) {
+        const key = `woke:failed:${st}:${count}`;
+        const legacy = `woke:failed:${count}`;
+        // Projects started before per-stage wake keys recorded woke:failed:<count>; skip re-waking that try on upgrade.
+        if (!m.handoffs[key] && !(Object.keys(m.fails).length === 1 && m.handoffs[legacy]))
+          events.push({ stepId: m.stepId, key });
+      }
+    }
     const since = typeof m.handoffs.eventAt === 'string' ? m.handoffs.eventAt : null;
+    const stalled = !!since && now.getTime() - Date.parse(since) >= STALL_MS;
     if (
       AT_WORK.includes(m.state) &&
-      since &&
-      now.getTime() - Date.parse(since) >= STALL_MS &&
+      stalled &&
       // Waiting for the person is never a stall.
       !waitsOnPerson(project)
     )
       add(m, `woke:stall:${since}`);
+    // Periodic check-in while actively working, not stalled, not waiting on the person, and no other wake fired now.
+    const progressAt = typeof m.handoffs.progressAt === 'string' ? m.handoffs.progressAt : null;
+    if (
+      events.length === before &&
+      AT_WORK.includes(m.state) &&
+      !stalled &&
+      !waitsOnPerson(project) &&
+      progressAt &&
+      now.getTime() - Date.parse(progressAt) >= PROGRESS_WAKE_MS
+    )
+      add(m, `woke:progress:${progressAt}`);
   }
   return events;
+}
+
+const cut = (text: string, max: number) =>
+  text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
+
+function phaseOf(m: ProjectMilestone): string {
+  if (m.state === 'landing') return 'landing on main';
+  if (m.state === 'gate') return 'checking before landing';
+  const stage = m.stage ?? 'work';
+  const waits = stageWaits(m);
+  if (waits === 'review') return `${stage} stage, second reviewer checking`;
+  if (waits === 'checks') return `${stage} stage, waiting on repository checks`;
+  return `${stage} stage, builder working`;
 }
 
 /** The line a wake turn reads for its event. Pure. */
 export function wakeLine(project: Pick<ProjectRow, 'milestones'>, stepId: string, key: string): string {
   const n = stepNumber(project, stepId);
+  const m = project.milestones.find((x) => x.stepId === stepId);
   if (key === 'woke:landed') return `Step ${n} landed.`;
   if (key.startsWith('woke:stage:'))
     return `Step ${n}: its ${key.slice('woke:stage:'.length)} stage passed its review and checks.`;
-  if (key.startsWith('woke:failed:'))
-    return `Try ${key.slice('woke:failed:'.length)} of step ${n} failed; Whombat starts the next one.`;
+  if (key.startsWith('woke:failed:')) {
+    const rest = key.slice('woke:failed:'.length);
+    const parts = rest.split(':');
+    const stage = parts.length === 2 ? (parts[0] as ProjectStage) : (m?.stage ?? null);
+    const count = parts.length === 2 ? parts[1] : parts[0];
+    const why = typeof m?.handoffs.fixWhy === 'string' ? m.handoffs.fixWhy : null;
+    const detail =
+      typeof m?.handoffs.fixDetail === 'string' && m.handoffs.fixDetail.trim()
+        ? m.handoffs.fixDetail.replace(/\s+/g, ' ').trim()
+        : null;
+    const head = `Try ${count} of ${MAX_TRIES} for step ${n}${stage ? `’s ${stage} stage` : ''} failed${why ? ` (${why})` : ''}; Whombat sent it back to fix.`;
+    return cut(detail ? `${head} What failed: ${detail}` : head, 580);
+  }
+  if (key.startsWith('woke:progress:')) {
+    const phase = m ? phaseOf(m) : 'working';
+    const activity =
+      typeof m?.handoffs.activity === 'string' && m.handoffs.activity.trim()
+        ? m.handoffs.activity.trim()
+        : null;
+    const line = `Periodic check-in for step ${n} (${phase}${activity ? `; recent activity: ${activity}` : ''}). Post a brief 1–2 sentence plain-English progress update for the person.`;
+    return cut(line, 580);
+  }
   if (key.startsWith('woke:stall:')) return `Step ${n} has had no news for six hours.`;
   return `Step ${n} moved on.`;
 }

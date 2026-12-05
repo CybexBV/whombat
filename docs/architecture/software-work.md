@@ -111,9 +111,11 @@ runtime's files, or another repository's, is done once it landed, and the projec
 Projects are switched on per Whombat (`burrows.projects`, Beta only), and only while software development is on (below); off, nothing below runs. The interview happens in
 the person's own turns through the agent's project tools (`projects/tools.ts`): `project_start` opens the record in the
 thread, `project_brief` fills the brief and picks the T3 Code project and its repository, and `project_roadmap`
-(refused while anything is missing, or an optimisation stage has no named check) drafts the plan, one step per
-milestone kept by its title, and fingerprints it with the brief and the repository (`projects/roadmap.ts`); a change to
-any of them after an approval waits for Go ahead again. The one step waiting for the person shows as a gate; Go ahead on it (`plan.start_step`) goes to
+(refused while anything is missing, a `sensitive` entry isn't a repo-relative path, or an optimisation stage has no
+named check) drafts the plan, one step per milestone kept by its title (with optional per-milestone T3 Code project and
+repository overrides), moves a buried plan card to the end of the thread on redraft (`movePlanToEnd`), and fingerprints
+it with the brief and repositories (`projects/roadmap.ts`); a change to any of them after an approval waits for Go ahead
+again. The one step waiting for the person shows as a gate; Go ahead on it (`plan.start_step`) goes to
 `projects/approvals.ts`, which stores the approval in the record and posts nothing, and Cancel on any step withdraws
 the approval, ends launches not started and tells a lead at work to stop; a new Go ahead starts the stopped stage again
 with a new lead (`restarted`). Every turn in the project's thread carries a
@@ -129,9 +131,12 @@ with a draft pull request so the repository's checks run (`projects/stages.ts`);
 mustn't be on the default branch yet (then the project pauses): a second T3 Code thread reviews that commit in a worktree of its own (`project.review_report`),
 the pass reads GitHub's check runs and commit statuses on it (including every check the default branch requires), or for the optimisation stage the named check's number before and after against
 the target (`project.stage_check`), and a design or contract waits for the person's Go ahead on exactly that commit.
-`project.stage_advance` then keeps the commit as the stage's and the same lead is told to go on (`project.lead_told`);
-the backend only after the contract's approval, the frontend only after the design's. A failed review or check sends
-the lead back with what was wrong and counts as a failed try. The last stage's commit goes through the gate
+`project.stage_advance` then keeps the commit as the stage's, posts a quiet stage-move line and tells the same lead to
+go on (`project.lead_told`); a new design, contract or sensitive ask moves a buried plan card to the end of the thread.
+The backend runs only after the contract's approval, the frontend only after the design's. A failed review or check
+sends the lead back with what was wrong and counts toward that stage's three tries. Starting a milestone's lead posts a
+quiet kickoff line, and active lead/reviewer reads note recent T3 Code steps on the milestone (`project.lead_active`).
+The last stage's commit goes through the gate
 (`projects/gate.ts`): GitHub's compare of the whole branch with the default branch, sensitive files waiting for the
 person's Go ahead on that commit (`project.gate`), a council the roadmap named for the milestone done, then the lead is
 told to land exactly it, with a fixed request id on each message so a resend is never a second order. Its “landed”
@@ -150,8 +155,10 @@ and linked to its milestone in one commit (`linkCouncil`), and a new lead waits 
 The agent keeps the project's decisions with their level and queues product choices for the person (`project_decide`,
 `project_ask`, `project_answer`); the pass sends queued questions together, at most once a day (`project.bundle`).
 It wakes the agent with a turn of its own (trigger `project`, `projects/wake.ts`) when a milestone landed, a stage
-passed, a try failed or it stalled; the event's key on the milestone holds the turn it started, so the same event
-wakes once, and the turn reads the event in `DispatchContext.project.event`. In that turn `council_start` takes only a council the
+passed, a stage try failed (with the reason and detail), a milestone has been actively working for 30 minutes with no
+thread update (`PROGRESS_WAKE_MS`, carrying its current phase and recent T3 Code activity), or it stalled for six hours;
+the event's key on the milestone holds the turn it started, so the same event wakes once, and the turn reads the event
+in `DispatchContext.project.event` so the assistant posts a brief plain-English update. In that turn `council_start` takes only a council the
 roadmap named for the milestone at work (`projects/councils.ts`), two a day, with the roadmap's question and never one
 that builds; it is linked to the milestone, and the
 council sweep's quiet end and lead deadline leave it alone while the project is open. A person's message in a running project's thread that

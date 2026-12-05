@@ -10,6 +10,7 @@ import type { Services } from '../services';
 import { buildFacts, isOwnRepository } from '../t3code/finish';
 import { milestoneFollowed } from './commands';
 import { projectCommit } from './launch';
+import { milestoneRepo } from './record';
 
 /** A milestone is looked at on GitHub at most this often. */
 export const MILESTONE_CHECK_EVERY_MS = 3 * 60_000;
@@ -26,7 +27,7 @@ export function milestoneToFollow(m: ProjectMilestone, now: Date): boolean {
 /** One milestone: in this box's build yet. */
 async function followOne(services: Services, project: ProjectRow, m: ProjectMilestone): Promise<void> {
   const adapter = services.github.adapter;
-  const repo = project.repo;
+  const repo = milestoneRepo(project, m);
   if (!adapter || !repo) return;
   const { buildSha, channel } = buildFacts(services);
   await githubScope.run({ burrowId: project.burrowId }, async () => {

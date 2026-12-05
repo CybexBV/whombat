@@ -326,7 +326,10 @@ describe('tries', () => {
     expect(r).toMatchObject({ state: 'paused', pausedWhy: 'tries' });
     expect(r.milestones[0]).toMatchObject({ stepId: stepIds[0], state: 'failed', fails: { backend: 3 } });
     expect(await leads(projectId)).toHaveLength(3);
-    expect((await notices(since)).length).toBe(1);
+    const posted = await notices(since);
+    expect(posted.length).toBe(2);
+    expect(posted.some((m) => m.text.includes('Started step 1'))).toBe(true);
+    expect(posted.some((m) => m.text.includes('failed three times'))).toBe(true);
     // Paused: the next pass starts nothing.
     await projectsPass(t.services);
     expect(await leads(projectId)).toHaveLength(3);
