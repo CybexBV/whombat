@@ -22,7 +22,6 @@
  */
 import type { ThingTone } from '@whombat/core';
 import type { CatalogConnectionRow } from '../../../connections/types';
-import { tryHaControlViaHouse } from '../../../desk/widgets/house-ha';
 import { badRequest, conflict } from '../../../lib/errors';
 import type { Services } from '../../../services';
 import { imageRef, thingImage } from '../../images';
@@ -763,11 +762,9 @@ export function planCall(read: HaControlsRead, action: string, target: unknown, 
   return planControlButtonCall(target, state, action, value);
 }
 
-/** A control's button: routes through House when this connection is an enabled House source, else calls HA directly. */
+/** A control's button: checks it against the controls shown now, then calls the service as the connection. */
 function haControl(action: string): KindAction {
-  return async ({ services, row, now, viewer }, { target, value }) => {
-    const viaHouse = await tryHaControlViaHouse(services, viewer, row, action, target, value);
-    if (viaHouse) return viaHouse;
+  return async ({ services, row, now }, { target, value }) => {
     let read: HaControlsRead;
     try {
       read = await haControlsNow(services, row, now);

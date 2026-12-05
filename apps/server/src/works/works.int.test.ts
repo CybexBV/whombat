@@ -1,21 +1,13 @@
 /**
  * “Does it really work?” end to end: it needs Postgres because the runs, the watch switch (a commit), the health pass's
  * glance and the page's lines meet only there. A Paperless stub whose newest document opens, fails or is refused: Run
- * now on Look only, Watch it, a failure that shows only the second time, the assistant's run, Stop watching. A Home
- * Assistant paused in House: nothing runs and nothing reaches it.
+ * now on Look only, Watch it, a failure that shows only the second time, the assistant's run, Stop watching.
  */
-import { api, newId, type ThingPage, thingId } from '@whombat/core';
+import { api, type ThingPage, thingId } from '@whombat/core';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type Stub, startStub } from '../connections/provision/testing-home';
-import {
-  catalogConnections,
-  houseSources,
-  houses,
-  serviceTestRuns,
-  vaultNetworks,
-  watchOns,
-} from '../db/schema/index';
+import { catalogConnections, serviceTestRuns, vaultNetworks, watchOns } from '../db/schema/index';
 import { checkConnectionHealth } from '../home/health';
 import type { ToolContext } from '../mcp/tools';
 import type { DispatchRow } from '../runtime/context';
@@ -207,92 +199,5 @@ describe('does Paperless really work?', () => {
     await pass(minutes(60));
     expect(await runs()).toHaveLength(before);
     expect(worth(await page()).some((l) => l.check === 'works.test')).toBe(false);
-  });
-});
-
-describe('a Home Assistant paused in House', () => {
-  let ha: Stub;
-  let haId = '';
-
-  beforeAll(async () => {
-    ha = await startStub(() => ({ status: 200, body: '' }));
-    const ports = [Number(new URL(stub.url).port), Number(new URL(ha.url).port)];
-    await t.services.db.update(vaultNetworks).set({ ports }).where(eq(vaultNetworks.id, 'vnw_works_test'));
-    haId = await insertConnection(t.services, {
-      catalogId: 'homeassistant',
-      burrowId: t.burrowId,
-      label: 'Home Assistant',
-      fields: { url: `http://ha.works-test.test:${ports[1]}` },
-      secret: 'ha_token',
-    });
-    const now = t.services.clock();
-    const houseId = newId('house');
-    await t.services.db
-      .insert(houses)
-      .values({ id: houseId, burrowId: t.burrowId, name: 'Home', createdAt: now, updatedAt: now });
-    await t.services.db.insert(houseSources).values({
-      id: newId('houseSource'),
-      houseId,
-      burrowId: t.burrowId,
-      engine: 'homeassistant',
-      connectionId: haId,
-      name: 'Home Assistant',
-      enabled: false,
-      pausedAt: now,
-      createdAt: now,
-      updatedAt: now,
-    });
-  });
-
-  afterAll(async () => {
-    await ha?.close();
-  });
-
-  const haPath = (suffix = '') =>
-    `/api/v1/burrows/burrow-hq/things/${encodeURIComponent(thingId('connection', haId))}${suffix}`;
-
-  it('refuses the assistant’s run, Run now, Watch it and Check again with the reason, and Home Assistant hears nothing', async () => {
-    const ctx: ToolContext = {
-      services: t.services,
-      agentId: IDS.dusty,
-      burrowId: t.burrowId,
-      dispatch: {
-        id: 'dsp_works_paused',
-        burrowId: t.burrowId,
-        onBehalfOfAccountId: 'acc_mara',
-      } as DispatchRow,
-      onBehalfOf: {},
-    };
-    await expect(
-      serviceTestTool(ctx, { thing: thingId('connection', haId), run: true }),
-    ).rejects.toMatchObject({
-      code: 'conflict',
-      message: expect.stringContaining('paused in House'),
-    });
-    for (const action of [WORKS_RUN, WORKS_WATCH]) {
-      const res = await call('POST', haPath('/actions'), {
-        action,
-        ...(action === WORKS_WATCH ? { value: true } : {}),
-      });
-      expect(res.status).toBe(409);
-      expect(JSON.stringify(res.body)).toContain('paused in House');
-    }
-    const checked = await call('POST', `/api/v1/burrows/burrow-hq/connections/${haId}/check`);
-    expect(checked.status).toBe(409);
-    expect(JSON.stringify(checked.body)).toContain('paused in House');
-    // Its page shows the pause, not a test card that could say otherwise.
-    const res = await call('GET', haPath());
-    expect(res.status, JSON.stringify(res.body)).toBe(200);
-    const shown = api.things.page.response.parse(res.body);
-    expect(shown.tabs.flatMap((tab) => tab.panels).some((x) => x.id === 'works')).toBe(false);
-    expect(ha.requests).toHaveLength(0);
-    expect(
-      await t.services.db.select().from(serviceTestRuns).where(eq(serviceTestRuns.connectionId, haId)),
-    ).toHaveLength(0);
-    const [row] = await t.services.db
-      .select()
-      .from(catalogConnections)
-      .where(eq(catalogConnections.id, haId));
-    expect(row?.status).toBe('active');
   });
 });

@@ -352,6 +352,35 @@ describe('uploads and downloads', () => {
     });
   });
 
+  it('refuses an older app’s House setup file, and the session goes on', async () => {
+    const c = await m.client(mara);
+    const s = await c.open({
+      kind: 'upload',
+      target: {
+        type: 'house-setup-file',
+        burrow: 'burrow-hq',
+        setupId: 'setup_knx',
+        name: 'project.knxproj',
+      },
+      size: 10,
+      chunkSize: CHUNK,
+    });
+    expect(s.answer).toMatchObject({ t: 'error', code: 'stream_refused' });
+    expect(
+      await c.request('uploads.create', {
+        params: { burrow: 'burrow-hq' },
+        body: {
+          conversationId: IDS.general,
+          name: 'after.bin',
+          size: 1,
+          contentType: 'application/octet-stream',
+        },
+      }),
+    ).toMatchObject({ t: 'result' });
+    c.close();
+    await c.closed;
+  });
+
   it('refuses a download from a burrow that isn’t there', async () => {
     const c = await m.client(mara);
     const s = await c.open({

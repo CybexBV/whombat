@@ -167,17 +167,22 @@ export const applianceState = pgTable('appliance_state', {
    */
   linkMailOffline: boolean('link_mail_offline').notNull().default(true),
   linkMailNotifications: boolean('link_mail_notifications').notNull().default(false),
-  /** Sealed hello token shared with the local `@whombat/house` service (house-service.md). */
+  /** A leftover: Whombat House's sealed service token. House is gone, and a later release drops the column. */
   houseServiceTokenEnc: text('house_service_token_enc'),
   updatedAt: ts('updated_at').notNull().defaultNow(),
 });
 
-type ApplianceStateLeftover = 'licenceToken' | 'licenceHighWater' | 'licenceClockMark';
+type ApplianceStateLeftover =
+  | 'licenceToken'
+  | 'licenceHighWater'
+  | 'licenceClockMark'
+  | 'houseServiceTokenEnc';
 /** Every column of `appliance_state` but the leftovers: read and return whole rows with these. */
 export const applianceStateColumns = withoutLeftovers(applianceState, [
   'licenceToken',
   'licenceHighWater',
   'licenceClockMark',
+  'houseServiceTokenEnc',
 ] satisfies ApplianceStateLeftover[]);
 export type ApplianceStateRow = Omit<typeof applianceState.$inferSelect, ApplianceStateLeftover>;
 

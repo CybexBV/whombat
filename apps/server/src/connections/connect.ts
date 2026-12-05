@@ -58,7 +58,6 @@ import { gatewayConnectionOf, gatewayName, isGatewayCatalogId } from '../gateway
 import { FIND_MY_CONNECTION_TEXT, findMyConnections } from '../hosts/findmy-connection';
 import { serverLabel } from '../hosts/self';
 import { actorOf } from '../hosts/service';
-import { refuseIfPausedHa } from '../house/ha-paused';
 import { forbidden } from '../lib/errors';
 import { OutboundError } from '../lib/outbound';
 import { ok } from '../routes/define';
@@ -1695,8 +1694,6 @@ export async function recheckConnection(
   id: string,
 ): Promise<{ row: CatalogConnectionRow; checks: CatalogCheckResult[] }> {
   const row = await visibleConnection(services.db, viewer, id);
-  // Paused in House: Home Assistant isn't checked, so no result can outlast resuming it.
-  await refuseIfPausedHa(services, row);
   const entry = connectableEntry(row.catalogId);
   const kind = row.signIn as SignInKind;
   const oauth = kind === 'ha_oauth' || kind === 'mcp_oauth' || kind === 'app_oauth';
@@ -1740,8 +1737,15 @@ export async function recheckConnection(
   if (nextStatus !== row.status && row.status !== 'needs_reauth') {
     current = (await applyChanges(services, viewer, current, { status: nextStatus }, ['status'])).row;
   } else if (row.status === 'needs_reauth' && outcome.ok) {
-    const back = { status: 'active', reauthReason: null, repairNotifiedAt: null } as const;
-    current = (await applyChanges(services, viewer, current, back, ['status'])).row;
+    current = (
+      await applyChanges(
+        services,
+        viewer,
+        current,
+        { status: 'active', reauthReason: null, repairNotifiedAt: null },
+        ['status'],
+      )
+    ).row;
   }
   const recorded = outcome.ok
     ? await syncAndRecord(services, current, outcome.checks)

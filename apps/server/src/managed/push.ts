@@ -52,11 +52,10 @@ export function opaqueRef(salt: string, value: string, masterKey?: string): stri
   return PushRef.parse(pushRefFor(pushRefKey(masterKey), `${salt}:${value}`));
 }
 
-/** What the push is about, without content: the notification, house alert, else the run or approval behind a live activity. */
+/** What the push is about, without content: the notification, else the run or approval behind a live activity. */
 function subject(payload: PushPayload): string {
   return (
     payload.notificationId ??
-    (payload.houseAlertId ? `house_alert:${payload.houseAlertId}` : null) ??
     (payload.run ? `run:${payload.burrow}:${payload.run.number}` : null) ??
     (payload.approval ? `approval:${payload.burrow}:${payload.approval.number}` : `burrow:${payload.burrow}`)
   );
@@ -171,8 +170,6 @@ export class ControlPush {
 
   /** A manager on contracts 0.50 refused a preview or a clear (NT-18): said once per process. */
   private olderManagerSaid = false;
-  /** A control (or manager) from before `urgent` refused it: said once per process. */
-  private olderUrgentSaid = false;
 
   /** Asks control to wake the recipients' enrolled endpoints that registered a push handle. */
   async forPrincipals(
@@ -236,7 +233,6 @@ export class ControlPush {
         collapseKey: opaqueRef('collapse', options.group ?? what, key),
         ttlS: PUSH_TTL_S,
         ...(options.clear ? { clear: true } : options.preview ? { preview: options.preview } : {}),
-        ...(options.urgent && !options.clear ? { urgent: true } : {}),
       };
       try {
         const result = await this.send(request);
@@ -264,35 +260,14 @@ export class ControlPush {
   }
 
   /**
-   * One request. An urgent one that a control or manager from before `urgent` refuses (strict schemas) goes again
-   * without it, so the alert still arrives as an ordinary push. A manager on contracts 0.50 refuses `preview` and
-   * `clear` (NT-18): the request goes again without its preview, a clear is dropped (null).
+   * One request; a manager on contracts 0.50 refuses `preview` and `clear` (strict schemas, NT-18): the request goes
+   * again without its preview, a clear is dropped (null).
    */
   private async send(request: PushRequest) {
-    if (request.urgent) {
-      try {
-        return await this.manager.push(request);
-      } catch (err) {
-        if (!refusedTheBody(err)) throw err;
-        if (!this.olderUrgentSaid) {
-          this.olderUrgentSaid = true;
-          this.services.log.warn(
-            { err: String(err) },
-            'control refused an urgent push (from before urgent?): sending it as an ordinary one',
-          );
-        }
-        const { urgent: _urgent, ...plain } = request;
-        return await this.sendPlain(plain);
-      }
-    }
-    return await this.sendPlain(request);
-  }
-
-  private async sendPlain(request: PushRequest) {
     try {
       return await this.manager.push(request);
     } catch (err) {
-      if (!(request.preview || request.clear) || !refusedTheBody(err)) throw err;
+      if (!(request.preview || request.clear) || !refusedAsUnknown(err)) throw err;
       if (!this.olderManagerSaid) {
         this.olderManagerSaid = true;
         this.services.log.warn(
@@ -307,16 +282,12 @@ export class ControlPush {
   }
 }
 
-/**
- * Whether the manager or control refused the request's body as one it can't read: the manager's own 400
- * (`bad_request`), or control's 400 as the manager passes it on (502 `control_refused`, “control HTTP 400: …”). A
- * refusal for anything else (Link ended or off, a 401 or 403) isn't about the body: the same push without a field
- * would be refused again.
- */
-function refusedTheBody(err: unknown): boolean {
-  if (!(err instanceof ManagerCallError)) return false;
-  if (err.status === 400 || err.code === 'bad_request') return true;
-  return err.code === 'control_refused' && /control(?: HTTP)?:? 400\b|validation/i.test(err.message);
+/** The manager's (400 `bad_request`) or control's (502 `control_refused`) answer to a request it can't parse. */
+function refusedAsUnknown(err: unknown): boolean {
+  return (
+    err instanceof ManagerCallError &&
+    (err.status === 400 || err.code === 'bad_request' || err.code === 'control_refused')
+  );
 }
 
 /** Inbox items a notification tap can resolve for the person: the inbox's own window (`inbox`, 200). */

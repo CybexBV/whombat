@@ -14,7 +14,6 @@ import {
   type BackupOnDifferent,
   backupRecordCount,
   type JsonValue,
-  mergeBackupNoteNames,
   remapBackupIds,
 } from '@whombat/core';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
@@ -148,7 +147,7 @@ export class RestoreRun {
   readonly tallies = new Map<BackupCategoryId, CategoryTally>();
   readonly notes = new Map<
     string,
-    { code: BackupNoteCode; category: BackupCategoryId | null; count: number; names?: string[] }
+    { code: BackupNoteCode; category: BackupCategoryId | null; count: number }
   >();
   readonly followUps = emptyFollowUps();
   /** Unknown authors kept as names (counted once each). */
@@ -238,18 +237,12 @@ export class RestoreRun {
     t[outcome] += n;
   }
 
-  note(code: BackupNoteCode, category: BackupCategoryId | null, n = 1, names?: readonly string[]): void {
+  note(code: BackupNoteCode, category: BackupCategoryId | null, n = 1): void {
     if (n <= 0) return;
     const key = `${code}:${category ?? ''}`;
     const have = this.notes.get(key);
-    if (have) {
-      have.count += n;
-      const merged = mergeBackupNoteNames(have.names, names);
-      if (merged) have.names = merged;
-    } else {
-      const merged = mergeBackupNoteNames(undefined, names);
-      this.notes.set(key, { code, category, count: n, ...(merged ? { names: merged } : {}) });
-    }
+    if (have) have.count += n;
+    else this.notes.set(key, { code, category, count: n });
   }
 
   /**
@@ -575,7 +568,7 @@ export class RestoreRun {
   }
 
   /** The note list in the contract's shape. */
-  noteList(): { code: BackupNoteCode; category: BackupCategoryId | null; count: number; names?: string[] }[] {
+  noteList(): { code: BackupNoteCode; category: BackupCategoryId | null; count: number }[] {
     return [...this.notes.values()];
   }
 }

@@ -2,17 +2,12 @@ import { createServer } from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
 import { WebSocket, WebSocketServer } from 'ws';
 import { SmartHomeTriggers } from '../../automations/home-triggers';
-import { callTarget } from '../../connections/call-target';
 import { emitConnectionLifecycle } from '../../connections/lifecycle';
 import type { CatalogConnectionRow } from '../../connections/types';
 import { automations } from '../../db/schema/index';
-import { HomeAssistantBridgeEngine } from '../../house/ha-bridge';
-import { haStateToCapabilityState } from '../../house/ha-mapper';
-import { ApiError } from '../../lib/errors';
 import type { Services } from '../../services';
-import { HaLivePool, type HaOpener, setHaLivePoolForTest } from './ha-live';
+import { HaLivePool, setHaLivePoolForTest } from './ha-live';
 import { bufferMessages, HA_REGISTRY_MAX_BYTES, haSession, type OpenHomeAssistantOptions } from './ha-socket';
-import { assertHaWritable, houseActionErrorCodeOf, planHouseHaCall } from './home/ha-plan';
 import { KIND_MAX_BYTES } from './read';
 
 interface SubRecord {
@@ -267,7 +262,7 @@ describe('shared Home Assistant live socket pool', () => {
     while (cleanups.length) await cleanups.pop()?.();
   });
 
-  it('keeps a smart-home trigger firing on one shared socket while House rooms open and close, and splits 4 MiB live vs 32 MiB read sockets', async () => {
+  it('keeps a smart-home trigger firing on one shared socket while room watches open and close, and splits 4 MiB live vs 32 MiB read sockets', async () => {
     const fake = await startFakeHaWs();
     cleanups.push(() => fake.close());
 
@@ -288,8 +283,8 @@ describe('shared Home Assistant live socket pool', () => {
       onEvent: (ev) => triggerEvents.push(ev),
     });
 
-    // 2. House subscribes to its base set on the same connection.
-    pool.setSubscription(row, 'house:base', {
+    // 2. A page subscribes to its base set on the same connection.
+    pool.setSubscription(row, 'page:base', {
       type: 'subscribe_entities',
       data: { entity_ids: ['light.keuken'] },
       onEvent: (ev) => baseEvents.push(ev),
@@ -301,25 +296,25 @@ describe('shared Home Assistant live socket pool', () => {
     expect(opened.maxPayloads[0]).toBe(KIND_MAX_BYTES);
 
     // 3. Open Keuken room, then close it, then open Woonkamer room, then close it.
-    pool.setSubscription(row, 'house:room:hrm_keuken', {
+    pool.setSubscription(row, 'room:keuken', {
       type: 'subscribe_entities',
       data: { entity_ids: ['light.keuken', 'sensor.keuken_temp'] },
       onEvent: (ev) => kitchenEvents.push(ev),
     });
     await waitFor(() => kitchenEvents.length === 1);
 
-    pool.removeSubscription(row.id, 'house:room:hrm_keuken');
+    pool.removeSubscription(row.id, 'room:keuken');
     await waitFor(() => fake.unsubscribed.length === 1);
 
     const woonEvents: unknown[] = [];
-    pool.setSubscription(row, 'house:room:hrm_woonkamer', {
+    pool.setSubscription(row, 'room:woonkamer', {
       type: 'subscribe_entities',
       data: { entity_ids: ['climate.woonkamer'] },
       onEvent: (ev) => woonEvents.push(ev),
     });
     await waitFor(() => woonEvents.length === 1);
 
-    pool.removeSubscription(row.id, 'house:room:hrm_woonkamer');
+    pool.removeSubscription(row.id, 'room:woonkamer');
     await waitFor(() => fake.unsubscribed.length === 2);
 
     // Still the exact same single live socket; trigger subscription was never unsubscribed!
@@ -404,7 +399,7 @@ describe('shared Home Assistant live socket pool', () => {
       accessTokenEnc: 'new-access-token',
     });
     currentRow = refreshed;
-    pool.setSubscription(refreshed, 'house:room:hrm_1', {
+    pool.setSubscription(refreshed, 'room:one', {
       type: 'subscribe_entities',
       data: { entity_ids: ['light.keuken'] },
       onEvent: () => undefined,
@@ -512,7 +507,7 @@ describe('shared Home Assistant live socket pool', () => {
     cleanups.push(() => pool.close());
 
     const row = makeConnectionRow();
-    pool.acquire(row, 'house:src_1');
+    pool.acquire(row, 'lease:one');
     // Wait briefly for the first open attempt to fail and enter 5s backoff.
     await waitFor(() => pool.health(row.id)?.downSince !== null);
 
@@ -525,7 +520,7 @@ describe('shared Home Assistant live socket pool', () => {
     // Once connected, call() honours its own short timeout.
     failOpen = false;
     pool.closeConnection(row.id);
-    pool.acquire(row, 'house:src_1');
+    pool.acquire(row, 'lease:one');
     await waitFor(() => pool.health(row.id)?.connected === true);
 
     const t1 = Date.now();
@@ -582,9 +577,9 @@ describe('shared Home Assistant live socket pool', () => {
     expect(fake.subscribeAttempts.length).toBe(2);
     expect(fake.connections).toBe(1);
 
-    // 2. House opens a room watch; a trigger change pushed WHILE watching fires through HomeFollower.
+    // 2. A room watch opens; a trigger change pushed WHILE watching fires through HomeFollower.
     const roomEvents: unknown[] = [];
-    pool.setSubscription(currentRow, 'house:room:hrm_keuken', {
+    pool.setSubscription(currentRow, 'room:keuken', {
       type: 'subscribe_entities',
       data: { entity_ids: ['light.keuken'] },
       onEvent: (ev) => roomEvents.push(ev),
@@ -604,7 +599,7 @@ describe('shared Home Assistant live socket pool', () => {
     expect(fake.connections).toBe(1);
 
     // 4. Unwatch the room AND push a trigger change concurrently; triggers keep firing.
-    pool.removeSubscription(currentRow.id, 'house:room:hrm_keuken');
+    pool.removeSubscription(currentRow.id, 'room:keuken');
     fake.pushChange('binary_sensor.water_leak', 'off');
     await waitFor(() => signed.length === 2);
     expect(signed[1]?.changes).toMatchObject([{ entity: 'binary_sensor.water_leak', from: 'on', to: 'off' }]);
@@ -813,7 +808,7 @@ describe('shared Home Assistant live socket pool', () => {
     expect(adhocRes).toMatchObject({ success: false, code: 'not_sent' });
 
     // Shared connection whose open never completes -> `not_sent`.
-    hangingPool.acquire(row, 'house:src_hang');
+    hangingPool.acquire(row, 'lease:hang');
     const sharedRes = await hangingPool.call(
       row,
       'call_service',
@@ -823,7 +818,7 @@ describe('shared Home Assistant live socket pool', () => {
     expect(sharedRes).toMatchObject({ success: false, code: 'not_sent' });
   });
 
-  it('oversized entity in triggers splits only triggers (never excluding House entities), logs & excludes it, and keeps other triggers working', async () => {
+  it('oversized entity in triggers splits only triggers (never excluding another subscription’s entities), logs & excludes it, and keeps other triggers working', async () => {
     const server = createServer();
     const wss = new WebSocketServer({ server, path: '/api/websocket' });
     cleanups.push(async () => {
@@ -836,8 +831,8 @@ describe('shared Home Assistant live socket pool', () => {
     const states: Record<string, { s: string; a: Record<string, unknown> }> = {
       'binary_sensor.leak_ok': { s: 'off', a: { friendly_name: 'Leak sensor' } },
       'sensor.trigger_huge': { s: 'on', a: { friendly_name: 'Huge trigger', blob: hugePad } },
-      'light.house_ok_1': { s: 'on', a: { friendly_name: 'Kitchen' } },
-      'light.house_ok_2': { s: 'off', a: { friendly_name: 'Hall' } },
+      'light.kitchen': { s: 'on', a: { friendly_name: 'Kitchen' } },
+      'light.hall': { s: 'off', a: { friendly_name: 'Hall' } },
     };
     let connections = 0;
     const activeSubs = new Map<number, { client: WebSocket; entityIds: string[] }>();
@@ -894,8 +889,6 @@ describe('shared Home Assistant live socket pool', () => {
     setHaLivePoolForTest(services, pool);
     cleanups.push(() => pool.close());
 
-    const bridge = new HomeAssistantBridgeEngine(services, { debounceMs: 500 });
-    cleanups.push(() => bridge.close());
     const triggers = new SmartHomeTriggers(services);
     const signed: { changes: unknown[] }[] = [];
     triggers.sign = async (_row, what) => {
@@ -903,21 +896,23 @@ describe('shared Home Assistant live socket pool', () => {
     };
     cleanups.push(() => triggers.close());
 
-    bridge.attachSource('hsr_shared', row, 'Home Assistant');
-    bridge.setBaseEntities('hsr_shared', row, ['light.house_ok_1', 'light.house_ok_2']);
+    const pageEvents: unknown[] = [];
+    pool.setSubscription(row, 'page', {
+      type: 'subscribe_entities',
+      data: { entity_ids: ['light.kitchen', 'light.hall'] },
+      onEvent: (ev) => pageEvents.push(ev),
+    });
     await triggers.tick();
 
     await waitFor(
       () =>
         triggers.excludedEntities(row.id).includes('sensor.trigger_huge') &&
         triggers.current(row.id, 'binary_sensor.leak_ok') !== null &&
-        bridge.rawStateOf('hsr_shared', 'light.house_ok_1')?.s === 'on' &&
-        bridge.rawStateOf('hsr_shared', 'light.house_ok_2')?.s === 'off',
+        pageEvents.length > 0,
       5_000,
     );
 
-    // Zero House entities excluded; only the oversized trigger entity was logged & excluded.
-    expect(bridge.excludedOversizedEntitiesOf('hsr_shared')).toEqual([]);
+    // Only the oversized trigger entity was logged & excluded; the other subscription kept its entities.
     expect(triggers.excludedEntities(row.id)).toEqual(['sensor.trigger_huge']);
     expect(
       warnings.some((w) => (w.obj as { entityId?: string } | null)?.entityId === 'sensor.trigger_huge'),
@@ -942,376 +937,6 @@ describe('shared Home Assistant live socket pool', () => {
     }
     await waitFor(() => signed.length === 1);
     expect(signed[0]?.changes).toMatchObject([{ entity: 'binary_sensor.leak_ok', from: 'off', to: 'on' }]);
-  });
-
-  it('caps fast split reconnects per time window and falls back to normal backoff', async () => {
-    const server = createServer();
-    const wss = new WebSocketServer({ server, path: '/api/websocket' });
-    cleanups.push(async () => {
-      for (const c of wss.clients) c.terminate();
-      await new Promise<void>((r) => wss.close(() => r()));
-      await new Promise<void>((r) => server.close(() => r()));
-    });
-
-    const hugePad = 'X'.repeat(4_500_000);
-    let connections = 0;
-    wss.on('connection', (ws) => {
-      connections += 1;
-      ws.send(JSON.stringify({ type: 'auth_required', ha_version: '2026.11.0' }));
-      ws.on('message', (raw) => {
-        const m = JSON.parse(String(raw)) as Record<string, unknown>;
-        if (m.type === 'auth') {
-          ws.send(JSON.stringify({ type: 'auth_ok', ha_version: '2026.11.0' }));
-          return;
-        }
-        const id = m.id as number;
-        if (m.type === 'subscribe_entities') {
-          ws.send(JSON.stringify({ id, type: 'result', success: true, result: null }));
-          // Every entity here is huge so it repeatedly triggers maxPayload closes.
-          ws.send(
-            JSON.stringify({
-              id,
-              type: 'event',
-              event: { a: { 'sensor.b': { s: '1', a: { blob: hugePad } } } },
-            }),
-          );
-          return;
-        }
-        ws.send(JSON.stringify({ id, type: 'result', success: true, result: null }));
-      });
-    });
-
-    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-    const port = (server.address() as { port: number }).port;
-    const row = makeConnectionRow();
-    const services = stubServices({ getRow: () => row });
-
-    const pool = new HaLivePool(services, makeWsOpener(port), {
-      backoffFirstMs: 5_000,
-      backoffMaxMs: 10_000,
-      fastReconnectMax: 2,
-      fastReconnectWindowMs: 60_000,
-    });
-    setHaLivePoolForTest(services, pool);
-    cleanups.push(() => pool.close());
-
-    const bridge = new HomeAssistantBridgeEngine(services, { debounceMs: 500 });
-    cleanups.push(() => bridge.close());
-
-    bridge.attachSource('hsr_cap', row, 'Home Assistant');
-    // 8 huge entities would normally take > 2 fast reconnects; cap at 2 stops fast burst and falls back to 5s backoff.
-    bridge.setBaseEntities('hsr_cap', row, [
-      'sensor.h1',
-      'sensor.h2',
-      'sensor.h3',
-      'sensor.h4',
-      'sensor.h5',
-      'sensor.h6',
-      'sensor.h7',
-      'sensor.h8',
-    ]);
-
-    // Initial connect (1) + at most 2 fast reconnects = 3 connections, then blocked in normal 5s backoff!
-    await waitFor(() => connections === 3, 2_000);
-    await new Promise((r) => setTimeout(r, 120));
-    expect(connections).toBe(3);
-    expect(pool.isFastReconnecting(row.id)).toBe(false);
-  });
-
-  it('split reconnect keeps source answering during short grace and marks not answering if socket stays down past grace', async () => {
-    const server = createServer();
-    const wss = new WebSocketServer({ server, path: '/api/websocket' });
-    cleanups.push(async () => {
-      for (const c of wss.clients) c.terminate();
-      await new Promise<void>((r) => wss.close(() => r()));
-      await new Promise<void>((r) => server.close(() => r()));
-    });
-
-    const medPad = 'M'.repeat(1_500_000);
-    const states: Record<string, { s: string; a: Record<string, unknown> }> = {
-      'sensor.g1': { s: '1', a: { blob: medPad } },
-      'sensor.g2': { s: '2', a: { blob: medPad } },
-      'sensor.g3': { s: '3', a: { blob: medPad } },
-      'sensor.g4': { s: '4', a: { blob: medPad } },
-    };
-    wss.on('connection', (ws) => {
-      ws.send(JSON.stringify({ type: 'auth_required', ha_version: '2026.11.0' }));
-      ws.on('message', (raw) => {
-        const m = JSON.parse(String(raw)) as Record<string, unknown>;
-        if (m.type === 'auth') {
-          ws.send(JSON.stringify({ type: 'auth_ok', ha_version: '2026.11.0' }));
-          return;
-        }
-        const id = m.id as number;
-        if (m.type === 'subscribe_entities') {
-          const eids = (m.entity_ids as string[]) ?? [];
-          ws.send(JSON.stringify({ id, type: 'result', success: true, result: null }));
-          const a: Record<string, unknown> = {};
-          for (const eid of eids) if (states[eid]) a[eid] = states[eid];
-          ws.send(JSON.stringify({ id, type: 'event', event: { a } }));
-          return;
-        }
-        ws.send(JSON.stringify({ id, type: 'result', success: true, result: null }));
-      });
-    });
-
-    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-    const port = (server.address() as { port: number }).port;
-    const row = makeConnectionRow();
-    const services = stubServices({ getRow: () => row });
-
-    // Part 1: quick split reconnect never dims the house (answering stays true throughout!).
-    const pool = new HaLivePool(services, makeWsOpener(port), {
-      backoffFirstMs: 2_000,
-      backoffMaxMs: 10_000,
-    });
-    setHaLivePoolForTest(services, pool);
-    cleanups.push(() => pool.close());
-
-    const healthTransitions: boolean[] = [];
-    const bridge = new HomeAssistantBridgeEngine(services, {
-      debounceMs: 500,
-      splitGraceMs: 1_000,
-      onHealthChanged: (_src, h) => healthTransitions.push(h.answering),
-    });
-    cleanups.push(() => bridge.close());
-
-    bridge.attachSource('hsr_grace', row, 'Home Assistant');
-    bridge.setBaseEntities('hsr_grace', row, ['sensor.g1', 'sensor.g2', 'sensor.g3', 'sensor.g4']);
-
-    await waitFor(
-      () =>
-        bridge.rawStateOf('hsr_grace', 'sensor.g1')?.s === '1' &&
-        bridge.rawStateOf('hsr_grace', 'sensor.g4')?.s === '4',
-      5_000,
-    );
-    expect(bridge.health('hsr_grace')?.answering).toBe(true);
-    // Once connected, it must NOT have flickered to `false` during the split!
-    expect(healthTransitions).toEqual([true]);
-
-    // Part 2: if the reconnect stalls past the grace window, the source DOES flip to not answering.
-    let blockReconnect = false;
-    let cleaningUp = false;
-    let releaseBlocked!: () => void;
-    const blockedGate = new Promise<void>((r) => {
-      releaseBlocked = r;
-    });
-    const services2 = stubServices({ getRow: () => row });
-    let openCalls = 0;
-    const pool2 = new HaLivePool(
-      services2,
-      async (s, r, d, opts) => {
-        openCalls += 1;
-        if (openCalls >= 2 && blockReconnect) {
-          await blockedGate;
-          if (cleaningUp) throw new Error('closed');
-        }
-        return makeWsOpener(port)(s, r, d, opts);
-      },
-      { backoffFirstMs: 2_000, backoffMaxMs: 10_000 },
-    );
-    setHaLivePoolForTest(services2, pool2);
-    cleanups.push(() => {
-      cleaningUp = true;
-      pool2.close();
-      releaseBlocked();
-    });
-
-    const bridge2 = new HomeAssistantBridgeEngine(services2, {
-      debounceMs: 500,
-      splitGraceMs: 80,
-    });
-    cleanups.push(() => bridge2.close());
-
-    blockReconnect = true;
-    bridge2.attachSource('hsr_grace_expire', row, 'Home Assistant');
-    bridge2.setBaseEntities('hsr_grace_expire', row, ['sensor.g1', 'sensor.g2', 'sensor.g3', 'sensor.g4']);
-
-    // Wait for first open + split close -> stays answering briefly during grace, then dims after 80ms!
-    await waitFor(() => openCalls >= 2, 2_000);
-    await waitFor(() => bridge2.health('hsr_grace_expire')?.answering === false, 2_000);
-    expect(bridge2.health('hsr_grace_expire')?.answering).toBe(false);
-  });
-
-  it('retries only named or daily excluded entities on a short-lived 4 MiB socket without dropping the shared socket, and keeps unwatched exclusions until removed from HA', async () => {
-    const server = createServer();
-    const wss = new WebSocketServer({ server, path: '/api/websocket' });
-    cleanups.push(async () => {
-      for (const c of wss.clients) c.terminate();
-      await new Promise<void>((r) => wss.close(() => r()));
-      await new Promise<void>((r) => server.close(() => r()));
-    });
-
-    let hugeEnabled = true;
-    let entityPresent = true;
-    const hugePad = 'Z'.repeat(4_500_000);
-    const regEventSubs: { id: number; ws: WebSocket }[] = [];
-    let totalSocketOpens = 0;
-
-    wss.on('connection', (ws) => {
-      totalSocketOpens += 1;
-      ws.send(JSON.stringify({ type: 'auth_required', ha_version: '2026.11.0' }));
-      ws.on('message', (raw) => {
-        const m = JSON.parse(String(raw)) as Record<string, unknown>;
-        if (m.type === 'auth') {
-          ws.send(JSON.stringify({ type: 'auth_ok', ha_version: '2026.11.0' }));
-          return;
-        }
-        const id = m.id as number;
-        if (m.type === 'subscribe_events' && m.event_type === 'entity_registry_updated') {
-          regEventSubs.push({ id, ws });
-          ws.send(JSON.stringify({ id, type: 'result', success: true, result: null }));
-          return;
-        }
-        if (m.type === 'subscribe_entities') {
-          const eids = (m.entity_ids as string[]) ?? [];
-          ws.send(JSON.stringify({ id, type: 'result', success: true, result: null }));
-          const a: Record<string, unknown> = {};
-          for (const eid of eids) {
-            if (eid === 'sensor.big') {
-              if (entityPresent) {
-                a[eid] = hugeEnabled ? { s: 'huge', a: { blob: hugePad } } : { s: 'fixed', a: {} };
-              }
-            } else {
-              a[eid] = { s: 'on', a: {} };
-            }
-          }
-          ws.send(JSON.stringify({ id, type: 'event', event: { a } }));
-          return;
-        }
-        ws.send(JSON.stringify({ id, type: 'result', success: true, result: null }));
-      });
-    });
-
-    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-    const port = (server.address() as { port: number }).port;
-    const row = makeConnectionRow();
-    let nowMs = Date.parse('2026-12-03T18:00:00Z');
-    const services = stubServices({ getRow: () => row });
-    services.clock = () => new Date(nowMs);
-
-    const pool = new HaLivePool(services, makeWsOpener(port), {
-      backoffFirstMs: 25,
-      backoffMaxMs: 60,
-    });
-    setHaLivePoolForTest(services, pool);
-    cleanups.push(() => pool.close());
-
-    const exclusionUpdates: { entityId: string; excludedAt: Date }[][] = [];
-    const bridge = new HomeAssistantBridgeEngine(services, {
-      debounceMs: 20,
-      exclusionRetryMs: 24 * 60 * 60_000,
-      onExclusionsChanged: (_src, list) => exclusionUpdates.push(list),
-    });
-    cleanups.push(() => bridge.close());
-
-    bridge.attachSource('hsr_excl', row, 'Home Assistant');
-    bridge.setBaseEntities('hsr_excl', row, ['light.ok', 'sensor.big']);
-
-    await waitFor(
-      () =>
-        bridge.excludedOversizedEntitiesOf('hsr_excl').includes('sensor.big') &&
-        bridge.rawStateOf('hsr_excl', 'light.ok')?.s === 'on' &&
-        pool.health(row.id)?.connected === true &&
-        regEventSubs.some((s) => s.ws.readyState === WebSocket.OPEN),
-      5_000,
-    );
-    expect(bridge.excludedEntityRecordsOf('hsr_excl')).toEqual([
-      { entityId: 'sensor.big', excludedAt: new Date(nowMs) },
-    ]);
-    expect(exclusionUpdates.at(-1)?.map((e) => e.entityId)).toEqual(['sensor.big']);
-
-    // Track disconnects on the shared live socket after the post-exclusion socket has settled.
-    let sharedDrops = 0;
-    pool.onHealth(row.id, (h) => {
-      if (!h.connected) sharedDrops += 1;
-    });
-
-    // 1. An entity_registry_updated naming a DIFFERENT entity does NOT retry sensor.big.
-    const opensBeforeOther = totalSocketOpens;
-    const latestReg = [...regEventSubs].reverse().find((s) => s.ws.readyState === WebSocket.OPEN);
-    latestReg?.ws.send(
-      JSON.stringify({
-        id: latestReg.id,
-        type: 'event',
-        event: { data: { action: 'update', entity_id: 'sensor.unrelated' } },
-      }),
-    );
-    await new Promise((r) => setTimeout(r, 60));
-    expect(totalSocketOpens).toBe(opensBeforeOther);
-    expect(bridge.excludedOversizedEntitiesOf('hsr_excl')).toEqual(['sensor.big']);
-
-    // 2. Retrying sensor.big while STILL oversized probes on a short-lived socket and NEVER drops the shared socket!
-    nowMs += 60_000;
-    const opensBeforeOversizedProbe = totalSocketOpens;
-    latestReg?.ws.send(
-      JSON.stringify({
-        id: latestReg.id,
-        type: 'event',
-        event: { data: { action: 'update', entity_id: 'sensor.big' } },
-      }),
-    );
-    await waitFor(() => totalSocketOpens > opensBeforeOversizedProbe, 3_000);
-    await waitFor(() => bridge.excludedEntityRecordsOf('hsr_excl')[0]?.excludedAt.getTime() === nowMs, 3_000);
-    expect(sharedDrops).toBe(0);
-    expect(bridge.health('hsr_excl')?.answering).toBe(true);
-
-    // 3. An ordinary socket reconnect does NOT retry excluded entities.
-    const regCountBeforeReconnect = regEventSubs.length;
-    hugeEnabled = false;
-    for (const c of wss.clients) c.close();
-    await waitFor(
-      () =>
-        pool.health(row.id)?.connected === true &&
-        regEventSubs.length > regCountBeforeReconnect &&
-        regEventSubs.some((s) => s.ws.readyState === WebSocket.OPEN),
-      3_000,
-    );
-    await new Promise((r) => setTimeout(r, 60));
-    expect(bridge.excludedOversizedEntitiesOf('hsr_excl')).toEqual(['sensor.big']);
-    expect(bridge.rawStateOf('hsr_excl', 'sensor.big')).toBeNull();
-
-    // 4. Naming sensor.big once it shrinks probes on a short-lived socket, recovers it, and NEVER drops the shared socket!
-    sharedDrops = 0;
-    const latestReg2 = [...regEventSubs].reverse().find((s) => s.ws.readyState === WebSocket.OPEN);
-    latestReg2?.ws.send(
-      JSON.stringify({
-        id: latestReg2.id,
-        type: 'event',
-        event: { data: { action: 'update', entity_id: 'sensor.big' } },
-      }),
-    );
-    await waitFor(() => bridge.rawStateOf('hsr_excl', 'sensor.big')?.s === 'fixed', 3_000);
-    expect(bridge.excludedOversizedEntitiesOf('hsr_excl')).toEqual([]);
-    expect(exclusionUpdates.at(-1)).toEqual([]);
-    expect(sharedDrops).toBe(0);
-
-    // 5. Unwatched exclusion stays kept while nobody watches it; pruned when HA removes it.
-    hugeEnabled = true;
-    bridge.detachSource('hsr_excl');
-    bridge.attachSource('hsr_excl', row, 'Home Assistant', {
-      excludedEntities: [{ entityId: 'sensor.big', excludedAt: new Date(nowMs) }],
-    });
-    // Base only watches light.ok (nobody watches sensor.big right now).
-    bridge.setBaseEntities('hsr_excl', row, ['light.ok']);
-    await waitFor(() => bridge.rawStateOf('hsr_excl', 'light.ok')?.s === 'on', 3_000);
-    expect(bridge.excludedOversizedEntitiesOf('hsr_excl')).toEqual(['sensor.big']);
-    expect(bridge.retryDueExclusions('hsr_excl')).toBe(false);
-
-    // Daily retry while unwatched and still oversized keeps exclusion and bumps timestamp (no shared drop).
-    nowMs += 24 * 60 * 60_000;
-    sharedDrops = 0;
-    expect(bridge.retryDueExclusions('hsr_excl')).toBe(true);
-    await waitFor(() => bridge.excludedEntityRecordsOf('hsr_excl')[0]?.excludedAt.getTime() === nowMs, 3_000);
-    expect(bridge.excludedOversizedEntitiesOf('hsr_excl')).toEqual(['sensor.big']);
-    expect(sharedDrops).toBe(0);
-
-    // Entity gone from HA (probe returns no entry) -> exclusion is pruned cleanly!
-    entityPresent = false;
-    nowMs += 24 * 60 * 60_000;
-    expect(bridge.retryDueExclusions('hsr_excl')).toBe(true);
-    await waitFor(() => bridge.excludedOversizedEntitiesOf('hsr_excl').length === 0, 3_000);
-    expect(sharedDrops).toBe(0);
   });
 
   it('first split in trigger-only follower respects the reconnect cap and keeps unwatched trigger exclusions until removed', async () => {
@@ -1363,7 +988,7 @@ describe('shared Home Assistant live socket pool', () => {
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
     const port = (server.address() as { port: number }).port;
     const row = makeConnectionRow();
-    // Part 1: trigger-only follower (no House lease!) with 8 huge entities and fastReconnectMax: 2.
+    // Part 1: trigger-only follower (no other lease!) with 8 huge entities and fastReconnectMax: 2.
     // Because halves are added BEFORE removing the culprit, the pool never goes idle and strictly caps at 1 + 2 = 3 opens!
     let triggerDefs = [
       {
@@ -1486,718 +1111,5 @@ describe('shared Home Assistant live socket pool', () => {
     await triggers3.tick();
     await waitFor(() => probeCalls === 2, 2_000);
     triggerHuge = false;
-  });
-
-  it('does not cache empty logbook answers younger than 15s and shares concurrent in-flight lookups', async () => {
-    const server = createServer();
-    const wss = new WebSocketServer({ server, path: '/api/websocket' });
-    cleanups.push(async () => {
-      for (const c of wss.clients) c.terminate();
-      await new Promise<void>((r) => wss.close(() => r()));
-      await new Promise<void>((r) => server.close(() => r()));
-    });
-
-    let logbookCalls = 0;
-    let replyEntries: unknown[] = [];
-    let holdFirst = true;
-    let releaseFirst!: () => void;
-    const firstGate = new Promise<void>((r) => {
-      releaseFirst = r;
-    });
-
-    wss.on('connection', (ws) => {
-      ws.send(JSON.stringify({ type: 'auth_required', ha_version: '2026.11.0' }));
-      ws.on('message', (raw) => {
-        const m = JSON.parse(String(raw)) as Record<string, unknown>;
-        if (m.type === 'auth') {
-          ws.send(JSON.stringify({ type: 'auth_ok', ha_version: '2026.11.0' }));
-          return;
-        }
-        const id = m.id as number;
-        if (m.type === 'logbook/get_events') {
-          logbookCalls += 1;
-          const send = () =>
-            ws.send(JSON.stringify({ id, type: 'result', success: true, result: replyEntries }));
-          if (holdFirst) {
-            holdFirst = false;
-            void firstGate.then(send);
-          } else {
-            send();
-          }
-          return;
-        }
-        ws.send(JSON.stringify({ id, type: 'result', success: true, result: null }));
-      });
-    });
-
-    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-    const port = (server.address() as { port: number }).port;
-    const row = makeConnectionRow();
-    // Light changed at 18:00:00; first lookup happens at 18:00:02 (age 2s < 15s).
-    let nowMs = Date.parse('2026-12-03T18:00:02Z');
-    const lastChanged = '2026-12-03T18:00:00.000Z';
-    const services = stubServices({ getRow: () => row });
-    services.clock = () => new Date(nowMs);
-
-    const pool = new HaLivePool(services, makeWsOpener(port));
-    setHaLivePoolForTest(services, pool);
-    cleanups.push(() => pool.close());
-
-    const bridge = new HomeAssistantBridgeEngine(services);
-    cleanups.push(() => bridge.close());
-
-    // 1. Three concurrent lookups for the same light and change share ONE HA call!
-    const p1 = bridge.fetchLogbook('hsr_lb', row.id, 'light.keuken', lastChanged, 'ctx_fresh');
-    const p2 = bridge.fetchLogbook('hsr_lb', row.id, 'light.keuken', lastChanged, 'ctx_fresh');
-    const p3 = bridge.fetchLogbook('hsr_lb', row.id, 'light.keuken', lastChanged, 'ctx_fresh');
-    await waitFor(() => logbookCalls === 1);
-    releaseFirst();
-    const [r1, r2, r3] = await Promise.all([p1, p2, p3]);
-    expect(logbookCalls).toBe(1);
-    expect([r1, r2, r3]).toEqual([[], [], []]);
-
-    // 2. Because the empty answer was younger than 15s, it was NOT cached: once HA's recorder flushes at +6s, next call gets it!
-    nowMs = Date.parse('2026-12-03T18:00:06Z');
-    replyEntries = [{ entity_id: 'light.keuken', name: 'Motion rule', domain: 'automation' }];
-    const found = await bridge.fetchLogbook('hsr_lb', row.id, 'light.keuken', lastChanged, 'ctx_fresh');
-    expect(logbookCalls).toBe(2);
-    expect(found).toHaveLength(1);
-
-    // 3. Non-empty answer IS cached immediately.
-    const cached = await bridge.fetchLogbook('hsr_lb', row.id, 'light.keuken', lastChanged, 'ctx_fresh');
-    expect(logbookCalls).toBe(2);
-    expect(cached).toHaveLength(1);
-
-    // 4. An empty answer for a change >= 15s old IS cached so HA isn't queried again.
-    nowMs = Date.parse('2026-12-03T18:00:20Z');
-    replyEntries = [];
-    const oldEmpty1 = await bridge.fetchLogbook('hsr_lb', row.id, 'light.keuken', lastChanged, 'ctx_older');
-    const oldEmpty2 = await bridge.fetchLogbook('hsr_lb', row.id, 'light.keuken', lastChanged, 'ctx_older');
-    expect(oldEmpty1).toEqual([]);
-    expect(oldEmpty2).toEqual([]);
-    expect(logbookCalls).toBe(3);
-
-    // 5. Fresh-logbook check uses Home Assistant's clock (pool's clockAheadMs), not the box's clock:
-    //    box is 30s ahead of HA (clockAheadMs = -30_000), so a change at 18:01:00 checked at box 18:01:32
-    //    is only 2s old on HA's clock (< 15s) and its empty reply must NOT be cached!
-    const skewedOpener: HaOpener = async (s, r, d, opts) => {
-      const ha = await makeWsOpener(port)(s, r, d, opts);
-      return Object.assign(ha, { clockAheadMs: -30_000 });
-    };
-    const servicesSkew = stubServices({ getRow: () => row });
-    let skewNowMs = Date.parse('2026-12-03T18:01:32Z');
-    servicesSkew.clock = () => new Date(skewNowMs);
-    const poolSkew = new HaLivePool(servicesSkew, skewedOpener);
-    setHaLivePoolForTest(servicesSkew, poolSkew);
-    cleanups.push(() => poolSkew.close());
-    const bridgeSkew = new HomeAssistantBridgeEngine(servicesSkew);
-    cleanups.push(() => bridgeSkew.close());
-    bridgeSkew.attachSource('hsr_skew', row, 'Home Assistant');
-    await waitFor(() => poolSkew.health(row.id)?.connected === true, 2_000);
-
-    const callsBeforeSkew = logbookCalls;
-    replyEntries = [];
-    const skewFirst = await bridgeSkew.fetchLogbook(
-      'hsr_skew',
-      row.id,
-      'light.keuken',
-      '2026-12-03T18:01:00.000Z',
-      'ctx_skew',
-    );
-    expect(skewFirst).toEqual([]);
-    expect(logbookCalls).toBe(callsBeforeSkew + 1);
-
-    // 4 seconds later (still 6s old on HA's clock), recorder has flushed -> second lookup queries HA and finds it!
-    skewNowMs += 4_000;
-    replyEntries = [{ entity_id: 'light.keuken', name: 'Motion rule', domain: 'automation' }];
-    const skewSecond = await bridgeSkew.fetchLogbook(
-      'hsr_skew',
-      row.id,
-      'light.keuken',
-      '2026-12-03T18:01:00.000Z',
-      'ctx_skew',
-    );
-    expect(logbookCalls).toBe(callsBeforeSkew + 2);
-    expect(skewSecond).toHaveLength(1);
-  });
-});
-
-describe('shared Home Assistant service planner', () => {
-  it('enforces Look only and target binding before calling Home Assistant', () => {
-    const manage = makeConnectionRow({ access: 'manage' });
-    const look = makeConnectionRow({ access: 'read' });
-    const target = callTarget(manage);
-
-    expect(assertHaWritable(manage, target)).toBe(manage);
-    expect(() => assertHaWritable(look)).toThrow(/Look only/);
-    expect(() => assertHaWritable(makeConnectionRow({ credentialVersion: 2 }), target)).toThrow(
-      /connection changed/i,
-    );
-  });
-
-  it('lets the owner switch a camera’s setting named after a door, but never a door relay, through house.act', () => {
-    const plan = (entityCategory: string | null) =>
-      planHouseHaCall({
-        entityId: 'switch.example_side_door_cam_status_light',
-        capabilityKind: 'switch',
-        doorKind: null,
-        name: 'Status light',
-        state: { s: 'off', a: {} },
-        action: { kind: 'turn_on' },
-        isOwner: true,
-        entityCategory,
-      });
-    expect(plan('config')).toMatchObject({ domain: 'switch', service: 'turn_on' });
-    expect(() => plan(null)).toThrow(/house\.door/);
-  });
-
-  it('keeps a light dimmed below 1 % on instead of turning it off', () => {
-    const plan = (
-      action: { kind: 'turn_on'; brightness: number } | { kind: 'set_brightness'; brightness: number },
-    ) =>
-      planHouseHaCall({
-        entityId: 'light.hall',
-        capabilityKind: 'light',
-        doorKind: null,
-        name: 'Hall',
-        state: { s: 'off', a: {} },
-        action,
-      });
-    expect(plan({ kind: 'turn_on', brightness: 0.3 })).toMatchObject({
-      service: 'turn_on',
-      data: { entity_id: 'light.hall', brightness_pct: 1 },
-    });
-    expect(plan({ kind: 'set_brightness', brightness: 0.3 })).toMatchObject({
-      service: 'turn_on',
-      data: { brightness_pct: 1 },
-    });
-    expect(plan({ kind: 'set_brightness', brightness: 0 })).toMatchObject({ service: 'turn_off' });
-  });
-
-  it('plans typed domain-checked service calls and guards limits, features, unknown state, door words, and toggle state', () => {
-    expect(
-      planHouseHaCall({
-        entityId: 'light.eettafel',
-        capabilityKind: 'light',
-        doorKind: null,
-        name: 'Eettafel',
-        state: { s: 'off', a: {} },
-        action: { kind: 'turn_on', brightness: 60 },
-      }),
-    ).toMatchObject({
-      domain: 'light',
-      service: 'turn_on',
-      data: { entity_id: 'light.eettafel', brightness_pct: 60 },
-    });
-
-    // Climate target checked against limits and range-only thermostats are refused with structured codes.
-    let outOfRangeErr: unknown;
-    try {
-      planHouseHaCall({
-        entityId: 'climate.woonkamer',
-        capabilityKind: 'climate',
-        doorKind: null,
-        name: 'Woonkamer',
-        state: { s: 'heat', a: { temperature: 21, min_temp: 10, max_temp: 28, target_temp_step: 0.5 } },
-        action: { kind: 'set_temperature', temperature: 25 },
-        houseClimateLimits: { minTemp: 17, maxTemp: 23, unit: 'C' },
-      });
-    } catch (err) {
-      outOfRangeErr = err;
-    }
-    expect(outOfRangeErr).toBeDefined();
-    expect(houseActionErrorCodeOf(outOfRangeErr)).toBe('out_of_range');
-    expect((outOfRangeErr as ApiError).extra.details).toEqual({
-      code: 'out_of_range',
-      reason: 'member_limits',
-    });
-
-    // `not_allowed` ApiError maps to `not_allowed` in houseActionErrorCodeOf.
-    expect(houseActionErrorCodeOf(new ApiError('not_allowed', 'Only the owner can do that.'))).toBe(
-      'not_allowed',
-    );
-
-    // Inverted device min > max answers the owner with device_range, never member_limits.
-    let invertedErr: unknown;
-    try {
-      planHouseHaCall({
-        entityId: 'climate.woonkamer',
-        capabilityKind: 'climate',
-        doorKind: null,
-        name: 'Woonkamer',
-        state: { s: 'heat', a: { temperature: 20, min_temp: 25, max_temp: 15, target_temp_step: 0.5 } },
-        action: { kind: 'set_temperature', temperature: 20 },
-        isOwner: true,
-      });
-    } catch (err) {
-      invertedErr = err;
-    }
-    expect(invertedErr).toBeInstanceOf(ApiError);
-    expect((invertedErr as ApiError).code).toBe('bad_request');
-    expect((invertedErr as ApiError).extra.details).toEqual({
-      code: 'out_of_range',
-      reason: 'device_range',
-    });
-
-    // Shown member limits rounded inward to 0.1° work in both unit directions:
-    // 65–71°F limits in a °C house on a °C thermostat (step 0.1 and 1) accept 18.4 and 21.6.
-    for (const [target, step, expected] of [
-      [18.4, 0.1, 18.4],
-      [21.6, 0.1, 21.6],
-      [18.4, 1, 19],
-      [21.6, 1, 21],
-    ] as const) {
-      expect(
-        planHouseHaCall({
-          entityId: 'climate.woonkamer',
-          capabilityKind: 'climate',
-          doorKind: null,
-          name: 'Woonkamer',
-          state: { s: 'heat', a: { temperature: 20, min_temp: 10, max_temp: 28, target_temp_step: step } },
-          action: { kind: 'set_temperature', temperature: target },
-          houseClimateLimits: { minTemp: 65, maxTemp: 71, unit: 'F' },
-          targetTemperatureUnit: 'C',
-          temperatureUnit: 'C',
-        }),
-      ).toMatchObject({
-        domain: 'climate',
-        service: 'set_temperature',
-        data: { entity_id: 'climate.woonkamer', temperature: expected },
-      });
-    }
-
-    // Reverse direction: 18.3–21.7°C limits in a °F house accept shown ends (65.0°F and 71.0°F).
-    for (const [target, expected] of [
-      [65, 65],
-      [71, 71],
-    ] as const) {
-      expect(
-        planHouseHaCall({
-          entityId: 'climate.den',
-          capabilityKind: 'climate',
-          doorKind: null,
-          name: 'Den',
-          state: { s: 'heat', a: { temperature: 68, min_temp: 45, max_temp: 85, target_temp_step: 1 } },
-          action: { kind: 'set_temperature', temperature: target },
-          houseClimateLimits: { minTemp: 18.3, maxTemp: 21.7, unit: 'C' },
-          targetTemperatureUnit: 'F',
-          temperatureUnit: 'F',
-        }),
-      ).toMatchObject({
-        domain: 'climate',
-        service: 'set_temperature',
-        data: { entity_id: 'climate.den', temperature: expected },
-      });
-    }
-
-    // Round, then check: member with 65–73°F on a °C source with 0.5° steps asking 73°F sends 22.5°C, never 23.0°C.
-    expect(
-      planHouseHaCall({
-        entityId: 'climate.woonkamer',
-        capabilityKind: 'climate',
-        doorKind: null,
-        name: 'Woonkamer',
-        state: { s: 'heat', a: { temperature: 20, min_temp: 10, max_temp: 28, target_temp_step: 0.5 } },
-        action: { kind: 'set_temperature', temperature: 73 },
-        houseClimateLimits: { minTemp: 65, maxTemp: 73, unit: 'F' },
-        targetTemperatureUnit: 'F',
-        temperatureUnit: 'C',
-      }),
-    ).toMatchObject({
-      domain: 'climate',
-      service: 'set_temperature',
-      data: { entity_id: 'climate.woonkamer', temperature: 22.5 },
-    });
-
-    // Bounds survive conversion: 26.7°C on a 45–80°F thermostat is within 0.1° of 80°F and sends exact 80°F.
-    expect(
-      planHouseHaCall({
-        entityId: 'climate.den',
-        capabilityKind: 'climate',
-        doorKind: null,
-        name: 'Den',
-        state: { s: 'heat', a: { temperature: 70, min_temp: 45, max_temp: 80, target_temp_step: 1 } },
-        action: { kind: 'set_temperature', temperature: 26.7 },
-        isOwner: true,
-        targetTemperatureUnit: 'C',
-        temperatureUnit: 'F',
-      }),
-    ).toMatchObject({
-      domain: 'climate',
-      service: 'set_temperature',
-      data: { entity_id: 'climate.den', temperature: 80 },
-    });
-
-    let rangeErr: unknown;
-    try {
-      planHouseHaCall({
-        entityId: 'climate.auto_range',
-        capabilityKind: 'climate',
-        doorKind: null,
-        name: 'Auto range',
-        state: { s: 'heat_cool', a: { target_temp_low: 19, target_temp_high: 23 } },
-        action: { kind: 'set_temperature', temperature: 21 },
-      });
-    } catch (err) {
-      rangeErr = err;
-    }
-    expect(rangeErr).toBeDefined();
-    expect(houseActionErrorCodeOf(rangeErr)).toBe('unsupported');
-
-    // Fahrenheit thermostat uses Fahrenheit default range & step when HA omits min/max.
-    expect(
-      planHouseHaCall({
-        entityId: 'climate.den',
-        capabilityKind: 'climate',
-        doorKind: null,
-        name: 'Den',
-        state: { s: 'heat', a: { temperature: 70 } },
-        action: { kind: 'set_temperature', temperature: 72 },
-        temperatureUnit: 'F',
-      }),
-    ).toMatchObject({
-      domain: 'climate',
-      service: 'set_temperature',
-      data: { entity_id: 'climate.den', temperature: 72 },
-    });
-
-    // Code-protected lock refuses unlock.
-    expect(() =>
-      planHouseHaCall({
-        entityId: 'lock.voordeur',
-        capabilityKind: 'lock',
-        doorKind: 'lock',
-        name: 'Voordeur',
-        state: { s: 'locked', a: { code_format: '^\\d{4}$' } },
-        action: { kind: 'door', command: 'unlock' },
-      }),
-    ).toThrow(/code/);
-
-    // Unknown or missing state refuses door actions.
-    expect(() =>
-      planHouseHaCall({
-        entityId: 'lock.voordeur',
-        capabilityKind: 'lock',
-        doorKind: 'lock',
-        name: 'Voordeur',
-        state: { s: 'unknown', a: {} },
-        action: { kind: 'door', command: 'unlock' },
-      }),
-    ).toThrow(/unknown/);
-    expect(() =>
-      planHouseHaCall({
-        entityId: 'lock.voordeur',
-        capabilityKind: 'lock',
-        doorKind: 'lock',
-        name: 'Voordeur',
-        state: null,
-        action: { kind: 'door', command: 'lock' },
-      }),
-    ).toThrow(/unknown/);
-
-    // Missing supported_features is refused for door covers and alarms.
-    expect(() =>
-      planHouseHaCall({
-        entityId: 'cover.garagedeur',
-        capabilityKind: 'cover',
-        doorKind: 'cover',
-        name: 'Garagedeur',
-        state: { s: 'closed', a: { device_class: 'garage' } },
-        action: { kind: 'door', command: 'open' },
-      }),
-    ).toThrow(/can’t do that/);
-    expect(() =>
-      planHouseHaCall({
-        entityId: 'alarm_control_panel.home',
-        capabilityKind: 'alarm',
-        doorKind: 'alarm',
-        name: 'Home Alarm',
-        state: { s: 'disarmed', a: {} },
-        action: { kind: 'door', command: 'arm_away' },
-      }),
-    ).toThrow(/can’t do that/);
-    expect(() =>
-      planHouseHaCall({
-        entityId: 'alarm_control_panel.home',
-        capabilityKind: 'alarm',
-        doorKind: 'alarm',
-        name: 'Home Alarm',
-        state: { s: 'armed_away', a: {} },
-        action: { kind: 'door', command: 'disarm' },
-      }),
-    ).toThrow(/can’t do that/);
-
-    // set_cover checks feature bits (position=4, tilt=128, open=1, close=2, stop=8).
-    expect(() =>
-      planHouseHaCall({
-        entityId: 'cover.living_blind',
-        capabilityKind: 'cover',
-        doorKind: null,
-        name: 'Living blind',
-        state: { s: 'open', a: { supported_features: 3 } },
-        action: { kind: 'set_cover', position: 50 },
-      }),
-    ).toThrow(/position/);
-    expect(() =>
-      planHouseHaCall({
-        entityId: 'cover.living_blind',
-        capabilityKind: 'cover',
-        doorKind: null,
-        name: 'Living blind',
-        state: { s: 'open', a: { supported_features: 3 } },
-        action: { kind: 'set_cover', command: 'stop' },
-      }),
-    ).toThrow(/can’t do that/);
-    expect(
-      planHouseHaCall({
-        entityId: 'cover.living_blind',
-        capabilityKind: 'cover',
-        doorKind: null,
-        name: 'Living blind',
-        state: { s: 'open', a: { supported_features: 15 } },
-        action: { kind: 'set_cover', position: 50 },
-      }),
-    ).toMatchObject({
-      domain: 'cover',
-      service: 'set_cover_position',
-      data: { entity_id: 'cover.living_blind', position: 50 },
-    });
-
-    // toggle derives its service and message from HA's reported state and refuses unknown/missing state.
-    expect(
-      planHouseHaCall({
-        entityId: 'light.keuken',
-        capabilityKind: 'light',
-        doorKind: null,
-        name: 'Keuken',
-        state: { s: 'on', a: {} },
-        action: { kind: 'toggle' },
-      }),
-    ).toMatchObject({
-      domain: 'light',
-      service: 'turn_off',
-      message: 'Turned off Keuken.',
-    });
-    expect(() =>
-      planHouseHaCall({
-        entityId: 'light.keuken',
-        capabilityKind: 'light',
-        doorKind: null,
-        name: 'Keuken',
-        state: null,
-        action: { kind: 'toggle' },
-      }),
-    ).toThrow(/answering/);
-    expect(() =>
-      planHouseHaCall({
-        entityId: 'light.keuken',
-        capabilityKind: 'light',
-        doorKind: null,
-        name: 'Keuken',
-        state: { s: 'unknown', a: {} },
-        action: { kind: 'toggle' },
-      }),
-    ).toThrow(/answering/);
-
-    // Door words cannot be acted on via house.act even if doorKind were passed as null.
-    expect(() =>
-      planHouseHaCall({
-        entityId: 'switch.poort_openen',
-        capabilityKind: 'switch',
-        doorKind: null,
-        name: 'Poort',
-        state: { s: 'off', a: {} },
-        action: { kind: 'turn_on' },
-      }),
-    ).toThrow(/house\.door/);
-    expect(() =>
-      planHouseHaCall({
-        entityId: 'cover.garage_door',
-        capabilityKind: 'cover',
-        doorKind: null,
-        name: 'Garage',
-        state: { s: 'closed', a: { supported_features: 3 } },
-        action: { kind: 'set_cover', command: 'open' },
-      }),
-    ).toThrow(/house\.door/);
-
-    // Pulse gate switch calls turn_on on open, refuses close.
-    expect(
-      planHouseHaCall({
-        entityId: 'switch.poort_openen',
-        capabilityKind: 'switch',
-        doorKind: 'pulse',
-        name: 'Poort',
-        state: { s: 'off', a: {} },
-        action: { kind: 'door', command: 'open' },
-      }),
-    ).toMatchObject({
-      domain: 'switch',
-      service: 'turn_on',
-      data: { entity_id: 'switch.poort_openen' },
-      everyday: false,
-    });
-    expect(() =>
-      planHouseHaCall({
-        entityId: 'switch.poort_openen',
-        capabilityKind: 'switch',
-        doorKind: 'pulse',
-        name: 'Poort',
-        state: { s: 'off', a: {} },
-        action: { kind: 'door', command: 'close' },
-      }),
-    ).toThrow(/only supports Open/);
-
-    // set_media and toggle on media_player check supported_features (pause 1, volume 4, mute 8, prev 16, next 32, play 16384).
-    const allMediaFeatures = 1 | 4 | 8 | 16 | 32 | 16384;
-    expect(
-      planHouseHaCall({
-        entityId: 'media_player.living_room',
-        capabilityKind: 'media',
-        doorKind: null,
-        name: 'Living Room',
-        state: { s: 'playing', a: { supported_features: allMediaFeatures } },
-        action: { kind: 'toggle' },
-      }),
-    ).toMatchObject({ domain: 'media_player', service: 'media_pause', everyday: true });
-    expect(
-      planHouseHaCall({
-        entityId: 'media_player.living_room',
-        capabilityKind: 'media',
-        doorKind: null,
-        name: 'Living Room',
-        state: { s: 'paused', a: { supported_features: allMediaFeatures } },
-        action: { kind: 'toggle' },
-      }),
-    ).toMatchObject({ domain: 'media_player', service: 'media_play', everyday: true });
-    expect(
-      planHouseHaCall({
-        entityId: 'media_player.living_room',
-        capabilityKind: 'media',
-        doorKind: null,
-        name: 'Living Room',
-        state: { s: 'playing', a: { supported_features: allMediaFeatures } },
-        action: { kind: 'set_media', volume: 35 },
-      }),
-    ).toMatchObject({
-      domain: 'media_player',
-      service: 'volume_set',
-      data: { entity_id: 'media_player.living_room', volume_level: 0.35 },
-    });
-    expect(
-      planHouseHaCall({
-        entityId: 'media_player.living_room',
-        capabilityKind: 'media',
-        doorKind: null,
-        name: 'Living Room',
-        state: { s: 'playing', a: { supported_features: allMediaFeatures } },
-        action: { kind: 'set_media', command: 'mute' },
-      }),
-    ).toMatchObject({
-      domain: 'media_player',
-      service: 'volume_mute',
-      data: { entity_id: 'media_player.living_room', is_volume_muted: true },
-    });
-    expect(
-      planHouseHaCall({
-        entityId: 'media_player.living_room',
-        capabilityKind: 'media',
-        doorKind: null,
-        name: 'Living Room',
-        state: { s: 'playing', a: { supported_features: allMediaFeatures } },
-        action: { kind: 'set_media', command: 'unmute' },
-      }),
-    ).toMatchObject({
-      domain: 'media_player',
-      service: 'volume_mute',
-      data: { entity_id: 'media_player.living_room', is_volume_muted: false },
-    });
-    expect(
-      planHouseHaCall({
-        entityId: 'media_player.living_room',
-        capabilityKind: 'media',
-        doorKind: null,
-        name: 'Living Room',
-        state: { s: 'playing', a: { supported_features: allMediaFeatures } },
-        action: { kind: 'set_media', command: 'next' },
-      }),
-    ).toMatchObject({ domain: 'media_player', service: 'media_next_track' });
-    expect(
-      planHouseHaCall({
-        entityId: 'media_player.living_room',
-        capabilityKind: 'media',
-        doorKind: null,
-        name: 'Living Room',
-        state: { s: 'playing', a: { supported_features: allMediaFeatures } },
-        action: { kind: 'set_media', command: 'previous' },
-      }),
-    ).toMatchObject({ domain: 'media_player', service: 'media_previous_track' });
-    expect(
-      planHouseHaCall({
-        entityId: 'media_player.living_room',
-        capabilityKind: 'media',
-        doorKind: null,
-        name: 'Living Room',
-        state: { s: 'paused', a: { supported_features: allMediaFeatures } },
-        action: { kind: 'set_media', command: 'play' },
-      }),
-    ).toMatchObject({ domain: 'media_player', service: 'media_play' });
-    expect(
-      planHouseHaCall({
-        entityId: 'media_player.living_room',
-        capabilityKind: 'media',
-        doorKind: null,
-        name: 'Living Room',
-        state: { s: 'playing', a: { supported_features: allMediaFeatures } },
-        action: { kind: 'set_media', command: 'pause' },
-      }),
-    ).toMatchObject({ domain: 'media_player', service: 'media_pause' });
-
-    // Missing supported_features bits refuse the corresponding set_media / toggle calls.
-    for (const action of [
-      { kind: 'set_media' as const, command: 'pause' as const },
-      { kind: 'set_media' as const, command: 'play' as const },
-      { kind: 'set_media' as const, command: 'next' as const },
-      { kind: 'set_media' as const, command: 'previous' as const },
-      { kind: 'set_media' as const, command: 'mute' as const },
-      { kind: 'set_media' as const, volume: 20 },
-      { kind: 'toggle' as const },
-    ]) {
-      expect(() =>
-        planHouseHaCall({
-          entityId: 'media_player.living_room',
-          capabilityKind: 'media',
-          doorKind: null,
-          name: 'Living Room',
-          state: { s: 'playing', a: { supported_features: 0 } },
-          action,
-        }),
-      ).toThrow();
-    }
-
-    // ha-mapper translates media_artist, volume_level (0..1 -> 0..100) and is_volume_muted.
-    const mappedMedia = haStateToCapabilityState(
-      'media',
-      { deviceClass: 'speaker', unit: null, min: null, max: null, step: null },
-      {
-        s: 'playing',
-        a: {
-          media_title: 'Morning Coffee',
-          media_artist: 'Example Quartet',
-          volume_level: 0.42,
-          is_volume_muted: true,
-        },
-      },
-      false,
-    );
-    expect(mappedMedia.state).toMatchObject({
-      available: true,
-      on: true,
-      mediaState: 'playing',
-      mediaTitle: 'Morning Coffee',
-      mediaArtist: 'Example Quartet',
-      volume: 42,
-      muted: true,
-    });
   });
 });

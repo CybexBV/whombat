@@ -33,8 +33,6 @@ export interface ControlPushOptions {
   preview?: PushPreview;
   /** Remove the group's notification from the phone instead of showing one (NT-16). */
   clear?: boolean;
-  /** A household safety alert (a fired alarm, smoke, a leak): time-sensitive on iOS, the urgent channel on Android. */
-  urgent?: boolean;
 }
 
 /** A VAPID key pair (base64url, as `web-push` makes them). */

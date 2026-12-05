@@ -26,6 +26,7 @@ import { notFound } from '../lib/errors';
 import { iso } from '../lib/time';
 import type { PrincipalRow } from '../read/principals';
 import { backupError } from './errors';
+import { fileViewWithoutRetired, restoreViewWithoutRetired } from './retired';
 
 /** A look's restore row names the look in place of an upload (`bkl_…`, backup-look.md). */
 export const LOOK_PREFIX = `${ID_PREFIXES.backupLook}_`;
@@ -62,7 +63,7 @@ export function toDefaults(
 
 export function toFileView(row: BackupFileRow, burrowSlug: string): BackupFileView {
   const ready = row.status === 'ready';
-  return {
+  return fileViewWithoutRetired({
     id: row.id,
     name: row.name,
     status: row.status,
@@ -76,7 +77,7 @@ export function toFileView(row: BackupFileRow, burrowSlug: string): BackupFileVi
     expiresAt: row.expiresAt ? iso(row.expiresAt) : null,
     error: row.status === 'failed' ? (row.error ?? null) : null,
     downloadUrl: ready ? backupDownloadUrl(burrowSlug, row.id) : null,
-  };
+  });
 }
 
 export function toUploadView(row: BackupUploadRow, burrowSlug: string): BackupUploadView {
@@ -96,7 +97,7 @@ export function toUploadView(row: BackupUploadRow, burrowSlug: string): BackupUp
 }
 
 export function toRestoreView(row: BackupRestoreRow): BackupRestoreView {
-  return {
+  return restoreViewWithoutRetired({
     id: row.id,
     upload: row.uploadId,
     fileName: row.fileName,
@@ -110,7 +111,7 @@ export function toRestoreView(row: BackupRestoreRow): BackupRestoreView {
     finishedAt: row.finishedAt ? iso(row.finishedAt) : null,
     summary: row.summary ?? null,
     error: row.status === 'failed' ? (row.error ?? null) : null,
-  };
+  });
 }
 
 /** One of the caller's files in this burrow (anything else: not found). */

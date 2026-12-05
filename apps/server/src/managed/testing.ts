@@ -265,15 +265,6 @@ export function managerRefusal(path: string, message: string): ManagerCallError 
 }
 
 export class FakeManager implements ManagerPort {
-  /** Native House marker calls recorded in order (`POST /v1/house/native`). */
-  houseNativeCalls: boolean[] = [];
-  houseNativeEnabled: boolean | null = null;
-  houseNativeFails: ManagerCallError | null = null;
-  async houseNative(enabled: boolean) {
-    if (this.houseNativeFails) throw this.houseNativeFails;
-    this.houseNativeCalls.push(enabled);
-    this.houseNativeEnabled = enabled;
-  }
   /** Control's feedback drop behind this manager. */
   readonly feedback = new FakeFeedbackControl();
   async feedbackCards(request: z.input<typeof RuntimeFeedbackCardsRequest>) {
@@ -517,18 +508,9 @@ export class FakeManager implements ManagerPort {
   }
   /** A manager on contracts 0.50: a request with `preview` or `clear` is refused (strict schema, NT-18). */
   before051 = false;
-  /**
-   * How a push carrying `urgent` is refused: by a manager from before it (400 `bad_request`), or by control as the
-   * manager passes its answer on (502 `control_refused`). Null: it is taken.
-   */
-  urgentRefusal: ManagerCallError | null = null;
-  /** Every push asked for, refused ones included; `pushes` holds the ones taken. */
-  pushAttempts: ControlPushRequest[] = [];
   async push(request: ControlPushRequest): Promise<PushResult> {
-    this.pushAttempts.push(request);
     if (this.before051 && ('preview' in request || 'clear' in request))
       throw new ManagerCallError('/v1/runtime/push', 400, 'bad_request', 'unrecognized key(s) in object');
-    if (this.urgentRefusal && 'urgent' in request) throw this.urgentRefusal;
     this.pushes.push(request);
     return { accepted: request.handles.length, invalidHandles: [], rateLimited: false };
   }

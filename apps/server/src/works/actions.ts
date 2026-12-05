@@ -8,7 +8,6 @@ import { hasServiceTest, SERVICE_TEST_CHECK, SERVICE_TEST_EVERY_MINUTES, thingId
 import type { ConnectionViewer } from '../connections/store';
 import type { CatalogConnectionRow } from '../connections/types';
 import { checkConnectionHealth } from '../home/health';
-import { refuseIfPausedHa } from '../house/ha-paused';
 import { burrowLocale } from '../i18n/locale';
 import { localizePhrase } from '../i18n/phrases';
 import { badRequest, forbidden } from '../lib/errors';
@@ -52,8 +51,6 @@ export async function worksAction(
   fetch?: TestFetch,
 ): Promise<{ message: string; refresh: true }> {
   if (viewer.principal.kind !== 'person') throw forbidden('Only you can use a page’s actions.');
-  // Paused in House: neither Run now nor Watch it reaches Home Assistant.
-  await refuseIfPausedHa(services, row);
   const said = async (words: string) => ({
     message: clip(localizePhrase(words, await burrowLocale(services, viewer.burrowId)), 200),
     refresh: true as const,
