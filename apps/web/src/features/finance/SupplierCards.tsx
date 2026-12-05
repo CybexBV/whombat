@@ -15,7 +15,7 @@ import type {
   SupplierChoiceKey,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { fitsSupplierAccount } from '@whombat/core/finance';
+import { fitsSupplierAccount, supplierAccountOpen } from '@whombat/core/finance';
 import { FINANCE_SUPPLIER_CHOICE_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { useId, useState } from 'react';
 import { cx } from '../../components/cx';
@@ -102,7 +102,10 @@ function SupplierCard({
   const choosing = card.chosen === null || changing;
   const selected = picked ?? card.chosen?.choice ?? card.suggested;
   const chart = useFinanceChart(burrow, choosing && selected === 'other' ? card.administrationId : null);
-  const fitting = (chart.data?.accounts ?? []).filter(fitsSupplierAccount);
+  // Only what the box takes: a cost or asset account without a role, open on every day the card's drafts book on.
+  const fitting = (chart.data?.accounts ?? []).filter(
+    (a) => fitsSupplierAccount(a) && supplierAccountOpen(a, [card.firstDay, card.lastDay]),
+  );
   const otherCode =
     account ??
     (card.chosen?.choice === 'other' ? card.chosen.accountCode : null) ??
@@ -150,6 +153,11 @@ function SupplierCard({
           setChanging(false);
           setPicked(null);
           setAccount(null);
+          // A change to a choice on the same account drafts nothing again: it is only saved.
+          if (done.redrafted === 0) {
+            toast.show(t('fin.sup.saved'));
+            return;
+          }
           const parts = [tp('fin.sup.done', done.redrafted)];
           if (done.ready > 0) parts.push(tp('fin.sup.doneReady', done.ready));
           toast.show(parts.join(' '));

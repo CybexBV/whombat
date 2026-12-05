@@ -40,4 +40,5 @@ export const NL_FINANCE_SUPPLIER_CHOICE = {
   'fin.sup.chosenLine': 'Tot je er een boekt, kun je dit nog wijzigen.',
   'fin.sup.done': { one: '1 factuur opnieuw opgesteld.', other: '{n} facturen opnieuw opgesteld.' },
   'fin.sup.doneReady': { one: '1 staat klaar om te boeken.', other: '{n} staan klaar om te boeken.' },
+  'fin.sup.saved': 'Keuze opgeslagen.',
 } as const satisfies Record<keyof typeof EN_FINANCE_SUPPLIER_CHOICE, MessageEntry>;

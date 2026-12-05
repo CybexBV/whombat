@@ -80,6 +80,21 @@ export function fitsSupplierAccount(account: {
 }
 
 /**
+ * Whether an account is open on every one of the days a supplier's drafts book on (no days: open). Open on the first
+ * and the last is open on all between, so the card carries just those two for *Something else…* to ask.
+ */
+export function supplierAccountOpen(
+  account: { activeFrom: string | null; activeUntil: string | null },
+  days: readonly string[],
+): boolean {
+  return days.every(
+    (d) =>
+      (account.activeFrom === null || account.activeFrom <= d) &&
+      (account.activeUntil === null || account.activeUntil >= d),
+  );
+}
+
+/**
  * The plain choice an account stands for: the template's code and name both, else the name alone (an imported chart).
  * Null for any other account. Several choices share an account; the first in the card's order names it.
  */
