@@ -172,6 +172,7 @@ decision gets a row in the section it belongs to.
 | FIN-2282, FIN-2283 | Documents before start date never draft or book, group in To do for one-tap Set aside (kept in archive and Files marked before-start), and re-open if start date moves earlier. (`finance.md`) |
 | FIN-2284 | A document dated before its business's first day never holds up a VAT return's *Filed*, also with a draft someone made. (`finance.md`) |
 | FIN-2285 | A document set aside as before the books moves to another business only after *Reopen*; its page hides the Business card until then. (`finance.md`) |
+| FIN-2286 | A draft approval refuses for its document (from before the books, or one a stopped business will lose) holds nothing of an invoice anywhere. (`finance.md`) |
 | HRM-01 | Whombat House is gone: its service, screens, contracts, data and pushes; Home Assistant stays a connection like any other. (`house-removed.md`) |
 | HRM-02…HRM-09 | What House left that may still arrive stays readable and is refused or ignored: its backup category and schemas, checkpoint source, topic, upload target, refs and ids. (`house-removed.md`) |
 | HRM-10, HRM-11 | House's migrations stay for good and its tables one more release, unused and named by no code outside the schema. (`house-removed.md`) |

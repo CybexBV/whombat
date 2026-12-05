@@ -671,7 +671,12 @@ describe('stopping a business from a date', () => {
 
   describe('a draft approval refuses for its document', () => {
     /** A business with a bank account and a booked purchase invoice of €121, and a credit note's draft paying it off. */
-    async function invoiceAndCreditNote(name: string, vatId: string, iban: string, days: Record<string, string>) {
+    async function invoiceAndCreditNote(
+      name: string,
+      vatId: string,
+      iban: string,
+      days: Record<string, string>,
+    ) {
       const biz = await newBusiness(name, vatId);
       const bank = await apiCall('finance.bankAccountsUpsert', {
         params: { administrationId: biz.id },
@@ -708,7 +713,10 @@ describe('stopping a business from a date', () => {
         vatRate: '21',
       });
       // Placed by routing's own rule, as a credit note sent to the business's VAT id is.
-      await db().update(financeDossiers).set({ routing: biz.routing }).where(eq(financeDossiers.id, creditId));
+      await db()
+        .update(financeDossiers)
+        .set({ routing: biz.routing })
+        .where(eq(financeDossiers.id, creditId));
       const creditDraft = await draftForDossier(creditId);
       expect(creditDraft.madeBy).toBe('rule');
       expect(creditDraft.lines.some((l) => l.itemRef === itemRef)).toBe(true);
@@ -716,7 +724,9 @@ describe('stopping a business from a date', () => {
       const [openItem] = (await openItems(db(), [biz.id])).filter((i) => i.itemRef === itemRef);
       const remaining = async (withoutLinesAfterStop = false) =>
         (
-          await loadItemReservations(db(), TEST_BURROW_ID, [openItem as OpenItemRow], { withoutLinesAfterStop })
+          await loadItemReservations(db(), TEST_BURROW_ID, [openItem as OpenItemRow], {
+            withoutLinesAfterStop,
+          })
         ).byItem.get(itemReservationKey(biz.id, 'payable', itemRef))?.remaining;
       // While the credit note's draft can post, it holds the invoice's balance.
       expect(await remaining()).toBe(0);
@@ -748,19 +758,27 @@ describe('stopping a business from a date', () => {
       return { biz, creditId, creditDraft, itemRef, remaining, paymentOn, approveCredit };
     }
 
+    const lookReasonsOf = async (proposalId: string) =>
+      (await apiCall('finance.proposalsGet', { params: { proposalId } })).proposal.lookReasons ?? [];
+
     it('lets a payment find its invoice past a pre-start credit note’s draft dated inside the books', async () => {
       const setup = await invoiceAndCreditNote('EarlyCredit', 'NL000055544B57', 'NL66RABO0123456781', {
         invoice: '2025-02-03',
         creditNote: '2025-02-10',
       });
       // The credit note turns out to be from December, before the books began: its draft keeps its February day.
-      const [credit] = await db().select().from(financeDossiers).where(eq(financeDossiers.id, setup.creditId));
+      const [credit] = await db()
+        .select()
+        .from(financeDossiers)
+        .where(eq(financeDossiers.id, setup.creditId));
       await db()
         .update(financeDossiers)
         .set({ fields: { ...(credit?.fields as InvoiceFields), issueDate: '2024-12-20' } })
         .where(eq(financeDossiers.id, setup.creditId));
       await expect(setup.approveCredit()).rejects.toMatchObject({
-        extra: { details: expect.objectContaining({ code: 'proposal_problems', problems: ['before_start'] }) },
+        extra: {
+          details: expect.objectContaining({ code: 'proposal_problems', problems: ['before_start'] }),
+        },
       });
 
       // It can never post, so it holds nothing of the invoice, for matching or anything else.
@@ -768,8 +786,9 @@ describe('stopping a business from a date', () => {
       expect(await setup.remaining(true)).toBe(121_00);
       const payment = await setup.paymentOn('2025-03-01');
       expect(payment?.lines.some((l) => l.itemRef === setup.itemRef)).toBe(true);
-      const look = (await apiCall('finance.proposalsGet', { params: { proposalId: payment?.id } })).proposal;
-      expect(JSON.stringify(look.lookReasons ?? [])).not.toContain('another_draft_first');
+      expect(await lookReasonsOf(payment?.id as string)).not.toContainEqual(
+        expect.objectContaining({ code: 'another_draft_first' }),
+      );
 
       // The draft itself stays, waiting in Needs a look for the owner.
       const [kept] = await db()
@@ -793,6 +812,9 @@ describe('stopping a business from a date', () => {
       expect(await setup.remaining()).toBe(121_00);
       const payment = await setup.paymentOn('2025-09-20');
       expect(payment?.lines.some((l) => l.itemRef === setup.itemRef)).toBe(true);
+      expect(await lookReasonsOf(payment?.id as string)).not.toContainEqual(
+        expect.objectContaining({ code: 'another_draft_first' }),
+      );
 
       // A draft the owner changed stays theirs to book, so it holds the balance again.
       await db()
@@ -805,7 +827,9 @@ describe('stopping a business from a date', () => {
         (await openItems(db(), [setup.biz.id])).filter((i) => i.itemRef === setup.itemRef),
         { exceptBankLineId: payment?.bankLineId ?? null },
       );
-      expect(owners.byItem.get(itemReservationKey(setup.biz.id, 'payable', setup.itemRef))?.remaining).toBe(0);
+      expect(owners.byItem.get(itemReservationKey(setup.biz.id, 'payable', setup.itemRef))?.remaining).toBe(
+        0,
+      );
       await setup.biz.stopOn(null);
     });
   });
