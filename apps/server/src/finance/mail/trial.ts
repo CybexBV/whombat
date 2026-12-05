@@ -29,6 +29,7 @@ import {
   MailFolderGoneError,
   type MailHeader,
   type MailHeaderAttachment,
+  mailHeaderMs,
   normalizeRfcMessageId,
 } from '../../connectors/types';
 import { financeAdministrations, financeDocuments } from '../../db/schema/index';
@@ -97,7 +98,7 @@ const cut = (text: string | null | undefined, max: number): string | null =>
   text ? text.trim().slice(0, max) || null : null;
 
 function receivedAt(header: MailHeader): number {
-  const at = Date.parse(header.date);
+  const at = mailHeaderMs(header);
   return Number.isFinite(at) ? at : 0;
 }
 

@@ -1,34 +1,47 @@
 /**
  * The box's ECB rates (docs/architecture/finance.md, “ECB rates”): the rate an invoice in another currency than its
- * euro books takes, the currencies its waiting invoices are in, and `finance_store_fx_rates`, the command Finance's
- * signer stores what the ECB answered with. One rule says which documents take the ECB's rate (`takesEcbRate`): the
- * currency scan, the drafter and the document page all read it, so a receipt never makes the box ask the ECB.
+ * euro books takes (`takesEcbRate`), the rate suggested for a foreign receipt (`receiptSuggestedRate`, linked bank line
+ * first else stored ECB rate, applied only when the owner taps), the currencies waiting invoices and receipts are in
+ * (`wantsEcbRates`), and `finance_store_fx_rates`, the command Finance's signer stores what the ECB answered with.
+ * A receipt never drafts automatically at the ECB rate, yet a waiting foreign receipt counts as ECB demand so the box
+ * stores rates for a currency only receipts use.
  */
-import { CurrencyCode, type DossierKind, FinanceDate, type FinanceEcbRate } from '@whombat/core';
+import {
+  CurrencyCode,
+  type DossierKind,
+  FinanceDate,
+  type FinanceEcbRate,
+  type FinanceSuggestedRate,
+} from '@whombat/core';
 import {
   addDays,
   ECB_RATE_MAX_AGE_DAYS,
+  type EcbQuote,
   invertEcbRate,
   isKnownCurrency,
   pickEcbRate,
+  type ReceiptBankLineFact,
+  suggestReceiptRate,
 } from '@whombat/core/finance';
-import { and, asc, between, eq, gt, inArray, ne, sql } from 'drizzle-orm';
+import { and, asc, between, eq, gt, inArray, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db, Tx } from '../../db/client';
 import {
   financeAdministrations,
+  financeBankLines,
   financeDossiers,
   financeFxCurrencies,
   financeFxRates,
 } from '../../db/schema/index';
-import { financeCommand } from '../module';
+import type { DossierRow } from '../documents/views';
+import { financeCommand, publishFinanceChanged } from '../module';
 
 /** The ECB's rates are against the euro: only euro books take them. */
 export const ECB_BOOKS_CURRENCY = 'EUR';
 
 /**
- * The documents that take the ECB's rate: invoices and credit notes. A receipt in another currency keeps the owner's
- * question, as the plan's item 12 says (invoices only).
+ * The documents that draft automatically at the ECB's rate: invoices and credit notes. A receipt in another currency
+ * never drafts at the ECB rate without the owner's tap (it is offered as a one-tap suggestion instead).
  */
 export const ECB_RATE_KINDS: readonly DossierKind[] = [
   'purchase_invoice',
@@ -38,8 +51,14 @@ export const ECB_RATE_KINDS: readonly DossierKind[] = [
 ];
 
 /**
- * Whether a document takes the ECB's rate: an invoice or credit note in a currency other than its euro books whose
- * decimals Whombat knows (one it doesn't would be drafted at a guess and never fit).
+ * The documents whose waiting currencies make the box ask the ECB for rates: invoices, credit notes and receipts
+ * (receipts use the stored rate only as a one-tap suggestion, never for automatic drafting).
+ */
+export const ECB_DEMAND_KINDS: readonly DossierKind[] = [...ECB_RATE_KINDS, 'receipt'];
+
+/**
+ * Whether a document drafts automatically at the ECB's rate: an invoice or credit note in a currency other than its
+ * euro books whose decimals Whombat knows (one it doesn't would be drafted at a guess and never fit).
  */
 export function takesEcbRate(input: {
   kind: string | null;
@@ -56,10 +75,54 @@ export function takesEcbRate(input: {
   );
 }
 
+/**
+ * Whether a waiting document creates ECB rate demand for its currency: euro books, an invoice, credit note or receipt,
+ * and a known currency other than the euro.
+ */
+export function wantsEcbRates(input: {
+  kind: string | null;
+  currency: string | null;
+  booksCurrency: string;
+}): boolean {
+  return (
+    input.booksCurrency === ECB_BOOKS_CURRENCY &&
+    !!input.kind &&
+    (ECB_DEMAND_KINDS as readonly string[]).includes(input.kind) &&
+    !!input.currency &&
+    input.currency !== ECB_BOOKS_CURRENCY &&
+    isKnownCurrency(input.currency)
+  );
+}
+
 /** Quotes per command, so a currency's whole history goes in a few short transactions. */
 export const FX_STORE_CHUNK = 2000;
 
 export type FxCurrencyRow = typeof financeFxCurrencies.$inferSelect;
+
+/** Stored ECB quotes for `currency` covering `[day - ECB_RATE_MAX_AGE_DAYS, day]`, or empty when unknown. */
+async function storedEcbQuotes(
+  db: Db | Tx,
+  burrowId: string,
+  currency: string,
+  day: string,
+): Promise<EcbQuote[]> {
+  const [state] = await db
+    .select({ state: financeFxCurrencies.state })
+    .from(financeFxCurrencies)
+    .where(and(eq(financeFxCurrencies.burrowId, burrowId), eq(financeFxCurrencies.currency, currency)));
+  if (state?.state !== 'known') return [];
+  return db
+    .select({ day: financeFxRates.day, quote: financeFxRates.quote })
+    .from(financeFxRates)
+    .where(
+      and(
+        eq(financeFxRates.burrowId, burrowId),
+        eq(financeFxRates.currency, currency),
+        between(financeFxRates.day, addDays(day, -ECB_RATE_MAX_AGE_DAYS), day),
+      ),
+    )
+    .orderBy(asc(financeFxRates.day));
+}
 
 /**
  * The ECB rate an invoice of `kind` in `currency` dated `invoiceDate` takes in books kept in `booksCurrency`: the quote
@@ -75,11 +138,84 @@ export async function ecbRateFor(
   const { currency, invoiceDate } = input;
   if (!currency || !takesEcbRate(input)) return null;
   if (!invoiceDate || !FinanceDate.safeParse(invoiceDate).success) return null;
+  const quotes = await storedEcbQuotes(db, burrowId, currency, invoiceDate);
+  const picked = pickEcbRate(quotes, invoiceDate);
+  const rate = picked ? invertEcbRate(picked.quote) : null;
+  return picked && rate ? { currency, rate, date: picked.day } : null;
+}
+
+/**
+ * The one-tap rate suggestion for a foreign receipt: its linked euro bank line's implied rate first, otherwise the
+ * box's stored ECB rate of the receipt's day or the last published day before it. Null when the dossier isn't a
+ * foreign receipt, or neither source gives a usable rate.
+ */
+export async function receiptSuggestedRate(
+  db: Db | Tx,
+  burrowId: string,
+  dossier: Pick<DossierRow, 'adminId' | 'kind' | 'fields' | 'receipt'>,
+  booksCurrency: string,
+): Promise<FinanceSuggestedRate | null> {
+  if (dossier.kind !== 'receipt' || !dossier.adminId) return null;
+  const currency = dossier.fields.currency;
+  const gross = dossier.fields.totalGross ?? dossier.fields.amountDue;
+  const date = dossier.fields.issueDate;
+  if (!currency || currency === booksCurrency || !isKnownCurrency(currency)) return null;
+
+  let bankLine: ReceiptBankLineFact | null = null;
+  const bankLineId = dossier.receipt?.bankLineId ?? null;
+  if (bankLineId) {
+    const [row] = await db
+      .select({
+        id: financeBankLines.id,
+        amount: financeBankLines.amount,
+        currency: financeBankLines.currency,
+        status: financeBankLines.status,
+      })
+      .from(financeBankLines)
+      .where(
+        and(
+          eq(financeBankLines.id, bankLineId),
+          eq(financeBankLines.burrowId, burrowId),
+          eq(financeBankLines.adminId, dossier.adminId),
+        ),
+      );
+    if (row && row.status !== 'ignored') {
+      bankLine = { id: row.id, amount: row.amount, currency: row.currency };
+    }
+  }
+  const fromBank = suggestReceiptRate({ currency, gross, date, booksCurrency, bankLine });
+  if (fromBank) return fromBank;
+
+  if (booksCurrency !== ECB_BOOKS_CURRENCY || !date || !FinanceDate.safeParse(date).success) return null;
+  const ecbQuotes = await storedEcbQuotes(db, burrowId, currency, date);
+  return suggestReceiptRate({ currency, gross, date, booksCurrency, ecbQuotes });
+}
+
+/**
+ * Whether a waiting foreign receipt should trigger an ECB rate fetch (`ratesWanted`): true when euro books lack a
+ * stored ECB quote for its day and the box hasn't already marked that currency missing or covered through that day.
+ */
+export async function receiptNeedsEcbFetch(
+  db: Db | Tx,
+  burrowId: string,
+  dossier: Pick<DossierRow, 'kind' | 'fields'>,
+  booksCurrency: string,
+): Promise<boolean> {
+  const currency = dossier.fields.currency;
+  const date = dossier.fields.issueDate;
+  if (
+    dossier.kind !== 'receipt' ||
+    !currency ||
+    !wantsEcbRates({ kind: dossier.kind, currency, booksCurrency })
+  )
+    return false;
+  if (!date || !FinanceDate.safeParse(date).success) return false;
   const [state] = await db
     .select()
     .from(financeFxCurrencies)
     .where(and(eq(financeFxCurrencies.burrowId, burrowId), eq(financeFxCurrencies.currency, currency)));
-  if (state?.state !== 'known') return null;
+  if (!state) return true;
+  if (state.state === 'missing') return false;
   const quotes = await db
     .select({ day: financeFxRates.day, quote: financeFxRates.quote })
     .from(financeFxRates)
@@ -87,13 +223,12 @@ export async function ecbRateFor(
       and(
         eq(financeFxRates.burrowId, burrowId),
         eq(financeFxRates.currency, currency),
-        between(financeFxRates.day, addDays(invoiceDate, -ECB_RATE_MAX_AGE_DAYS), invoiceDate),
+        between(financeFxRates.day, addDays(date, -ECB_RATE_MAX_AGE_DAYS), date),
       ),
     )
     .orderBy(asc(financeFxRates.day));
-  const picked = pickEcbRate(quotes, invoiceDate);
-  const rate = picked ? invertEcbRate(picked.quote) : null;
-  return picked && rate ? { currency, rate, date: picked.day } : null;
+  if (pickEcbRate(quotes, date) !== null) return false;
+  return !state.coveredThrough || state.coveredThrough < date;
 }
 
 /** The books' currency of a business, or null for one that isn't there. */
@@ -110,8 +245,9 @@ export async function booksCurrencyOf(db: Db | Tx, adminId: string | null): Prom
 const WAITING = ['new', 'needs_review', 'ready', 'proposed'] as const;
 
 /**
- * The currencies other than the euro that invoices still waiting in the box's euro businesses are in (`takesEcbRate`),
- * sorted. Empty when there are none: then the box asks the ECB nothing.
+ * The currencies other than the euro that invoices, credit notes or receipts still waiting in the box's euro
+ * businesses are in (`wantsEcbRates`), excluding documents dated before their business's first day, sorted.
+ * Empty when there are none: then the box asks the ECB nothing.
  */
 export async function fxCurrenciesInUse(db: Db | Tx, burrowId: string): Promise<string[]> {
   const currency = sql<string>`upper(${financeDossiers.fields}->>'currency')`;
@@ -124,8 +260,14 @@ export async function fxCurrenciesInUse(db: Db | Tx, burrowId: string): Promise<
         eq(financeDossiers.burrowId, burrowId),
         eq(financeAdministrations.baseCurrency, ECB_BOOKS_CURRENCY),
         inArray(financeDossiers.status, [...WAITING]),
-        inArray(financeDossiers.kind, [...ECB_RATE_KINDS]),
+        inArray(financeDossiers.kind, [...ECB_DEMAND_KINDS]),
         ne(currency, ECB_BOOKS_CURRENCY),
+        // A document dated before its business's first day can't be booked and needs no ECB fetch.
+        or(
+          sql`${financeDossiers.fields}->>'issueDate' is null`,
+          sql`not (${financeDossiers.fields}->>'issueDate' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$')`,
+          sql`${financeDossiers.fields}->>'issueDate' >= ${financeAdministrations.startDate}::text`,
+        ),
       ),
     );
   return rows
@@ -153,7 +295,7 @@ const Quote = z.object({
  * each currency named (`currencies`), as Finance's signer, with when the request went out (`askedAt`). An answer to a
  * request older than one already stored for a currency never overwrites it: its quotes only fill days the box lacks,
  * and the currency's state stays as the newer answer left it. Nothing else: the drafts that wait for a rate are drafted
- * by booking afterwards.
+ * by booking afterwards, and open screens are notified so waiting receipts show their newly stored suggestion.
  */
 export const financeStoreFxRates = financeCommand({
   name: 'finance_store_fx_rates',
@@ -170,7 +312,7 @@ export const financeStoreFxRates = financeCommand({
       )
       .max(100),
   }),
-  async apply(tx, ctx, input) {
+  async apply(tx, ctx, input, { ownerId }) {
     const askedAt = new Date(input.askedAt);
     const named = [
       ...new Set([...input.quotes.map((q) => q.currency), ...input.currencies.map((c) => c.currency)]),
@@ -222,6 +364,7 @@ export const financeStoreFxRates = financeCommand({
           },
         });
     }
+    if (input.quotes.length > 0) publishFinanceChanged(ctx, ownerId, null, ['dossiers']);
     return { quotes: input.quotes.length, currencies: input.currencies.length };
   },
 });

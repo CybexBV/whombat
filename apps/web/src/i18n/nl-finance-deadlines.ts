@@ -76,6 +76,7 @@ export const NL_FINANCE_DEADLINES = {
   'fin.dl.vatNoneKor': 'Geen btw-aangifte onder de KOR.',
   'fin.dl.vatNoneExempt': 'Geen btw-aangifte (vrijgesteld).',
   'fin.dl.vatNoneUnity': 'De fiscale eenheid doet btw-aangifte; geen eigen btw-datum voor dit bedrijf.',
+  'fin.dl.vatNoneStopped': 'Geen nieuwe btw-aangiften: dit bedrijf is op {date} gestopt.',
   'fin.dl.vatNoneCurrency': 'Nederlandse btw-datums gelden alleen voor boekhoudingen in euro’s.',
   'fin.dl.ibNotBv': 'Inkomstenbelasting geldt niet voor een bv.',
   'fin.dl.vpbNotEz': 'Vennootschapsbelasting geldt niet voor een eenmanszaak.',

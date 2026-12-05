@@ -418,6 +418,7 @@ export const FinanceAdministrationFacts = z.object({
   vatTaxNumber: z.string().max(20).nullable().optional(),
   fiscalYearStartMonth: z.number().int().min(1).max(12).optional().describe('1 is January (the default)'),
   startDate: Day.optional().describe('First day Whombat keeps these books; today when left out'),
+  endedOn: Day.nullable().optional().describe('Last day this business trades in Whombat; null when active'),
   vatPeriod: VatPeriod.optional().describe('quarter when left out'),
   formKind: FormKind.nullable().optional(),
   vatFiling: VatFiling.nullable().optional().describe('unity = fiscale eenheid'),

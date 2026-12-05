@@ -5,7 +5,7 @@
  */
 import type { PeriodKey } from '@whombat/core';
 import { periodRange } from '@whombat/core/finance';
-import { and, between, eq, gt, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
+import { and, between, eq, gt, inArray, isNull, not, notInArray, or, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import {
   financeCounterparties,
@@ -14,6 +14,7 @@ import {
   financeProposals,
 } from '../../db/schema/index';
 import type { RuleDating } from '../booking/drafts';
+import { datedBeforeStartSql } from '../documents/before-start';
 import { vatReturnWhole } from '../reports/vat';
 import {
   arrivalFacts,
@@ -68,11 +69,12 @@ function bookedOn(draft: DraftDay | undefined, day: BookingDay): BookingDay {
  * Documents not booked yet (set aside and private ones aside) whose booking day falls in the period: by their draft's
  * day when they have one that doesn't wait on the day it arrived, else by the rule (their invoice date, a late
  * purchase's arrival, the arrival of one without an invoice date), and one whose arrival the owner still gives in every
- * period it may fall in.
+ * period it may fall in. One dated before the business's first day never counts, also when a draft someone made keeps
+ * it waiting: it can't be booked in these books, so it would hold the return up for good.
  */
 export async function unbookedDocumentCount(
   db: Reader,
-  adminId: string,
+  admin: { id: string; startDate: string },
   period: PeriodKey,
   dating: DatingContext,
 ): Promise<number> {
@@ -87,10 +89,11 @@ export async function unbookedDocumentCount(
     .from(financeDossiers)
     .where(
       and(
-        eq(financeDossiers.adminId, adminId),
+        eq(financeDossiers.adminId, admin.id),
         notInArray(financeDossiers.status, ['booked', 'duplicate', 'not_invoice']),
         isNull(financeDossiers.setAsideAt),
         isNull(financeDossiers.privateAt),
+        not(datedBeforeStartSql(admin.startDate)),
         // A booking day is never before the invoice date.
         or(
           sql`${financeDossiers.fields}->>'issueDate' is null`,
@@ -117,7 +120,7 @@ export interface LateDocumentRow {
   counterpartyName: string | null;
   invoiceNumber: string | null;
   issueDate: string;
-  /** The day it arrived, or while the owner is still asked, the day Whombat stored it. */
+  /** The day it arrived, or while the owner is still asked, the day Whombat stored it (an upload's first). */
   arrivedOn: string;
   /** Whether the owner is still asked which day it arrived. */
   asked: boolean;
@@ -175,11 +178,14 @@ export async function lateDocuments(
     const issueDate = r.fields.issueDate;
     if (!issueDate) return [];
     const day = bookingDayOf({ kind: r.kind, issueDate }, facts.get(r.id), dating.rules);
-    if (day === null || day.arrival === null || day.arrival.kind === 'on_time') return [];
+    // Until the mailbox says when its mail came in, it isn't known to be late.
+    if (day === null || day.arrival === null) return [];
+    const arrival = day.arrival;
+    if (arrival.kind === 'on_time' || arrival.kind === 'looking_up') return [];
     dayOf.set(r.id, day);
-    const asked = day.arrival.kind === 'ask';
+    const asked = arrival.kind === 'ask';
     if (asked && r.status === 'booked') return [];
-    const arrivedOn = day.arrival.kind === 'ask' ? day.arrival.suggested : day.arrival.day;
+    const arrivedOn = arrival.kind === 'ask' ? (arrival.suggested ?? arrival.latest) : arrival.day;
     if (range.arrived && (arrivedOn < range.arrived.from || arrivedOn > range.arrived.to)) return [];
     return [
       {

@@ -28,7 +28,10 @@ import { isCostAnswer, korReasonBlocksBook, vatFilingFromSchemes } from '@whomba
 import {
   FINANCE_ADDRESS_MATCH_MINOR,
   FINANCE_AI_READING_MINOR,
+  FINANCE_AI_SHARED_MAIL_MINOR,
   FINANCE_ANSWERS_MINOR,
+  FINANCE_ARRIVAL_LOOKUP_MINOR,
+  FINANCE_BUSINESS_STOP_MINOR,
   FINANCE_COST_ANSWERS_MINOR,
   FINANCE_DEADLINES_MINOR,
   FINANCE_ECB_RATES_MINOR,
@@ -41,8 +44,11 @@ import {
   FINANCE_NUMBERLESS_MINOR,
   FINANCE_PAYMENT_PAIRS_MINOR,
   FINANCE_PAYS_ITEM_MINOR,
+  FINANCE_RATES_BEFORE_START_MINOR,
   FINANCE_RECEIPTS_MINOR,
   FINANCE_REMATCH_MINOR,
+  FINANCE_SUPPLIER_CHOICE_MINOR,
+  FINANCE_TODO_SETUP_MINOR,
   FINANCE_VAT_FILED_MINOR,
   FINANCE_VAT_SCHEME_MINOR,
   FINANCE_YEAR_END_MINOR,
@@ -129,6 +135,9 @@ export const readsFinanceCostAnswers = (minor: number | undefined): boolean =>
 /** Whether a session at `minor` reads opt-in per-business AI reading fields and `'ai'` field evidence. */
 export const readsFinanceAiReading = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_AI_READING_MINOR;
+/** Whether a session at `minor` reads shared-mail AI consent, waiting counts and *Read waiting documents*. */
+export const readsFinanceAiSharedMail = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_AI_SHARED_MAIL_MINOR;
 /** Whether a session at `minor` reads a VAT return marked filed, *Set aside*, a payment reference's reading and the VAT accountant items. */
 export const readsFinanceVatFiled = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_VAT_FILED_MINOR;
@@ -142,6 +151,35 @@ export const readsFinanceNoDraftReason = (minor: number | undefined): boolean =>
 /** Whether the caller reads To do's payment pairs (`pair`, `paidFrom`) and may book one (`finance.bookPair`). */
 export const readsFinancePaymentPairs = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_PAYMENT_PAIRS_MINOR;
+
+/**
+ * Whether the caller reads a purchase whose mail's own date Finance still looks up (`looking_up`, To do's
+ * `arrival_lookup`) and an arrival question with no day filled in.
+ */
+export const readsFinanceArrivalLookup = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_ARRIVAL_LOOKUP_MINOR;
+
+/**
+ * Whether the caller reads To do's supplier cards (`supplierCards`) and may answer one (`finance.supplierChoice`): only
+ * then does To do leave the drafts a card covers out of its list.
+ */
+export const readsFinanceSupplierChoice = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_SUPPLIER_CHOICE_MINOR;
+
+/** Whether the caller reads a business's `endedOn` date (stopping a business from a day). */
+export const readsFinanceBusinessStop = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_BUSINESS_STOP_MINOR;
+
+/**
+ * Whether the caller reads To do's setup list, the next return's line and its period filter, a payment under its
+ * invoice (`paymentsHere`) and the overview bank's accounts without statements.
+ */
+export const readsFinanceTodoSetup = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_TODO_SETUP_MINOR;
+
+/** Whether the caller reads foreign-receipt rate suggestions (`suggestedRate`) and grouped pre-start documents (`beforeStart`). */
+export const readsFinanceRatesBeforeStart = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_RATES_BEFORE_START_MINOR;
 
 const RELEASE_B_LOOK_REASONS: ReadonlySet<DraftLookReasonCode> = new Set([
   'vat_unconfirmed',
@@ -199,9 +237,16 @@ function withoutNotesTheCrossingReplaces(reasons: readonly DraftLookReason[]): D
     : [...reasons];
 }
 
+/** `business_stopped` as `draft_outdated`, once. */
+function stoppedAsOutdated(reasons: readonly DraftLookReason[]): DraftLookReason[] {
+  if (!reasons.some((r) => r.code === 'business_stopped')) return [...reasons];
+  const rest = reasons.filter((r) => r.code !== 'business_stopped' && r.code !== 'draft_outdated');
+  return [{ code: 'draft_outdated' }, ...rest];
+}
+
 /** Filters `DraftLookReason` items down to what a caller's session minor knows. */
 export function filterLookReasonsForMinor(
-  reasons: readonly DraftLookReason[],
+  given: readonly DraftLookReason[],
   protocolMinor?: number,
 ): DraftLookReason[] {
   const knowsNumberless = protocolMinor === undefined || protocolMinor >= FINANCE_NUMBERLESS_MINOR;
@@ -213,6 +258,8 @@ export function filterLookReasonsForMinor(
   const knowsIcp = readsFinanceIcp(protocolMinor);
   const knowsReceipts = readsFinanceReceipts(protocolMinor);
   const knowsPairs = readsFinanceRematch(protocolMinor);
+  // Older apps know no words for a business that stopped: approval refuses its draft as one that no longer fits.
+  const reasons = readsFinanceBusinessStop(protocolMinor) ? given : stoppedAsOutdated(given);
   if (
     knowsPaysItem &&
     knowsNumberless &&
@@ -327,6 +374,7 @@ export function toFinanceAdministration(
     baseCurrency: row.baseCurrency,
     fiscalYearStartMonth: row.fiscalYearStartMonth,
     startDate: row.startDate,
+    ...(readsFinanceBusinessStop(protocolMinor) ? { endedOn: row.endedOn ?? null } : {}),
     vatPeriod: row.vatPeriod,
     ledgerOfRecord: row.ledgerOfRecord,
     officialFiler: row.officialFiler,

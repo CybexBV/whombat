@@ -1,9 +1,10 @@
 /**
  * Finance's addresses on the web (Whombat finance.md): `/finance` and `/finance/<page>` with the business they show
  * (`?admin=fad_…`, or `staging` for what waits for one), To do's reason from an Inbox item (`&reason=`), Documents'
- * filter and search, the report, its period and the account opened in the trial balance, the kind of import, and where
- * a document's page was opened from. Anything else is dropped, so a stale or hand-made link still opens the page. The
- * old tabs' addresses (`/finance/questions`, `/finance/journal`) still open what took their place (`financeAlias`).
+ * filter and search, To do's VAT period (`&needs=`), the report, its period and the account opened in the trial balance,
+ * the kind of import, and where a document's page was opened from. Anything else is dropped, so a stale or hand-made
+ * link still opens the page. The old tabs' addresses (`/finance/questions`, `/finance/journal`) still open what took
+ * their place (`financeAlias`).
  */
 import { notFound, redirect } from '@tanstack/react-router';
 import { FINANCE_VIEWS, type FinanceView } from '@whombat/client/finance';
@@ -38,6 +39,8 @@ export interface FinanceSearch {
   reason?: QuestionReason;
   /** To do: subset filter from an Inbox reminder (`bank`, `overdue` sales invoices, or `deadlines`). */
   only?: 'bank' | 'overdue' | 'deadlines';
+  /** To do: only what the VAT return of this period needs (a period key). */
+  needs?: string;
   /** Documents: the filter chip (All without). */
   filter?: Exclude<DocumentFilter, 'all'>;
   /** Documents: what was typed in the search box. */
@@ -67,6 +70,7 @@ export function validateFinanceSearch(raw: Raw): FinanceSearch {
   const reason = QuestionReason.safeParse(raw.reason);
   if (reason.success) out.reason = reason.data;
   if (raw.only === 'bank' || raw.only === 'overdue' || raw.only === 'deadlines') out.only = raw.only;
+  if (PeriodKey.safeParse(raw.needs).success) out.needs = raw.needs as string;
   if (raw.filter === 'todo' || raw.filter === 'booked' || raw.filter === 'not' || raw.filter === 'aside')
     out.filter = raw.filter;
   if (typeof raw.q === 'string' && raw.q.trim()) out.q = raw.q.slice(0, FINANCE_SEARCH_MAX);

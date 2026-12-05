@@ -1,3 +1,4 @@
+import { financeFilesCopy } from '@whombat/client/finance/files';
 import type { ChunkSource } from '@whombat/client/session';
 import type { FinanceArchiveEntry, FinanceArchiveTree } from '@whombat/core/contracts';
 import { describe, expect, it, vi } from 'vitest';
@@ -241,6 +242,16 @@ describe('a document’s row', () => {
     expect(row.line).toContain('2026-104');
     expect(row.line).toContain('2026');
     expect(row.picture).toBe(false);
+  });
+
+  it('says in the person’s language that it is from before the books', () => {
+    const before = { ...entry, beforeStart: true } as FinanceArchiveEntry;
+    const english = financeEntryRow(before, 'en').line;
+    const dutch = financeEntryRow(before, 'nl').line;
+    expect(english.split(' · ')).toContain(financeFilesCopy('en').beforeStart);
+    expect(dutch.split(' · ')).toContain(financeFilesCopy('nl').beforeStart);
+    expect(financeFilesCopy('nl').beforeStart).not.toBe(financeFilesCopy('en').beforeStart);
+    expect(financeEntryRow(entry, 'nl').line.split(' · ')).toHaveLength(3);
   });
 
   it('opens in Finance at its dossier, Import for an import’s file', () => {

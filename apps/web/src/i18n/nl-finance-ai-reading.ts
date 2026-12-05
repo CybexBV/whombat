@@ -45,6 +45,56 @@ export const NL_FINANCE_AI_READING = {
   'fin.ai.pickAgree': 'Vanaf nu documenten naar {model} sturen?',
   'fin.ai.pickCancel': 'Huidige houden',
   'fin.ai.notYet': 'Lezen met AI begint na de volgende update.',
+  'fin.ai.readWaitingBtn': {
+    one: 'Lees het wachtende document nu',
+    other: 'Lees de {count} wachtende documenten nu',
+  },
+  'fin.ai.readWaitingBusy': 'Starten…',
+  'fin.ai.readWaitingExplain':
+    'Leest onleesbare documenten, documenten met ontbrekende velden en documenten zonder leverancier. Er wordt niets geboekt voordat je bevestigt wat AI las.',
+  'fin.ai.wait.unreadable': {
+    one: '1 onleesbaar',
+    other: '{count} onleesbaar',
+  },
+  'fin.ai.wait.noSupplier': {
+    one: '1 zonder leverancier',
+    other: '{count} zonder leverancier',
+  },
+  'fin.ai.wait.missingFields': {
+    one: '1 met ontbrekende velden',
+    other: '{count} met ontbrekende velden',
+  },
+  'fin.ai.wait.missingOther': {
+    one: '1 met andere ontbrekende velden',
+    other: '{count} met andere ontbrekende velden',
+  },
+  'fin.ai.readWaitingStarted': {
+    one: 'Gestart met het lezen van 1 wachtend document.',
+    other: 'Gestart met het lezen van {count} wachtende documenten.',
+  },
+  'fin.ai.readWaitingRemaining': {
+    one: 'Gestart met het lezen van {started} documenten. Er wacht nog 1 document.',
+    other: 'Gestart met het lezen van {started} documenten. Er wachten nog {count} documenten.',
+  },
+  'fin.ai.readWaitingNone': 'Er staat nu niets meer klaar om te lezen.',
+  'fin.ai.sharedOff': {
+    one: '1 wachtend document uit een gedeelde mailmap blijft ongelezen omdat lezen met AI uit staat voor {businesses}.',
+    other:
+      '{count} wachtende documenten uit een gedeelde mailmap blijven ongelezen omdat lezen met AI uit staat voor {businesses}.',
+  },
+  'fin.ai.sharedDiffers': {
+    one: '1 wachtend document uit een gedeelde mailmap blijft ongelezen omdat {businesses} verschillende AI-modellen of plekken gebruiken.',
+    other:
+      '{count} wachtende documenten uit een gedeelde mailmap blijven ongelezen omdat {businesses} verschillende AI-modellen of plekken gebruiken.',
+  },
+  'fin.ai.docSharedOff':
+    'Lezen met AI staat uit voor {businesses}, dus dit document is niet door AI gelezen.',
+  'fin.ai.docSharedDiffers':
+    'De bedrijven van deze mailmap ({businesses}) gebruiken verschillende AI-modellen of plekken, dus dit document is niet door AI gelezen. Kies een bedrijf of stel hetzelfde model in bij Instellingen.',
+  'fin.ai.openSettings': 'Instellingen openen',
+  'fin.ai.todoHintLead': 'Lezen met AI kan dit lezen —',
+  'fin.ai.todoHintLink': 'zet het aan bij Instellingen',
+  'fin.ai.todoHintDismiss': 'Wegdoen',
 
   // Documentpagina & bonnetjesformulier
   'fin.ai.reading': 'Dit document wordt gelezen met {model}…',

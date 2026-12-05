@@ -12,7 +12,7 @@
  * day without a quote is never skipped: its rate may still come, or the ECB left the currency out that day, and either
  * way the day before's rate would be the wrong one, so the owner is asked as before.
  */
-import type { ProposalLine } from '../domain/finance.js';
+import type { FinanceSuggestedRate, ProposalLine } from '../domain/finance.js';
 import {
   type BookingAccount,
   booksReverseChargeWithoutInput,
@@ -26,7 +26,9 @@ import {
   convertMinor,
   currencyExponent,
   decimalParts,
+  impliedFxRate,
   isFxRate,
+  isKnownCurrency,
   MoneyRangeError,
   roundDiv,
   sumMinor,
@@ -109,6 +111,67 @@ export function pickEcbRate(quotes: readonly EcbQuote[], invoiceDate: string): E
     const quote = byDay.get(day);
     if (quote) return quote;
     if (ecbPublishes(day)) return null;
+  }
+  return null;
+}
+
+/** A money-out bank line linked to a foreign receipt, for suggesting its implied rate first. */
+export interface ReceiptBankLineFact {
+  id: string;
+  /** Signed minor units in `currency` (negative for money out). */
+  amount: number;
+  currency: string;
+}
+
+/**
+ * The rate Whombat suggests for a foreign receipt so the owner can apply it in one tap as their own rate:
+ * 1. When linked to a known money-out bank line in the books' currency, that line's implied rate (`bank_line`), so the
+ *    booking matches what the bank actually took.
+ * 2. Otherwise, in euro books, the box's stored ECB rate of the receipt's day or the last published day before it
+ *    (`ecb`).
+ * Null when the currency isn't foreign or known, when no stored rate fits, or when the rate would convert the total to
+ * zero or overflow.
+ */
+export function suggestReceiptRate(input: {
+  currency: string | null;
+  gross: number | null;
+  date: string | null;
+  booksCurrency: string;
+  bankLine?: ReceiptBankLineFact | null;
+  ecbQuotes?: readonly EcbQuote[];
+}): FinanceSuggestedRate | null {
+  const { currency, gross, date, booksCurrency, bankLine, ecbQuotes } = input;
+  if (
+    !currency ||
+    currency === booksCurrency ||
+    !isKnownCurrency(currency) ||
+    !isKnownCurrency(booksCurrency)
+  )
+    return null;
+  const exponents = { from: currencyExponent(currency), to: currencyExponent(booksCurrency) };
+  const fitsGross = (rate: string): boolean => {
+    if (!isFxRate(rate)) return false;
+    if (gross === null || gross <= 0) return true;
+    try {
+      return convertMinor(gross, rate, exponents) > 0;
+    } catch (err) {
+      if (err instanceof MoneyRangeError) return false;
+      throw err;
+    }
+  };
+  if (bankLine && bankLine.currency === booksCurrency && bankLine.amount < 0 && gross !== null && gross > 0) {
+    const bankAmount = Math.abs(bankLine.amount);
+    const rate = impliedFxRate(gross, bankAmount, exponents);
+    if (rate && fitsGross(rate)) {
+      return { source: 'bank_line', currency, rate, bankAmount, bankLineId: bankLine.id };
+    }
+  }
+  if (booksCurrency === 'EUR' && date && ecbQuotes && ecbQuotes.length > 0) {
+    const picked = pickEcbRate(ecbQuotes, date);
+    const rate = picked ? invertEcbRate(picked.quote) : null;
+    if (picked && rate && fitsGross(rate)) {
+      return { source: 'ecb', currency, rate, date: picked.day };
+    }
   }
   return null;
 }

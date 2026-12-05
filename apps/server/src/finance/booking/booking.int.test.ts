@@ -358,7 +358,7 @@ describe('drafts from ready dossiers', () => {
     expect(list.json().entries.map((e: { id: string }) => e.id)).toContain(entryId);
   });
 
-  it('puts a dossier without a known account on the suspense account, its VAT to review', async () => {
+  it('puts a dossier without a known account on the suspense account, keeping the Dutch rate it shows', async () => {
     const sale = await seedDossier(
       'sales_invoice',
       customer,
@@ -377,22 +377,16 @@ describe('drafts from ready dossiers', () => {
     if (!draft) throw new Error('no draft');
     expect(draft.lines.find((l) => l.accountCode === '1990')).toMatchObject({
       credit: 20000,
-      vatCode: 'review',
+      vatCode: 'nl_high',
       placeholder: true,
     });
-    // Whombat's guess of the account holds the draft back, even once its VAT is chosen.
+    // Whombat's guess of the account holds the draft back: the account is the only question left.
     const refused = await approve(draft.id);
     expect(refused.statusCode).toBe(409);
     expect(refused.json().error.details).toMatchObject({
       code: 'proposal_problems',
-      problems: ['choose_account', 'vat_review'],
+      problems: ['choose_account'],
     });
-    const vatOnly = draft.lines.map((l) =>
-      l.vatCode === 'review' ? { ...l, vatCode: 'nl_high' as const } : l,
-    );
-    const halfway = await call('PATCH', `/proposals/${draft.id}`, { expectedVersion: 1, lines: vatOnly });
-    expect(halfway.json().proposal).toMatchObject({ version: 2, problems: ['choose_account'] });
-    expect((await approve(draft.id, 2)).json().error.details.problems).toEqual(['choose_account']);
 
     // The owner chooses the turnover account: the draft can be posted, and the customer remembers the choice.
     const lines = draft.lines.map((l) =>
@@ -401,12 +395,12 @@ describe('drafts from ready dossiers', () => {
     const stale = await call('PATCH', `/proposals/${draft.id}`, { expectedVersion: 9, lines });
     expect(stale.json().error.details).toMatchObject({
       code: 'stale',
-      current: { id: draft.id, version: 2 },
+      current: { id: draft.id, version: 1 },
     });
-    const changed = await call('PATCH', `/proposals/${draft.id}`, { expectedVersion: 2, lines });
+    const changed = await call('PATCH', `/proposals/${draft.id}`, { expectedVersion: 1, lines });
     expect(changed.statusCode, changed.body).toBe(200);
-    expect(changed.json().proposal).toMatchObject({ version: 3, problems: [] });
-    expect((await approve(draft.id, 3)).statusCode).toBe(200);
+    expect(changed.json().proposal).toMatchObject({ version: 2, problems: [] });
+    expect((await approve(draft.id, 2)).statusCode).toBe(200);
     const [party] = await db()
       .select()
       .from(financeCounterparties)

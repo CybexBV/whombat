@@ -9,6 +9,7 @@ import { CURRENT_ACCOUNT_INTEREST_NOTE_CENTS, currentAccountLimitForYear } from 
 import {
   cleanYearEndAnswers,
   mergeYearEndAnswers,
+  yearEndAfterBusiness,
   yearEndBalances,
   yearEndBeforeBooks,
   yearEndDecember31Ended,
@@ -445,5 +446,36 @@ describe('year-end shapes', () => {
       notes: [],
     };
     expect(FinanceYearEnd.safeParse(empty).success).toBe(true);
+  });
+});
+
+describe('stopped businesses (endedOn)', () => {
+  it('keeps the fiscal year holding endedOn open and stops later fiscal years', () => {
+    const stopped = { ...calendar, endedOn: '2025-06-30' };
+    expect(yearEndAfterBusiness(2025, stopped)).toBe(false);
+    expect(yearEndAfterBusiness(2026, stopped)).toBe(true);
+    expect(yearEndOpenFor(2025, '2026-12-05', stopped)).toBe(true);
+    expect(yearEndOpenFor(2026, '2026-12-05', stopped)).toBe(false);
+    expect(yearEndYearsOpen('2026-12-05', stopped)).toEqual([2025, 2024]);
+    // Even if 2026 had saved answers before endedOn was set, it does not open after endedOn.
+    expect(yearEndYearsOpen('2026-12-05', stopped, new Set([2024, 2025]), [2026])).toEqual([]);
+  });
+
+  it('handles broken fiscal years and endedOn before startDate', () => {
+    // Broken fiscal year starts July: endedOn 2026-02-15 is in FY 2025 (2025-07-01..2026-06-30).
+    const brokenStopped = { ...broken, endedOn: '2026-02-15' };
+    expect(yearEndAfterBusiness(2025, brokenStopped)).toBe(false);
+    expect(yearEndAfterBusiness(2026, brokenStopped)).toBe(true);
+    expect(yearEndYearsOpen('2027-05-01', brokenStopped, new Set([2024]))).toEqual([2025]);
+
+    // Stopped before Whombat books started: no open year-end checklists at all.
+    const beforeBooks = {
+      fiscalYearStartMonth: 1,
+      startDate: '2026-01-01',
+      addedOn: '2026-12-01',
+      endedOn: '2025-12-31',
+    };
+    expect(yearEndOpenFor(2026, '2026-12-05', beforeBooks)).toBe(false);
+    expect(yearEndYearsOpen('2026-12-05', beforeBooks)).toEqual([]);
   });
 });

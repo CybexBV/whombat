@@ -1,24 +1,29 @@
 /**
  * Open-item reservations held by pending drafts (docs/architecture/finance.md, Open less pending): every live draft
- * (stored, not posted, rejected or superseded) that can still post (on or after the books' first day, in an open month)
- * reserves what it settles of each open item, per business, side (receivable or payable) and item key, in stored order
- * then id (oldest first). Together pending drafts can take an item to zero from either side, never past zero; a draft
- * moving an item away from zero reserves nothing.
+ * (stored, not posted, rejected or superseded) that can still post (on or after the books' first day, in an open month,
+ * and not refused for its document: see `documentLetsDraftPost`) reserves what it settles of each open item, per
+ * business, side (receivable or payable) and item key, in stored order then id (oldest first). Together pending drafts
+ * can take an item to zero from either side, never past zero; a draft moving an item away from zero reserves nothing.
+ * Automatic matching (on import, a draft the owner asks of a line, re-matching after a booking) also leaves out a draft
+ * about a bank line dated after its business stopped, as To do does.
  *
  * Shared by bank matching (own business and other-business search), `look.ts` (“Another draft takes this amount first”),
  * To do and *Pays an invoice*.
  */
 import type { ProposalLine } from '@whombat/core';
 import { addMinor, MoneyRangeError, settlesPastOpen } from '@whombat/core/finance';
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, type SQL, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import {
   financeAccounts,
   financeAdministrations,
+  financeDossiers,
   financePeriods,
   financeProposals,
 } from '../../db/schema/index';
+import { untouchedInStoppedBusinessSql } from '../documents/stopped';
 import type { ProposalRow } from '../views';
+import { notAboutLineAfterBusinessEnd } from './facts';
 
 type Reader = Db | Tx;
 
@@ -137,6 +142,12 @@ export interface LoadReservationsOptions extends ReserveOptions {
    * referencing at least one of these items are loaded from Postgres.
    */
   itemRefs?: ReadonlySet<string> | undefined;
+  /**
+   * For automatic matching: a draft about a bank line dated after its business stopped reserves nothing. To do hides
+   * such a draft, so it must not keep an earlier payment from its invoice; the draft itself stays, and the owner's own
+   * settlements still count it.
+   */
+  withoutLinesAfterStop?: boolean | undefined;
 }
 
 /**
@@ -150,6 +161,22 @@ export function draftDateCanPost(
 ): boolean {
   if (startDate !== undefined && entryDate < startDate) return false;
   return !closedPeriods.some((p) => p.startsOn <= entryDate && p.endsOn >= entryDate);
+}
+
+/**
+ * A condition on a pending draft (`finance_proposals`): approval doesn't refuse it for its document whatever its own day.
+ * It does refuse a draft of a document dated before its business's first day, and Whombat's untouched draft of a
+ * document in a business that stopped before the document's day (routing moves that document on). Such a draft can't
+ * post, so it holds nothing of an invoice anywhere; it stays where the owner deals with it.
+ */
+export function documentLetsDraftPost(): SQL {
+  return sql`not exists (
+    select 1 from ${financeDossiers}
+    join ${financeAdministrations} on ${financeAdministrations.id} = ${financeProposals.adminId}
+    where ${financeDossiers.id} = ${financeProposals.dossierId}
+      and (${financeDossiers.fields}->>'issueDate' < ${financeAdministrations.startDate}::text
+        or ${untouchedInStoppedBusinessSql()})
+  )`;
 }
 
 /**
@@ -399,6 +426,10 @@ export async function loadItemReservations(
           eq(financeProposals.burrowId, burrowId),
           inArray(financeProposals.adminId, adminIds),
           inArray(financeProposals.status, [...PENDING_PROPOSAL_STATUSES]),
+          documentLetsDraftPost(),
+          ...(options.withoutLinesAfterStop
+            ? [notAboutLineAfterBusinessEnd(financeProposals.bankLineId)]
+            : []),
           ...(itemRefs
             ? [
                 sql`exists (select 1 from jsonb_array_elements(${financeProposals.lines}) l where l->>'itemRef' in (${sql.join(

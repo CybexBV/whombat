@@ -7,7 +7,8 @@
  *   copies again (an update may tell more of them apart), and the one that gives suppliers and customers the name their
  *   documents give;
  * - the cleanup of files abandoned uploads leave beside the archive;
- * - the mail intake, which reads the folders the owner picked;
+ * - the mail intake, which reads the folders the owner picked, and the round that looks up in the mailbox the day
+ *   mail stored before Finance kept it came in, which dates its drafts again;
  * - the bank link's reader, which reads the owner's bank link after each of the provider's fetches from the bank;
  * - booking, which listens for dossiers that became ready and bank lines an import stored, and makes their drafts,
  *   drafts the ready dossiers a restart left without one, matches the bank lines a restart or a failed hand-off
@@ -41,6 +42,7 @@ import { resumeFinanceImports } from './imports/runner';
 import { createWaitingReminderRefresher, registerFinanceInboxSource } from './inbox';
 import { loggedError } from './log';
 import { financeMailIntakeFor } from './mail/intake';
+import { dateStoredMail } from './mail/received-days';
 
 /** How often the rounds run: documents left unread, and files abandoned uploads left. */
 export const FINANCE_ROUND_MS = 3_600_000;
@@ -79,6 +81,12 @@ export function startFinance(services: Services, deps: ReadDeps = {}): () => voi
       'finance names from documents',
       FINANCE_ROUND_MS,
       (signal) => nameCounterpartiesAgain(services, signal),
+      { first: 'tick' },
+    ),
+    services.housekeeping.add(
+      'finance stored mail dated',
+      FINANCE_ROUND_MS,
+      (signal) => dateStoredMail(services, signal),
       { first: 'tick' },
     ),
     services.housekeeping.add('finance leftover uploads', FINANCE_ROUND_MS, () =>

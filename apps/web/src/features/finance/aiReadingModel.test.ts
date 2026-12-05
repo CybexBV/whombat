@@ -1,16 +1,28 @@
-import type { FinanceAdministration, FinanceAiModelChoice, FinanceDossier } from '@whombat/core';
+import type {
+  FinanceAdministration,
+  FinanceAiModelChoice,
+  FinanceDossier,
+  FinanceTodoItem,
+} from '@whombat/core';
 import { emptyInvoiceFields } from '@whombat/core/finance';
 import { describe, expect, it } from 'vitest';
 import {
   aiModelKey,
   aiRouteNeedsAgreeing,
   canOfferReadWithAi,
+  dossierSharedAiNotice,
+  formatBusinessList,
+  isTodoAiHintItem,
   parseAiModelKey,
   receiptAiPrefill,
   receiptCurrencyChanged,
   receiptFormFilled,
   receiptSuggestionArrived,
   selectedAiModel,
+  TODO_AI_HINT_STAGING,
+  todoAiHintRows,
+  todoAiHintScope,
+  waitingBreakdownSpecs,
   whereLineSpec,
   withAiShown,
 } from './aiReadingModel';
@@ -411,5 +423,206 @@ describe('aiReadingModel', () => {
     expect(
       canOfferReadWithAi({ status: 'needs_review', documents: [photoDoc], receipt: typed }, onAdmin),
     ).toBe(false);
+    // Unrouted shared-source dossier: offered only when shared aiConsent is consented.
+    expect(
+      canOfferReadWithAi({ status: 'needs_review', documents: [photoDoc] }, null, {
+        status: 'consented',
+        administrationIds: ['a', 'b'],
+      }),
+    ).toBe(true);
+    expect(
+      canOfferReadWithAi({ status: 'needs_review', documents: [photoDoc] }, null, {
+        status: 'off',
+        administrationIds: ['a', 'b'],
+        offAdministrationIds: ['b'],
+      }),
+    ).toBe(false);
+    expect(
+      canOfferReadWithAi({ status: 'needs_review', documents: [photoDoc] }, null, {
+        status: 'differs',
+        administrationIds: ['a', 'b'],
+      }),
+    ).toBe(false);
+  });
+
+  it('builds shared-source notices, waiting breakdowns and business lists cleanly', () => {
+    const admins = [
+      { id: 'fad_1', name: 'Voorbeeld Holding' },
+      { id: 'fad_2', name: 'Example Trading' },
+      { id: 'fad_3', name: 'Voorbeeld Beheer' },
+    ];
+    expect(formatBusinessList(['fad_1'], admins, 'en')).toBe('Voorbeeld Holding');
+    expect(formatBusinessList(['fad_1', 'fad_2'], admins, 'en')).toContain('and');
+    expect(formatBusinessList(['fad_1', 'fad_2'], admins, 'nl')).toContain('en');
+    expect(formatBusinessList(['fad_1', 'fad_2', 'fad_3'], admins, 'en')).toContain('Voorbeeld Beheer');
+
+    const scanDossier = {
+      status: 'needs_review' as const,
+      kind: 'purchase_invoice' as const,
+      documents: [
+        {
+          role: 'original' as const,
+          document: {
+            id: 'fdc_scan',
+            sha256: 'a'.repeat(64),
+            size: 1000,
+            mediaType: 'application/pdf',
+            name: 'scan.pdf',
+            source: 'mail' as const,
+            receivedAt: '2026-04-01T10:00:00Z',
+            pageCount: 1,
+          },
+        },
+      ],
+      aiRead: null,
+      receipt: undefined,
+      setAside: false,
+      problem: 'no_text' as const,
+      fields: emptyInvoiceFields(),
+    };
+
+    expect(
+      dossierSharedAiNotice(scanDossier, null, {
+        status: 'off',
+        administrationIds: ['fad_1', 'fad_2'],
+        offAdministrationIds: ['fad_2'],
+      }),
+    ).toEqual({
+      status: 'off',
+      offAdministrationIds: ['fad_2'],
+    });
+    expect(
+      dossierSharedAiNotice(scanDossier, null, {
+        status: 'differs',
+        administrationIds: ['fad_1', 'fad_2'],
+      }),
+    ).toEqual({
+      status: 'differs',
+      administrationIds: ['fad_1', 'fad_2'],
+    });
+    expect(
+      dossierSharedAiNotice(scanDossier, null, {
+        status: 'consented',
+        administrationIds: ['fad_1', 'fad_2'],
+      }),
+    ).toBeNull();
+    // Routed dossier never shows the shared-source notice.
+    expect(
+      dossierSharedAiNotice(
+        scanDossier,
+        { aiReading: { enabled: false, provider: null, model: null } },
+        { status: 'off', administrationIds: ['fad_1', 'fad_2'], offAdministrationIds: ['fad_2'] },
+      ),
+    ).toBeNull();
+
+    expect(waitingBreakdownSpecs({ total: 4, unreadable: 2, noSupplier: 1, missingFields: 1 })).toEqual([
+      { key: 'fin.ai.wait.unreadable', count: 2 },
+      { key: 'fin.ai.wait.noSupplier', count: 1 },
+      { key: 'fin.ai.wait.missingOther', count: 1 },
+    ]);
+    expect(waitingBreakdownSpecs({ total: 2, unreadable: 0, noSupplier: 0, missingFields: 2 })).toEqual([
+      { key: 'fin.ai.wait.missingFields', count: 2 },
+    ]);
+  });
+
+  it('places To do AI hints once per business when off, skips errors and respects dismissals', () => {
+    const mkItem = (
+      key: string,
+      adminId: string | null,
+      reason: 'unreadable' | 'check_fields' | 'amounts_mismatch',
+      status: 'needs_review' | 'error' = 'needs_review',
+    ): FinanceTodoItem =>
+      ({
+        key,
+        group: 'look',
+        kind: 'question',
+        administrationId: adminId,
+        date: '2026-04-01',
+        question: {
+          id: `fqs_${key}`,
+          dossierId: `fds_${key}`,
+          administrationId: adminId,
+          reason,
+          status: 'open',
+          dossierVersion: 1,
+          createdAt: '2026-04-01T09:00:00Z',
+          answeredAt: null,
+        },
+        dossier: {
+          id: `fds_${key}`,
+          administrationId: adminId,
+          kind: 'purchase_invoice',
+          status,
+          counterpartyName: null,
+          invoiceNumber: null,
+          issueDate: null,
+          totalGross: null,
+          currency: 'EUR',
+          openQuestions: 1,
+          openReason: reason,
+          createdAt: '2026-04-01T09:00:00Z',
+        },
+        bankLine: null,
+        proposal: null,
+        difference: null,
+        checksOk: false,
+        suggestedAdministrationId: null,
+        duplicateOf: null,
+        related: null,
+      }) as FinanceTodoItem;
+
+    const admins = [
+      { id: 'fad_a', aiReading: { enabled: false, provider: null, model: null } },
+      { id: 'fad_b', aiReading: { enabled: true, provider: 'local' as const, model: 'qwen2.5-vl-7b' } },
+    ];
+    const err = mkItem('err', 'fad_a', 'unreadable', 'error');
+    const a1 = mkItem('a1', 'fad_a', 'unreadable');
+    const a2 = mkItem('a2', 'fad_a', 'check_fields');
+    const b1 = mkItem('b1', 'fad_b', 'unreadable');
+    const other = mkItem('other', 'fad_a', 'amounts_mismatch');
+    const s1 = mkItem('s1', null, 'unreadable');
+    const s2 = mkItem('s2', null, 'check_fields');
+    const items = [err, a1, a2, b1, other, s1, s2];
+    expect(isTodoAiHintItem(err)).toBe(false);
+    expect(isTodoAiHintItem(a1)).toBe(true);
+    expect(isTodoAiHintItem(other)).toBe(false);
+    expect(todoAiHintScope(a1, admins)).toBe('fad_a');
+    expect(todoAiHintScope(b1, admins)).toBeNull();
+    expect(todoAiHintScope(s1, admins)).toBe(TODO_AI_HINT_STAGING);
+
+    // Shown once for fad_a (first eligible row `a1`, not `err` or `a2`), not for fad_b (on), once for staging (`s1`).
+    const placed = todoAiHintRows(items, admins, new Set());
+    expect([...placed.entries()]).toEqual([
+      ['a1', 'fad_a'],
+      ['s1', TODO_AI_HINT_STAGING],
+    ]);
+
+    // Dismissing fad_a hides it while staging stays.
+    const afterDismiss = todoAiHintRows(items, admins, new Set(['fad_a']));
+    expect([...afterDismiss.entries()]).toEqual([['s1', TODO_AI_HINT_STAGING]]);
+
+    // When all businesses are on, staging hint is hidden too.
+    const allOn = admins.map((a) => ({
+      ...a,
+      aiReading: { enabled: true, provider: 'local' as const, model: 'qwen2.5-vl-7b' },
+    }));
+    expect([...todoAiHintRows(items, allOn, new Set()).entries()]).toEqual([]);
+
+    // A stopped holding with AI reading off doesn't hold back a waiting document dated after it stopped.
+    const withHolding = [
+      ...allOn,
+      { id: 'fad_hold', aiReading: { enabled: false, provider: null, model: null }, endedOn: '2025-06-30' },
+    ];
+    const dated = (key: string, issueDate: string | null): FinanceTodoItem => {
+      const item = mkItem(key, null, 'unreadable');
+      return { ...item, dossier: item.dossier ? { ...item.dossier, issueDate } : null };
+    };
+    expect(todoAiHintScope(dated('after', '2026-02-10'), withHolding)).toBeNull();
+    // Dated while it still traded, or undated (it may be the holding's last invoice), it can be the holding's: the hint
+    // stays.
+    expect(todoAiHintScope(dated('before', '2025-06-30'), withHolding)).toBe(TODO_AI_HINT_STAGING);
+    expect(todoAiHintScope(dated('undated', null), withHolding)).toBe(TODO_AI_HINT_STAGING);
+    // A routed document follows its own business only.
+    expect(todoAiHintScope(mkItem('routed', 'fad_hold', 'unreadable'), withHolding)).toBe('fad_hold');
   });
 });

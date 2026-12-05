@@ -363,6 +363,7 @@ export function fixtureOverviewThresholds(
   admin: FinanceAdministration,
   day: string,
 ): OverviewThresholdNote[] {
+  if (admin.endedOn && day > admin.endedOn) return [];
   const year = Number(day.slice(0, 4));
   const quarter = vatPeriodOf(day, 'quarter') as QuarterKey;
   if (admin.id === HOLD) {

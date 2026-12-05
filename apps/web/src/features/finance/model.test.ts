@@ -976,6 +976,10 @@ describe('refusals', () => {
     expect(refusalKey({ code: 'draft_outdated', status: 409, reason: 'own_account_line' })).toBe(
       'fin.err.own_account_line',
     );
+    // Whombat's draft for an invoice dated after its business stopped.
+    expect(refusalKey({ code: 'draft_outdated', status: 409, reason: 'business_stopped' })).toBe(
+      'fin.err.business_stopped',
+    );
     expect(refusalKey({ code: 'bad_request', status: 400, reason: 'vat_period_mismatch' })).toBe(
       'fin.err.vat_period_mismatch',
     );

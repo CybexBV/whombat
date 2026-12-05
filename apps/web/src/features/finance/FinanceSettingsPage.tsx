@@ -155,32 +155,45 @@ function Businesses({ admins, fmt }: { admins: FinanceAdministration[]; fmt: Fin
             </div>
           </div>
         ) : null}
-        {admins.map((a, i) => (
-          <BusinessLink
-            key={a.id}
-            admin={a.id}
-            className={cx(fin.row, fin.rowLink, fin.click, i === 0 && fin.first)}
-          >
-            <span className={fin.ic}>
-              <Icon icon={Building2} size={17} />
-            </span>
-            <span className={fin.tx}>
-              <b>{a.legalName}</b>
-              <small>
-                {[
-                  a.legalForm,
-                  a.registrationId ? t('fin.kvk', { number: a.registrationId }) : null,
-                  isNoVatScheme(vatSchemeOn(a.vatSchemes, vatSchemeRefDay(today(), a.startDate), a.vatFiling))
-                    ? null
-                    : t(`fin.vatEvery.${a.vatPeriod}`),
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </small>
-            </span>
-            <Chevron />
-          </BusinessLink>
-        ))}
+        {admins.map((a, i) => {
+          const day = today();
+          const stopped = Boolean(a.endedOn && day > a.endedOn);
+          return (
+            <BusinessLink
+              key={a.id}
+              admin={a.id}
+              className={cx(fin.row, fin.rowLink, fin.click, i === 0 && fin.first)}
+            >
+              <span className={fin.ic}>
+                <Icon icon={Building2} size={17} />
+              </span>
+              <span className={fin.rowMain}>
+                <span className={fin.tx}>
+                  <b>{a.legalName}</b>
+                  <small>
+                    {[
+                      a.legalForm,
+                      a.registrationId ? t('fin.kvk', { number: a.registrationId }) : null,
+                      stopped ||
+                      isNoVatScheme(vatSchemeOn(a.vatSchemes, vatSchemeRefDay(day, a.startDate), a.vatFiling))
+                        ? null
+                        : t(`fin.vatEvery.${a.vatPeriod}`),
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </small>
+                </span>
+                {a.endedOn ? (
+                  <span className={cx(fin.chipSt, fin.off)} data-business-stopped={a.endedOn}>
+                    <Dot tone="off" />
+                    {t(stopped ? 'fin.ov.stopped' : 'fin.ov.stopsOn', { date: fmt.day(a.endedOn) })}
+                  </span>
+                ) : null}
+              </span>
+              <Chevron />
+            </BusinessLink>
+          );
+        })}
         <div className={cx(fin.row, admins.length === 0 && fin.first)}>
           <BusinessLink admin="new" className={cx(fin.btn, fin.small)}>
             <Icon icon={Plus} size={16} />
@@ -604,11 +617,12 @@ function BusinessMonths({
  * fiscal year starts in names it, as the months list takes it).
  */
 export function bookYears(
-  admin: Pick<FinanceAdministration, 'startDate' | 'fiscalYearStartMonth'>,
+  admin: Pick<FinanceAdministration, 'startDate' | 'fiscalYearStartMonth' | 'endedOn'>,
   day: string,
 ): number[] {
   const first = fiscalYearOf(admin.startDate, admin.fiscalYearStartMonth);
-  const last = Math.max(first, fiscalYearOf(day, admin.fiscalYearStartMonth));
+  const upTo = admin.endedOn && admin.endedOn < day ? admin.endedOn : day;
+  const last = Math.max(first, fiscalYearOf(upTo, admin.fiscalYearStartMonth));
   return Array.from({ length: last - first + 1 }, (_, i) => last - i);
 }
 

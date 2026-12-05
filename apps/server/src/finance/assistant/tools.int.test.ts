@@ -228,7 +228,7 @@ beforeAll(async () => {
     formerNames: [],
     baseCurrency: 'EUR',
     fiscalYearStartMonth: 1,
-    startDate: '2027-01-01',
+    startDate: '2026-01-01',
     vatPeriod: 'quarter',
     officialFiler: 'accountant',
     officialFilerNote: null,

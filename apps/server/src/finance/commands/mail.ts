@@ -11,7 +11,7 @@ import {
   newId,
   Sha256Hex,
 } from '@whombat/core';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApplyContext } from '../../commit/types';
 import type { Tx } from '../../db/client';
@@ -19,6 +19,8 @@ import {
   financeAdministrations,
   financeDocumentSources,
   financeDocuments,
+  financeDossierDocuments,
+  financeDossiers,
   financeMailItems,
   financeMailSources,
 } from '../../db/schema/index';
@@ -31,6 +33,8 @@ import { cursorJson, IntakeCursorSchema, readCursor, startScan } from '../mail/c
 import { requireFinanceMailSigner } from '../mail/principal';
 import { type MailSourceRow, ownerMailConnection } from '../mail/sources';
 import { financeCommand, publishFinanceChanged } from '../module';
+import { LATE_DOSSIER_KINDS, mailDayToLookUp } from '../vat-filing/arrival';
+import { draftFollowsArrival } from '../vat-filing/follow';
 
 /** The first instant of `day` on the box's clock. */
 export function dayStartMs(day: string, timeZone: string): number {
@@ -399,10 +403,105 @@ async function storedFor(
     );
 }
 
+/** How many messages one command dates at most; the round sends the rest in the next. */
+export const MAIL_DATED_MAX = 25;
+/** How many stored copies one item dates at most; the round sends a message stored more often in parts. */
+export const MAIL_DATED_ROWS_MAX = 200;
+
+/**
+ * The days mail Finance stored without them came in, as the mailbox gives them now (`../mail/received-days.ts`): each
+ * item's source rows (one message, and every copy of it stored under the same Message-ID) take the mailbox's date, or,
+ * with `receivedAt` null, are marked as asked so nobody asks again (the message went, left the folder or has no date).
+ * A row someone or something dated meanwhile keeps its day, and one Finance no longer looks up (its folder taken out of
+ * Finance, its source paused or gone, its connection signed out since the mailbox was asked) is left as it is, so an
+ * answer from a folder the owner took out is never kept. Whombat's own drafts of the documents whose day changed
+ * follow the day the rule gives now (`draftFollowsArrival`). Events carry counts only.
+ */
+export const financeMailDated = financeCommand({
+  name: 'finance_mail_dated',
+  schema: z.object({
+    found: z
+      .array(
+        z.object({
+          sourceRowIds: z.array(z.number().int().positive()).min(1).max(MAIL_DATED_ROWS_MAX),
+          receivedAt: z.string().datetime().nullable(),
+        }),
+      )
+      .min(1)
+      .max(MAIL_DATED_MAX),
+  }),
+  async apply(tx, ctx, input, { ownerId }) {
+    await requireFinanceMailSigner(tx, ctx.actor.id);
+    const ref = financeDocumentSources.sourceRef;
+    let dated = 0;
+    let missing = 0;
+    const documentIds = new Set<string>();
+    for (const item of input.found) {
+      const patch = item.receivedAt
+        ? sql`jsonb_build_object('receivedAt', ${item.receivedAt}::text)`
+        : sql`jsonb_build_object('receivedAtMissing', true)`;
+      const rows = await tx
+        .update(financeDocumentSources)
+        .set({ sourceRef: sql`${ref} || ${patch}` })
+        .where(
+          and(
+            eq(financeDocumentSources.burrowId, ctx.burrow.id),
+            inArray(financeDocumentSources.id, item.sourceRowIds),
+            mailDayToLookUp(),
+          ),
+        )
+        .returning({ documentId: financeDocumentSources.documentId });
+      if (item.receivedAt) dated += rows.length;
+      else missing += rows.length;
+      for (const r of rows) documentIds.add(r.documentId);
+    }
+    let redrafted = 0;
+    const adminIds = new Set<string>();
+    if (documentIds.size > 0) {
+      const dossiers = await tx
+        .select()
+        .from(financeDossiers)
+        .where(
+          and(
+            eq(financeDossiers.burrowId, ctx.burrow.id),
+            inArray(
+              financeDossiers.id,
+              tx
+                .select({ id: financeDossierDocuments.dossierId })
+                .from(financeDossierDocuments)
+                .where(inArray(financeDossierDocuments.documentId, [...documentIds])),
+            ),
+            inArray(financeDossiers.kind, [...LATE_DOSSIER_KINDS]),
+            eq(financeDossiers.status, 'proposed'),
+          ),
+        )
+        .orderBy(asc(financeDossiers.id))
+        .for('update');
+      for (const dossier of dossiers) {
+        if (!(await draftFollowsArrival(tx, ctx, dossier))) continue;
+        redrafted++;
+        if (dossier.adminId) adminIds.add(dossier.adminId);
+      }
+    }
+    if (dated + missing === 0) return { dated, missing, redrafted };
+    await ctx.emit({
+      type: 'finance.mail_dated',
+      kind: 'System',
+      text: null,
+      where: null,
+      payload: { dated, missing, redrafted },
+    });
+    publishFinanceChanged(ctx, ownerId, null, ['documents', 'dossiers', 'reports']);
+    for (const adminId of adminIds) publishFinanceChanged(ctx, ownerId, adminId, ['proposals', 'reports']);
+    return { dated, missing, redrafted };
+  },
+});
+
 export const FINANCE_MAIL_COMMANDS = [
   financeMailSourceUpsert,
   financeMailSourceRemove,
   financeMailBackfill,
   financeMailSetState,
   financeMailRecord,
+  financeMailDated,
 ];

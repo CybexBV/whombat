@@ -6,12 +6,15 @@
 import { EN_FINANCE_AI_READING } from './en-finance-ai-reading';
 import { EN_FINANCE_ANSWERS } from './en-finance-answers';
 import { EN_FINANCE_DEADLINES } from './en-finance-deadlines';
+import { EN_FINANCE_GROUPS } from './en-finance-groups';
 import { EN_FINANCE_ICP_KOR } from './en-finance-icp-kor';
 import { EN_FINANCE_LINK } from './en-finance-link';
 import { EN_FINANCE_PACKAGE } from './en-finance-package';
 import { EN_FINANCE_PAIRS } from './en-finance-pairs';
 import { EN_FINANCE_RECEIPTS } from './en-finance-receipts';
 import { EN_FINANCE_SAME_SUPPLIER } from './en-finance-same-supplier';
+import { EN_FINANCE_SETUP } from './en-finance-setup';
+import { EN_FINANCE_SUPPLIER_CHOICE } from './en-finance-supplier-choice';
 import { EN_FINANCE_VAT_FILING } from './en-finance-vat-filing';
 import { EN_FINANCE_VAT_SCHEME } from './en-finance-vat-scheme';
 import { EN_FINANCE_YEAR_END } from './en-finance-year-end';
@@ -115,8 +118,12 @@ export const EN_FINANCE = {
   'fin.err.not_built': 'This part of Finance isn’t on this Whombat yet. It comes with an update.',
   'fin.err.arrival':
     'Say when this invoice reached you first, on its page: its VAT goes in the return of that day.',
+  'fin.err.arrival_lookup':
+    'Finance is still looking up in your mailbox when this invoice reached you. Try again later, or say when it arrived on its page.',
   'fin.err.arrival_day':
     'This invoice goes in the VAT return of the day it reached you, and its booking has another day. Say when it arrived on its page, or change the booking’s date yourself.',
+  'fin.err.business_stopped':
+    'This business had stopped by this invoice’s date, so it isn’t booked here. Whombat moves it to the right business.',
   'fin.err.vat_settlement_codes':
     'Every line of a VAT settlement stays on “No VAT”, so no VAT return counts it again. Put that back, or reject the settlement.',
   'fin.err.vat_settlement_amounts':
@@ -153,6 +160,8 @@ export const EN_FINANCE = {
   'fin.ov.drafts': 'Draft bookings',
   'fin.ov.differences': 'Differences to explain',
   'fin.ov.calm': 'Nothing waits.',
+  'fin.ov.stopped': 'Stopped {date}',
+  'fin.ov.stopsOn': 'Stops {date}',
   'fin.ov.lastClosed': 'Last closed month',
   'fin.ov.noneClosed': 'None yet',
   'fin.ov.filer': 'Files officially',
@@ -211,6 +220,7 @@ export const EN_FINANCE = {
   'fin.st.not': 'Not an invoice',
   'fin.st.aside': 'Put aside',
   'fin.st.private': 'Private',
+  'fin.st.beforeStart': 'Before the books',
   'fin.st.duplicate': 'Duplicate',
   'fin.up.sending': 'Adding {name}… {pct} %',
   'fin.up.done': '{name} is in. Whombat reads it now.',
@@ -221,6 +231,7 @@ export const EN_FINANCE = {
   'fin.dos.back': 'Documents',
   'fin.dos.both': 'e-invoice and PDF',
   'fin.dos.byMail': 'came in by mail, {date}',
+  'fin.dos.byMailSaved': 'saved from mail, {date}',
   'fin.dos.byYou': 'added by you, {date}',
   'fin.dos.byImport': 'imported, {date}',
   'fin.dos.approve': 'Approve and book',
@@ -354,6 +365,17 @@ export const EN_FINANCE = {
   'fin.dos.fx.why': 'Every amount in {currency} is converted again at this rate.',
   'fin.dos.fx.ecbIs': 'The ECB’s rate of {date} is {rate} {base} for 1 {currency}.',
   'fin.dos.fx.useEcb': 'Use the ECB’s rate',
+  'fin.dos.fx.useEcbSuggestion': 'Use the ECB rate of {date}: 1 {currency} = {rate}',
+  'fin.dos.fx.useBankSuggestion': 'Use bank’s rate: 1 {currency} = {rate}',
+  'fin.dos.fx.bankTook': 'The bank took {amount}.',
+  'fin.dos.fx.bankTookHint': 'The bank took {amount}. Use that rate, or type your own below.',
+  'fin.dos.fx.ecbSuggestionHint':
+    'This receipt is in {currency}. Use the ECB rate below, or type your own rate to book it in {base}.',
+  'fin.dos.fx.bankIs': 'The bank took {amount} (1 {currency} = {rate}).',
+  'fin.dos.fx.useBank': 'Use bank’s rate',
+  'fin.dos.beforeStartNotice':
+    'This document is from before your books start and won’t be booked. It stays in your archive and Files.',
+  'fin.dos.beforeStartCantBook': 'Dated before {business}’s books start ({date}). It can’t be booked here.',
   'fin.dos.fx.ownAfterReject': 'Rather use your own rate? Type it here before you propose the booking.',
   'fin.dos.fx.withQuestion':
     'When you say it looks right, it’s booked at this rate. Leave it empty for the rate Whombat would use.',
@@ -390,7 +412,7 @@ export const EN_FINANCE = {
   'fin.problem.inactive_account': 'An account is closed on that day.',
   'fin.problem.choose_account': 'Whombat didn’t know where a line goes. Choose its account.',
   'fin.problem.closed_period': 'That month is closed.',
-  'fin.problem.before_start': 'That day is before the books start.',
+  'fin.problem.before_start': 'It’s from before the books start.',
   'fin.problem.vat_review': 'A line’s VAT still needs a choice, or doesn’t match its rate.',
   'fin.problem.both_sides': 'A line has both a debit and a credit.',
   'fin.problem.zero_line': 'A line has no amount.',
@@ -827,6 +849,14 @@ export const EN_FINANCE = {
   'fin.biz.yearStarts': 'Year starts in',
   'fin.biz.startDate': 'Books start on',
   'fin.biz.startDateHint': 'Whombat books from this day. What came before is the opening balance.',
+  'fin.biz.endedOn': 'Stopped on',
+  'fin.biz.endedOnHint':
+    'The last day this business trades in Whombat. Leave empty while active; clear the date to undo.',
+  'fin.biz.endedOnClear': 'Clear date',
+  'fin.biz.endedOnExplain':
+    'After {date}: Whombat won’t route new documents to this business and will re-route untouched documents dated after it. Bank lines after that day, and VAT periods, deadlines and year-end checklists after that period, will stop. Everything up to and including that period — including the last VAT return and year-end — stays. Clear the date any time to undo.',
+  'fin.biz.endedOnClearing':
+    'Clearing this date makes the business active again: waiting documents that match it will route back, and bank lines, deadlines and year-end checklists will resume.',
   'fin.biz.chart': 'Accounts to start with',
   'fin.biz.filer': 'Who files officially',
   'fin.biz.filerLine': 'Whombat never files anything itself.',
@@ -1091,6 +1121,18 @@ export const EN_FINANCE = {
   'fin.todo.checkFails': 'A check doesn’t pass. Open it to see which.',
   'fin.todo.noDraft.fxEcb': 'Waiting for the {currency} to {base} exchange rate, or open it to enter one.',
   'fin.todo.noDraft.fxRate': 'Needs an exchange rate from {currency} to {base}. Open it to enter one.',
+  'fin.todo.noDraft.fxRateSuggest': 'Needs an exchange rate from {currency} to {base}.',
+  'fin.todo.beforeStart.title': 'Before your books start',
+  'fin.todo.beforeStart.line':
+    'Documents dated before a business’s first day can’t be booked. Set them aside and they stay in your archive and Files.',
+  'fin.todo.beforeStart.row': {
+    one: '1 invoice is from before your books start ({date})',
+    other: '{n} invoices are from before your books start ({date})',
+  },
+  'fin.todo.beforeStart.setAside': 'Set aside',
+  'fin.todo.beforeStart.settingAside': 'Setting aside…',
+  'fin.todo.beforeStart.more': { one: 'and 1 more', other: 'and {n} more' },
+  'fin.todo.beforeStart.chip': 'Before start',
   'fin.todo.noDraft.fxTooSmall': 'Too small to book at the exchange rate. Open it to enter a rate.',
   'fin.todo.noDraft.fxTooLarge': 'Too large to book at the exchange rate. Open it to enter a rate.',
   'fin.todo.noDraft.missingRole': 'No “{role}” account set up yet for this business.',
@@ -1104,6 +1146,7 @@ export const EN_FINANCE = {
   'fin.todo.noDraft.aiUnconfirmed': 'Check and confirm what AI read before booking.',
   'fin.todo.noDraft.drafting': 'Waiting for its draft booking.',
   'fin.todo.arrival': 'Say when it arrived: its VAT goes in that day’s return.',
+  'fin.todo.arrivalLookup': 'Finance is still looking up in your mailbox when it came in.',
   'fin.todo.unread': 'Whombat couldn’t read it. Open it to fill it in.',
   'fin.todo.differs': '{period} differs from your accountant’s',
   'fin.todo.diffLine': '{what}: {difference}',
@@ -1176,6 +1219,8 @@ export const EN_FINANCE = {
     'This draft doesn’t book the bank line as the statement has it: choose again.',
   'fin.look.draft_outdated': 'This draft no longer fits: choose again.',
   'fin.look.dossier_not_ready': 'Answer this document’s questions first.',
+  'fin.look.business_stopped':
+    'This business had stopped by this invoice’s date. Whombat moves it to the right business.',
   'fin.look.invoice_not_booked':
     'Book its invoice first: this credit note takes the rate its invoice is booked at.',
   'fin.look.own_account_line':
@@ -1335,4 +1380,7 @@ export const EN_FINANCE = {
   ...EN_FINANCE_AI_READING,
   ...EN_FINANCE_VAT_FILING,
   ...EN_FINANCE_SAME_SUPPLIER,
+  ...EN_FINANCE_GROUPS,
+  ...EN_FINANCE_SUPPLIER_CHOICE,
+  ...EN_FINANCE_SETUP,
 } as const;

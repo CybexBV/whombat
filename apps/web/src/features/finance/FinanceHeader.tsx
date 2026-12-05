@@ -104,15 +104,16 @@ export function FinanceHeader({
     : search.admin === STAGING && !staging
       ? undefined
       : search.admin;
+  // On a document's page the choice filters the list it came from. Another business leaves an Inbox item's filter and
+  // the filter to the VAT return of the one before.
   const choose = (admin: string | undefined) =>
-    // On a document's page the choice filters the list it came from.
     dossierId
       ? void navigate({
           to: '/finance/$tab',
           params: { tab: 'documents' },
           search: admin ? { admin } : {},
         } as never)
-      : onSearch({ ...search, admin, reason: undefined });
+      : onSearch({ ...search, admin, reason: undefined, needs: undefined });
   const picker = (className?: string) =>
     admins.length > 0 ? (
       <span className={className}>

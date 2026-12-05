@@ -202,6 +202,66 @@ describe('placeTodo', () => {
     ]);
   });
 
+  it('counts a payment under its invoice while that invoice waits in To do, and lists it once it doesn’t', () => {
+    const waiting = facts({
+      questions: [question('q1', { reason: 'amounts_mismatch', dossierId: 'dAsked' })],
+      dossiers: [
+        dossier('dAsked', { checksOk: false }),
+        dossier('dChecked'),
+        dossier('dDrafted', { status: 'ready' }),
+        dossier('dBooked', { status: 'booked' }),
+      ],
+      drafts: [draft('pInvoice', { dossierId: 'dDrafted' })],
+      bankLines: [
+        line('toAsked'),
+        line('toChecked'),
+        line('toChecked2'),
+        line('toDrafted'),
+        line('toBooked'),
+      ],
+      relatedDossierOf: new Map([
+        ['toAsked', 'dAsked'],
+        ['toChecked', 'dChecked'],
+        ['toChecked2', 'dChecked'],
+        ['toDrafted', 'dDrafted'],
+        ['toBooked', 'dBooked'],
+      ]),
+      paymentsUnderInvoice: true,
+    });
+    const out = placeTodo(waiting).items;
+    expect(out.map((i) => [i.key, i.paymentsHere ?? 0])).toEqual([
+      ['p:pInvoice', 1],
+      ['d:dChecked', 2],
+      ['q:q1', 1],
+      // A booked invoice has no item of its own: its payment is listed, pointing to it.
+      ['b:toBooked', 0],
+    ]);
+    expect(out.find((i) => i.key === 'b:toBooked')?.relatedDossierId).toBe('dBooked');
+    // Without the option (an older app) every payment keeps its own row.
+    const older = placeTodo({ ...waiting, paymentsUnderInvoice: false }).items;
+    expect(older.filter((i) => i.kind === 'bank_line')).toHaveLength(5);
+    expect(older.every((i) => i.paymentsHere === undefined)).toBe(true);
+  });
+
+  it('keeps a payment in its own row when a filter leaves its invoice out', () => {
+    const f = facts({
+      dossiers: [dossier('dSeptember', { issueDate: '2026-09-20' })],
+      bankLines: [line('october', { bookingDate: '2026-10-05' })],
+      relatedDossierOf: new Map([['october', 'dSeptember']]),
+      paymentsUnderInvoice: true,
+    });
+    const inQ4 = (i: { date: string | null }) => (i.date ?? '') >= '2026-10-01';
+    const q4 = placeTodo({ ...f, shows: inQ4 }).items;
+    expect(q4.map((i) => [i.key, i.paymentsHere ?? 0])).toEqual([
+      ['d:dSeptember', 0],
+      ['b:october', 0],
+    ]);
+    // Beside a filter that shows the invoice, the payment waits under it as without one.
+    const q3 = placeTodo({ ...f, shows: (i) => !inQ4(i) }).items;
+    expect(q3.map((i) => [i.key, i.paymentsHere ?? 0])).toEqual([['d:dSeptember', 1]]);
+    expect(placeTodo(f).items.map((i) => i.key)).toEqual(['d:dSeptember']);
+  });
+
   it('shows a ready dossier without a draft and a difference as a look', () => {
     expect(
       placed(
@@ -236,6 +296,32 @@ describe('placeTodo', () => {
       ['q:late', '2027-05-01'],
     ]);
     expect(todoCounts(out.items, out.reading)).toEqual({ ready: 2, choice: 1, look: 2, reading: 0 });
+  });
+
+  it('dates a question about a payment by the payment’s day, not by the invoice it names', () => {
+    const out = placeTodo(
+      facts({
+        questions: [
+          question('here', { reason: 'paid_by_other', dossierId: 'march', bankLineId: 'l1' }),
+          // Another business's line, outside the list: the box gives its day with the question.
+          question('there', {
+            reason: 'paid_by_other',
+            dossierId: 'march2',
+            bankLineId: 'other',
+            bankLineDate: '2027-04-08',
+          }),
+        ],
+        dossiers: [
+          dossier('march', { status: 'booked', issueDate: '2027-03-10' }),
+          dossier('march2', { status: 'booked', issueDate: '2027-03-11' }),
+        ],
+        bankLines: [line('l1', { bookingDate: '2027-04-02' })],
+      }),
+    );
+    expect(out.items.map((i) => [i.key, i.date])).toEqual([
+      ['q:here', '2027-04-02'],
+      ['q:there', '2027-04-08'],
+    ]);
   });
 });
 

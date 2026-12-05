@@ -582,6 +582,7 @@ export const FINANCE = splitPairs({
   'finance.card.field.baseCurrency': ['Currency', 'Valuta'],
   'finance.card.field.fiscalYearStartMonth': ['Fiscal year starts in month', 'Boekjaar begint in maand'],
   'finance.card.field.startDate': ['Books start on', 'Boekhouding begint op'],
+  'finance.card.field.endedOn': ['Stopped on', 'Gestopt op'],
   'finance.card.field.vatPeriod': ['VAT return', 'Btw-aangifte'],
   'finance.card.field.icpPeriod': ['ICP listing cadence', 'Tijdvak Opgaaf ICP'],
   'finance.card.field.icpYearlyPermit': ['Yearly ICP permit', 'Vergunning jaaropgaaf ICP'],

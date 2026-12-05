@@ -4,12 +4,15 @@ import type { EN_FINANCE } from './en-finance';
 import { NL_FINANCE_AI_READING } from './nl-finance-ai-reading';
 import { NL_FINANCE_ANSWERS } from './nl-finance-answers';
 import { NL_FINANCE_DEADLINES } from './nl-finance-deadlines';
+import { NL_FINANCE_GROUPS } from './nl-finance-groups';
 import { NL_FINANCE_ICP_KOR } from './nl-finance-icp-kor';
 import { NL_FINANCE_LINK } from './nl-finance-link';
 import { NL_FINANCE_PACKAGE } from './nl-finance-package';
 import { NL_FINANCE_PAIRS } from './nl-finance-pairs';
 import { NL_FINANCE_RECEIPTS } from './nl-finance-receipts';
 import { NL_FINANCE_SAME_SUPPLIER } from './nl-finance-same-supplier';
+import { NL_FINANCE_SETUP } from './nl-finance-setup';
+import { NL_FINANCE_SUPPLIER_CHOICE } from './nl-finance-supplier-choice';
 import { NL_FINANCE_VAT_FILING } from './nl-finance-vat-filing';
 import { NL_FINANCE_VAT_SCHEME } from './nl-finance-vat-scheme';
 import { NL_FINANCE_YEAR_END } from './nl-finance-year-end';
@@ -113,8 +116,12 @@ export const NL_FINANCE = {
   'fin.err.not_built': 'Dit deel van Financiën staat nog niet op deze Whombat. Het komt met een update.',
   'fin.err.arrival':
     'Zeg eerst op de pagina van deze factuur wanneer hij bij je binnenkwam: de btw hoort in de aangifte van die dag.',
+  'fin.err.arrival_lookup':
+    'Financiën zoekt in je mailbox nog op wanneer deze factuur bij je binnenkwam. Probeer het later opnieuw, of zeg op de pagina wanneer hij binnenkwam.',
   'fin.err.arrival_day':
     'Deze factuur hoort in de btw-aangifte van de dag waarop hij binnenkwam, en de boeking heeft een andere dag. Zeg op de pagina wanneer hij binnenkwam, of pas zelf de datum van de boeking aan.',
+  'fin.err.business_stopped':
+    'Dit bedrijf was op de datum van deze factuur al gestopt, dus hij wordt hier niet geboekt. Whombat zet hem bij het juiste bedrijf.',
   'fin.err.vat_settlement_codes':
     'Elke regel van een btw-verrekening blijft op “Geen btw”, zodat geen aangifte hem nog eens telt. Zet dat terug, of wijs de verrekening af.',
   'fin.err.vat_settlement_amounts':
@@ -151,6 +158,8 @@ export const NL_FINANCE = {
   'fin.ov.drafts': 'Conceptboekingen',
   'fin.ov.differences': 'Verschillen om uit te leggen',
   'fin.ov.calm': 'Er wacht niets.',
+  'fin.ov.stopped': 'Gestopt op {date}',
+  'fin.ov.stopsOn': 'Stopt op {date}',
   'fin.ov.lastClosed': 'Laatst afgesloten maand',
   'fin.ov.noneClosed': 'Nog geen',
   'fin.ov.filer': 'Doet de officiële aangifte',
@@ -210,6 +219,7 @@ export const NL_FINANCE = {
   'fin.st.not': 'Geen factuur',
   'fin.st.aside': 'Apart gelegd',
   'fin.st.private': 'Privé',
+  'fin.st.beforeStart': 'Voor de boekhouding',
   'fin.st.duplicate': 'Dubbel',
   'fin.up.sending': '{name} toevoegen… {pct} %',
   'fin.up.done': '{name} staat erin. Whombat leest het nu.',
@@ -220,6 +230,7 @@ export const NL_FINANCE = {
   'fin.dos.back': 'Documenten',
   'fin.dos.both': 'e-factuur en pdf',
   'fin.dos.byMail': 'per mail binnengekomen, {date}',
+  'fin.dos.byMailSaved': 'uit de mail bewaard, {date}',
   'fin.dos.byYou': 'door jou toegevoegd, {date}',
   'fin.dos.byImport': 'geïmporteerd, {date}',
   'fin.dos.approve': 'Goedkeuren en boeken',
@@ -355,6 +366,19 @@ export const NL_FINANCE = {
   'fin.dos.fx.why': 'Elk bedrag in {currency} wordt opnieuw omgerekend tegen deze koers.',
   'fin.dos.fx.ecbIs': 'De ECB-koers van {date} is {rate} {base} voor 1 {currency}.',
   'fin.dos.fx.useEcb': 'ECB-koers gebruiken',
+  'fin.dos.fx.useEcbSuggestion': 'Gebruik ECB-koers van {date}: 1 {currency} = {rate}',
+  'fin.dos.fx.useBankSuggestion': 'Gebruik bankkoers: 1 {currency} = {rate}',
+  'fin.dos.fx.bankTook': 'De bank schreef {amount} af.',
+  'fin.dos.fx.bankTookHint':
+    'De bank schreef {amount} af. Gebruik die koers, of vul hieronder je eigen koers in.',
+  'fin.dos.fx.ecbSuggestionHint':
+    'Dit bonnetje is in {currency}. Gebruik de ECB-koers hieronder, of vul je eigen koers in om het in {base} te boeken.',
+  'fin.dos.fx.bankIs': 'De bank schreef {amount} af (1 {currency} = {rate}).',
+  'fin.dos.fx.useBank': 'Bankkoers gebruiken',
+  'fin.dos.beforeStartNotice':
+    'Dit document is van voor het begin van je boekhouding en wordt niet geboekt. Het blijft in je archief en Bestanden.',
+  'fin.dos.beforeStartCantBook':
+    'Gedateerd voor het begin van de boekhouding van {business} ({date}). Dit kan hier niet worden geboekt.',
   'fin.dos.fx.ownAfterReject': 'Liever je eigen koers? Vul hem hier in voordat je de boeking voorstelt.',
   'fin.dos.fx.withQuestion':
     'Zeg je dat het klopt, dan wordt hij tegen deze koers geboekt. Laat hem leeg voor de koers die Whombat zou gebruiken.',
@@ -392,7 +416,7 @@ export const NL_FINANCE = {
   'fin.problem.inactive_account': 'Een rekening is op die dag gesloten.',
   'fin.problem.choose_account': 'Whombat wist niet waar een regel hoort. Kies de rekening.',
   'fin.problem.closed_period': 'Die maand is afgesloten.',
-  'fin.problem.before_start': 'Die dag ligt voor het begin van de boekhouding.',
+  'fin.problem.before_start': 'Het is van voor het begin van de boekhouding.',
   'fin.problem.vat_review': 'Bij een regel moet de btw nog gekozen worden, of past hij niet bij het tarief.',
   'fin.problem.both_sides': 'Een regel heeft zowel debet als credit.',
   'fin.problem.zero_line': 'Een regel heeft geen bedrag.',
@@ -840,6 +864,14 @@ export const NL_FINANCE = {
   'fin.biz.yearStarts': 'Boekjaar begint in',
   'fin.biz.startDate': 'Boekhouding begint op',
   'fin.biz.startDateHint': 'Whombat boekt vanaf deze dag. Wat ervoor kwam is de beginbalans.',
+  'fin.biz.endedOn': 'Gestopt op',
+  'fin.biz.endedOnHint':
+    'De laatste dag waarop dit bedrijf actief is in Whombat. Laat leeg zolang het actief is; wis de datum om het ongedaan te maken.',
+  'fin.biz.endedOnClear': 'Datum wissen',
+  'fin.biz.endedOnExplain':
+    'Na {date}: Whombat wijst geen nieuwe documenten meer toe aan dit bedrijf en wijst onaangeraakte documenten van daarna opnieuw toe. Bankregels na die dag, en btw-tijdvakken, deadlines en jaarafsluitingen na die periode, stoppen. Alles tot en met die periode — inclusief de laatste btw-aangifte en jaarafsluiting — blijft staan. Wis de datum op elk moment om het ongedaan te maken.',
+  'fin.biz.endedOnClearing':
+    'Als je deze datum wist, wordt het bedrijf weer actief: wachtende documenten die erbij horen worden weer toegewezen, en bankregels, deadlines en jaarafsluitingen gaan weer door.',
   'fin.biz.chart': 'Rekeningen om mee te beginnen',
   'fin.biz.filer': 'Wie doet de officiële aangifte',
   'fin.biz.filerLine': 'Whombat doet zelf nooit aangifte.',
@@ -1112,6 +1144,18 @@ export const NL_FINANCE = {
     'Wacht op de wisselkoers van {currency} naar {base}, of open het om er een in te vullen.',
   'fin.todo.noDraft.fxRate':
     'Heeft een wisselkoers van {currency} naar {base} nodig. Open het om er een in te vullen.',
+  'fin.todo.noDraft.fxRateSuggest': 'Heeft een wisselkoers van {currency} naar {base} nodig.',
+  'fin.todo.beforeStart.title': 'Voor het begin van je boekhouding',
+  'fin.todo.beforeStart.line':
+    'Documenten van voor de eerste dag van een bedrijf kunnen niet worden geboekt. Zet ze opzij; ze blijven in je archief en Bestanden.',
+  'fin.todo.beforeStart.row': {
+    one: '1 factuur is van voor het begin van je boekhouding ({date})',
+    other: '{n} facturen zijn van voor het begin van je boekhouding ({date})',
+  },
+  'fin.todo.beforeStart.setAside': 'Opzijzetten',
+  'fin.todo.beforeStart.settingAside': 'Opzijzetten…',
+  'fin.todo.beforeStart.more': { one: 'en nog 1 andere', other: 'en nog {n} andere' },
+  'fin.todo.beforeStart.chip': 'Voor start',
   'fin.todo.noDraft.fxTooSmall':
     'Te klein om te boeken tegen de wisselkoers. Open het om een koers in te vullen.',
   'fin.todo.noDraft.fxTooLarge':
@@ -1128,6 +1172,7 @@ export const NL_FINANCE = {
   'fin.todo.noDraft.aiUnconfirmed': 'Controleer en bevestig wat AI heeft gelezen voordat je boekt.',
   'fin.todo.noDraft.drafting': 'Wacht op het boekingsconcept.',
   'fin.todo.arrival': 'Zeg wanneer hij binnenkwam: de btw hoort in de aangifte van die dag.',
+  'fin.todo.arrivalLookup': 'Financiën zoekt in je mailbox nog op wanneer hij binnenkwam.',
   'fin.todo.unread': 'Whombat kon het niet lezen. Open het om het in te vullen.',
   'fin.todo.differs': '{period} wijkt af van die van je accountant',
   'fin.todo.diffLine': '{what}: {difference}',
@@ -1204,6 +1249,8 @@ export const NL_FINANCE = {
     'Dit concept boekt de bankregel niet zoals het afschrift hem heeft: kies opnieuw.',
   'fin.look.draft_outdated': 'Dit concept klopt niet meer: kies opnieuw.',
   'fin.look.dossier_not_ready': 'Beantwoord eerst de vragen bij dit document.',
+  'fin.look.business_stopped':
+    'Dit bedrijf was op de datum van deze factuur al gestopt. Whombat zet hem bij het juiste bedrijf.',
   'fin.look.invoice_not_booked':
     'Boek eerst de factuur: deze creditnota krijgt de koers waartegen die factuur geboekt is.',
   'fin.look.own_account_line':
@@ -1370,4 +1417,7 @@ export const NL_FINANCE = {
   ...NL_FINANCE_AI_READING,
   ...NL_FINANCE_VAT_FILING,
   ...NL_FINANCE_SAME_SUPPLIER,
+  ...NL_FINANCE_GROUPS,
+  ...NL_FINANCE_SUPPLIER_CHOICE,
+  ...NL_FINANCE_SETUP,
 } as const satisfies Record<keyof typeof EN_FINANCE, MessageEntry>;

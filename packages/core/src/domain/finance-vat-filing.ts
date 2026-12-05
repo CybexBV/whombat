@@ -351,16 +351,21 @@ export type FinanceDossierArrivalQuery = z.infer<typeof FinanceDossierArrivalQue
 /**
  * `finance.dossierArrival`: the day a purchase document reached the business, which decides the VAT return its input
  * VAT goes in. `ask` when Whombat stored it only after its invoice's period ended and nothing says when it came in: the
- * document's page asks the owner, `suggested` being the day it was stored.
+ * document's page asks the owner. `looking_up` (from FINANCE_ARRIVAL_LOOKUP_MINOR; `unknown` below it) while Finance
+ * still looks up in the mailbox when a mail it came in was received: nobody is asked meanwhile.
  */
 export const FinanceDossierArrival = z.object({
   dossierId: FinanceDossierId,
   /** False for a document whose arrival doesn't decide its booking day (a sale, one not for a business). */
   applies: z.boolean(),
-  state: z.enum(['on_time', 'late', 'ask', 'unknown']),
+  state: z.enum(['on_time', 'late', 'ask', 'unknown', 'looking_up']),
   /** The arrival day as known (the mail's day, the owner's), or null while asked. */
   arrivedOn: FinanceDate.nullable(),
-  /** The day Whombat stored it, offered when the owner is asked. */
+  /**
+   * When the owner is asked, a day that says when they had it (an upload's, the day known), offered filled in; null
+   * when nothing does, such as a mail whose own date the mailbox couldn't give (from FINANCE_ARRIVAL_LOOKUP_MINOR; below
+   * it the day Whombat stored it).
+   */
   suggested: FinanceDate.nullable(),
   /** Whether the day is the owner's own answer (they can change it while the document isn't booked). */
   byOwner: z.boolean(),

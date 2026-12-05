@@ -4,10 +4,15 @@
  * `finance.dossiersReadWithAi`), kept in a separate file so `financeFixtures.ts` stays under the line cap.
  */
 import {
+  FINANCE_AI_READ_WAITING_MAX,
   type FinanceAdministration,
   type FinanceAiModelChoice,
   type FinanceAiModelWhere,
+  type FinanceAiSharedBlocked,
+  type FinanceAiWaitingCounts,
   type FinanceDossier,
+  type FinanceDossierAiConsent,
+  type FinanceMailSource,
   sameAiRoute,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
@@ -61,22 +66,269 @@ export const FIXTURE_AI_MODELS: readonly FinanceAiModelChoice[] = [
   },
 ];
 
+function fixtureGoverningAdminIds(d: FinanceDossier, mail: readonly FinanceMailSource[]): string[] {
+  if (d.administrationId) return [d.administrationId];
+  const hasMail = d.documents.some((entry) => entry.document.source === 'mail');
+  if (!hasMail) return [];
+  const ids = new Set<string>();
+  for (const m of mail) for (const id of m.administrationIds) ids.add(id);
+  return [...ids].sort();
+}
+
+function evaluateFixtureConsent(
+  adminIds: readonly string[],
+  admins: readonly FinanceAdministration[],
+):
+  | {
+      status: 'consented';
+      adminIds: string[];
+      setting: NonNullable<FinanceAdministration['aiReading']>;
+      baseCurrency: string;
+    }
+  | {
+      status: 'off';
+      adminIds: string[];
+      offAdminIds: string[];
+      onAdminIds: string[];
+    }
+  | {
+      status: 'differs';
+      adminIds: string[];
+    }
+  | null {
+  if (adminIds.length === 0) return null;
+  const sorted = [...adminIds].sort();
+  const byId = new Map(admins.map((a) => [a.id, a]));
+  const offAdminIds: string[] = [];
+  const onAdmins: Array<{
+    id: string;
+    setting: NonNullable<FinanceAdministration['aiReading']>;
+    baseCurrency: string;
+  }> = [];
+  for (const id of sorted) {
+    const a = byId.get(id);
+    const s = a?.aiReading;
+    if (a && s?.enabled && s.provider && s.model && s.where) {
+      onAdmins.push({ id, setting: s, baseCurrency: a.baseCurrency });
+    } else {
+      offAdminIds.push(id);
+    }
+  }
+  if (offAdminIds.length > 0) {
+    return {
+      status: 'off',
+      adminIds: sorted,
+      offAdminIds,
+      onAdminIds: onAdmins.map((x) => x.id),
+    };
+  }
+  const first = onAdmins[0];
+  if (!first) return null;
+  for (let i = 1; i < onAdmins.length; i++) {
+    const cur = onAdmins[i];
+    if (
+      !cur ||
+      cur.setting.provider !== first.setting.provider ||
+      cur.setting.model !== first.setting.model ||
+      !sameAiRoute(cur.setting.where, first.setting.where)
+    ) {
+      return { status: 'differs', adminIds: sorted };
+    }
+  }
+  return {
+    status: 'consented',
+    adminIds: sorted,
+    setting: first.setting,
+    baseCurrency: first.baseCurrency,
+  };
+}
+
+/** Shared-source AI consent for an unrouted fixture dossier (`null` once routed or when no shared source governs). */
+export function fixtureDossierAiConsent(
+  d: FinanceDossier,
+  admins: readonly FinanceAdministration[],
+  mail: readonly FinanceMailSource[],
+): FinanceDossierAiConsent | null {
+  if (d.administrationId !== null) return null;
+  const adminIds = fixtureGoverningAdminIds(d, mail);
+  const res = evaluateFixtureConsent(adminIds, admins);
+  if (!res) return null;
+  if (res.status === 'off') {
+    return {
+      status: 'off',
+      administrationIds: res.adminIds,
+      offAdministrationIds: res.offAdminIds,
+    };
+  }
+  return { status: res.status, administrationIds: res.adminIds };
+}
+
+function hasReadableFixtureDoc(d: FinanceDossier): boolean {
+  const isXml = (m: string, name: string) =>
+    m === 'application/xml' || m === 'text/xml' || name.toLowerCase().endsWith('.xml');
+  if (d.documents.some((e) => isXml(e.document.mediaType, e.document.name))) return false;
+  return d.documents.some(
+    (e) => e.document.mediaType === 'application/pdf' || e.document.mediaType.startsWith('image/'),
+  );
+}
+
+type WaitingCategory = 'unreadable' | 'noSupplier' | 'missingFields';
+
+function fixtureWaitingCategory(d: FinanceDossier): WaitingCategory | null {
+  if (d.status !== 'new' && d.status !== 'needs_review') return null;
+  if (d.setAside || d.proposalId !== null || d.receipt) return null;
+  if (d.aiRead?.status === 'done' || d.aiRead?.status === 'reading') return null;
+  if (Object.values(d.evidence).some((e) => e.source === 'person')) return null;
+  if (!hasReadableFixtureDoc(d)) return null;
+  if (d.problem === 'no_text') return 'unreadable';
+  if (d.problem !== null) return null;
+  if (!d.fields.supplier.name) return 'noSupplier';
+  if (!d.fields.invoiceNumber || !d.fields.issueDate || d.fields.totalGross === null || !d.fields.currency) {
+    return 'missingFields';
+  }
+  return null;
+}
+
+/** Counts waiting documents and shared-source blocks across the fixture world, matching the server's rules. */
+export function fixtureWaitingInfo(
+  admins: readonly FinanceAdministration[],
+  dossiers: readonly FinanceDossier[],
+  mail: readonly FinanceMailSource[],
+): {
+  waiting: FinanceAiWaitingCounts;
+  sharedBlocked: FinanceAiSharedBlocked[];
+  eligible: Array<{
+    dossier: FinanceDossier;
+    setting: NonNullable<FinanceAdministration['aiReading']>;
+    baseCurrency: string;
+  }>;
+} {
+  const waiting: FinanceAiWaitingCounts = { total: 0, unreadable: 0, noSupplier: 0, missingFields: 0 };
+  const blockedByKey = new Map<string, FinanceAiSharedBlocked>();
+  const eligible: Array<{
+    dossier: FinanceDossier;
+    setting: NonNullable<FinanceAdministration['aiReading']>;
+    baseCurrency: string;
+  }> = [];
+  const ordered = [...dossiers].sort(
+    (a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id),
+  );
+  for (const d of ordered) {
+    const category = fixtureWaitingCategory(d);
+    if (!category) continue;
+    const adminIds = fixtureGoverningAdminIds(d, mail);
+    const consent = evaluateFixtureConsent(adminIds, admins);
+    if (!consent) continue;
+    if (consent.status === 'consented') {
+      const model = FIXTURE_AI_MODELS.find(
+        (m) => m.provider === consent.setting.provider && m.model === consent.setting.model,
+      );
+      if (!model?.ready || !sameAiRoute(consent.setting.where, model.where)) continue;
+      waiting.total += 1;
+      waiting[category] += 1;
+      eligible.push({ dossier: d, setting: consent.setting, baseCurrency: consent.baseCurrency });
+    } else if (d.administrationId === null && adminIds.length >= 2) {
+      if (consent.status === 'off' && consent.onAdminIds.length === 0) continue;
+      const offIds = consent.status === 'off' ? consent.offAdminIds : [];
+      const key = `${consent.adminIds.join(',')}|${consent.status}|${offIds.join(',')}`;
+      const existing = blockedByKey.get(key);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        blockedByKey.set(key, {
+          administrationIds: consent.adminIds,
+          reason: consent.status,
+          offAdministrationIds: offIds,
+          count: 1,
+        });
+      }
+    }
+  }
+  return { waiting, sharedBlocked: [...blockedByKey.values()], eligible };
+}
+
+function applyFixtureAiRead(
+  d: FinanceDossier,
+  setting: NonNullable<FinanceAdministration['aiReading']>,
+  baseCurrency: string,
+) {
+  if (!setting.provider || !setting.model) return;
+  const model =
+    FIXTURE_AI_MODELS.find((m) => m.provider === setting.provider && m.model === setting.model) ??
+    FIXTURE_AI_MODELS[0];
+  const applied = applyFinanceAiReport({
+    existingFields: d.fields,
+    existingEvidence: d.evidence,
+    isReceipt: d.kind === 'receipt',
+    baseCurrency,
+    report:
+      d.kind === 'receipt'
+        ? {
+            fields: { currency: 'EUR' },
+            receipt: {
+              shop: 'Tankstation Voorbeeld',
+              date: '2026-09-21',
+              total: 6050,
+              vat: { kind: 'amounts', parts: [{ rate: '21', vat: 1050 }] },
+              bought: 'fuel',
+              shopAddress: true,
+              abroad: false,
+            },
+          }
+        : {
+            fields: {
+              documentType: 'invoice',
+              invoiceNumber: 'SCAN-2026-014',
+              issueDate: '2026-09-21',
+              currency: 'EUR',
+              supplier: { name: 'Voorbeeld Drukkerij B.V.', vatId: 'NL000099998B57' },
+              totalNet: 10000,
+              totalVat: 2100,
+              totalGross: 12100,
+            },
+          },
+  });
+  // Suggestions only, as the box keeps them: the fields stay as they are until the owner confirms.
+  d.aiRead = {
+    status: 'done',
+    provider: setting.provider,
+    model: setting.model,
+    modelLabel: model?.label ?? setting.model,
+    where: model?.where ?? { kind: 'cloud', label: 'Anthropic', host: null },
+    startedAt: new Date().toISOString(),
+    finishedAt: new Date().toISOString(),
+    problem: applied.unreadable ? 'unreadable' : null,
+    totalsCheck: applied.unreadable ? null : applied.totalsCheck,
+    receipt: applied.receipt,
+    unconfirmedFields: applied.unconfirmedFields,
+    suggested: applied.suggested,
+    suggestedVat: applied.suggestedVat,
+    coverage: null,
+  };
+  d.version += 1;
+  d.updatedAt = new Date().toISOString();
+}
+
 export async function handleFixtureAiReading(args: {
   epId: string;
   params: Record<string, string>;
   req: Request;
   admins: FinanceAdministration[];
   dossiers: FinanceDossier[];
+  mail: FinanceMailSource[];
   json: (body: unknown, status?: number) => Response;
   notFound: () => Response;
   stale: (current: unknown) => Response;
 }): Promise<Response | null> {
-  const { epId, params, req, admins, dossiers, json, notFound, stale } = args;
+  const { epId, params, req, admins, dossiers, mail, json, notFound, stale } = args;
   if (epId === f.aiReadingModels.id) {
+    const { waiting, sharedBlocked } = fixtureWaitingInfo(admins, dossiers, mail);
     return json({
       models: FIXTURE_AI_MODELS,
       defaultProvider: 'claude',
       defaultModel: 'sonnet',
+      waiting,
+      sharedBlocked,
     });
   }
   if (epId === f.aiReadingSet.id) {
@@ -117,74 +369,32 @@ export async function handleFixtureAiReading(args: {
       : { enabled: false, ...pick, where: same ? (saved?.where ?? null) : null };
     a.version += 1;
     a.updatedAt = new Date().toISOString();
-    return json({ administration: a });
+    const { waiting } = fixtureWaitingInfo(admins, dossiers, mail);
+    return json({ administration: a, waiting });
+  }
+  if (epId === f.aiReadingReadWaiting.id) {
+    const { eligible } = fixtureWaitingInfo(admins, dossiers, mail);
+    const batch = eligible.slice(0, FINANCE_AI_READ_WAITING_MAX);
+    for (const item of batch) applyFixtureAiRead(item.dossier, item.setting, item.baseCurrency);
+    return json({
+      started: batch.length,
+      remaining: Math.max(0, eligible.length - batch.length),
+      dossierIds: batch.map((x) => x.dossier.id),
+    });
   }
   if (epId === f.receiptDropEarly.id) return json({ dropped: true });
   if (epId === f.dossiersReadWithAi.id) {
     const d = dossiers.find((x) => x.id === params.dossierId);
     if (!d) return notFound();
-    const a = admins.find((x) => x.id === d.administrationId);
-    const setting = a?.aiReading;
-    if (!setting?.enabled || !setting.provider || !setting.model) {
+    const adminIds = fixtureGoverningAdminIds(d, mail);
+    const consent = evaluateFixtureConsent(adminIds, admins);
+    if (consent?.status !== 'consented') {
       return json(
         { error: { code: 'conflict', message: 'AI reading is off.', details: { code: 'not_ready' } } },
         409,
       );
     }
-    const model =
-      FIXTURE_AI_MODELS.find((m) => m.provider === setting.provider && m.model === setting.model) ??
-      FIXTURE_AI_MODELS[0];
-    const applied = applyFinanceAiReport({
-      existingFields: d.fields,
-      existingEvidence: d.evidence,
-      isReceipt: d.kind === 'receipt',
-      baseCurrency: a?.baseCurrency ?? 'EUR',
-      report:
-        d.kind === 'receipt'
-          ? {
-              fields: { currency: 'EUR' },
-              receipt: {
-                shop: 'Tankstation Voorbeeld',
-                date: '2026-09-21',
-                total: 6050,
-                vat: { kind: 'amounts', parts: [{ rate: '21', vat: 1050 }] },
-                bought: 'fuel',
-                shopAddress: true,
-                abroad: false,
-              },
-            }
-          : {
-              fields: {
-                documentType: 'invoice',
-                invoiceNumber: 'SCAN-2026-014',
-                issueDate: '2026-09-21',
-                currency: 'EUR',
-                supplier: { name: 'Voorbeeld Drukkerij B.V.', vatId: 'NL000099998B57' },
-                totalNet: 10000,
-                totalVat: 2100,
-                totalGross: 12100,
-              },
-            },
-    });
-    // Suggestions only, as the box keeps them: the fields stay as they are until the owner confirms.
-    d.aiRead = {
-      status: 'done',
-      provider: setting.provider,
-      model: setting.model,
-      modelLabel: model?.label ?? setting.model,
-      where: model?.where ?? { kind: 'cloud', label: 'Anthropic', host: null },
-      startedAt: new Date().toISOString(),
-      finishedAt: new Date().toISOString(),
-      problem: applied.unreadable ? 'unreadable' : null,
-      totalsCheck: applied.unreadable ? null : applied.totalsCheck,
-      receipt: applied.receipt,
-      unconfirmedFields: applied.unconfirmedFields,
-      suggested: applied.suggested,
-      suggestedVat: applied.suggestedVat,
-      coverage: null,
-    };
-    d.version += 1;
-    d.updatedAt = new Date().toISOString();
+    applyFixtureAiRead(d, consent.setting, consent.baseCurrency);
     return json({ dossier: d, started: true });
   }
   return null;

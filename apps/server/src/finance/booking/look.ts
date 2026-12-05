@@ -10,7 +10,7 @@
  *
  * Reasons evaluated here:
  * - approval refusals: `item_not_in_books`, `item_not_open`, `bank_line_mismatch`, `draft_outdated`,
- *   `dossier_not_ready`, `own_account_line`, `invoice_not_booked`;
+ *   `dossier_not_ready`, `business_stopped`, `own_account_line`, `invoice_not_booked`;
  * - non-refusal `look` notes: `another_draft_first`, `two_documents`, `batch_line`, `fee_names_party`,
  *   `other_counterparty_iban`, `other_counterparty_name`, `same_amount_other_item`, `part_payment_unlinked`,
  *   `overpayment_suspense`;
@@ -51,6 +51,7 @@ import {
   loadOwnTransferSnapshot,
   type OwnTransferSnapshot,
 } from '../bank/own-transfers';
+import { untouchedInStoppedBusinesses } from '../documents/stopped';
 import { dossiersUsingDossierKey, findTwinsInMemory, NOT_LIVE_DOSSIER_STATUSES } from '../documents/twins';
 import { lookCreditItems } from '../fx/credit-check';
 import {
@@ -102,6 +103,7 @@ import {
 } from './match';
 import { purchasePairHolds } from './pairs';
 import {
+  documentLetsDraftPost,
   type ItemSide,
   itemReservationKey,
   PENDING_PROPOSAL_STATUSES,
@@ -245,6 +247,8 @@ export function evaluateDraftLook(
   if (dossierProblem === 'draft_outdated') addDraftOutdated();
   else if (dossierProblem === 'dossier_not_ready') refusalReasons.push({ code: 'dossier_not_ready' });
   else if (dossier?.bookedTwinId) addDraftOutdated();
+  // Its business stopped before the document's day: routing moves it, and approval refuses this draft until then.
+  else if (dossier?.inStoppedBusiness) refusalReasons.push({ code: 'business_stopped' });
   else if (dossier?.pendingTwinId) {
     noteReasons.push({ code: 'pending_twin', twinDossierId: dossier.pendingTwinId });
   }
@@ -715,6 +719,7 @@ async function readLookSnapshot(
     openQuestionDossiers,
     loadedOpenItems,
     pendingDraftRows,
+    inStoppedBusiness,
   ] = await Promise.all([
     db
       .select({
@@ -864,6 +869,7 @@ async function readLookSnapshot(
               eq(financeProposals.burrowId, burrowId),
               inArray(financeProposals.adminId, adminIds),
               inArray(financeProposals.status, [...PENDING_PROPOSAL_STATUSES]),
+              documentLetsDraftPost(),
               ...(narrow && itemRefList.length > 0 && paysItemAdmins.length === 0
                 ? [
                     sql`exists (select 1 from jsonb_array_elements(${financeProposals.lines}) l where l->>'itemRef' in (${sql.join(
@@ -875,6 +881,7 @@ async function readLookSnapshot(
             ),
           )
           .orderBy(asc(financeProposals.createdAt), asc(financeProposals.id)),
+    untouchedInStoppedBusinesses(db, burrowId, dossierIds),
   ]);
 
   const accountRolesByAdmin = new Map<string, Map<string, string | null>>();
@@ -1278,6 +1285,7 @@ async function readLookSnapshot(
           documentVat: dossierDocumentVat(d.fields),
           bookedTwinId: bookedTwin?.id ?? null,
           pendingTwinId: pendingTwin?.id ?? null,
+          inStoppedBusiness: inStoppedBusiness.has(d.id),
         },
       ];
     }),

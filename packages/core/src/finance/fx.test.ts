@@ -11,7 +11,14 @@ import {
   withReverseChargeVat,
 } from './booking.js';
 import { emptyInvoiceFields } from './fields.js';
-import { type EcbQuote, ecbPublishes, invertEcbRate, linesAtFxRate, pickEcbRate } from './fx.js';
+import {
+  type EcbQuote,
+  ecbPublishes,
+  invertEcbRate,
+  linesAtFxRate,
+  pickEcbRate,
+  suggestReceiptRate,
+} from './fx.js';
 import { CURRENCY_EXPONENTS, convertMinor, percentOf } from './money.js';
 
 // US dollars per euro as the ECB published them (data-api.ecb.europa.eu, EXR D.USD.EUR.SP00.A, read 3 December 2026):
@@ -393,5 +400,174 @@ describe('linesAtFxRate', () => {
     expect(sum(out.lines)).toBe(0);
     expect(fxMisfits(out.lines, 'EUR')).toEqual([]);
     expect(out.lines.some((l) => l.sourceAmount === 1)).toBe(false);
+  });
+});
+
+describe('suggestReceiptRate', () => {
+  it('picks the stored ECB rate of the receipt day, or the last published day before a weekend or holiday', () => {
+    // Exact working day: 2026-01-02 (quote 1.1721 -> 1 / 1.1721 = 0.8531695248)
+    expect(
+      suggestReceiptRate({
+        currency: 'USD',
+        gross: 2000,
+        date: '2026-01-02',
+        booksCurrency: 'EUR',
+        ecbQuotes: USD,
+      }),
+    ).toEqual({
+      source: 'ecb',
+      currency: 'USD',
+      rate: invertEcbRate('1.1721'),
+      date: '2026-01-02',
+    });
+
+    // Weekend (Saturday 2026-01-03 and Sunday 2026-01-04) steps back to Friday 2026-01-02.
+    for (const weekendDay of ['2026-01-03', '2026-01-04']) {
+      expect(
+        suggestReceiptRate({
+          currency: 'USD',
+          gross: 2000,
+          date: weekendDay,
+          booksCurrency: 'EUR',
+          ecbQuotes: USD,
+        }),
+      ).toEqual({
+        source: 'ecb',
+        currency: 'USD',
+        rate: invertEcbRate('1.1721'),
+        date: '2026-01-02',
+      });
+    }
+
+    // Easter Monday (2026-04-06) steps back across Easter weekend + Good Friday to Thursday 2026-04-02.
+    expect(
+      suggestReceiptRate({
+        currency: 'USD',
+        gross: 2000,
+        date: '2026-04-06',
+        booksCurrency: 'EUR',
+        ecbQuotes: USD,
+      }),
+    ).toEqual({
+      source: 'ecb',
+      currency: 'USD',
+      rate: invertEcbRate('1.1525'),
+      date: '2026-04-02',
+    });
+  });
+
+  it('returns null when no ECB rate is stored for a working day, or currency matches books', () => {
+    expect(
+      suggestReceiptRate({
+        currency: 'USD',
+        gross: 2000,
+        date: '2026-01-06', // Tuesday not in USD fixture
+        booksCurrency: 'EUR',
+        ecbQuotes: USD,
+      }),
+    ).toBeNull();
+    expect(
+      suggestReceiptRate({
+        currency: 'USD',
+        gross: 2000,
+        date: '2026-01-02',
+        booksCurrency: 'EUR',
+        ecbQuotes: [],
+      }),
+    ).toBeNull();
+    expect(
+      suggestReceiptRate({
+        currency: 'EUR',
+        gross: 2000,
+        date: '2026-01-02',
+        booksCurrency: 'EUR',
+        ecbQuotes: USD,
+      }),
+    ).toBeNull();
+  });
+
+  it('offers the linked euro bank line implied rate first over the ECB rate', () => {
+    const out = suggestReceiptRate({
+      currency: 'USD',
+      gross: 2000,
+      date: '2026-01-02',
+      booksCurrency: 'EUR',
+      bankLine: { id: 'fbn_01', amount: -1840, currency: 'EUR' },
+      ecbQuotes: USD,
+    });
+    expect(out).toEqual({
+      source: 'bank_line',
+      currency: 'USD',
+      rate: '0.92',
+      bankAmount: 1840,
+      bankLineId: 'fbn_01',
+    });
+    expect(out).not.toBeNull();
+    expect(convertMinor(2000, out?.rate ?? '0', { from: 2, to: 2 })).toBe(1840);
+  });
+
+  it('handles zero-decimal and three-decimal currencies and falls back to ECB when bank line cannot be used', () => {
+    // 1000 JPY paid as €6.12 -> 0.00612 EUR per JPY.
+    const jpy = suggestReceiptRate({
+      currency: 'JPY',
+      gross: 1000,
+      date: '2026-01-02',
+      booksCurrency: 'EUR',
+      bankLine: { id: 'fbn_jpy', amount: -612, currency: 'EUR' },
+    });
+    expect(jpy).toEqual({
+      source: 'bank_line',
+      currency: 'JPY',
+      rate: '0.00612',
+      bankAmount: 612,
+      bankLineId: 'fbn_jpy',
+    });
+    expect(jpy).not.toBeNull();
+    expect(convertMinor(1000, jpy?.rate ?? '0', { from: 0, to: 2 })).toBe(612);
+
+    // 10.000 KWD (10000 fils) paid as €30.00 -> 3 EUR per KWD.
+    const kwd = suggestReceiptRate({
+      currency: 'KWD',
+      gross: 10_000,
+      date: '2026-01-02',
+      booksCurrency: 'EUR',
+      bankLine: { id: 'fbn_kwd', amount: -3000, currency: 'EUR' },
+    });
+    expect(kwd).toEqual({
+      source: 'bank_line',
+      currency: 'KWD',
+      rate: '3',
+      bankAmount: 3000,
+      bankLineId: 'fbn_kwd',
+    });
+
+    // A bank line in another currency (USD) or incoming (+) is skipped; ECB rate is offered instead.
+    expect(
+      suggestReceiptRate({
+        currency: 'USD',
+        gross: 2000,
+        date: '2026-01-02',
+        booksCurrency: 'EUR',
+        bankLine: { id: 'fbn_usd', amount: -2000, currency: 'USD' },
+        ecbQuotes: USD,
+      }),
+    ).toEqual({
+      source: 'ecb',
+      currency: 'USD',
+      rate: invertEcbRate('1.1721'),
+      date: '2026-01-02',
+    });
+  });
+
+  it('returns null when the ECB rate would convert the receipt total to zero', () => {
+    expect(
+      suggestReceiptRate({
+        currency: 'KRW',
+        gross: 1,
+        date: '2026-01-02',
+        booksCurrency: 'EUR',
+        ecbQuotes: [{ day: '2026-01-02', quote: '1500' }],
+      }),
+    ).toBeNull();
   });
 });

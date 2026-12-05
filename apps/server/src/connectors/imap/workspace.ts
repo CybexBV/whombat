@@ -172,6 +172,12 @@ function threadHome(folders: readonly MailboxInfo[], path: string): string {
 const has = (flags: readonly string[], flag: string) =>
   flags.some((f) => f.toLowerCase() === flag.toLowerCase());
 
+/** A server's date as ISO; null when it gives none that reads as a date. */
+function knownDate(raw: string | null | undefined): string | null {
+  const ms = raw ? Date.parse(raw) : Number.NaN;
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+}
+
 /** A failure as the tool says it (the words are already ours: no server text). */
 function toolError(err: MailError): ApiError {
   const code =
@@ -298,11 +304,7 @@ export class ImapWorkspace implements GoogleWorkspace, FolderMailReader {
   }
 
   private safeDate(raw: string | null | undefined): string {
-    if (raw) {
-      const ms = Date.parse(raw);
-      if (Number.isFinite(ms)) return new Date(ms).toISOString();
-    }
-    return this.deps.now().toISOString();
+    return knownDate(raw) ?? this.deps.now().toISOString();
   }
 
   private summary(
@@ -339,7 +341,7 @@ export class ImapWorkspace implements GoogleWorkspace, FolderMailReader {
     path: string,
     uidValidity: string,
     uid: number,
-  ): Promise<{ message: MailMessage; parsed: ParsedMail } | null> {
+  ): Promise<{ message: MailMessage; parsed: ParsedMail; meta: MessageMeta } | null> {
     const [meta] = await s.meta([uid]);
     if (!meta) return null;
     let raw = await s.source(uid, FULL_SOURCE_MAX);
@@ -357,7 +359,7 @@ export class ImapWorkspace implements GoogleWorkspace, FolderMailReader {
       bodyTruncated: bodyTruncated || !whole,
       attachments: whole ? attachmentsOf(parsed) : [],
     });
-    return { message, parsed };
+    return { message, parsed, meta };
   }
 
   /** The whole raw message of an id (a draft, an attachment's message). */
@@ -523,7 +525,8 @@ export class ImapWorkspace implements GoogleWorkspace, FolderMailReader {
         to: m.to,
         subject: m.subject,
         snippet: m.snippet,
-        date: m.date,
+        // The day it came in as the server keeps it, never today's when it gives none.
+        date: knownDate(read.meta.internalDate ?? read.meta.date),
         hasAttachments: m.attachments.length > 0,
         attachments: m.attachments.map((a) => ({
           ...(a.id ? { id: a.id } : {}),
@@ -1054,7 +1057,8 @@ export class ImapWorkspace implements GoogleWorkspace, FolderMailReader {
       const m = byUid.get(uid);
       if (!m) continue;
       if (has(m.flags, '\\Draft') || has(m.flags, '\\Deleted')) continue;
-      const dateIso = this.safeDate(m.internalDate ?? m.date);
+      // A header carries no made-up date: Finance dates a late invoice by it.
+      const dateIso = knownDate(m.internalDate ?? m.date);
       if (!receivedAtOrAfter(dateIso, since)) continue;
       const ref = { mailbox: opened.path, uidValidity: opened.uidValidity, uid: m.uid };
       const attachments = m.attachments ?? [];

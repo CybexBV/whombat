@@ -35,6 +35,7 @@ export * from './exposure';
 export * from './feedback';
 export * from './finance';
 export * from './finance-fx';
+export * from './finance-setup';
 export * from './findmy';
 export * from './followed-tasks';
 export * from './gateway';

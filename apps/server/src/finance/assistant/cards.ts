@@ -768,6 +768,7 @@ const FIELD_LABELS = [
   'baseCurrency',
   'fiscalYearStartMonth',
   'startDate',
+  'endedOn',
   'vatPeriod',
   'icpPeriod',
   'icpYearlyPermit',
@@ -832,7 +833,7 @@ function fieldValue(
   if (field === 'icpPeriod' && typeof value === 'string') {
     return t(`finance.card.period.${value}` as ServerMessageKey);
   }
-  if (field === 'icpYearlyPermitDue' && typeof value === 'string') {
+  if ((field === 'icpYearlyPermitDue' || field === 'endedOn') && typeof value === 'string') {
     return cardDay(value, locale);
   }
   if (field === 'euKorCountries' && Array.isArray(value)) {

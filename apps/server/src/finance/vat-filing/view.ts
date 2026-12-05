@@ -6,6 +6,7 @@
 
 import { createHash } from 'node:crypto';
 import type {
+  FinanceDate,
   FinanceVatFilingView,
   PeriodKey,
   VatFiling,
@@ -70,7 +71,10 @@ type Reader = Db | Tx;
  * inside it), and ended.
  */
 export function filingUnavailable(
-  admin: Pick<AdministrationRow, 'baseCurrency' | 'vatFiling' | 'vatCashScheme' | 'startDate' | 'korEndedOn'>,
+  admin: Pick<
+    AdministrationRow,
+    'baseCurrency' | 'vatFiling' | 'vatCashScheme' | 'startDate' | 'endedOn' | 'korEndedOn'
+  >,
   period: PeriodKey,
   today: string,
   schemes: readonly VatSchemePeriod[],
@@ -95,6 +99,8 @@ export function filingUnavailable(
   const kind = periodKind(period);
   if (kind !== cadenceOn(from) || kind !== cadenceOn(to)) return 'not_vat_period';
   if (to < admin.startDate) return 'before_start';
+  if (admin.endedOn && from > admin.endedOn) return 'no_regular_return';
+  if (admin.endedOn && admin.endedOn < admin.startDate) return 'no_regular_return';
   const scheme = vatSchemeForRange(
     schemes,
     from,
@@ -172,6 +178,19 @@ export async function filingFacts(
 }
 
 /**
+ * The days a return needs bank statements for: the period's, up to the stop day of a business that stopped within it.
+ * Its books end then, so a statement from after that day says nothing the return needs.
+ */
+export function statementDays(
+  admin: Pick<AdministrationRow, 'endedOn'>,
+  period: PeriodKey,
+): { from: FinanceDate; to: FinanceDate } {
+  const { from, to } = periodRange(period);
+  const ended = admin.endedOn;
+  return { from, to: ended && ended >= from && ended < to ? ended : to };
+}
+
+/**
  * What stands in the way of *Filed*: statements, documents, lines to review, a role the settlement needs. Statements
  * of the accounts in `quiet` that the owner may confirm had no movement don't stand in the way.
  */
@@ -184,18 +203,18 @@ async function filingBlocks(
   timeZone: string,
   quiet: ReadonlySet<string> = new Set(),
 ): Promise<VatFilingBlock[]> {
-  const { from, to } = periodRange(period);
   const dating: DatingContext = {
     timeZone,
     rules: await datingRules(db, admin, { cadenceOn: facts.cadenceOn, closed: facts.closed }),
   };
   const [spans, documents] = await Promise.all([
     bankStatementSpans(db, admin.id),
-    unbookedDocumentCount(db, admin.id, period, dating),
+    unbookedDocumentCount(db, admin, period, dating),
   ]);
   const blocks: VatFilingBlock[] = [];
+  const days = statementDays(admin, period);
   for (const account of spans) {
-    for (const gap of statementGaps(account.statements, from, to)) {
+    for (const gap of statementGaps(account.statements, days.from, days.to)) {
       if (gap.confirmable && quiet.has(account.id)) continue;
       blocks.push({
         kind: 'statements',
@@ -366,7 +385,15 @@ async function readFilingView(
     lateDocuments: [],
     filing: null,
     correction: null,
-    periods: vatPeriodsBack(ctx.today, admin.startDate, cadenceOn, filings.keys()),
+    periods:
+      admin.endedOn && admin.endedOn < admin.startDate
+        ? [...filings.keys()]
+        : vatPeriodsBack(
+            admin.endedOn && admin.endedOn < ctx.today ? admin.endedOn : ctx.today,
+            admin.startDate,
+            cadenceOn,
+            filings.keys(),
+          ),
   };
   // Nothing to read in a return Whombat can't give (another currency) unless a filing was kept from before.
   if (admin.baseCurrency !== 'EUR') return base;

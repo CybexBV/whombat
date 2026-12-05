@@ -302,6 +302,8 @@ export const EVENT_TYPES = {
   'finance.difference_explained': 'System',
   'finance.mail_source_saved': 'System',
   'finance.mail_stored': 'System',
+  // The days stored mail came in, looked up again in the mailbox, and the drafts dated again: counts only.
+  'finance.mail_dated': 'System',
   'finance.reference_set': 'System',
   // A VAT return marked filed or taken back, and a provisional assessment entered: ids only.
   'finance.vat_filed': 'System',
@@ -318,6 +320,12 @@ export const EVENT_TYPES = {
   'finance.bank_line_changed': 'System',
   // The owner saved a year-end checklist: the business, the fiscal year, how many answered and whether it was handed over.
   'finance.year_end_saved': 'System',
+  // The owner's choice on a supplier's card: the business, the supplier's id, the choice and how many drafts followed.
+  'finance.supplier_chosen': 'System',
+  // The owner left a fact out of a business's setup list for good: the business and which fact, never the account.
+  'finance.setup_dismissed': 'System',
+  // A business's documents from before its books set aside in one tap: the business, its first day and counts only.
+  'finance.before_start_set_aside': 'System',
 } as const satisfies Record<string, AuditKind>;
 export type KnownEventType = keyof typeof EVENT_TYPES;
 

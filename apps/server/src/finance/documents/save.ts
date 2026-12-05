@@ -14,9 +14,15 @@ import { type DossierStatus, newId } from '@whombat/core';
 import { and, asc, eq, ne, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
 import type { Tx } from '../../db/client';
-import { financeDossiers, financeProposals } from '../../db/schema/index';
+import { financeAiReads, financeDossiers, financeProposals } from '../../db/schema/index';
 import { publishHomeChanged } from '../../home/notify';
-import { dossierNeedsAutoAiRead, SKIP_STATUSES, stopAiReads } from '../ai-reading/consent';
+import {
+  dossierNeedsAutoAiRead,
+  endAiReads,
+  handWaitingReadsTo,
+  readStillWanted,
+  SKIP_STATUSES,
+} from '../ai-reading/consent';
 import { dayIn } from '../dates';
 import { emitFinanceHook } from '../hooks';
 import { publishFinanceChanged } from '../module';
@@ -78,6 +84,7 @@ export function newDossierRow(
     problem: null,
     setAsideAt: null,
     privateAt: null,
+    beforeStartAt: null,
     arrivedOn: null,
     receipt: null,
     aiRead: null,
@@ -120,30 +127,46 @@ export async function saveDossier(
     duplicateOf: plan.duplicateOf,
     updatedAt: ctx.now,
   };
-  // An AI read going on stops when the dossier is made private, put aside or finished, moves to another business, or
-  // its receipt is typed: the owner agreed to send it for the business it was in, while it needed reading.
+  // An AI read going on stops when the dossier is made private, put aside or finished, moves to another business or
+  // out of the one it was in, or its receipt is typed: the owner agreed to send it for the business it was in, while it
+  // needed reading. A document that waited for its business and goes to one that agreed to its read keeps it: that
+  // business consented already. A read Finance asked for by itself stops too once the document no longer waits for it
+  // (the owner filled it in, or a UBL file completed it): the owner's own ask goes on.
   if (!options.create && values.aiRead?.status === 'reading') {
     const stopAll =
       values.privateAt !== null ||
       SKIP_STATUSES.has(values.status as DossierStatus) ||
-      values.receipt !== null;
-    if (stopAll || values.adminId) {
-      const stopped = await stopAiReads(
-        tx,
-        ctx,
-        { dossierId: values.id, ...(stopAll || !values.adminId ? {} : { notAdminId: values.adminId }) },
-        'stopped',
-        { dossiers: false },
+      values.receipt !== null ||
+      (values.adminId === null && before !== undefined && before.adminId !== null);
+    if (!stopAll && values.adminId && before?.adminId === null)
+      await handWaitingReadsTo(tx, ctx.burrow.id, values.id, values.adminId);
+    const going = await tx
+      .select()
+      .from(financeAiReads)
+      .where(
+        and(
+          eq(financeAiReads.burrowId, ctx.burrow.id),
+          eq(financeAiReads.dossierId, values.id),
+          eq(financeAiReads.state, 'reading'),
+        ),
       );
-      // A receipt the owner typed meanwhile needs no word of it: what they typed is what counts.
-      if (stopped.length > 0)
-        values.aiRead = {
-          ...values.aiRead,
-          status: 'failed',
-          problem: values.receipt ? null : 'stopped',
-          finishedAt: ctx.now.toISOString(),
-        };
-    }
+    const ends = going
+      .filter(
+        (read) =>
+          stopAll ||
+          (values.adminId !== null && read.adminId !== values.adminId) ||
+          !readStillWanted(read, values),
+      )
+      .map((read) => ({ read, problem: 'stopped' as const }));
+    const stopped = await endAiReads(tx, ctx, ends, { dossiers: false });
+    // A receipt the owner typed meanwhile needs no word of it: what they typed is what counts.
+    if (stopped.length > 0)
+      values.aiRead = {
+        ...values.aiRead,
+        status: 'failed',
+        problem: values.receipt ? null : 'stopped',
+        finishedAt: ctx.now.toISOString(),
+      };
   }
   // A read waiting for the update that the dossier no longer needs (the owner typed or filled it in, or finished it)
   // never starts: its notice goes rather than promise a reading.
@@ -174,6 +197,7 @@ export async function saveDossier(
           problem: values.problem,
           setAsideAt: values.setAsideAt,
           privateAt: values.privateAt,
+          beforeStartAt: values.beforeStartAt,
           receipt: values.receipt,
           aiRead: values.aiRead,
           updatedAt: values.updatedAt,

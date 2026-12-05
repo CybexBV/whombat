@@ -129,6 +129,7 @@ export type DeadlineAdminFacts = Pick<
   | 'vatPeriod'
   | 'fiscalYearStartMonth'
   | 'startDate'
+  | 'endedOn'
   | 'officialFiler'
   | 'vatSchemes'
 > &
@@ -253,7 +254,7 @@ function datedValueOn<T>(current: T, changes: readonly DatedChange<T>[], day: Fi
 const CADENCE_RANK: Record<VatPeriod, number> = { month: 0, quarter: 1, year: 2 };
 
 /** What reads need to know which VAT cadence is in force on a day: today's, the dated changes and the books' first day. */
-export type VatCadenceFacts = Pick<FinanceAdministration, 'vatPeriod' | 'startDate'> &
+export type VatCadenceFacts = Pick<FinanceAdministration, 'vatPeriod' | 'startDate' | 'endedOn'> &
   Pick<VatHistoryFacts, 'vatPeriodChanges'>;
 
 /**
@@ -361,8 +362,27 @@ function vatFilingsDuring(
  * days are KOR or exempt, and the filing history only which of their standard days file under fiscal unity. So VAT due
  * dates and reminders follow the periods across Overview, Settings, VAT return, To do and Inbox.
  */
+/**
+ * Whether a deadline period begins strictly after a stopped business's `endedOn` day, so no filing or reminder
+ * applies after the period or fiscal year that holds the end day.
+ */
+export function deadlinePeriodAfterEnd(
+  admin: Pick<FinanceAdministration, 'endedOn' | 'fiscalYearStartMonth'>,
+  kind: DeadlineKind,
+  period: PeriodKey,
+): boolean {
+  if (!admin.endedOn) return false;
+  const pKind = periodKind(period);
+  if (!pKind) return false;
+  if (kind === 'ib' || kind === 'vpb' || kind === 'kvk') {
+    if (pKind !== 'year') return false;
+    return fiscalYearRange(Number(period), admin.fiscalYearStartMonth).from > admin.endedOn;
+  }
+  return periodRange(period).from > admin.endedOn;
+}
+
 export function vatReturnAppliesForPeriod(
-  admin: Pick<FinanceAdministration, 'baseCurrency' | 'vatFiling' | 'startDate' | 'vatSchemes'> &
+  admin: Pick<FinanceAdministration, 'baseCurrency' | 'vatFiling' | 'startDate' | 'endedOn' | 'vatSchemes'> &
     VatHistoryFacts,
   period: PeriodKey,
 ): boolean {
@@ -370,14 +390,17 @@ export function vatReturnAppliesForPeriod(
   if (admin.baseCurrency !== 'EUR') return false;
   const range = periodRange(period);
   if (range.to < admin.startDate) return false;
+  if (admin.endedOn && range.from > admin.endedOn) return false;
   const from = range.from < admin.startDate ? admin.startDate : range.from;
+  const to = admin.endedOn && range.to > admin.endedOn ? admin.endedOn : range.to;
+  if (from > to) return false;
   const filings = (a: FinanceDate, b: FinanceDate) =>
     vatFilingsDuring(admin.vatFiling ?? null, admin.vatFilingChanges ?? [], a, b);
   if (admin.vatSchemes && admin.vatSchemes.length > 0)
-    return standardVatSpans(admin.vatSchemes, from, range.to).some((span) =>
+    return standardVatSpans(admin.vatSchemes, from, to).some((span) =>
       [...filings(span.from, span.to)].some((filing) => filing !== 'unity'),
     );
-  for (const filing of filings(from, range.to)) {
+  for (const filing of filings(from, to)) {
     if (!hidesVatDueDate(filing)) return true;
   }
   return false;
@@ -390,7 +413,10 @@ export function vatReturnAppliesForPeriod(
  * a year; treated as not moving for a weekend.
  */
 export function standardVatDueDate(
-  admin: Pick<FinanceAdministration, 'baseCurrency' | 'vatFiling' | 'vatPeriod' | 'startDate'> &
+  admin: Pick<
+    FinanceAdministration,
+    'baseCurrency' | 'vatFiling' | 'vatPeriod' | 'startDate' | 'endedOn' | 'vatSchemes'
+  > &
     VatHistoryFacts,
   period: PeriodKey,
 ): FinanceDate | null {
@@ -406,7 +432,10 @@ export function standardVatDueDate(
  * 2026 after moving to quarters) and makes no return of the new cadence for days before it.
  */
 export function standardVatPeriods(
-  admin: Pick<FinanceAdministration, 'baseCurrency' | 'vatFiling' | 'vatPeriod' | 'startDate'> &
+  admin: Pick<
+    FinanceAdministration,
+    'baseCurrency' | 'vatFiling' | 'vatPeriod' | 'startDate' | 'endedOn' | 'vatSchemes'
+  > &
     VatHistoryFacts,
   today: FinanceDate,
 ): PeriodKey[] {
@@ -456,16 +485,21 @@ function periodsBack(
  * deadlines, so both read the business's whole dated history.
  */
 export function vatReturnPeriods(
-  admin: Pick<FinanceAdministration, 'baseCurrency' | 'vatFiling' | 'vatPeriod' | 'startDate'> &
+  admin: Pick<
+    FinanceAdministration,
+    'baseCurrency' | 'vatFiling' | 'vatPeriod' | 'startDate' | 'endedOn' | 'vatSchemes'
+  > &
     VatHistoryFacts,
   today: FinanceDate,
   max = VAT_RETURN_PERIODS_MAX,
 ): PeriodKey[] {
+  if (admin.endedOn && admin.endedOn < admin.startDate) return [];
   const lastYear = Math.min(
     DEADLINE_YEAR_MAX,
     Math.max(Number(today.slice(0, 4)), Number(admin.startDate.slice(0, 4))) + 1,
   );
-  const end = `${String(lastYear).padStart(4, '0')}-12-31`;
+  const horizon = `${String(lastYear).padStart(4, '0')}-12-31`;
+  const end = admin.endedOn && admin.endedOn < horizon ? admin.endedOn : horizon;
   return periodsBack(admin.startDate, end, max, (p) => standardVatDueDate(admin, p) !== null);
 }
 
@@ -479,7 +513,9 @@ export function vatCadencePeriods(
   today: FinanceDate,
   max = VAT_RETURN_PERIODS_MAX,
 ): PeriodKey[] {
-  return periodsBack(admin.startDate, today, max, (p) => periodKind(p) === vatCadenceForPeriod(admin, p));
+  if (admin.endedOn && admin.endedOn < admin.startDate) return [];
+  const end = admin.endedOn && admin.endedOn < today ? admin.endedOn : today;
+  return periodsBack(admin.startDate, end, max, (p) => periodKind(p) === vatCadenceForPeriod(admin, p));
 }
 
 /**
@@ -499,7 +535,10 @@ export function noticeVatPeriods(returnPeriods: readonly PeriodKey[], today: Fin
  * force for it (`vatReturnPeriods`, `noticeVatPeriods`).
  */
 export function allowedVatPeriods(
-  admin: Pick<FinanceAdministration, 'baseCurrency' | 'vatFiling' | 'vatPeriod' | 'startDate'> &
+  admin: Pick<
+    FinanceAdministration,
+    'baseCurrency' | 'vatFiling' | 'vatPeriod' | 'startDate' | 'endedOn' | 'vatSchemes'
+  > &
     VatHistoryFacts,
   today: FinanceDate,
 ): PeriodKey[] {
@@ -555,12 +594,14 @@ export function defaultAnnualPeriodFor(
   today: FinanceDate,
   fiscalYearStartMonth: number,
   startDate: FinanceDate,
+  endedOn?: FinanceDate | null,
 ): PeriodKey {
   const currentFy = fiscalYearOf(today, fiscalYearStartMonth);
   const prevFy = currentFy - 1;
   const prevRange = fiscalYearRange(prevFy, fiscalYearStartMonth);
   const chosen = prevRange.to >= startDate ? prevFy : currentFy;
-  return String(chosen).padStart(4, '0');
+  const capped = endedOn ? Math.min(chosen, fiscalYearOf(endedOn, fiscalYearStartMonth)) : chosen;
+  return String(capped).padStart(4, '0');
 }
 
 /** How many days before `dueDate` a deadline starts raising a reminder in Inbox and To do. */
@@ -665,11 +706,13 @@ export function resolveBusinessDeadlines(
   const deadlines: FinanceDeadlineItem[] = [];
   for (const { kind, period, stored } of entries.values()) {
     // VAT is decided per period (the seam), never by the business-wide obligation: the last return before KOR or an
-    // exemption, and done rows from then, keep their dates.
+    // exemption, and done rows from then, keep their dates. Any period starting after a stopped business's `endedOn`
+    // is blocked (the period or fiscal year holding `endedOn` stays).
     const blocked =
-      kind === 'vat'
+      deadlinePeriodAfterEnd(admin, kind, period) ||
+      (kind === 'vat'
         ? !vatReturnAppliesForPeriod(admin, period)
-        : applicabilityByKind.get(kind) === 'not_applicable';
+        : applicabilityByKind.get(kind) === 'not_applicable');
     const std = blocked ? null : kind === 'vat' ? standardVatDueDate(admin, period) : null;
     const noticeDueDate = stored?.dueDate ?? null;
     const dueDate = blocked ? null : (noticeDueDate ?? std);

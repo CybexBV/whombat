@@ -771,6 +771,27 @@
       "when": 1796488571857,
       "tag": "0109_delegation_work_kind",
       "breakpoints": true
+    },
+    {
+      "idx": 110,
+      "version": "7",
+      "when": 1796491616324,
+      "tag": "0110_finance_home_setup",
+      "breakpoints": true
+    },
+    {
+      "idx": 111,
+      "version": "7",
+      "when": 1796491618552,
+      "tag": "0111_finance_setup_dismissals",
+      "breakpoints": true
+    },
+    {
+      "idx": 112,
+      "version": "7",
+      "when": 1796491620700,
+      "tag": "0112_finance_before_start",
+      "breakpoints": true
     }
   ]
 }

@@ -16,7 +16,7 @@ import { FINANCE_SAME_SUPPLIER_MAX } from '@whombat/core';
 const SETTLED = ['booked', 'duplicate', 'not_invoice'];
 const BOUGHT = ['purchase_invoice', 'purchase_credit_note', 'receipt', 'other'];
 
-const supplierOf = (d: FinanceDossier) =>
+export const supplierOf = (d: FinanceDossier) =>
   d.counterpartyId ??
   (d.fields.supplier.name ? `fcp_fx${d.fields.supplier.name.replace(/[^A-Za-z0-9]/g, '')}` : null);
 const bought = (d: FinanceDossier) => BOUGHT.includes(d.kind);

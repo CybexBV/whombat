@@ -12,7 +12,9 @@
  * - The route the turn takes is worked out once (`financeReadBinding`): the consent is checked against it, and a model
  *   on the network is reached at the addresses checked then, and no others.
  * - Every step checks the owner's consent as it is then (`aiReadRefusal`): the context isn't built and no file is
- *   served once the business's choice, the place the model runs, the dossier's business or privacy changed.
+ *   served once the business's choice, the place the model runs, the dossier's business or privacy changed, nor once
+ *   the owner filled in a document whose read Finance asked for waited in the queue (`readStillWanted`). Loading a file
+ *   takes a moment, so consent is asked again once it is loaded, right before anything of it goes out.
  */
 import { createHash } from 'node:crypto';
 import { ATTACHMENT_LIMITS } from '@whombat/agent-runtime';
@@ -34,7 +36,6 @@ import type { Db, Tx } from '../../db/client';
 import type { StoredLocalModel } from '../../db/schema/index';
 import {
   catalogConnections,
-  financeAdministrations,
   financeAiReads,
   financeDocumentPages,
   financeDocuments,
@@ -44,7 +45,13 @@ import { localModelContext, localModelRoute } from '../../local-model/check';
 import type { DispatchRow } from '../../runtime/context';
 import type { Services } from '../../services';
 import { financeArchive } from '../archive';
-import { aiReadRefusal, type FinanceAiReadRow } from './consent';
+import {
+  aiReadRefusal,
+  baseCurrencyOfAdmins,
+  type FinanceAiReadRow,
+  governingAdminIdsOf,
+  readStillWanted,
+} from './consent';
 import { cloudWhere, currentAiRoute, gatewayWhere, localWhere } from './models';
 import { photoForModel } from './photo-copy';
 import { heldScan, keptScan, type ReadScan } from './scan-cache';
@@ -338,8 +345,10 @@ export async function financeReadRelayAllowed(
 }
 
 /**
- * The read of a `finance_read` dispatch, while the owner's consent still holds; else why not. `route` is where the
- * turn goes (its binding); without it, where a document would go right now.
+ * The read of a `finance_read` dispatch, while the owner's consent still holds and the document still waits for it;
+ * else why not. Asked when the turn is handed to a runner and for each file the runner then fetches: a read Finance asked
+ * for that waited in the queue doesn't take a document the owner filled in meanwhile (`readStillWanted`); one the owner
+ * asked for goes on. `route` is where the turn goes (its binding); without it, where a document would go right now.
  */
 async function consentedRead(
   services: Services,
@@ -352,7 +361,13 @@ async function consentedRead(
   if (!read) return { refused: 'stopped' };
   const route = binding ? binding.where : await currentAiRoute(services, dispatch.burrowId, read.provider);
   const refused = await aiReadRefusal(db, read, route);
-  return refused ? { refused } : { read };
+  if (refused) return { refused };
+  const [dossier] = await db
+    .select()
+    .from(financeDossiers)
+    .where(and(eq(financeDossiers.id, read.dossierId), eq(financeDossiers.burrowId, read.burrowId)));
+  if (!dossier || !readStillWanted(read, dossier)) return { refused: 'stopped' };
+  return { read };
 }
 
 /**
@@ -371,13 +386,9 @@ export async function financeReadContextOf(
   if ('refused' in consent) throw new FinanceReadRefused(consent.refused);
   const readRow = consent.read;
 
-  const [[admin], [dossier], [doc]] = await Promise.all([
+  const [[dossier], [doc]] = await Promise.all([
     db
-      .select({ baseCurrency: financeAdministrations.baseCurrency })
-      .from(financeAdministrations)
-      .where(eq(financeAdministrations.id, readRow.adminId)),
-    db
-      .select({ kind: financeDossiers.kind })
+      .select({ id: financeDossiers.id, adminId: financeDossiers.adminId, kind: financeDossiers.kind })
       .from(financeDossiers)
       .where(and(eq(financeDossiers.id, readRow.dossierId), eq(financeDossiers.burrowId, row.burrowId))),
     db
@@ -385,7 +396,13 @@ export async function financeReadContextOf(
       .from(financeDocuments)
       .where(and(eq(financeDocuments.id, readRow.documentId), eq(financeDocuments.burrowId, row.burrowId))),
   ]);
-  if (!admin || !dossier || !doc) throw new FinanceReadRefused('stopped');
+  if (!dossier || !doc) throw new FinanceReadRefused('stopped');
+  const governing = await governingAdminIdsOf(db, dossier);
+  const baseCurrency = await baseCurrencyOfAdmins(
+    db,
+    row.burrowId,
+    governing.length > 0 ? governing : [readRow.adminId],
+  );
 
   const mediaType = doc.mediaType.toLowerCase();
   const attachments: AttachmentRef[] = [];
@@ -456,6 +473,10 @@ export async function financeReadContextOf(
     throw new FinanceReadRefused('unsupported_file');
   }
 
+  // Making the pictures took a while: the owner may have switched reading off meanwhile, and then the turn doesn't start.
+  const still = await consentedRead(services, db, row, binding);
+  if ('refused' in still) throw new FinanceReadRefused(still.refused);
+
   return {
     financeRead: {
       runId: readRow.id,
@@ -465,7 +486,7 @@ export async function financeReadContextOf(
       fileName: doc.originalName,
       mediaType: doc.mediaType,
       pageCount: doc.pageCount,
-      baseCurrency: admin.baseCurrency,
+      baseCurrency,
       ...(binding.endpoint ? { endpoint: binding.endpoint } : {}),
       ...(coverage ? { coverage } : {}),
       ...(coverageUnknown ? { coverageUnknown } : {}),
@@ -474,18 +495,35 @@ export async function financeReadContextOf(
   };
 }
 
+/** One file of a read's document, as the runner fetches it. */
+type ReadFile = { bytes: Buffer; contentType: string; filename: string };
+
 /**
  * Serves one attachment for an active `finance_read` dispatch (`runnerFetch` in `files/routes.ts`). Checks the owner's
- * consent on every fetch and never serves anything outside that one document.
+ * consent on every fetch, before the file is loaded and again once it is, right before it goes out, and never serves
+ * anything outside that one document.
  */
 export async function financeReadAttachment(
   services: Services,
   dispatch: Pick<DispatchRow, 'id' | 'burrowId' | 'trigger' | 'engine'>,
   attachmentId: string,
-): Promise<{ bytes: Buffer; contentType: string; filename: string } | null> {
+): Promise<ReadFile | null> {
   const consent = await consentedRead(services, services.db, dispatch);
   if ('refused' in consent) return null;
-  const readRow = consent.read;
+  const file = await loadReadFile(services, dispatch, consent.read, attachmentId);
+  if (!file) return null;
+  // Loading took a moment: a business switched off meanwhile (or anything else that ends the read) sends nothing.
+  const still = await consentedRead(services, services.db, dispatch);
+  return 'refused' in still ? null : file;
+}
+
+/** Loads one attachment of a read's document by its id, or null when the id names nothing of it. */
+async function loadReadFile(
+  services: Services,
+  dispatch: Pick<DispatchRow, 'burrowId' | 'engine'>,
+  readRow: FinanceAiReadRow,
+  attachmentId: string,
+): Promise<ReadFile | null> {
   const [doc] = await services.db
     .select()
     .from(financeDocuments)

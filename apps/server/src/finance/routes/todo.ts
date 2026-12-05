@@ -1,9 +1,12 @@
 /**
  * Finance's To do and overview routes (docs/architecture/finance.md): everything that waits for the owner in one list
- * (`../todo.ts`) and how each business is doing (`../overview.ts`). Owner only (`financeRoute`); reads only.
+ * (`../todo.ts`) and how each business is doing (`../overview.ts`). Owner only (`financeRoute`); reads only, but for
+ * leaving a setup fact out for good, which goes through the commit pipeline (`../commands/setup.ts`).
  */
 import { api } from '@whombat/core';
+import { commitAs } from '../../routes/burrows';
 import type { RouteDef } from '../../routes/define';
+import { financeSetupDismiss } from '../commands/setup';
 import { dayIn } from '../dates';
 import { financeRoute } from '../module';
 import { financeOverview } from '../overview';
@@ -33,5 +36,9 @@ export const financeTodoRoutes: RouteDef[] = [
       query.administrationId,
       protocolMinor,
     ),
+  ),
+
+  financeRoute(F.setupDismiss, async (ctx) =>
+    commitAs(ctx, financeSetupDismiss, { administrationId: ctx.params.administrationId, ...ctx.body }),
   ),
 ];

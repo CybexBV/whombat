@@ -7,16 +7,21 @@ import {
   type FinanceAdministration,
   type FinanceAiModelChoice,
   type FinanceAiModelWhere,
+  type FinanceAiWaitingCounts,
   type FinanceDossier,
+  type FinanceDossierAiConsent,
+  type FinanceTodoItem,
   sameAiRoute,
 } from '@whombat/core';
 import {
+  administrationMayOwnOn,
   applyAiSuggestions,
   currencyExponent,
   hasUnconfirmedAiFields,
   minorToDecimal,
   receiptSuggestionInCurrency,
   receiptSuggestionKept,
+  requiredMissing,
   shopAbroadByEvidence,
 } from '@whombat/core/finance';
 import { changeReceiptForm, type ReceiptForm, receiptFormFrom } from './receiptModel';
@@ -398,8 +403,10 @@ export function receiptAiWaits(dossier: Pick<FinanceDossier, 'aiRead' | 'receipt
 export function canOfferReadWithAi(
   dossier: Pick<FinanceDossier, 'status' | 'documents' | 'aiRead' | 'receipt'>,
   admin: Pick<FinanceAdministration, 'aiReading'> | null | undefined,
+  aiConsent?: FinanceDossierAiConsent | null,
 ): boolean {
-  if (!admin?.aiReading?.enabled) return false;
+  const consented = admin ? admin.aiReading?.enabled === true : aiConsent?.status === 'consented';
+  if (!consented) return false;
   if (['booked', 'proposed', 'not_invoice', 'duplicate'].includes(dossier.status)) return false;
   // A typed receipt is the owner's own reading; a read waiting for the update starts by itself.
   if (dossier.receipt) return false;
@@ -419,4 +426,174 @@ export function dossierHasUnconfirmedAi(
   dossier: Pick<FinanceDossier, 'evidence' | 'aiRead' | 'receipt'>,
 ): boolean {
   return hasUnconfirmedAiFields(dossier);
+}
+
+/**
+ * Notice shown on an unrouted document's page when AI reading couldn't run because one or more businesses its source
+ * serves have AI reading off, or use different models or places. Null once routed, consented, settled or already read.
+ */
+export function dossierSharedAiNotice(
+  dossier: Pick<
+    FinanceDossier,
+    'status' | 'kind' | 'documents' | 'aiRead' | 'receipt' | 'setAside' | 'problem' | 'fields'
+  >,
+  admin: Pick<FinanceAdministration, 'aiReading'> | null | undefined,
+  aiConsent: FinanceDossierAiConsent | null | undefined,
+):
+  | { status: 'off'; offAdministrationIds: string[] }
+  | { status: 'differs'; administrationIds: string[] }
+  | null {
+  if (admin || !aiConsent || aiConsent.status === 'consented') return null;
+  if (dossier.setAside || dossier.receipt) return null;
+  if (['booked', 'proposed', 'not_invoice', 'duplicate', 'error'].includes(dossier.status)) return null;
+  if (dossier.aiRead?.status === 'reading' || dossier.aiRead?.status === 'done') return null;
+  const hasUbl = dossier.documents.some(
+    (d) => d.role === 'ubl' || d.document.mediaType.toLowerCase().includes('xml'),
+  );
+  if (hasUbl) return null;
+  const hasReadable = dossier.documents.some((d) => {
+    const mt = d.document.mediaType.toLowerCase();
+    return mt.startsWith('image/') || mt === 'application/pdf';
+  });
+  if (!hasReadable) return null;
+
+  if (aiConsent.status === 'differs') {
+    return { status: 'differs', administrationIds: aiConsent.administrationIds };
+  }
+  const partiallyOn = aiConsent.offAdministrationIds.length < aiConsent.administrationIds.length;
+  const needsReading =
+    dossier.problem === 'no_text' ||
+    (dossier.problem === null &&
+      requiredMissing(
+        dossier.kind === 'receipt' ? { ...dossier.fields, documentType: 'receipt' } : dossier.fields,
+      ).length > 0);
+  if (!partiallyOn && !needsReading) return null;
+  return { status: 'off', offAdministrationIds: aiConsent.offAdministrationIds };
+}
+
+/** Disjoint breakdown fragments for Settings' waiting-documents summary (zero counts omitted). */
+export function waitingBreakdownSpecs(waiting: FinanceAiWaitingCounts): {
+  key:
+    | 'fin.ai.wait.unreadable'
+    | 'fin.ai.wait.noSupplier'
+    | 'fin.ai.wait.missingFields'
+    | 'fin.ai.wait.missingOther';
+  count: number;
+}[] {
+  const parts: {
+    key:
+      | 'fin.ai.wait.unreadable'
+      | 'fin.ai.wait.noSupplier'
+      | 'fin.ai.wait.missingFields'
+      | 'fin.ai.wait.missingOther';
+    count: number;
+  }[] = [];
+  if (waiting.unreadable > 0) parts.push({ key: 'fin.ai.wait.unreadable', count: waiting.unreadable });
+  if (waiting.noSupplier > 0) parts.push({ key: 'fin.ai.wait.noSupplier', count: waiting.noSupplier });
+  if (waiting.missingFields > 0) {
+    parts.push({
+      key: waiting.noSupplier > 0 ? 'fin.ai.wait.missingOther' : 'fin.ai.wait.missingFields',
+      count: waiting.missingFields,
+    });
+  }
+  return parts;
+}
+
+/** Formats a list of business ids by their short names in the page's language (`A and B` / `A en B`). */
+export function formatBusinessList(
+  ids: readonly string[],
+  admins: readonly Pick<FinanceAdministration, 'id' | 'name'>[],
+  locale: string,
+): string {
+  const byId = new Map(admins.map((a) => [a.id, a.name]));
+  const ordered = [
+    ...admins.filter((a) => ids.includes(a.id)).map((a) => a.name),
+    ...ids.filter((id) => !byId.has(id)),
+  ];
+  if (ordered.length <= 1) return ordered[0] ?? '';
+  try {
+    return new Intl.ListFormat(locale, { style: 'long', type: 'conjunction' }).format(ordered);
+  } catch {
+    return ordered.join(', ');
+  }
+}
+
+/** Storage key prefix for dismissed To do AI-reading hints, kept per burrow in `localStorage`. */
+export const TODO_AI_HINT_STORAGE_PREFIX = 'whombat:finance:ai-hint:';
+
+/** Scope key for unrouted staging items in To do's AI-reading hint. */
+export const TODO_AI_HINT_STAGING = 'staging';
+
+/** Whether a To do item is an unreadable scan or check-fields dossier that AI reading could help with. */
+export function isTodoAiHintItem(item: Pick<FinanceTodoItem, 'question' | 'dossier'>): boolean {
+  const reason = item.question?.reason;
+  if (reason === 'check_fields') return true;
+  if (reason === 'unreadable') return item.dossier?.status !== 'error';
+  return false;
+}
+
+/**
+ * The business (or `'staging'`) a To do item's calm AI-reading hint belongs to when AI reading is off, or null when
+ * AI reading is already on or the item isn't one AI reading helps with. A document waiting for its business counts only
+ * the businesses it can be for, as the box's consent does: one that stopped before its known day can't be its buyer, so
+ * its AI reading being off doesn't hold the document back; an undated one may be a stopped business's last invoice.
+ */
+export function todoAiHintScope(
+  item: Pick<FinanceTodoItem, 'administrationId' | 'question' | 'dossier'>,
+  admins: readonly Pick<FinanceAdministration, 'id' | 'aiReading' | 'endedOn'>[],
+): string | null {
+  if (!isTodoAiHintItem(item)) return null;
+  if (item.administrationId) {
+    const admin = admins.find((a) => a.id === item.administrationId);
+    if (!admin || admin.aiReading?.enabled === true) return null;
+    return admin.id;
+  }
+  const day = item.dossier?.issueDate ?? null;
+  const candidates = admins.filter((a) => administrationMayOwnOn(a, day));
+  if (candidates.length === 0 || candidates.every((a) => a.aiReading?.enabled === true)) return null;
+  return TODO_AI_HINT_STAGING;
+}
+
+/**
+ * Picks at most one To do row per business (and once for staging) to carry the calm AI-reading hint: the first
+ * eligible row whose business has AI reading off and hasn't been dismissed.
+ */
+export function todoAiHintRows(
+  items: readonly Pick<FinanceTodoItem, 'key' | 'administrationId' | 'question' | 'dossier'>[],
+  admins: readonly Pick<FinanceAdministration, 'id' | 'aiReading' | 'endedOn'>[],
+  dismissed: ReadonlySet<string>,
+): Map<string, string> {
+  const out = new Map<string, string>();
+  const seen = new Set<string>();
+  for (const item of items) {
+    const scope = todoAiHintScope(item, admins);
+    if (!scope || dismissed.has(scope) || seen.has(scope)) continue;
+    seen.add(scope);
+    out.set(item.key, scope);
+  }
+  return out;
+}
+
+/** Reads dismissed To do AI-reading hint scopes for a burrow from `localStorage`. */
+export function readDismissedAiHints(burrow: string): Set<string> {
+  try {
+    if (typeof window === 'undefined') return new Set();
+    const raw = window.localStorage.getItem(`${TODO_AI_HINT_STORAGE_PREFIX}${burrow}`);
+    if (!raw) return new Set();
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(parsed.filter((v): v is string => typeof v === 'string' && v.length > 0));
+  } catch {
+    return new Set();
+  }
+}
+
+/** Persists dismissed To do AI-reading hint scopes for a burrow in `localStorage`. */
+export function writeDismissedAiHints(burrow: string, scopes: ReadonlySet<string>): void {
+  try {
+    if (typeof window === 'undefined') return;
+    window.localStorage.setItem(`${TODO_AI_HINT_STORAGE_PREFIX}${burrow}`, JSON.stringify([...scopes]));
+  } catch {
+    // Storage may be unavailable in private browsing; ignore quietly.
+  }
 }
