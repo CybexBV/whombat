@@ -16,6 +16,9 @@
     "./daily-urls": "./src/dailyUrls.ts",
     "./voice-urls": "./src/voiceUrls.ts",
     "./elder-urls": "./src/elderUrls.ts",
+    "./looks": "./src/looks.ts",
+    "./look-art": "./src/lookArt.ts",
+    "./look-context": "./src/lookContext.ts",
     "./art/*": "./art/*"
   },
   "scripts": {

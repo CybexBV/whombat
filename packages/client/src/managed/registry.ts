@@ -15,7 +15,7 @@
  * next write that works merges the changes into storage. Nothing unsaved pretends to be stored: a reload reads storage.
  */
 
-import type { BurrowAccent, BurrowPurpose } from '@whombat/core';
+import type { AgentLook, BurrowAccent, BurrowPurpose } from '@whombat/core';
 import type { DirectAddresses } from '@whombat/protocol/session';
 import type { PinSource } from './pin';
 
@@ -49,6 +49,17 @@ export interface KnownAppliance {
   purpose?: BurrowPurpose | null;
   /** Accent colour for this Whombat in the rail and unified inbox/chat pills. */
   accent?: BurrowAccent | null;
+  /**
+   * Its agent's name and look as this device last saw them, so the name menu and All Whombats show each agent at once
+   * and the app can tell when two Whombats' agents share a name (agent-looks.md).
+   */
+  assistantName?: string | null;
+  assistantLook?: AgentLook | null;
+  /**
+   * The agent name the person chose to keep although another Whombat's agent has it too (“Keep both”): the app doesn't
+   * ask again while the name stays this one.
+   */
+  keptAgentName?: string | null;
 }
 
 /** A write that would change a pinned identity (AP-63): refused, nothing is stored. */

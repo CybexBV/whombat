@@ -1,15 +1,17 @@
 /**
  * @whombat/avatars: the agent's pictures, people's initials and the council's elders' names.
  *
- * The agent is always the painted Dusty (Whombat docs/decisions/painted-dusty.md), shown as still pictures: one per
- * state, exported into `art/` by `scripts/export-art.sh` from the approved masters in
- * `docs/design-handoff/dusty/approved/`. Nothing moves. This module is pure (no asset imports) so the web, the phones,
+ * The agent is the painted Dusty (Whombat docs/decisions/painted-dusty.md) or one of his four friends (its look,
+ * agent-looks.md), shown as still pictures: one per state, exported into `art/` (the friends' into `art/looks/<look>/`)
+ * by `scripts/export-art.sh` from the approved masters in `docs/design-handoff/dusty/approved/`. Nothing moves. This module is pure (no asset imports) so the web, the phones,
  * the box's console and tests share the file choice. React DOM: `@whombat/avatars/react`; the web's hashed file URLs:
  * `@whombat/avatars/urls`; the phones `require()` the files themselves.
  *
  * Self-contained (no `@whombat/core`), so the appliance console can vendor `src/` and `art/` as they are: the faces
- * below are the contracts' (`AGENT_FACES`), pinned by `index.test.ts`.
+ * and looks are the contracts' (`AGENT_FACES`, `AGENT_LOOKS`), pinned by the tests.
  */
+
+import { type AvatarLook, DEFAULT_AVATAR_LOOK, friendOf } from './looks';
 
 export {
   HUMAN_INITIALS_COLOR,
@@ -22,8 +24,8 @@ export {
 } from './human';
 
 /**
- * The five faces an agent may have stored (contracts `AGENT_FACES`), in the contracts' order. Every one is drawn as
- * Dusty; the stored value now only chooses the way the agent talks.
+ * The five faces an agent may have stored (contracts `AGENT_FACES`), in the contracts' order. The face only chooses
+ * the way the agent talks; which character is drawn is its look (`AVATAR_LOOKS`).
  */
 export const AVATAR_FACES = ['dusty', 'banjo', 'neo', 'skipper', 'hazel'] as const;
 export type AvatarFace = (typeof AVATAR_FACES)[number];
@@ -81,11 +83,21 @@ export function avatarVariant(size: number, crop: AvatarCrop = 'auto'): AvatarVa
   return size >= BUST_LARGE_MIN_SIZE ? 'bust-480' : 'bust-160';
 }
 
-/** A state's file for one variant, e.g. `dusty-thinking-head.webp`; the small head is `dusty-small.webp`. */
-export function avatarFileOf(state: FaceState, variant: AvatarVariant): string {
-  if (variant === 'small') return 'dusty-small.webp';
+/**
+ * A state's file for one variant, e.g. `dusty-thinking-head.webp`; the small head is `dusty-small.webp`. A friend's are
+ * in its folder: `looks/penny/penny-thinking-head.webp`.
+ */
+export function avatarFileOf(
+  state: FaceState,
+  variant: AvatarVariant,
+  look: AvatarLook = DEFAULT_AVATAR_LOOK,
+): string {
+  const friend = friendOf(look);
+  const name = friend ?? 'dusty';
+  const folder = friend ? `looks/${friend}/` : '';
+  if (variant === 'small') return `${folder}${name}-small.webp`;
   const suffix = variant === 'head' ? 'head' : variant.slice('bust-'.length);
-  return `dusty-${state}-${suffix}.webp`;
+  return `${folder}${name}-${state}-${suffix}.webp`;
 }
 
 export {
@@ -98,3 +110,14 @@ export {
   elderAt,
   elderMarkSvg,
 } from './elders';
+export {
+  AVATAR_LOOKS,
+  type AvatarLook,
+  avatarLookOf,
+  DEFAULT_AVATAR_LOOK,
+  FRIEND_FIGURES,
+  FRIEND_LOOKS,
+  type FriendLook,
+  friendOf,
+  isAvatarLook,
+} from './looks';

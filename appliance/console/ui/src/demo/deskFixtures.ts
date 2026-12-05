@@ -35,7 +35,7 @@ const at = (base: string, minutes: number) => new Date(Date.parse(base) + minute
 const paired = (p: Partial<DeskPaired> = {}): DeskPaired => ({
   person: { name: 'John', initial: 'J', tone: 3 },
   hasPin: true,
-  assistant: { name: 'Neo', face: 'neo' },
+  assistant: { name: 'Neo', face: 'neo', look: 'dusty' },
   burrow: 'Lumio BV',
   timeZone: 'Europe/Amsterdam',
   lockedView: 'everything',

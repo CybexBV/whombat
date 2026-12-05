@@ -1,9 +1,11 @@
 import {
   type Agent,
   AgentFace,
+  AgentLook,
   AgentModelFallback,
   AgentRuntime,
   DEFAULT_AGENT_FACE,
+  DEFAULT_AGENT_LOOK,
   DEFAULT_AGENT_RUNTIME,
   type Grant,
   HUMAN_TONES,
@@ -82,6 +84,12 @@ export function faceOf(row: Pick<PrincipalRow, 'agentFace'>): AgentFace {
   return parsed.success ? parsed.data : DEFAULT_AGENT_FACE;
 }
 
+/** The character the agent looks like (agent-looks.md): Dusty until the person picks another. */
+export function lookOf(row: Pick<PrincipalRow, 'agentLook'>): AgentLook {
+  const parsed = AgentLook.safeParse(row.agentLook);
+  return parsed.success ? parsed.data : DEFAULT_AGENT_LOOK;
+}
+
 /** The burrow's one agent as clients read it (one-agent.md OA-01). */
 export function toAgent(row: PrincipalRow): Agent {
   return {
@@ -94,6 +102,7 @@ export function toAgent(row: PrincipalRow): Agent {
     fingerprint: row.fingerprint,
     createdAt: iso(row.createdAt),
     face: faceOf(row),
+    look: lookOf(row),
     status: row.status ?? 'idle',
     doing: row.doing ?? '',
     runtime: agentRuntimeOf(row.runtime),

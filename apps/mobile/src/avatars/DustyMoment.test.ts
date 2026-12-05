@@ -23,6 +23,25 @@ describe('Dusty in the quiet places', () => {
     expect(moment).not.toMatch(/position:\s*'absolute'|zIndex|row-reverse/);
   });
 
+  it('stands in the look of the Whombat on screen, its own when given, the way every picture of the agent does', () => {
+    const figure = source('avatars/DustyFigure.tsx');
+    expect(figure).toContain('const around = useAgentLook();');
+    expect(figure).toContain('const shown = look ?? around;');
+    expect(figure).toMatch(
+      /dailyFileFor\(pose as DailyFigure, shown\)[\s\S]{0,40}figureFileFor\(pose as FigureName, shown\)/,
+    );
+    expect(source('avatars/DustyMoment.tsx')).toContain(
+      '<DustyFigure pose={pose} height={size} look={look} />',
+    );
+    expect(source('avatars/DustyCard.tsx')).toContain('cardFileFor(id, look ?? around)');
+    expect(source('avatars/Avatars.tsx')).toContain('avatarSource(state, size, crop, look ?? around)');
+    // One provider decides for a Whombat's screens, and gives another Whombat's rows that Whombat's look.
+    const burrow = source('data/BurrowProvider.tsx');
+    expect(
+      burrow.match(/<AgentLookProvider value=\{agentLookOf\((base|value\.base)\.people\.agent\)\}>/g),
+    ).toHaveLength(2);
+  });
+
   it('steps aside while the keyboard is up, so the words and buttons stay above it', () => {
     const moment = source('avatars/DustyMoment.tsx');
     expect(moment).toContain('keyboardWillShow');
@@ -74,7 +93,10 @@ describe('Dusty in the quiet places', () => {
 
   it('asks with his card when the agent needs an OK, and an automation keeps its mark', () => {
     const approval = source('screens/ApprovalScreen.tsx');
-    expect(approval).toContain('!model.automation && model.requesterFace ? <DustyCard card={ASKING_CARD} />');
+    // The asking agent's own look is on the card.
+    expect(approval).toMatch(
+      /!model\.automation && model\.requesterFace \?\s*\(?\s*<DustyCard card=\{ASKING_CARD\} look=\{model\.requesterLook\} \/>/,
+    );
     expect(approval).toContain('<AutomationAvatar');
     expect(approval).not.toContain('<WhombatAvatar');
   });

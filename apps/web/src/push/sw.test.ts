@@ -231,4 +231,43 @@ describe('a push without a preview', () => {
       }),
     });
   });
+
+  it('shows each Whombat’s agent picture as its icon, only where previews show and only a path of its own', async () => {
+    const w = worker();
+    const books = 'ABCDEFGHIJKLMNOPQRSTUV';
+    const lab = 'BCDEFGHIJKLMNOPQRSTUVW';
+    const odd = 'CDEFGHIJKLMNOPQRSTUVWX';
+    await w.message({
+      type: 'whombats',
+      names: { [books]: 'Books', [lab]: 'Lab', [odd]: 'Odd' },
+      icons: {
+        [books]: '/assets/penny-idle-160-1a2b3c4d.webp',
+        [lab]: 'https://elsewhere.example/a.webp',
+        [odd]: '/assets/../secret.png',
+      },
+    });
+    const preview = { title: 'Penny', body: 'Your invoice is filed.', kind: 'message' };
+    await w.push({ ...preview, ref: 'r20', from: books });
+    await w.push({ ...preview, ref: 'r21', from: lab });
+    await w.push({ ...preview, ref: 'r22', from: odd });
+    await w.push({ ...preview, ref: 'r23', from: 'DEFGHIJKLMNOPQRSTUVWXY' });
+    await w.push({ ...preview, ref: 'r24', from: books, preview: false });
+    expect(w.shown.map((s) => s.options.icon)).toEqual([
+      '/assets/penny-idle-160-1a2b3c4d.webp',
+      '/icon-192.png',
+      '/icon-192.png',
+      '/icon-192.png',
+      // Without a preview nothing says which Whombat it is from.
+      '/icon-192.png',
+    ]);
+  });
+
+  it('forgets the pictures when a page sends none', async () => {
+    const w = worker();
+    const books = 'ABCDEFGHIJKLMNOPQRSTUV';
+    await w.message({ type: 'whombats', names: { [books]: 'Books' }, icons: { [books]: '/assets/p.webp' } });
+    await w.message({ type: 'whombats', names: { [books]: 'Books' } });
+    await w.push({ title: 'Penny', body: 'Hi', kind: 'message', ref: 'r30', from: books });
+    expect(w.shown[0]?.options.icon).toBe('/icon-192.png');
+  });
 });

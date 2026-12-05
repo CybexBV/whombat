@@ -1918,8 +1918,9 @@ type DeskPerson struct {
 }
 
 type DeskAssistant struct {
-	Name string `json:"name"`
-	Face string `json:"face"`
+	Name string  `json:"name"`
+	Face string  `json:"face"`
+	Look *string `json:"look,omitempty"`
 }
 
 type DeskStatus struct {

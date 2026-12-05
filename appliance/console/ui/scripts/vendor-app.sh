@@ -25,18 +25,23 @@ rm -rf "$out"
 mkdir -p "$out/avatars/src" "$out/avatars/art" "$out/brand/src" "$out/tokens" "$out/fonts"
 
 # @whombat/avatars: the pure module, the pictures' URLs and the React DOM renderer, without tests, Dusty's still
-# pictures (the WebP files at the top of `art/`, byte for byte; not the cards), Dusty standing (`figures.ts`,
-# `figureUrls.ts` and `art/figures/`) and the council's elders and room for the Software page (`elderUrls.ts` and
-# `art/council/`). `art/` sits next to `src/`: urls.ts, figureUrls.ts and elderUrls.ts ask for
-# `new URL('../art/…', import.meta.url)`.
-for f in index.ts human.ts elders.ts urls.ts react.tsx figures.ts figureUrls.ts elderUrls.ts; do
+# pictures (the WebP files at the top of `art/`, byte for byte; not the cards), his friends' (the WebP files at the
+# top of each `art/looks/<look>/`, for an agent with another look: `looks.ts`, `lookUrls.ts`, `lookContext.ts`), Dusty
+# standing (`figures.ts`, `figureUrls.ts` and `art/figures/`) and the council's elders and room for the Software page
+# (`elderUrls.ts` and `art/council/`). `art/` sits next to `src/`: urls.ts, lookUrls.ts, figureUrls.ts and elderUrls.ts
+# ask for `new URL('../art/…', import.meta.url)`. Older tags have no looks: those files are skipped.
+for f in index.ts human.ts elders.ts urls.ts react.tsx figures.ts figureUrls.ts elderUrls.ts looks.ts lookUrls.ts \
+  lookContext.ts; do
+  git -C "$repo" cat-file -e "$commit:packages/avatars/src/$f" 2>/dev/null || continue
   show "packages/avatars/src/$f" >"$out/avatars/src/$f"
 done
 mkdir -p "$out/avatars/art/figures" "$out/avatars/art/council"
+looks=$(git -C "$repo" ls-tree --name-only "$commit" packages/avatars/art/looks/ | sed 's|$|/|')
 while IFS= read -r f; do
+  mkdir -p "$out/avatars/art/$(dirname "$f")"
   git -C "$repo" cat-file blob "$commit:packages/avatars/art/$f" >"$out/avatars/art/$f"
 done < <(git -C "$repo" ls-tree --name-only "$commit" packages/avatars/art/ packages/avatars/art/figures/ \
-  packages/avatars/art/council/ | sed 's|^packages/avatars/art/||' | grep '\.webp$')
+  packages/avatars/art/council/ $looks | sed 's|^packages/avatars/art/||' | grep '\.webp$')
 show packages/avatars/README.md >"$out/avatars/README.md"
 
 # @whombat/brand: the logo geometry, <WhombatLogo> and <BrandMark>. index.ts re-exports the marks: the guide cards'

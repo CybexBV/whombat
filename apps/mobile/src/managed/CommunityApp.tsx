@@ -35,6 +35,7 @@ import { clearDepartingStatusWidget, switchActiveAppliance } from '../live/statu
 import { UpdateRow } from '../settings/UpdateCard';
 import { Button, Loading } from '../ui/primitives';
 import { ApplianceRoot } from './ApplianceRoot';
+import { agentRecordProps } from './agentRecord';
 import {
   addressRecord,
   type BoxAddress,
@@ -246,6 +247,7 @@ export function CommunityApp(props: CommunityAppProps) {
             bump((n) => n + 1);
           }
         }}
+        {...agentRecordProps(registry, active.device, () => bump((n) => n + 1))}
         onNotEnrolled={() => {
           registry.put({ ...active, enrolled: false });
           void clearDepartingStatusWidget(WhombatLive, active.device);

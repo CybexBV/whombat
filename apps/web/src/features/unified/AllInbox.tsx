@@ -107,7 +107,7 @@ export function AllInboxScreen() {
     const read = merged ? reads.get(merged.device) : undefined;
     if (!merged || !box || !read) return null;
     return (
-      <BoxProviders services={box.services} pipe={false}>
+      <BoxProviders services={box.services} look={box.look} pipe={false}>
         <AllInboxRow box={box} row={merged.row} read={read} />
       </BoxProviders>
     );
@@ -128,7 +128,7 @@ export function AllInboxScreen() {
   return (
     <div className={styles.screen} data-screen="inbox" data-all-whombats="">
       {ready.map((b) => (
-        <BoxProviders key={b.device} services={b.services} pipe={false}>
+        <BoxProviders key={b.device} services={b.services} look={b.look} pipe={false}>
           <BoxInboxRead box={b} now={now} onRead={onRead} />
         </BoxProviders>
       ))}

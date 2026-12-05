@@ -23,6 +23,7 @@ import {
 } from './operations.js';
 import {
   ACCOUNT_PAGES_MINOR,
+  AGENT_LOOK_MINOR,
   APP_UPDATES_MINOR,
   AUTOMATIONS_WITHOUT_AI_MINOR,
   BACKGROUND_MODEL_MINOR,
@@ -156,7 +157,8 @@ describe('session codec', () => {
 
 describe('version negotiation', () => {
   it('speaks one major: the box’s, at the lower minor, or nothing (CT-1260, CT-1432, CT-1540, report trackers)', () => {
-    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: FINANCE_SAME_WAY_MINOR });
+    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: AGENT_LOOK_MINOR });
+    expect(AGENT_LOOK_MINOR).toBe(101);
     expect(HOSTED_PASSKEY_ENROLL_MINOR).toBe(89);
     expect(BOX_WEBPUSH_MINOR).toBe(89);
     expect(UNIFIED_APP_MINOR).toBe(88);

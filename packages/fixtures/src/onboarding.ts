@@ -3,7 +3,7 @@
  * where the person picks its name and face (Whombat one-agent.md OA-13); both start as Dusty.
  */
 import type { OnboardingState } from '@whombat/core/domain';
-import { DEFAULT_AGENT_FACE, DEFAULT_AGENT_NAME } from '@whombat/core/domain';
+import { DEFAULT_AGENT_FACE, DEFAULT_AGENT_LOOK, DEFAULT_AGENT_NAME } from '@whombat/core/domain';
 
 /**
  * `OB` in the mock: title/sub/tip copy for the three onboarding steps. Step 2 is “Set up your AI” instead of the mock's
@@ -45,6 +45,7 @@ export const onboarding: OnboardingState = {
   host: 'app.whombat.com/burrow-hq',
   agentName: DEFAULT_AGENT_NAME,
   agentFace: DEFAULT_AGENT_FACE,
+  agentLook: DEFAULT_AGENT_LOOK,
   clients: [],
   provider: null,
   completedAt: null,

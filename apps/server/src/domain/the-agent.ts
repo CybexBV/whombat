@@ -5,6 +5,7 @@
  */
 import {
   type AgentFace,
+  type AgentLook,
   agentDefaultGrants,
   DEFAULT_AGENT_NAME,
   DEFAULT_AGENT_RUNTIME,
@@ -17,14 +18,14 @@ import { insertAgent } from './members';
 import { ensurePersonalDm } from './personal-dm';
 
 /**
- * Makes the burrow's agent inside the burrow's creating commit (OA-01): its name and face (Dusty's unless setup chose
- * others), this Whombat's default provider, guarded, no working directory, each turn on the sign-in of the person it is
- * for (`requester`, OA-11), the default keys (OA-05) and the signed `agent.created` event. Idempotent: a burrow that has
- * its agent keeps it.
+ * Makes the burrow's agent inside the burrow's creating commit (OA-01): its name, face and look (Dusty's unless setup
+ * chose others), this Whombat's default provider, guarded, no working directory, each turn on the sign-in of the person
+ * it is for (`requester`, OA-11), the default keys (OA-05) and the signed `agent.created` event. Idempotent: a burrow
+ * that has its agent keeps it.
  */
 export async function createTheAgent(
   ctx: ApplyContext,
-  options: { name?: string; face?: AgentFace | null } = {},
+  options: { name?: string; face?: AgentFace | null; look?: AgentLook | null } = {},
 ): Promise<PrincipalRow> {
   const existing = await loadAgentRow(ctx.tx, ctx.burrow.id);
   if (existing) return existing;
@@ -37,6 +38,7 @@ export async function createTheAgent(
     burrowId: ctx.burrow.id,
     name,
     face: options.face ?? null,
+    look: options.look ?? null,
     status: 'idle',
     doing: '',
     job: '',

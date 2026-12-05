@@ -4,6 +4,7 @@
  * the place is. He gets smaller on a short screen and steps aside on a very short one and while the keyboard is up, so
  * the words and the buttons keep their place.
  */
+import type { AvatarLook } from '@whombat/avatars/looks';
 import { useEffect, useState } from 'react';
 import { Keyboard, Platform, useWindowDimensions, View } from 'react-native';
 import { DustyFigure, type ShownFigure } from './DustyFigure';
@@ -41,17 +42,20 @@ export function DustyMoment({
   pose,
   height = 140,
   align = 'center',
+  look,
 }: {
   pose: ShownFigure;
   height?: number;
   align?: 'center' | 'start';
+  /** Which character stands there. Default: the look of the Whombat on screen, else Dusty. */
+  look?: AvatarLook | null;
 }) {
   const size = useMomentHeight(height);
   const keyboardUp = useKeyboardUp();
   if (size === null || keyboardUp) return null;
   return (
     <View style={{ alignSelf: align === 'center' ? 'center' : 'flex-start', paddingBottom: UNDER }}>
-      <DustyFigure pose={pose} height={size} />
+      <DustyFigure pose={pose} height={size} look={look} />
     </View>
   );
 }

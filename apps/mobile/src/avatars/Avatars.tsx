@@ -2,6 +2,7 @@
 
 import {
   type AvatarCrop,
+  type AvatarLook,
   DEFAULT_AVATAR_SIZE,
   type FaceState,
   HUMAN_INITIALS_COLOR,
@@ -9,8 +10,9 @@ import {
   normalizeInitials,
   toneFor,
 } from '@whombat/avatars';
+import { useAgentLook } from '@whombat/avatars/look-context';
 import { automationLabel, isAutomationPrincipal } from '@whombat/client';
-import type { Principal } from '@whombat/core';
+import { agentLookOf, type Principal } from '@whombat/core';
 import { Image as PictureView } from 'expo-image';
 import { memo, useState } from 'react';
 import { Image, type ImageSourcePropType, type ImageStyle, View, type ViewStyle } from 'react-native';
@@ -23,6 +25,11 @@ import { usePhotoSource } from './photo';
 export interface WhombatAvatarProps {
   /** What the agent is doing: each state is its own picture. Default `idle`. */
   state?: FaceState;
+  /**
+   * Which character it is: another Whombat's agent's look where one shows (All Whombats). Default: the look of the
+   * Whombat on screen (`AgentLookProvider`), else Dusty.
+   */
+  look?: AvatarLook | null;
   /** Width and height in dp. Default 40. */
   size?: number;
   /** `auto` (default): bust from 40dp, head from 25dp, the small head at 24dp and below. */
@@ -35,23 +42,25 @@ export interface WhombatAvatarProps {
 }
 
 /**
- * The agent's picture: Dusty's still WebP for the state and size, from the bundle (the web's files), one image view
- * (`expo-image`, the decoded picture kept in memory and shared by every avatar of that file). No background, border or
- * clip.
+ * The agent's picture: the still WebP of its look (Dusty or a friend) for the state and size, from the bundle (the
+ * web's files), one image view (`expo-image`, the decoded picture kept in memory and shared by every avatar of that
+ * file). No background, border or clip.
  */
 export const WhombatAvatar = memo(function WhombatAvatar({
   state = 'idle',
+  look,
   size = DEFAULT_AVATAR_SIZE,
   crop = 'auto',
   silhouette = false,
   label,
   style,
 }: WhombatAvatarProps) {
+  const around = useAgentLook();
   if (silhouette)
     return <View style={[{ width: size, height: size }, style]} importantForAccessibility="no" />;
   return (
     <PictureView
-      source={avatarSource(state, size, crop)}
+      source={avatarSource(state, size, crop, look ?? around)}
       // A row's margins, never `overflow: scroll`, which images don't take.
       style={[{ width: size, height: size }, style as ImageStyle | undefined]}
       contentFit="contain"
@@ -218,8 +227,15 @@ export function PrincipalAvatar({
       />
     );
   if (principal.kind === 'agent') {
+    // Its own look when the principal carries one; else the Whombat's on screen, whose agent it is.
     return (
-      <WhombatAvatar size={size} state={state} label={labelled ? principal.name : undefined} style={style} />
+      <WhombatAvatar
+        size={size}
+        state={state}
+        look={principal.look ? agentLookOf(principal) : undefined}
+        label={labelled ? principal.name : undefined}
+        style={style}
+      />
     );
   }
   return (

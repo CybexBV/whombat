@@ -24,7 +24,7 @@ import {
 } from '@whombat/client';
 import type { AgentNowEntry } from '@whombat/client/query';
 import type { DigestCard, DigestItem, MentionTarget, Principal, Receipt } from '@whombat/core';
-import { formatDigestLabel, turnStopLabel, typingLabel } from '@whombat/core';
+import { agentLookOf, formatDigestLabel, turnStopLabel, typingLabel } from '@whombat/core';
 import { type ReactNode, useContext, useEffect, useId, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
@@ -434,7 +434,7 @@ export function WorkingBubble({
   const state = workingFaceState(agentNowFor(agentNow, principalId, threadRootId, nowMs));
   const face =
     agent?.kind === 'agent' && !isAutomationPrincipal(agent) ? (
-      <WhombatAvatar size={40} state={state} />
+      <WhombatAvatar size={40} state={state} look={agent.look ? agentLookOf(agent) : undefined} />
     ) : undefined;
   return (
     <ThinkingBubble

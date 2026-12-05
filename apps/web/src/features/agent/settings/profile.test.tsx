@@ -1,7 +1,8 @@
 /**
- * Settings → the assistant → Name and way of talking: the name with Save, the refusals under the field, the four ways of
- * talking (the stored face) with how the picked one sounds, the name everywhere after a rename, and your own Suggestions from the agent. The fixture
- * world's agent is Neo, stored with Neo's face.
+ * Settings → the assistant → Name and look: the name with Save, the refusals under the field, the four ways of
+ * talking (the stored face) with how the picked one sounds, the name everywhere after a rename, and your own Suggestions
+ * from the agent. The fixture world's agent is Neo, stored with Neo's face and Dusty's look. The look and the name ideas
+ * have their own file (`profileLook.test.tsx`).
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -17,12 +18,12 @@ import { agentNameProblem } from './ProfileTab';
 const card = async () =>
   (await screen.findByLabelText('NAME')).closest('[data-agent-profile]') as HTMLElement;
 
-describe('Settings → the assistant → Name and way of talking', () => {
+describe('Settings → the assistant → Name and look', () => {
   it('shows Dusty, the agent’s name and its way of talking, with the four ways to pick from', async () => {
     renderApp('/settings?tab=agent', fixtureServices({}));
     const c = await card();
     expect((within(c).getByLabelText('NAME') as HTMLInputElement).value).toBe('Neo');
-    expect(c.closest('[data-agent-part]')?.getAttribute('aria-label')).toBe('Name and way of talking');
+    expect(c.closest('[data-agent-part]')?.getAttribute('aria-label')).toBe('Name and look');
     // Whatever face is stored, the picture is Dusty standing in the pose of the time of day, in place of his head; no
     // faces to pick.
     const figure = c.querySelector('[data-dusty-figure]') as HTMLElement;
@@ -41,8 +42,9 @@ describe('Settings → the assistant → Name and way of talking', () => {
     expect(sample.dataset.talkSample).toBe('neo');
     expect(sample.textContent).toContain(agentFaceStyle('neo').split('.')[0]);
     expect(sample.textContent).toContain(agentTalkSample('neo').answer);
-    // No name pool: nothing suggests a name.
+    // Names to try are a few chips under the field, not a button that picks one.
     expect(within(c).queryByRole('button', { name: 'Suggest a name' })).toBeNull();
+    expect(within(c).getByRole('group', { name: 'Ideas' })).toBeTruthy();
   });
 
   it('renames on Save, and the name is everywhere at once', async () => {

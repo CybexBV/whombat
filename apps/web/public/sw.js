@@ -57,6 +57,7 @@ const CONTROL_GENERIC = { title: 'Whombat', body: 'Whombat needs you' };
 const LOCALE_CACHE = 'whombat-sw-locale';
 const LOCALE_ENTRY = '/__whombat-locale';
 const WHOMBATS_ENTRY = '/__whombat-whombats';
+const ICONS_ENTRY = '/__whombat-whombat-icons';
 
 function cleanLanguage(value) {
   if (typeof value !== 'string') return null;
@@ -75,6 +76,7 @@ function scriptLanguage() {
 
 let knownLanguage = null;
 let knownWhombats = null;
+let knownIcons = null;
 
 const MAX_WHOMBAT_LABELS = 64;
 const MAX_WHOMBAT_LABEL_LEN = 120;
@@ -95,6 +97,55 @@ function cleanWhombats(value) {
     count++;
   }
   return out;
+}
+
+/**
+ * Each Whombat's agent's picture for its notifications (`{ [from]: path }`), so someone with several Whombats sees whose
+ * a notification is: only a picture of this page's own (one path on this origin, a `.webp` or `.png`).
+ */
+const MAX_ICON_PATH_LEN = 300;
+const ICON_PATH_RE = /^\/[A-Za-z0-9._~/@-]+\.(?:webp|png)$/;
+
+function cleanIcons(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return {};
+  const out = {};
+  let count = 0;
+  for (const [key, path] of Object.entries(value)) {
+    if (count >= MAX_WHOMBAT_LABELS) break;
+    if (!FROM_CODE_RE.test(key) || typeof path !== 'string') continue;
+    if (path.length > MAX_ICON_PATH_LEN || !ICON_PATH_RE.test(path)) continue;
+    if (path.includes('..') || path.includes('//')) continue;
+    out[key] = path;
+    count++;
+  }
+  return out;
+}
+
+async function storedIcons() {
+  if (knownIcons) return knownIcons;
+  try {
+    if (typeof caches === 'undefined') return {};
+    const cache = await caches.open(LOCALE_CACHE);
+    const hit = await cache.match(ICONS_ENTRY);
+    if (!hit) return {};
+    knownIcons = cleanIcons(await hit.json());
+    return knownIcons;
+  } catch {
+    return {};
+  }
+}
+
+async function rememberIcons(icons) {
+  knownIcons = cleanIcons(icons);
+  try {
+    if (typeof caches === 'undefined') return;
+    const cache = await caches.open(LOCALE_CACHE);
+    await cache.put(ICONS_ENTRY, new Response(JSON.stringify(knownIcons)));
+  } catch {
+    // Non-fatal: the app's own icon shows instead.
+  }
 }
 
 async function storedWhombats() {
@@ -178,14 +229,18 @@ async function showManaged(payload) {
   const from =
     typeof payload.from === 'string' && /^[A-Za-z0-9_-]{16,43}$/.test(payload.from) ? payload.from : null;
   let title = text.title;
+  let icon = '/icon-192.png';
   const rawTitle = typeof payload.title === 'string' ? payload.title : '';
   const rawBody = typeof payload.body === 'string' ? payload.body : '';
+  // Which Whombat it is from (its name, its agent's picture) only where previews show: without one, nothing says it.
   if (from && !withoutPreview(payload, rawTitle, rawBody)) {
     const names = await storedWhombats();
     const boxName = typeof names[from] === 'string' ? names[from].trim() : '';
     if (boxName && !title.startsWith(`${boxName} · `)) {
       title = `${boxName} · ${title}`;
     }
+    const icons = await storedIcons();
+    if (typeof icons[from] === 'string') icon = icons[from];
   }
   const query = `push=${encodeURIComponent(kind)}&ref=${encodeURIComponent(payload.ref)}${from ? `&from=${encodeURIComponent(from)}` : ''}`;
   await self.registration.showNotification(title, {
@@ -193,7 +248,7 @@ async function showManaged(payload) {
     tag,
     renotify: false,
     data: { path: `/?${query}` },
-    icon: '/icon-192.png',
+    icon,
     badge: '/badge-96.png',
   });
 }
@@ -256,7 +311,8 @@ self.addEventListener('message', (event) => {
     return;
   }
   if (data?.type === 'whombats' && data.names && typeof data.names === 'object') {
-    const done = rememberWhombats(data.names);
+    // A page from before the pictures sends none: the app's own icon then.
+    const done = Promise.all([rememberWhombats(data.names), rememberIcons(data.icons)]);
     if (typeof event.waitUntil === 'function') event.waitUntil(done);
   }
 });

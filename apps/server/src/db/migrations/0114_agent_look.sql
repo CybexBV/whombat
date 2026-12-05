@@ -1,0 +1,1 @@
+ALTER TABLE "principals" ADD COLUMN "agent_look" text;

@@ -1,6 +1,6 @@
 import { agentFaceOf } from '@whombat/client';
 import { useBootstrap } from '@whombat/client/react';
-import type { AgentFace } from '@whombat/core';
+import { type AgentFace, type AgentLook, agentLookOf } from '@whombat/core';
 import { initialsOf, shortNameOf } from '@whombat/core/domain';
 import { useMemo } from 'react';
 
@@ -11,8 +11,10 @@ export interface PrincipalLite {
   name: string;
   shortName: string;
   initials: string;
-  /** The agent only: the face it wears (OA-08), whose colour tints its highlights and caret. */
+  /** The agent only: its way of talking. */
   face?: AgentFace;
+  /** The agent only: the character it looks like, whose picture and colour mark what it wrote. */
+  look?: AgentLook;
   /** People only. */
   tone?: string;
   /** People only: their photo (CT-265). */
@@ -47,7 +49,7 @@ export function usePrincipals(burrow: string): { byId: Map<string, PrincipalLite
               name: p.name,
               shortName: shortNameOf(p),
               initials: initialsOf(p.name),
-              ...(p.kind === 'agent' ? { face: agentFaceOf(p) } : {}),
+              ...(p.kind === 'agent' ? { face: agentFaceOf(p), look: agentLookOf(p) } : {}),
             },
       );
     return map;

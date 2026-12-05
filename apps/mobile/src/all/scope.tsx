@@ -53,13 +53,15 @@ export function openHrefOn(hop: Hop | null, href: string): boolean {
 
 /** The managed context of another Whombat: its session and name; the phone's own parts (push, taps, links) stay. */
 function foreignManaged(base: ManagedContextValue, parts: ScopeParts, name: string): ManagedContextValue {
-  // What would change the open Whombat's record (its address, name, purpose, a kit) has no place here.
+  // What would change the open Whombat's record (its address, name, purpose, its agent, a kit) has no place here.
   const {
     onKit: _kit,
     onBringBack: _back,
     ownAddressSeen: _own,
     nameSeen: _name,
     purposeSeen: _purpose,
+    agentSeen: _agent,
+    keepAgentName: _kept,
     ...rest
   } = base;
   return {

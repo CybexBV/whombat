@@ -1,16 +1,19 @@
 /**
- * Dusty's card (painted-dusty.md): a painted picture of Dusty looking after that kind of thing, at 36:17, the full width
- * up to 520; `small` (up to 280) on a chat card or an Inbox item about that thing. The `screen` card draws the
- * service's own mark on its blank screen. Decorative, so screen readers skip it: the words beside it say what it is.
+ * Dusty's card (painted-dusty.md): a painted picture of Dusty, or the friend the Whombat's agent looks like, looking
+ * after that kind of thing, at 36:17, the full width up to 520; `small` (up to 280) on a chat card or an Inbox item
+ * about that thing. The `screen` card draws the service's own mark on its blank screen. Decorative, so screen readers
+ * skip it: the words beside it say what it is.
  */
 import { CARD_RATIO, cardScreenBox, type DustyCardId } from '@whombat/avatars/cards';
+import { useAgentLook } from '@whombat/avatars/look-context';
+import type { AvatarLook } from '@whombat/avatars/looks';
 import type { ThingCard } from '@whombat/client';
 import { Image as PictureView } from 'expo-image';
 import { memo, useState } from 'react';
 import { View } from 'react-native';
 import { useTheme } from '../theme/theme';
 import { BrandMark } from '../ui/BrandMark';
-import { CARD_FILES } from './cardFiles';
+import { cardFileFor } from './cardFiles';
 
 /** The client's choice is one of the avatars' cards (a compile-time check that the two lists agree). */
 const asCard = (card: ThingCard['card']): DustyCardId => card;
@@ -23,11 +26,15 @@ export const CARD_SMALL_WIDTH = 280;
 export const DustyCard = memo(function DustyCard({
   card,
   small = false,
+  look,
 }: {
   card: ThingCard | null;
   small?: boolean;
+  /** Which character is on it. Default: the look of the Whombat on screen, else Dusty. */
+  look?: AvatarLook | null;
 }) {
   const theme = useTheme();
+  const around = useAgentLook();
   const [width, setWidth] = useState(0);
   if (!card) return null;
   const id = asCard(card.card);
@@ -49,7 +56,7 @@ export const DustyCard = memo(function DustyCard({
       }}
     >
       <PictureView
-        source={CARD_FILES[id]}
+        source={cardFileFor(id, look ?? around)}
         style={{ width: '100%', height: '100%' }}
         contentFit="cover"
         accessible={false}

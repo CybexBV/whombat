@@ -110,12 +110,15 @@ const FILES: Record<string, number> = {
   // Do not disturb's “Turn off” (32dp, padded) and the quiet hours' day chips (36dp, padded).
   'src/settings/NotificationsSection.tsx': 2,
   // The assistant's page (one-agent.md AP-4965): its tabs are UnderlineTabs, its parts Button, ListRow, the segmented
-  // control and the key rows' switch; Name and way of talking's radio rows (RadioCards, 52dp min); What it may do's
+  // control and the key rows' switch; Name and look's radio rows (RadioCards, 52dp min); What it may do's
   // thing rows, each its name and line as one 44dp-min button to its page. Advanced is ListRows and the same parts.
   'src/screens/AgentSettingsScreen.tsx': 0,
   'src/screens/agent/KeysPart.tsx': 0,
   'src/screens/agent/NotesSection.tsx': 0,
   'src/screens/agent/NameAndFacePart.tsx': 0,
+  // Name and look's parts: the name ideas (32dp, 6dp above and below) and the five look tiles (44dp min).
+  'src/screens/agent/NameIdeas.tsx': 1,
+  'src/screens/agent/LookPicker.tsx': 1,
   'src/screens/agent/MayPart.tsx': 1,
   'src/settings/AssistantPages.tsx': 0,
   'src/screens/PullRequestScreen.tsx': 0,

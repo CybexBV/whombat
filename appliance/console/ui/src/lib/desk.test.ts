@@ -322,7 +322,7 @@ describe('task feedback (0.116, TF-14…TF-17, CG-280, CG-284)', () => {
 describe('parseDesk', () => {
   it('reads the desk the console server passes through', () => {
     const d = parseDesk(base);
-    expect(d?.paired?.assistant).toEqual({ name: 'Neo', face: 'neo' });
+    expect(d?.paired?.assistant).toEqual({ name: 'Neo', face: 'neo', look: 'dusty' });
     expect(d?.lock.state).toBe('locked');
     expect(d?.glance?.needsYou.count).toBe(2);
     expect(d?.glance?.servers[0]?.cpu).toEqual({ value: 18, tone: 'ok' });
@@ -373,6 +373,19 @@ describe('parseDesk', () => {
     });
     expect(d?.paired?.timeZone).toBe('UTC');
     expect(d?.paired?.assistant.face).toBe('dusty');
+  });
+
+  it('reads the agent’s look, and Dusty for none or one it doesn’t know (agent-looks.md)', () => {
+    const look = (value: unknown) =>
+      parseDesk({
+        ...base,
+        paired: { ...base.paired, assistant: { name: 'Penny', face: 'neo', look: value } },
+      })?.paired?.assistant;
+    expect(look('penny')).toEqual({ name: 'Penny', face: 'neo', look: 'penny' });
+    for (const friend of ['clover', 'bram', 'romy'] as const) expect(look(friend)?.look).toBe(friend);
+    expect(look(undefined)?.look).toBe('dusty');
+    expect(look('astronaut')?.look).toBe('dusty');
+    expect(look(7)?.look).toBe('dusty');
   });
 
   it('shows pairing letters only when they are four letters of the claim code alphabet', () => {

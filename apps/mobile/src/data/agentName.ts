@@ -1,8 +1,9 @@
 /**
- * Settings → Agent → Name and way of talking on the phone: the agent's name with Save — checked as the server does,
- * the reserved “Whombat” and the form, no “taken” (there is no other agent) — and its way of talking (the stored face,
- * which only chooses the voice; a pick saves). Who it is (`theAgentOf`) and the words that mean it (`agentWords`: “Ask
- * Neo…”, “Way of talking”) are `@whombat/client`'s, the web's too. Pure.
+ * Settings → Agent → Name and look on the phone: the agent's name with Save — checked as the server does, the reserved
+ * “Whombat” and the form, no “taken” (there is no other agent on the Whombat; another Whombat's agent of the same name
+ * is only a hint) — and its way of talking (the stored face, which only chooses the voice; a pick saves). Who it is
+ * (`theAgentOf`) and the words that mean it (`agentWords`: “Ask Neo…”, “Way of talking”) are `@whombat/client`'s, the
+ * web's too. Pure.
  */
 import { agentFaceStyleIn, agentTalkName } from '@whombat/client';
 import {
@@ -52,10 +53,13 @@ export function agentNameProblem(draft: string, locale?: string): string | null 
   return null;
 }
 
-/** The field's message for a refusal of `agent.update`: the server's words for `name` (or `face`), else its message. */
+/**
+ * The field's message for a refusal of `agent.update`: the server's words for `name` (or `face`, or `look`), else its
+ * message.
+ */
 export function updateRefusalText(
   error: { fields?: Record<string, readonly string[]>; message?: string } | null | undefined,
-  field: 'name' | 'face',
+  field: 'name' | 'face' | 'look',
 ): string | null {
   if (!error) return null;
   const fields = error.fields ?? {};

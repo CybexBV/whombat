@@ -83,6 +83,30 @@ describe('Unified web shell components', () => {
     expect(unified.add).toHaveBeenCalled();
   });
 
+  it('shows each Whombat’s agent on its mark, with its own look and its name in the row’s label', () => {
+    const boxes = [
+      makeBox('home', { name: 'Home' }),
+      makeBox('books', { name: 'Books', assistantName: 'Penny', assistantLook: 'penny' }),
+      makeBox('lab', { name: 'Lab', assistantName: null }),
+    ];
+    render(
+      <WebI18nProvider>
+        <UnifiedSwitcher unified={makeSwitch(boxes)} current="home" burrowName="Home" />
+      </WebI18nProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /^Home\. Your Whombats\./ }));
+    const list = screen.getByRole('list', { name: 'Your Whombats' });
+    const row = (device: string) => list.querySelector(`[data-whombat="${device}"]`) as HTMLElement;
+    // A friend's look reaches the badge; an older box (no look) shows Dusty.
+    expect(row('books').querySelector('[data-mark-agent] img')?.getAttribute('data-look')).toBe('penny');
+    expect(row('home').querySelector('[data-mark-agent] img')?.getAttribute('data-look')).toBe('dusty');
+    expect(row('books').getAttribute('aria-label')).toMatch(/^Books, Penny, /);
+    // An agent not known yet: no badge, the label as before.
+    expect(row('lab').querySelector('[data-mark-agent]')).toBeNull();
+    expect(row('lab').getAttribute('aria-label')).toMatch(/^Lab, /);
+    expect(row('lab').getAttribute('aria-label')).not.toContain('Dusty');
+  });
+
   it('shows All Whombats as open, with no count beside it', () => {
     const boxes = [
       makeBox('home', { name: 'Home', waitingCount: 1 }),

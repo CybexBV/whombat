@@ -1,4 +1,3 @@
-import { localeTag } from '../i18n/locale';
 /**
  * The desk display's state (Whombat desk-display.md DK-01…DK-30, DK-60…DK-65, DK-70…DK-74): what the runtime gives
  * the paired screen, passed through by the console server as `/api/state`'s `desk` (contracts 0.116.0
@@ -9,6 +8,8 @@ import { localeTag } from '../i18n/locale';
  * gets. `parseDesk` checks the shape as `parseState` does: a desk it doesn't understand is `null` (today's console), a
  * piece it doesn't understand is left out, and every display string is cut to its contract length.
  */
+import { type AvatarLook, avatarLookOf } from '@whombat/avatars/looks';
+import { localeTag } from '../i18n/locale';
 import { type DeskCalm, parseCalm } from './calm';
 import { type DeskGrid, type DeskOutputGrid, parseGrid, parseOutputGrids } from './grid';
 import { parseRemoteHelp, type RemoteHelp } from './remoteHelp';
@@ -336,8 +337,11 @@ export interface DeskPaired {
   hasPin: boolean;
   /** The PIN's length, 4 to 6 (0.103, DK-26): the pad's dots; absent (an older runtime, or no PIN yet) is 6. */
   pinDigits?: 4 | 5 | 6;
-  /** The Whombat's agent: its name and the face it wears (contracts 0.123.0 `DeskAssistant.face`, OA-08). */
-  assistant: { name: string; face: AgentFace };
+  /**
+   * The Whombat's agent: its name, its way of talking (`face`, contracts 0.123.0 `DeskAssistant.face`, OA-08) and the
+   * character it is drawn as (`look`, Whombat agent-looks.md): Dusty or one of his four friends.
+   */
+  assistant: { name: string; face: AgentFace; look: AvatarLook };
   /** The paired person's burrow, if Whombat sends it (not in contracts 0.100.0): else the claimed screen's name. */
   burrow: string | null;
   timeZone: string;
@@ -776,8 +780,13 @@ function parsePaired(v: unknown): DeskPaired | null {
     hasPin: v.hasPin !== false,
     // Anything but 4, 5 or 6 is the length before 0.103 (DK-34).
     pinDigits: v.pinDigits === 4 || v.pinDigits === 5 || v.pinDigits === 6 ? v.pinDigits : undefined,
-    // A face this page doesn't know is Dusty's, the agent's own until someone picks another (CG-337).
-    assistant: { name: assistant, face: isFace(v.assistant.face) ? v.assistant.face : 'dusty' },
+    // A face this page doesn't know is Dusty's, the agent's own until someone picks another (CG-337). So is a look:
+    // an older runtime sends none, and a newer one may send a friend this page has no pictures of.
+    assistant: {
+      name: assistant,
+      face: isFace(v.assistant.face) ? v.assistant.face : 'dusty',
+      look: avatarLookOf(v.assistant.look),
+    },
     burrow: text(v.burrow, 40),
     timeZone: tz,
     lockedView: oneOf(v.lockedView, DESK_LOCKED_VIEWS) ?? 'summary',

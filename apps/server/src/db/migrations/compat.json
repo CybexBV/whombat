@@ -693,6 +693,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Whombat Finance (docs/decisions/finance.md): nullable finance_setup_dismissals.until (date), the day a setup fact the owner put off with Later asks again; null is left out for good. The release before it reads and writes past it: its inserts leave it null, and it reads a fact put off as left out until the release with the column runs again. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0114_agent_look": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Agent looks (docs/decisions/agent-looks.md): nullable principals.agent_look, the character the agent looks like (null: Dusty). The release before it reads and writes past the column and shows Dusty, as it always did. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

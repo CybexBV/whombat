@@ -46,6 +46,7 @@ import {
   AGENT_NAME_RESERVED_TEXT,
   type Agent,
   type AgentFace,
+  AgentLook,
   type AgentModelRuntimeUpdate,
   type AgentProfile,
   type AgentRuntime,
@@ -1921,19 +1922,25 @@ export function createAssistantFixtures(options: AssistantFixtureOptions) {
         return json({ grants, events });
       }
       case 'agent.update': {
-        const body = await bodyOf<{ name?: string; face?: AgentFace; runtime?: AgentModelRuntimeUpdate }>(
-          init,
-        );
+        const body = await bodyOf<{
+          name?: string;
+          face?: AgentFace;
+          look?: string;
+          runtime?: AgentModelRuntimeUpdate;
+        }>(init);
         const name = body.name?.trim();
         // The server's checks (OA-08): not “Whombat”, one capitalised word; there is no other agent to clash with.
         if (name !== undefined) {
           if (isReservedAgentName(name)) return refused('name', AGENT_NAME_RESERVED_TEXT);
           if (!AGENT_NAME_PATTERN.test(name)) return refused('name', AGENT_NAME_FORM_TEXT);
         }
+        // Only the five characters: the phone never sends another, and the server refuses one.
+        const look = body.look === undefined ? undefined : AgentLook.safeParse(body.look);
         assistant = {
           ...assistant,
           ...(name !== undefined ? { name } : {}),
           ...(body.face !== undefined ? { face: body.face } : {}),
+          ...(look?.success ? { look: look.data } : {}),
           // Its model runtime as a whole (ME-01): Runs on and “Make this Neo’s default” (chat-runtime-android.md
           // AP-2732).
           ...(body.runtime ? { runtime: withModelRuntime(assistant.runtime, body.runtime) } : {}),

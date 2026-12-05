@@ -176,6 +176,7 @@ export function ApprovalModal({ burrow, number, open, onOpenChange }: ApprovalMo
         requester={{
           name: requester?.name ?? liveT('chat.message.someone'),
           face: requester?.kind === 'agent' ? requester.face : null,
+          look: requester?.kind === 'agent' ? (requester.look ?? null) : null,
         }}
         asker={asker}
         busy={decide.isPending || undo.isPending}

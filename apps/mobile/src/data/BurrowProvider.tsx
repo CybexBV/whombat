@@ -5,10 +5,14 @@
  * Every new message and read marker changes the bootstrap (its sidebar), so it has a context of its own (AP-900): who is
  * in the burrow, the viewer, the time zone and the clock (`useBurrowBase()`) change only when they do, and so does
  * `useViewContext()`; `now` moves in 15-second steps from one shared timer (`lib/now`).
+ *
+ * It also says which character the Whombat's agent looks like (`AgentLookProvider`), so every picture of the agent on
+ * its screens, and on another Whombat's rows given again with `BurrowContextsProvider`, is drawn in that look.
  */
 
+import { AgentLookProvider } from '@whombat/avatars/look-context';
 import { useBootstrap, useChannelPeople, useSubscription } from '@whombat/client/react';
-import type { Bootstrap, Decider } from '@whombat/core';
+import { agentLookOf, type Bootstrap, type Decider } from '@whombat/core';
 import {
   createContext,
   type ReactNode,
@@ -128,7 +132,9 @@ export function BurrowProvider({
   return (
     <NowContext.Provider value={now}>
       <BaseContext.Provider value={base}>
-        <BootstrapContext.Provider value={bootstrap}>{children}</BootstrapContext.Provider>
+        <BootstrapContext.Provider value={bootstrap}>
+          <AgentLookProvider value={agentLookOf(base.people.agent)}>{children}</AgentLookProvider>
+        </BootstrapContext.Provider>
       </BaseContext.Provider>
     </NowContext.Provider>
   );
@@ -153,12 +159,17 @@ export function useBurrowContexts(): BurrowContexts {
   return useMemo(() => ({ base, bootstrap, now }), [base, bootstrap, now]);
 }
 
-/** Gives a burrow read with `useBurrowContexts` again: no reads or subscriptions of its own. */
+/**
+ * Gives a burrow read with `useBurrowContexts` again: no reads or subscriptions of its own. Its agent's look comes with
+ * it, so another Whombat's rows draw that Whombat's agent.
+ */
 export function BurrowContextsProvider({ value, children }: { value: BurrowContexts; children: ReactNode }) {
   return (
     <NowContext.Provider value={value.now}>
       <BaseContext.Provider value={value.base}>
-        <BootstrapContext.Provider value={value.bootstrap}>{children}</BootstrapContext.Provider>
+        <BootstrapContext.Provider value={value.bootstrap}>
+          <AgentLookProvider value={agentLookOf(value.base.people.agent)}>{children}</AgentLookProvider>
+        </BootstrapContext.Provider>
       </BaseContext.Provider>
     </NowContext.Provider>
   );
@@ -169,6 +180,11 @@ export function useBurrowBase(): BurrowBase {
   const value = useContext(BaseContext);
   if (!value) throw new Error('useBurrowBase() must be used inside <BurrowProvider>');
   return value;
+}
+
+/** The Whombat's agent, or null outside a burrow (a part that also shows before one is open). */
+export function useBurrowAgent(): BurrowBase['people']['agent'] | null {
+  return useContext(BaseContext)?.people.agent ?? null;
 }
 
 /** The burrow with its bootstrap; re-renders whenever the bootstrap changes (every new message does). */

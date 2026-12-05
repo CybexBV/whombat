@@ -1,7 +1,8 @@
 import type { FaceState } from '@whombat/avatars';
+import { useAgentLook } from '@whombat/avatars/look-context';
 import { WhombatAvatar } from '@whombat/avatars/react';
 import {
-  AGENT_FACE_BACKGROUND,
+  agentLookBackground,
   continuesMessage,
   isAutomationPrincipal,
   isSettledRoot,
@@ -241,13 +242,18 @@ export function TypingIndicator({
 }
 
 /**
- * The thinking line's picture, 40px, so the person sees the agent think and work: a task chat's head on Dusty's tint,
+ * The thinking line's picture, 40px, so the person sees the agent think and work: a task chat's head on its look's tint,
  * elsewhere the bust like a room's avatar.
  */
 function TypingFace({ state, look }: { state: FaceState; look: TypingLook }) {
+  const agentLook = useAgentLook();
   if (look === 'chat')
     return (
-      <span className={styles.typingDisc} style={{ background: AGENT_FACE_BACKGROUND }} aria-hidden="true">
+      <span
+        className={styles.typingDisc}
+        style={{ background: agentLookBackground(agentLook) }}
+        aria-hidden="true"
+      >
         <WhombatAvatar size={TYPING_FACE_SIZE} crop="head" state={state} decorative />
       </span>
     );

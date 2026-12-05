@@ -12,7 +12,14 @@ import {
   type WhombatPoolSnapshot,
   whombatLetter,
 } from '@whombat/client/unified';
-import { type BurrowAccent, burrowAccentOf, burrowIsolationRisk, DEFAULT_AGENT_NAME } from '@whombat/core';
+import {
+  type AgentLook,
+  type BurrowAccent,
+  burrowAccentOf,
+  burrowIsolationRisk,
+  DEFAULT_AGENT_LOOK,
+  DEFAULT_AGENT_NAME,
+} from '@whombat/core';
 import type { Tab } from '../data/shell';
 import { mobileTranslator } from '../i18n/translate';
 
@@ -35,12 +42,29 @@ export function tabIn(all: boolean, tabs: readonly Tab[], tab: Tab): Tab {
 
 /* The switcher sheet ---------------------------------------------------------------------------------------------- */
 
+/** A Whombat's agent as the phone knows it: its name and look, the badge on the Whombat's mark. */
+export interface SheetAgent {
+  name: string;
+  look: AgentLook;
+}
+
+/** The agent from what the phone knows of it; null until its name is known (no badge rather than a guess). */
+export function sheetAgentOf(
+  name: string | null | undefined,
+  look: AgentLook | null | undefined,
+): SheetAgent | null {
+  const n = name?.trim();
+  return n ? { name: n, look: look ?? DEFAULT_AGENT_LOOK } : null;
+}
+
 export interface SheetRow {
   device: string;
   name: string;
   letter: string;
   /** Its accent colour; null draws the plain mark (a Whombat without a purpose or colour yet). */
   tint: BurrowAccent | null;
+  /** Its agent, the badge on its mark; null while the phone doesn't know it yet. */
+  agent: SheetAgent | null;
   /** The Whombat the phone has open, while All Whombats isn't: the ticked row. */
   here: boolean;
   /** This phone isn't let in there yet: opening it sets the phone up first. */
@@ -51,7 +75,7 @@ export interface SheetRow {
   waiting: number;
   /** “This Whombat · 1 waiting for you”, “Online · 2 waiting for you”, “Offline”. */
   line: string;
-  /** The row for a screen reader: its name and line, the count said once. */
+  /** The row for a screen reader: its name (with its agent's) and line, the count said once. */
   label: string;
   appliance: ApplianceSummary;
 }
@@ -83,7 +107,13 @@ export interface SheetInput {
   waitingHere: number;
   /** What waits on another Whombat without a pool: its notifications in the phone's shade. */
   waitingOther: (device: string) => number;
-  known: (device: string) => Pick<KnownAppliance, 'purpose' | 'accent' | 'enrolled'> | undefined;
+  known: (
+    device: string,
+  ) =>
+    | Pick<KnownAppliance, 'purpose' | 'accent' | 'enrolled' | 'assistantName' | 'assistantLook'>
+    | undefined;
+  /** The open Whombat's agent as its own bootstrap has it (newer than the phone's record). */
+  agentHere?: SheetAgent | null;
   locale?: string | null;
 }
 
@@ -108,7 +138,8 @@ function snapshotOf(
     accent: burrowAccentOf({ purpose, accent: known?.accent ?? null }),
     isolationRisk: burrowIsolationRisk({ purpose }),
     host: null,
-    assistantName: null,
+    assistantName: known?.assistantName ?? null,
+    assistantLook: known?.assistantLook ?? null,
     status: row.setUp ? 'unenrolled' : row.online || row.here ? 'open' : 'offline',
     waitingCount: row.setUp ? 0 : row.here ? input.waitingHere : input.waitingOther(row.device),
     unreadChatCount: 0,
@@ -135,22 +166,32 @@ export function sheetView(input: SheetInput): SheetView {
     current,
     input.locale,
   );
+  const { t } = mobileTranslator(input.locale ?? undefined);
   const rows = menu.rows.map((m, i): SheetRow => {
     const r = input.rows[i] as SwitcherRow;
     const pooled = live.get(r.device);
+    const known = input.known(r.device);
     // Without a live session the directory's words say it: “This Whombat”, “Offline · last seen 2 h ago”.
     const line = pooled ? m.line : m.waiting > 0 ? `${r.meta} · ${w.waiting(m.waiting)}` : r.meta;
+    // The open Whombat's own bootstrap first, then the pool's live word, then what the phone remembers.
+    const remembered = sheetAgentOf(
+      pooled?.assistantName ?? known?.assistantName,
+      pooled?.assistantLook ?? known?.assistantLook,
+    );
+    const agent = r.here && input.agentHere ? input.agentHere : remembered;
+    const named = agent ? t('all.withAgent', { whombat: m.name, agent: agent.name }) : m.name;
     return {
       device: r.device,
       name: m.name,
       letter: m.letter,
-      tint: pooled ? pooled.accent : tintOf(input.known(r.device)),
+      tint: pooled ? pooled.accent : tintOf(known),
+      agent,
       here: m.here,
       setUp: r.setUp,
       online: m.online || r.here,
       waiting: m.waiting,
       line,
-      label: `${m.name}, ${line}`,
+      label: `${named}, ${line}`,
       appliance: r.appliance,
     };
   });
@@ -242,6 +283,8 @@ export interface Answerer {
   device: string;
   /** The Whombat's assistant: “Dusty”. */
   agent: string;
+  /** Its look: the head on the Whombat's mark. */
+  look: AgentLook;
   /** The Whombat: “Home”. */
   whombat: string;
   letter: string;
@@ -261,7 +304,7 @@ export interface Answerer {
  */
 export function answerers(input: {
   boxes: readonly WhombatPoolSnapshot[];
-  mounted: { device: string; agent: string; name: string; tint: BurrowAccent | null };
+  mounted: { device: string; agent: string; look?: AgentLook; name: string; tint: BurrowAccent | null };
   locale?: string | null;
 }): Answerer[] {
   const w = unifiedWords(input.locale).switcher;
@@ -270,6 +313,7 @@ export function answerers(input: {
   const make = (
     device: string,
     agent: string,
+    look: AgentLook,
     whombat: string,
     tint: BurrowAccent | null,
     online: boolean,
@@ -278,6 +322,7 @@ export function answerers(input: {
     return {
       device,
       agent,
+      look,
       whombat,
       letter: whombatLetter(whombat),
       tint,
@@ -287,17 +332,27 @@ export function answerers(input: {
       here: device === mounted.device,
     };
   };
+  const here = () =>
+    make(mounted.device, mounted.agent, mounted.look ?? DEFAULT_AGENT_LOOK, mounted.name, mounted.tint, true);
   const out: Answerer[] = [];
   for (const b of input.boxes) {
     if (b.device === mounted.device) {
-      out.push(make(mounted.device, mounted.agent, mounted.name, mounted.tint, true));
+      out.push(here());
       continue;
     }
     if (b.viewerRole === 'member' || b.status === 'unenrolled' || b.status === 'revoked') continue;
-    out.push(make(b.device, b.assistantName ?? DEFAULT_AGENT_NAME, b.name, b.accent, b.status === 'open'));
+    out.push(
+      make(
+        b.device,
+        b.assistantName ?? DEFAULT_AGENT_NAME,
+        b.assistantLook ?? DEFAULT_AGENT_LOOK,
+        b.name,
+        b.accent,
+        b.status === 'open',
+      ),
+    );
   }
-  if (!out.some((a) => a.here))
-    out.unshift(make(mounted.device, mounted.agent, mounted.name, mounted.tint, true));
+  if (!out.some((a) => a.here)) out.unshift(here());
   return out;
 }
 

@@ -78,6 +78,7 @@ import { LOOKS_AHEAD_WORDS } from '../../i18n/clientWords';
 import { useWebI18n } from '../../i18n/provider';
 import { useNeedsYouWords } from '../../i18n/words';
 import { useBackupPasskeyTap } from '../../managed/backupPasskey';
+import { NameClashNotice } from '../agent/NameClashNotice';
 import { AskCard } from '../approvals/AskCard';
 import { useAskToCheck, useUnknownAnswer } from '../approvals/unknownAnswer';
 import { AppLink } from '../files/AppLink';
@@ -178,6 +179,8 @@ export function NeedsYouScreen({ burrow }: NeedsYouScreenProps) {
             <h1>{NEEDS_YOU_WORDS.title}</h1>
             <p>{NEEDS_YOU_WORDS.subtitle(words)}</p>
           </div>
+          {/* Another of the owner's Whombats has an agent of this name: they may want to tell them apart. */}
+          {myRole.known && myRole.role === 'owner' ? <NameClashNotice burrow={burrow} /> : null}
           {showPurposePrompt && bootstrap?.burrow && (
             <PurposePromptBanner
               name={bootstrap.burrow.name}

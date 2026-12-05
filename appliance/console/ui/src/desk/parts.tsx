@@ -1,12 +1,14 @@
 /** The desk's shared pieces: the top bar, the agent's face, a server card, a home tile, the power line. */
 import type { FaceState } from '@whombat/avatars';
+import { AgentLookProvider, useAgentLook } from '@whombat/avatars/look-context';
+import { DEFAULT_AVATAR_LOOK, friendOf } from '@whombat/avatars/looks';
 import { WhombatAvatar } from '@whombat/avatars/react';
 import { isBrandMark } from '@whombat/brand';
 import { BrandMark, WhombatLogo } from '@whombat/brand/react';
 import { createContext, type ReactNode, type Ref, useContext } from 'react';
 import { useT } from '../i18n/react';
 import type { Translate } from '../i18n/translate';
-import type { DeskMeter, DeskPower, DeskServer, DeskTile } from '../lib/desk';
+import type { DeskMeter, DeskPower, DeskServer, DeskState, DeskTile } from '../lib/desk';
 import { deskWordsCopy, fill, percent, powerBanner, powerChip, unlockedText } from '../lib/deskCopy';
 import styles from './desk.module.css';
 import { Icon, TILE_ICON } from './icons';
@@ -37,8 +39,21 @@ export function ClockText({ text }: { text: string }) {
 export const FaceMood = createContext<FaceState>('idle');
 
 /**
- * The agent's round face on Dusty's colour (the mockups' avatar): the still head of what the agent is doing. Nothing
- * moves, so the box's screen spends nothing on it.
+ * Every picture of the agent on the desk, the sheets' and the monitors' too, is the character its Whombat gave it;
+ * Dusty while nobody paired the screen yet.
+ */
+export function DeskLook({ desk, children }: { desk: DeskState; children: ReactNode }) {
+  return (
+    <AgentLookProvider value={desk.paired?.assistant.look ?? DEFAULT_AVATAR_LOOK}>
+      {children}
+    </AgentLookProvider>
+  );
+}
+
+/**
+ * The agent's round face (the mockups' avatar): the still head of what the agent is doing, drawn as the character its
+ * Whombat gave it (`DeskLook`). Dusty sits on his own colour; a friend on a quiet surface, since
+ * the tokens have no colour of theirs. Nothing moves, so the box's screen spends nothing on it.
  */
 export function Face({
   size,
@@ -51,6 +66,7 @@ export function Face({
   state?: FaceState;
 }) {
   const mood = useContext(FaceMood);
+  const friend = friendOf(useAgentLook());
   return (
     <WhombatAvatar
       size={size}
@@ -59,7 +75,7 @@ export function Face({
       label={label}
       crop="head"
       className={styles.face}
-      style={{ background: 'var(--face-dusty)' }}
+      style={{ background: friend ? 'var(--sf2)' : 'var(--face-dusty)' }}
     />
   );
 }

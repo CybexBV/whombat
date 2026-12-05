@@ -53,7 +53,7 @@ import { useBurrowContext } from '../messaging/useRoom';
 import { useThreadWork } from '../messaging/useThreadWork';
 import { BOX_ATTR, type ReadyBox, useAllWhombats } from './allContext';
 import unifiedStyles from './unified.module.css';
-import { WhombatMark, WhombatTag } from './WhombatMark';
+import { markAgentOf, WhombatMark, WhombatTag } from './WhombatMark';
 
 /** What one Whombat's Chat gives the list of All Whombats. */
 export interface BoxChat {
@@ -325,7 +325,12 @@ export function AllChatScreen() {
                 const part = parts.get(device);
                 if (!box || !part) return null;
                 return (
-                  <BoxProviders key={`${device}:${row.rootId}`} services={box.services} pipe={false}>
+                  <BoxProviders
+                    key={`${device}:${row.rootId}`}
+                    services={box.services}
+                    look={box.look}
+                    pipe={false}
+                  >
                     <AllChatRow
                       box={box}
                       row={row}
@@ -472,7 +477,7 @@ function AllNewChat({
   const box = choices.find((b) => b.device === all.newChatBox) ?? choices[0] ?? null;
   if (!box) return <div className={styles.freshBody} />;
   return (
-    <BoxProviders key={box.device} services={box.services} pipe={false}>
+    <BoxProviders key={box.device} services={box.services} look={box.look} pipe={false}>
       <NewChatHere
         box={box}
         conversationId={parts.get(box.device)?.conversationId ?? null}
@@ -556,6 +561,8 @@ function WhoAnswers({
   const menuId = useId();
   const current = choices.find((b) => b.device === chosen) ?? choices[0];
   if (!current) return null;
+  // Each Whombat's agent with its own look, so “Penny on Finance” shows Penny.
+  const agentOf = (b: ReadyBox) => markAgentOf({ assistantName: assistantOf(b), assistantLook: b.look });
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key === 'Escape' && open) {
       event.preventDefault();
@@ -581,7 +588,7 @@ function WhoAnswers({
         onClick={() => setOpen((v) => !v)}
         data-who-answers=""
       >
-        <WhombatMark name={current.name} accent={current.accent} small />
+        <WhombatMark name={current.name} accent={current.accent} agent={agentOf(current)} small />
         {w.agentOn(assistantOf(current), current.name)}
         <Icon icon={ChevronDown} size={14} className={sidebarStyles.brandChevron} />
       </button>
@@ -603,7 +610,12 @@ function WhoAnswers({
                       onChoose(b.device);
                     }}
                   >
-                    <WhombatMark name={b.name} accent={b.accent} online={b.status === 'open'} />
+                    <WhombatMark
+                      name={b.name}
+                      accent={b.accent}
+                      online={b.status === 'open'}
+                      agent={agentOf(b)}
+                    />
                     <span className={sidebarStyles.whombatText}>
                       <b>{assistantOf(b)}</b>
                       <small>{b.name}</small>

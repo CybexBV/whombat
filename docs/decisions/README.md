@@ -78,7 +78,8 @@ them. How the split was made: `docs.md`.
 
 - `agent-setup.md` — checking Hermes and the CLIs, claiming only what can run, the quiet reply (*in part*).
 - `agent-status.md` — the runtime keeps the agent's status honest around its turns.
-- `agent-voices.md` — the stored face is the agent's voice (`SOUL.md`); the picture is always Dusty (`painted-dusty.md`).
+- `agent-voices.md` — the stored face is the agent's voice (`SOUL.md`); the picture is its look (`agent-looks.md`).
+- `agent-looks.md` — each agent's look (Dusty or one of four friends), name ideas, the name-clash notice, the friends' pictures.
 - `agent-search.md` — what the agent's search may read.
 - `web-search.md` — the agent's web search on the person's Brave Search key: the setting, the check, how Hermes gets the key.
 - `concise-replies.md` — short replies, “More detail” on request; one plain line when Whombat wakes the agent (CW).

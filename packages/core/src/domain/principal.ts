@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { AccountId, BurrowId, PrincipalId } from '../ids.js';
 import { AgentFace, AgentRuntime, AgentStatus } from './agent.js';
+import { AgentLookRead } from './agent-look.js';
 import { Email, Fingerprint, Handle, HexColor, PublicKeyHex, Timestamp } from './common.js';
 
 /** Human avatar tones in the order the mock assigns them (`TONES`). */
@@ -47,8 +48,14 @@ export type Person = z.infer<typeof Person>;
 /** The Whombat's one agent (Whombat one-agent.md OA-01): created with the Whombat, never hired or retired. */
 export const Agent = PrincipalBase.extend({
   kind: z.literal('agent'),
-  /** The drawing it wears (OA-08), chosen in setup and changed in Settings → Agent. */
+  /** Its way of talking (painted-dusty.md PD-04), chosen in Settings → Agent; the name is a drawing's from before. */
   face: AgentFace,
+  /**
+   * The character it looks like (agent-looks.md): Dusty or one of his friends, chosen in setup and in Settings → Agent.
+   * An older box sends none (absent: read it with `agentLookOf`) and a newer one may send a look this version doesn't
+   * know (it reads as Dusty's).
+   */
+  look: AgentLookRead.optional(),
   status: AgentStatus,
   /** What it is doing right now: "Rounding VAT before formatting on feat/invoice-pdf." */
   doing: z.string().max(280),

@@ -46,6 +46,7 @@ import {
 } from './tailscale.js';
 import * as version from './version.js';
 import {
+  AGENT_LOOK_MINOR,
   APP_UPDATES_MINOR,
   AUTOMATIONS_WITHOUT_AI_MINOR,
   BOX_WEBPUSH_MINOR,
@@ -140,7 +141,8 @@ describe('the edition (CT-1300, CT-1301)', () => {
   });
 
   it('counts the additions in the session minor: 1 is the local claim’s proof round, 2 the hello’s claim link, 3 mail automations, 4 Find My, 5 its timeline, 6 own names, 7 account pages, 8 the 1Password sync', () => {
-    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: FINANCE_SAME_WAY_MINOR });
+    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: AGENT_LOOK_MINOR });
+    expect(AGENT_LOOK_MINOR).toBe(101);
     expect(HOSTED_PASSKEY_ENROLL_MINOR).toBe(89);
     expect(BOX_WEBPUSH_MINOR).toBe(89);
     expect(UNIFIED_APP_MINOR).toBe(88);

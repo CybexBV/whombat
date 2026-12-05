@@ -127,7 +127,7 @@ import type { RemoteHelpService } from '../managed/remote-help';
 import { SessionOpError } from '../managed/session-error';
 import type { SessionPrincipal } from '../managed/trust';
 import { loadMessageRow } from '../read/messages';
-import { faceOf, loadPrincipalRow } from '../read/principals';
+import { faceOf, loadPrincipalRow, lookOf } from '../read/principals';
 import { approvalByNumber, toApproval } from '../read/work';
 import { approvalVisible } from '../read/work-views';
 import type { Services } from '../services';
@@ -855,8 +855,8 @@ export class DeskService {
       ...base,
       paired: {
         person: deskPerson(place.person),
-        // Its name and face (one-agent.md OA-08).
-        assistant: { name: assistant, face: faceOf(place.agent) },
+        // Its name, way of talking and look.
+        assistant: { name: assistant, face: faceOf(place.agent), look: lookOf(place.agent) },
         timeZone: place.timeZone,
         ...(place.locale ? { locale: place.locale } : {}),
         lockedView: settings.lockedView,

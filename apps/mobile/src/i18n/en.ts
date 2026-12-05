@@ -367,6 +367,7 @@ export const EN = {
   'all.rowOn': '{label}, on {name}',
   'all.whoAnswers': '{who}. Choose who answers',
   'all.whoAnswersTitle': 'Who answers',
+  'all.withAgent': '{whombat}, with {agent}',
   'places.title': 'Places',
   'places.close': 'Close Places',
   'places.line.chat': 'You and {assistant}',

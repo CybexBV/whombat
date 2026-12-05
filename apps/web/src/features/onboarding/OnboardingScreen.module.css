@@ -222,6 +222,24 @@
 }
 
 /* Meet your agent (one-agent.md AP-4954): its bust on its face's tint, the name, the five faces (Settings → Agent's tiles). */
+/* Meet your agent: its look (five tiles) above its picture and name. */
+.meet {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.meetLooks {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* The look's label reads like NAME's. */
+.caps {
+  text-transform: uppercase;
+}
+
 .meetAgent {
   display: flex;
   align-items: flex-start;
@@ -242,4 +260,11 @@
   flex-direction: column;
   gap: 10px;
   min-width: 0;
+}
+
+/* Another of the person's Whombats has an agent of this name: a hint, it can still be kept. */
+.usedOn {
+  color: var(--mut);
+  font-size: 13px;
+  line-height: 1.45;
 }

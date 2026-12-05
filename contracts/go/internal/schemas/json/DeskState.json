@@ -57,6 +57,16 @@
                     "skipper",
                     "hazel"
                   ]
+                },
+                "look": {
+                  "type": "string",
+                  "enum": [
+                    "dusty",
+                    "penny",
+                    "clover",
+                    "bram",
+                    "romy"
+                  ]
                 }
               },
               "required": [

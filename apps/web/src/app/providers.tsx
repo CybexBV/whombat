@@ -1,3 +1,5 @@
+import type { AvatarLook } from '@whombat/avatars';
+import { AgentLookProvider, useAgentLook } from '@whombat/avatars/look-context';
 import { WhombatClientProvider } from '@whombat/client/react';
 import type { Edition } from '@whombat/protocol/session';
 import { createContext, type ReactNode, useContext, useMemo, useSyncExternalStore } from 'react';
@@ -72,17 +74,22 @@ export function Providers({ services, children }: { services: AppServices; child
 /**
  * One Whombat's data: its services, client, query cache and files. Inside `Providers`, and on its own around one
  * Whombat's rows and thread in All Whombats (unified-app.md), where the page's language, theme and toasts stay. `pipe`
- * false: another scope of the same Whombat already puts its events into its cache.
+ * false: another scope of the same Whombat already puts its events into its cache. `look`: its agent's, for every
+ * picture of the agent in there (All Whombats shows several Whombats' agents side by side).
  */
 export function BoxProviders({
   services,
   pipe = true,
+  look,
   children,
 }: {
   services: AppServices;
   pipe?: boolean;
+  look?: AvatarLook | null | undefined;
   children: ReactNode;
 }) {
+  // Without its own look, the one around it (a Whombat's own app sets it under the router).
+  const around = useAgentLook();
   const attachmentSource = useMemo(
     () =>
       services.resources
@@ -100,7 +107,9 @@ export function BoxProviders({
         commands={services.managed ? services.commands : null}
         pipe={pipe}
       >
-        <AttachmentSourceProvider value={attachmentSource}>{children}</AttachmentSourceProvider>
+        <AttachmentSourceProvider value={attachmentSource}>
+          <AgentLookProvider value={look ?? around}>{children}</AgentLookProvider>
+        </AttachmentSourceProvider>
       </WhombatClientProvider>
     </AppServicesContext.Provider>
   );

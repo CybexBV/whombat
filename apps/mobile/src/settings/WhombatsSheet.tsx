@@ -5,18 +5,18 @@
  * stands and what waits there, the open one ticked; then Add a Whombat and Manage your Whombats. Rows run edge to edge
  * between hairlines, 44dp at least. While All Whombats is on its pool says each Whombat's state and count; otherwise the
  * directory's words do, the open Whombat's Inbox and the phone's shade count what waits (no session is opened just for
- * a count).
+ * a count). Each mark wears its agent's small head, as the phone last saw that agent, so the person sees whose it is.
  */
 import { useQuery } from '@tanstack/react-query';
 import { type SwitcherRow, switcherRows } from '@whombat/client/managed';
 import { useWhombat } from '@whombat/client/react';
 import { unifiedWords } from '@whombat/client/unified';
-import { api, type HomeOverview } from '@whombat/core';
+import { agentLookOf, api, type HomeOverview } from '@whombat/core';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, ScrollView, View } from 'react-native';
 import { useAllSnapshots, useAllWhombats } from '../all/host';
 import { type SheetRow, sheetView } from '../all/model';
-import { useBurrowBase } from '../data/BurrowProvider';
+import { useBurrowAgent, useBurrowBase } from '../data/BurrowProvider';
 import { needsYouTabBadge } from '../data/needsYou';
 import { useIsOwner } from '../data/role';
 import { useI18n } from '../i18n';
@@ -64,6 +64,9 @@ function SheetBody({ visible, onClose }: { visible: boolean; onClose: () => void
   const whombats = managed?.whombats ?? null;
   const elsewhere = useElsewhere(current || null);
   const waitingHere = useWaitingHere();
+  const agent = useBurrowAgent();
+  const agentName = agent?.name ?? null;
+  const agentLook = agent ? agentLookOf(agent) : null;
   const [rows, setRows] = useState<SwitcherRow[] | null>(null);
   useEffect(() => {
     if (!visible || !whombats) return;
@@ -97,10 +100,11 @@ function SheetBody({ visible, onClose }: { visible: boolean; onClose: () => void
             waitingHere,
             waitingOther: (device) => elsewhere.of(device)?.count ?? 0,
             known: (device) => whombats.known(device),
+            agentHere: agentName && agentLook ? { name: agentName, look: agentLook } : null,
             locale: rawLocale,
           })
         : null,
-    [rows, whombats, on, pool, waitingHere, elsewhere, rawLocale, current],
+    [rows, whombats, on, pool, waitingHere, elsewhere, rawLocale, current, agentName, agentLook],
   );
   if (!managed || !whombats) return null;
 
@@ -159,7 +163,14 @@ function SheetBody({ visible, onClose }: { visible: boolean; onClose: () => void
                 testID={`whombat-${r.device}`}
                 style={row}
               >
-                <Mark name={r.name} accent={r.tint} size={38} soft online={r.setUp ? null : r.online} />
+                <Mark
+                  name={r.name}
+                  accent={r.tint}
+                  size={38}
+                  soft
+                  online={r.setUp ? null : r.online}
+                  agent={r.agent}
+                />
                 <RowWords title={r.name} line={r.line} />
                 <RowEnd here={r.here} waiting={r.waiting} />
               </Touchable>

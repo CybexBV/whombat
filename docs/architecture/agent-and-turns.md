@@ -8,7 +8,7 @@ The agent is made with the burrow at the claim (`domain/the-agent.ts`): Dusty by
 keys and the first ready provider. Its first message in the person's Chat is the welcome (`guides/welcome.ts`), one thread: what
 the network scan found, a button each, with mail as its reply (and the scan's finds as a later reply when it finished
 after the welcome); the claim's own last step signs the person in to ChatGPT or Claude
-([first-day.md](../decisions/first-day.md)). The person changes its name and way of talking (the stored face; the picture is always Dusty), its AI sign-in and memory in
+([first-day.md](../decisions/first-day.md)). The person changes its name, its look (Dusty or one of his four friends, `principals.agent_look`; [agent looks](../decisions/agent-looks.md)) and way of talking (the stored face), its AI sign-in and memory in
 Settings under its name (its keys in What it may do), its model and effort in Settings → AI and model, and its schedules in
 Automations. Code finds it by kind
 (`loadAgentRow`). See [one agent](../decisions/one-agent.md) and

@@ -4,9 +4,9 @@
  * (recovery kit, switch, sign out), push state, notification taps and where decrypted files are cached. Null in
  * the legacy app, so shared screens ask `useManaged()` and fall back.
  */
-import type { ControlApi, ManagedWhombats, PushState } from '@whombat/client/managed';
+import type { ControlApi, KnownAppliance, ManagedWhombats, PushState } from '@whombat/client/managed';
 import type { ApplianceSession, ConnectionState } from '@whombat/client/session';
-import type { BurrowAccent, BurrowPurpose } from '@whombat/core';
+import type { AgentLook, BurrowAccent, BurrowPurpose } from '@whombat/core';
 import { createContext, useContext } from 'react';
 import type { PushTap } from '../navigation/routes';
 import type { AppUpdateSource } from './appUpdate';
@@ -169,6 +169,18 @@ export interface ManagedContextValue {
   nameSeen?(name: string): void;
   /** Persists the Whombat's purpose and accent colour into the phone's appliance registry for the switcher. */
   purposeSeen?(update: { purpose: BurrowPurpose | null; accent: BurrowAccent | null }): void;
+  /**
+   * Persists the Whombat's agent's name and look into the phone's registry, so the switcher shows each agent and the
+   * app can tell when two of the person's Whombats' agents share a name.
+   */
+  agentSeen?(update: { name: string | null; look: AgentLook | null }): void;
+  /** “Keep both”: the person keeps this agent name although another of their Whombats' agents has it too. */
+  keepAgentName?(name: string): void;
+  /**
+   * Every Whombat this phone remembers (its registry), with their agents' names and looks as last seen: what the
+   * other Whombats' agents are called and look like. Absent where the phone keeps none (the demo world).
+   */
+  knownWhombats?(): readonly KnownAppliance[];
 }
 
 export const ManagedContext = createContext<ManagedContextValue | null>(null);

@@ -46,6 +46,17 @@ const CLIENT_EN = {
     'Yes. The snapshot finished at 03:12: 4.2 GB new, 0 errors, encrypted to the NAS. Next run at 03:00.',
   'agent.talk.sample.neo': 'Yes. Everything is safely stored. No glitch in the Matrix last night.',
   'agent.talk.sample.hazel': 'Yes, it finished at 03:12. All fine.',
+  'agent.newLook': '{Name} has a new look.',
+  'agent.look.title': 'Look',
+  'agent.look.line':
+    'Who {name} looks like in the app. With a look of its own, each agent is easy to tell apart.',
+  'agent.look.usedOn': 'On {whombat}',
+  'agent.name.ideas': 'Ideas',
+  'agent.name.usedOn': '{whombat} already has a {name}.',
+  'agent.clash.title': 'Two assistants called {name}',
+  'agent.clash.body': '{other} has a {name} too. Give this one another name, so you can tell them apart.',
+  'agent.clash.pick': 'Pick a name',
+  'agent.clash.keep': 'Keep both',
 
   // Settings groups & home
   'settings.title': 'Settings',
@@ -59,7 +70,7 @@ const CLIENT_EN = {
   'settings.you.devices': 'Devices',
   'settings.you.links': 'Shared links',
   'settings.you.prompts': 'Prompts',
-  'settings.agent.profile': 'Name and way of talking',
+  'settings.agent.profile': 'Name and look',
   'settings.agent.ai': 'AI sign-in',
   'settings.agent.memory': 'Memory',
   'settings.agent.may': 'What {Name} may do',
@@ -98,7 +109,7 @@ const CLIENT_EN = {
   'settings.page.people.terms':
     'people members invite invitation colleagues family team channels access remove',
   'settings.page.assistant.title': '{Name}',
-  'settings.page.assistant.line': 'Name and way of talking, memory, council',
+  'settings.page.assistant.line': 'Name and look, way of talking, memory, council',
   'settings.page.assistant.terms':
     'assistant agent name face character voice way of talking style memory notes looks ahead council',
   'settings.page.ai.title': 'AI and model',
@@ -1256,6 +1267,17 @@ const CLIENT_NL: Record<ClientMessageKey, MessageValue> = {
     'Ja. Snapshot om 03:12 klaar: 4,2 GB nieuw, 0 fouten, versleuteld naar de NAS. Volgende run om 03:00.',
   'agent.talk.sample.neo': 'Ja. Alles is veilig opgeslagen. Geen glitch in de Matrix vannacht.',
   'agent.talk.sample.hazel': 'Ja, gelukt om 03:12. Niets aan de hand.',
+  'agent.newLook': '{Name} ziet er nu anders uit.',
+  'agent.look.title': 'Uiterlijk',
+  'agent.look.line':
+    'Hoe {name} eruitziet in de app. Met een eigen uiterlijk houd je elke agent makkelijk uit elkaar.',
+  'agent.look.usedOn': 'Op {whombat}',
+  'agent.name.ideas': 'Ideeën',
+  'agent.name.usedOn': '{whombat} heeft al een {name}.',
+  'agent.clash.title': 'Twee assistenten heten {name}',
+  'agent.clash.body': '{other} heeft ook een {name}. Geef deze een andere naam, dan houd je ze uit elkaar.',
+  'agent.clash.pick': 'Kies een naam',
+  'agent.clash.keep': 'Allebei houden',
 
   // Settings groups & home
   'settings.title': 'Instellingen',
@@ -1269,7 +1291,7 @@ const CLIENT_NL: Record<ClientMessageKey, MessageValue> = {
   'settings.you.devices': 'Apparaten',
   'settings.you.links': 'Gedeelde links',
   'settings.you.prompts': 'Prompts',
-  'settings.agent.profile': 'Naam en manier van praten',
+  'settings.agent.profile': 'Naam en uiterlijk',
   'settings.agent.ai': 'AI-aanmelding',
   'settings.agent.memory': 'Geheugen',
   'settings.agent.may': 'Wat {Name} mag doen',
@@ -1309,7 +1331,7 @@ const CLIENT_NL: Record<ClientMessageKey, MessageValue> = {
   'settings.page.people.terms':
     'mensen leden uitnodigen uitnodiging collega’s familie team kanalen toegang weghalen',
   'settings.page.assistant.title': '{Name}',
-  'settings.page.assistant.line': 'Naam en manier van praten, geheugen, raad',
+  'settings.page.assistant.line': 'Naam en uiterlijk, manier van praten, geheugen, raad',
   'settings.page.assistant.terms':
     'assistent agent naam gezicht karakter stem manier van praten stijl geheugen notities vooruitkijken raad',
   'settings.page.ai.title': 'AI en model',

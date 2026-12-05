@@ -23,7 +23,7 @@ import { notFound } from '../lib/errors';
 import { iso, isoOrNull } from '../lib/time';
 import { memberReader } from '../members/approval-view';
 import { type ConversationRow, loadConversationRow, unreadCounts } from '../read/conversations';
-import { loadAgentRow, type PrincipalRow, shortName } from '../read/principals';
+import { loadAgentRow, lookOf, type PrincipalRow, shortName } from '../read/principals';
 import {
   type ChannelViewer,
   channelMemberIds,
@@ -220,6 +220,7 @@ function channelPerson(row: PrincipalRow, ownerId: string | null): ChannelPerson
     ...(!agent && row.id !== ownerId && row.memberAccess && channelRoleOf(row) === 'admin'
       ? { admin: true }
       : {}),
+    ...(agent ? { look: lookOf(row) } : {}),
   };
 }
 

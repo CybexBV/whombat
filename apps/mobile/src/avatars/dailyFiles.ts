@@ -3,7 +3,9 @@
  * painting's 2× and 3× files together and the phone shows the one for its screen. Metro needs each `require` literal.
  */
 import type { DailyFigure } from '@whombat/avatars/daily';
+import { type AvatarLook, friendOf } from '@whombat/avatars/looks';
 import type { ImageSourcePropType } from 'react-native';
+import { LOOK_DAILY_FILES } from './lookFiles';
 
 export const DAILY_FILES: Record<DailyFigure, ImageSourcePropType> = {
   fishing: require('@whombat/avatars/art/daily/fishing@3x.webp') as ImageSourcePropType,
@@ -31,3 +33,9 @@ export const DAILY_FILES: Record<DailyFigure, ImageSourcePropType> = {
   leaves: require('@whombat/avatars/art/daily/leaves@3x.webp') as ImageSourcePropType,
   pumpkin: require('@whombat/avatars/art/daily/pumpkin@3x.webp') as ImageSourcePropType,
 };
+
+/** A daily painting as the agent's `look` does it: the friend's own, or Dusty's where the friend has none yet. */
+export function dailyFileFor(name: DailyFigure, look?: AvatarLook | null): ImageSourcePropType {
+  const friend = friendOf(look);
+  return (friend ? LOOK_DAILY_FILES[friend][name] : undefined) ?? DAILY_FILES[name];
+}

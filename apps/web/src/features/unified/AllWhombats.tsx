@@ -23,6 +23,7 @@ import {
   unifiedWords,
   waitingTotal,
 } from '@whombat/client/unified';
+import { agentLookOf } from '@whombat/core';
 import { Inbox, Lock, MessageCircle, Search, Zap } from 'lucide-react';
 import {
   type MouseEvent,
@@ -76,7 +77,7 @@ import {
 } from './allContext';
 import unifiedStyles from './unified.module.css';
 import type { UnifiedSwitch } from './unifiedSwitch';
-import { WhombatMark, WhombatTag } from './WhombatMark';
+import { labelWithAgent, markAgentOf, WhombatMark, WhombatTag } from './WhombatMark';
 
 export interface AllWhombatsProps {
   boxes: readonly AllBox[];
@@ -314,6 +315,7 @@ function AllShell() {
         <BoxProviders
           key={`${b.device}:${servicesKey(b.services)}`}
           services={b.services}
+          look={b.look}
           // The lead's events go into its cache through the page's own providers already.
           pipe={b.device !== all.lead.device}
         >
@@ -341,7 +343,12 @@ function AllShell() {
               takeFocus={!beside}
               {...{ [BOX_ATTR]: openBox.device }}
             >
-              <BoxProviders key={servicesKey(openBox.services)} services={openBox.services} pipe={false}>
+              <BoxProviders
+                key={servicesKey(openBox.services)}
+                services={openBox.services}
+                look={openBox.look}
+                pipe={false}
+              >
                 <AllThread box={openBox} rootId={open.rootId} />
               </BoxProviders>
             </SidePane>
@@ -352,7 +359,7 @@ function AllShell() {
         navKey={href}
         modals={
           modal && modalBox ? (
-            <BoxProviders services={modalBox.services} pipe={false}>
+            <BoxProviders services={modalBox.services} look={modalBox.look} pipe={false}>
               <Suspense fallback={null}>
                 <ModalHost burrow={modalBox.burrow} modal={modal} />
               </Suspense>
@@ -378,7 +385,7 @@ function BoxLive({ burrow }: { burrow: string }) {
 function AllThread({ box, rootId }: { box: ReadyBox; rootId: string }) {
   const { tag: uiLocale } = useWebI18n();
   const updateSearch = useSearchUpdate();
-  const { words } = useTheAgent(box.burrow);
+  const { words, agent } = useTheAgent(box.burrow);
   const close = () =>
     void updateSearch((s) => ({ ...s, thread: undefined, box: undefined, focus: undefined }));
   return (
@@ -395,7 +402,15 @@ function AllThread({ box, rootId }: { box: ReadyBox; rootId: string }) {
       back={{ label: CHAT_WORDS.chat, href: ALL_CHAT_PATH, onBack: close }}
       renderSubject={(subject) => <SubjectChip burrow={box.burrow} subject={subject} />}
       replyPlaceholder={replyOnPlaceholder(words.name, box.name, uiLocale)}
-      whombat={<WhombatTag name={box.name} accent={box.accent} className={unifiedStyles.threadTag} />}
+      whombat={
+        <WhombatTag
+          name={box.name}
+          accent={box.accent}
+          // Who answers here, with its own look: the thread's agent is that Whombat's.
+          agent={agent ? { name: words.name, look: agentLookOf(agent) } : null}
+          className={unifiedStyles.threadTag}
+        />
+      }
     />
   );
 }
@@ -459,7 +474,12 @@ function AllSidebar({ place }: { place: 'chat' | 'inbox' | 'automations' | 'sear
               <span className={sidebarStyles.channelName}>{membersWords(uiLocale).private}</span>
             </AppLink>
             {ready.map((b) => (
-              <BoxProviders key={`${b.device}:${servicesKey(b.services)}`} services={b.services} pipe={false}>
+              <BoxProviders
+                key={`${b.device}:${servicesKey(b.services)}`}
+                services={b.services}
+                look={b.look}
+                pipe={false}
+              >
                 <BoxChannels box={b} />
               </BoxProviders>
             ))}
@@ -506,24 +526,34 @@ function AllSidebar({ place }: { place: 'chat' | 'inbox' | 'automations' | 'sear
               {w.yourWhombats}
             </h2>
           </div>
-          {menu.rows.map((r) => (
-            <a
-              key={r.device}
-              href={`/?box=${encodeURIComponent(r.device)}`}
-              className={sidebarStyles.navRow}
-              aria-label={r.label}
-              onClick={openBox(r.device)}
-              data-whombat-row={r.device}
-            >
-              <WhombatMark name={r.name} accent={r.accent} online={r.online} health={r.health} small />
-              <span className={sidebarStyles.navLabel}>{r.name}</span>
-              {r.waiting ? (
-                <span className={cx(sidebarStyles.count, sidebarStyles.badge)} aria-hidden="true">
-                  {shortCount(r.waiting)}
-                </span>
-              ) : null}
-            </a>
-          ))}
+          {menu.rows.map((r) => {
+            const agent = markAgentOf(snapshots.find((b) => b.device === r.device));
+            return (
+              <a
+                key={r.device}
+                href={`/?box=${encodeURIComponent(r.device)}`}
+                className={sidebarStyles.navRow}
+                aria-label={labelWithAgent(r.label, r.name, agent)}
+                onClick={openBox(r.device)}
+                data-whombat-row={r.device}
+              >
+                <WhombatMark
+                  name={r.name}
+                  accent={r.accent}
+                  online={r.online}
+                  health={r.health}
+                  agent={agent}
+                  small
+                />
+                <span className={sidebarStyles.navLabel}>{r.name}</span>
+                {r.waiting ? (
+                  <span className={cx(sidebarStyles.count, sidebarStyles.badge)} aria-hidden="true">
+                    {shortCount(r.waiting)}
+                  </span>
+                ) : null}
+              </a>
+            );
+          })}
         </section>
       </div>
       <AllMe onSignOut={onSignOut} />

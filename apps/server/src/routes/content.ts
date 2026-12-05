@@ -67,6 +67,7 @@ export const contentRoutes = [
     const { agentId } = await commitAs(ctx, updateAgent, {
       ...(ctx.body.name !== undefined ? { name: ctx.body.name } : {}),
       ...(ctx.body.face !== undefined ? { face: ctx.body.face } : {}),
+      ...(ctx.body.look !== undefined ? { look: ctx.body.look } : {}),
       ...(ctx.body.runtime ? { runtime: ctx.body.runtime } : {}),
     });
     const row = await loadPrincipalRow(ctx.services.db, agentId);

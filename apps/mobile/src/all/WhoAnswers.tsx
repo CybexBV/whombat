@@ -1,14 +1,14 @@
 /**
  * Who answers a new chat in All Whombats: a chip over the box, “Dusty on Home ▾”, the assistant of the Whombat the phone
  * has open (the one used last) until the person picks another in its sheet, WHO ANSWERS, with every Whombat's assistant
- * where they have a Chat of their own. Picking another makes that Whombat the open one and opens its new chat, with what
+ * where they have a Chat of their own, each its head in its own look on its Whombat's mark. Picking another makes that Whombat the open one and opens its new chat, with what
  * was typed carried into its box, so the message is only ever sent from that Whombat's own Chat.
  */
 import { unifiedWords } from '@whombat/client/unified';
-import { burrowAccentOf } from '@whombat/core';
+import { agentLookOf, burrowAccentOf } from '@whombat/core';
 import { useMemo, useState } from 'react';
 import { ScrollView, View } from 'react-native';
-import { useAgentWords } from '../data/useAgent';
+import { useAgentWords, useTheAgentHere } from '../data/useAgent';
 import { useI18n, useMobileT } from '../i18n';
 import { useManaged } from '../managed/context';
 import { Text } from '../theme/Text';
@@ -30,6 +30,8 @@ export function WhoAnswers({ typed }: { typed: () => string }) {
   const managed = useManaged();
   const name = useWhombatName();
   const words = useAgentWords();
+  const agentHere = useTheAgentHere();
+  const look = agentHere ? agentLookOf(agentHere) : undefined;
   const [open, setOpen] = useState(false);
   const device = managed?.applianceId ?? '';
   const known = managed?.whombats.known(device);
@@ -38,10 +40,10 @@ export function WhoAnswers({ typed }: { typed: () => string }) {
     () =>
       answerers({
         boxes,
-        mounted: { device, agent: words.Name, name: name ?? device, tint },
+        mounted: { device, agent: words.Name, ...(look ? { look } : {}), name: name ?? device, tint },
         locale: rawLocale,
       }),
-    [boxes, device, words.Name, name, tint, rawLocale],
+    [boxes, device, words.Name, look, name, tint, rawLocale],
   );
   const here = list.find((a) => a.here);
   if (!all?.on || !here) return null;
@@ -74,7 +76,14 @@ export function WhoAnswers({ typed }: { typed: () => string }) {
               backgroundColor: theme.colors.sf2,
             }}
           >
-            <Mark name={here.whombat} accent={here.tint} size={24} soft />
+            <Mark
+              name={here.whombat}
+              accent={here.tint}
+              size={24}
+              soft
+              agent={{ name: here.agent, look: here.look }}
+              ring={theme.colors.sf2}
+            />
             <Text size={14} weight={600} numberOfLines={1} maxFontSizeMultiplier={1.4}>
               {here.label}
             </Text>
@@ -109,7 +118,14 @@ export function WhoAnswers({ typed }: { typed: () => string }) {
                 borderTopColor: theme.colors.line,
               }}
             >
-              <Mark name={a.whombat} accent={a.tint} size={38} soft online={a.online} />
+              <Mark
+                name={a.whombat}
+                accent={a.tint}
+                size={38}
+                soft
+                online={a.online}
+                agent={{ name: a.agent, look: a.look }}
+              />
               <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                 <Text size={15.5} weight={600} numberOfLines={1}>
                   {a.agent}

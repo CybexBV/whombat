@@ -57,7 +57,9 @@ export function MentionSuggestions({
           }}
         >
           {p.kind === 'agent' ? (
-            <WhombatAvatar size={24} label={p.name} />
+            // The look the channels' people give it; a Whombat from before looks sends none, and the one on screen's
+            // (its agent) is drawn.
+            <WhombatAvatar size={24} look={p.look} label={p.name} />
           ) : (
             <PersonAvatar person={p} size={24} label={p.name} />
           )}

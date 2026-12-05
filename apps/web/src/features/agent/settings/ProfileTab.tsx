@@ -1,28 +1,37 @@
 import { figurePoseAt } from '@whombat/avatars/figures';
-import { VOICE_URLS } from '@whombat/avatars/voice-urls';
+import { voiceUrlFor } from '@whombat/avatars/look-art';
 import {
-  AGENT_FACE_BACKGROUND,
   type AgentWords,
   ApiError,
   agentFaceOf,
   agentFaceStyleIn,
+  agentLookBackground,
   agentTalkName,
   agentTalkSample,
   agentWords,
   InvalidRequestError,
+  takenAgentsOf,
+  whombatWithAgentLook,
+  whombatWithAgentName,
 } from '@whombat/client';
-import { useSetAgentModel } from '@whombat/client/react';
+import { tClient } from '@whombat/client/i18n';
+import { useSessionProtocol, useSetAgentModel } from '@whombat/client/react';
 import {
   AGENT_NAME_MAX,
   AGENT_NAME_PATTERN,
   type AgentFace,
+  type AgentLook,
+  agentLookOf,
   agentNameFormText,
   agentNameReservedText,
   isReservedAgentName,
+  suggestAgentNames,
   TALK_FACES,
   talkingFace,
 } from '@whombat/core/domain';
-import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
+import { AGENT_LOOK_MINOR, protocolAtLeast } from '@whombat/protocol/session';
+import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useManaged } from '../../../app/providers';
 import { Button } from '../../../components/Button';
 import { DustyFigure } from '../../../components/DustyFigure';
 import { Input } from '../../../components/Input';
@@ -32,7 +41,9 @@ import { liveT } from '../../../i18n/live';
 import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { useAssistantPreferences, useSaveAssistantPreferences } from '../../settings/assistantPreferences';
 import styles from '../../settings/SettingsScreen.module.css';
+import { useKnownAgents } from '../look';
 import type { SettingsTabProps } from './AgentTab';
+import { LookTiles, NameIdeas } from './LookTiles';
 import { outcomeNotice } from './model';
 import own from './ProfileTab.module.css';
 
@@ -50,9 +61,11 @@ export function agentNameProblem(name: string): string | null {
 }
 
 /**
- * Settings → Agent → Name and way of talking: Dusty's picture, the agent's name with Save, its way of talking (the
- * stored face, which only chooses the voice: docs/decisions/painted-dusty.md; a pick saves and never renames it), and
- * your own Suggestions from it (what it remembers is Settings → Profile's and Notes').
+ * Settings → Agent → Name and look: the agent's picture, its name with Save and names to try under it (none another of
+ * the person's Whombats' agents has; a quiet line when the typed one is), its look (Dusty or one of his friends: a pick
+ * saves at once, docs/decisions/agent-looks.md; not offered by a box from before looks), its way of talking (the stored
+ * face, which only chooses the voice: docs/decisions/painted-dusty.md; a pick saves and never renames it), and your own
+ * Suggestions from it (what it remembers is Settings → Profile's and Notes').
  */
 export function ProfileTab({ burrow, profile }: SettingsTabProps) {
   const { t, tag: uiLocale } = useWebI18n();
@@ -61,6 +74,15 @@ export function ProfileTab({ burrow, profile }: SettingsTabProps) {
   const { agent } = profile;
   const words = agentWords(agent.name, uiLocale);
   const update = useSetAgentModel(burrow);
+  const managed = useManaged();
+  const protocol = useSessionProtocol();
+  // A box from before looks keeps Dusty: no tiles to pick from there.
+  const lookSupported = !managed || protocolAtLeast(protocol, AGENT_LOOK_MINOR);
+  // What the person's other Whombats' agents are called and look like (none outside the hosted app).
+  const known = useKnownAgents();
+  const taken = useMemo(() => takenAgentsOf(known.boxes, known.device), [known.boxes, known.device]);
+  /** The look just picked: shown at once, until the saved agent has it (or the save failed). */
+  const [pickedLook, setPickedLook] = useState<AgentLook | null>(null);
   const [name, setName] = useState(agent.name);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -75,6 +97,13 @@ export function ProfileTab({ burrow, profile }: SettingsTabProps) {
   useEffect(() => setName(savedName), [savedName]);
   useEffect(() => () => clearTimeout(faceTimer.current ?? undefined), []);
 
+  const savedLook = agentLookOf(agent);
+  const look = pickedLook ?? savedLook;
+  // The saved agent caught up with the pick: it shows from the agent again.
+  useEffect(() => {
+    if (pickedLook && pickedLook === savedLook) setPickedLook(null);
+  }, [pickedLook, savedLook]);
+
   const savedFace = agentFaceOf(agent);
   // A face no longer offered (the captain) talks plain, so plain shows picked.
   const face = talkingFace(picked ?? savedFace);
@@ -82,9 +111,20 @@ export function ProfileTab({ burrow, profile }: SettingsTabProps) {
   const [styleHead, styleRest] = splitStyle(agentFaceStyleIn(face, uiLocale));
   const trimmed = name.trim();
   const dirty = trimmed !== savedName;
+  // Names to try: the look's own first, none another Whombat's agent has, nor the one it has now or the one typed.
+  const ideas = useMemo(
+    () =>
+      suggestAgentNames(look, { ...taken, names: [...(taken.names ?? []), savedName] }, { current: trimmed }),
+    [look, taken, savedName, trimmed],
+  );
+  // “Home already has a Dusty.”: a hint only, saving still works.
+  const nameElsewhere = whombatWithAgentName(known.boxes, known.device, trimmed);
+  const usedOn = nameElsewhere?.name
+    ? tClient(uiLocale, 'agent.name.usedOn', { whombat: nameElsewhere.name, name: trimmed })
+    : null;
 
   /** A server refusal on a field, else its message, else null (a transport failure is the toast's). */
-  function refusal(err: unknown, field: 'name' | 'face'): string | null {
+  function refusal(err: unknown, field: 'name' | 'face' | 'look'): string | null {
     if (err instanceof ApiError || err instanceof InvalidRequestError)
       return err.fields[field]?.[0] ?? err.message;
     return null;
@@ -123,6 +163,27 @@ export function ProfileTab({ burrow, profile }: SettingsTabProps) {
     }
   }
 
+  async function pickLook(next: AgentLook) {
+    if (next === look) return;
+    setPickedLook(next);
+    try {
+      const result = await update.mutateAsync({ params: { burrow }, body: { look: next } });
+      if (result.status !== 'ok') {
+        setPickedLook(null);
+        const notice = outcomeNotice(result);
+        if (notice) toast.show(notice);
+        return;
+      }
+      if (agentLookOf(result.data.agent) !== next) {
+        setPickedLook(null);
+        toast.show(t('common.couldntSaveMoment'));
+      } else toast.show(words.newLook);
+    } catch (err) {
+      setPickedLook(null);
+      toast.show(refusal(err, 'look') ?? t('common.couldntSaveMoment'));
+    }
+  }
+
   function pickFace(next: AgentFace) {
     setPicked(next);
     clearTimeout(faceTimer.current ?? undefined);
@@ -154,7 +215,7 @@ export function ProfileTab({ burrow, profile }: SettingsTabProps) {
     <div className={styles.card} data-agent-profile="">
       <form className={`${styles.row} ${own.nameRow}`} onSubmit={saveName} noValidate>
         {/* Dusty standing beside the name, his feet at the hint's line; the field says whose name it is. */}
-        <DustyFigure pose={pose} className={own.figure} />
+        <DustyFigure pose={pose} look={look} className={own.figure} />
         <div className={own.nameField}>
           <label className={styles.fieldLabel} htmlFor={`${ids}-name`}>
             NAME
@@ -184,11 +245,43 @@ export function ProfileTab({ burrow, profile }: SettingsTabProps) {
               {error}
             </span>
           ) : null}
+          <NameIdeas
+            names={ideas}
+            onPick={(idea) => {
+              setName(idea);
+              if (error) setError(null);
+            }}
+          />
+          {usedOn ? (
+            <span className={own.usedOn} role="status" data-name-used-on="">
+              {usedOn}
+            </span>
+          ) : null}
           <span id={`${ids}-hint`} className={own.hint}>
             {words.nameHint}
           </span>
         </div>
       </form>
+      {lookSupported ? (
+        <div className={`${styles.row} ${own.lookRow}`} data-agent-look-row="">
+          <span className={styles.rowMain}>
+            <span className={styles.rowTitle} id={`${ids}-look`}>
+              {words.lookTitle}
+            </span>
+            <span className={styles.rowMeta} id={`${ids}-look-hint`}>
+              {words.lookLine}
+            </span>
+          </span>
+          <LookTiles
+            value={look}
+            onPick={(next) => void pickLook(next)}
+            name={`${ids}-look-pick`}
+            usedOn={(l) => whombatWithAgentLook(known.boxes, known.device, l)?.name ?? null}
+            labelledBy={`${ids}-look`}
+            describedBy={`${ids}-look-hint`}
+          />
+        </div>
+      ) : null}
       <div className={`${styles.row} ${own.talkRow}`}>
         <span className={styles.rowMain}>
           <span className={styles.rowTitle} id={`${ids}-talk`}>
@@ -214,8 +307,8 @@ export function ProfileTab({ burrow, profile }: SettingsTabProps) {
                 checked={key === face}
                 onChange={() => pickFace(key)}
               />
-              <span className={own.voiceFace} style={{ background: AGENT_FACE_BACKGROUND }}>
-                <img src={VOICE_URLS[key]} alt="" width={76} height={76} draggable={false} />
+              <span className={own.voiceFace} style={{ background: agentLookBackground(look) }}>
+                <img src={voiceUrlFor(key, look)} alt="" width={76} height={76} draggable={false} />
               </span>
               <span className={own.voiceName}>{agentTalkName(key, uiLocale)}</span>
               <span className={own.voiceTick}>
@@ -243,8 +336,8 @@ export function ProfileTab({ burrow, profile }: SettingsTabProps) {
           <div className={own.sampleChat}>
             <p className={own.sampleAsk}>{sample.question}</p>
             <div className={own.sampleReply}>
-              <span className={own.sampleFace} style={{ background: AGENT_FACE_BACKGROUND }}>
-                <img src={VOICE_URLS[face]} alt={words.Name} width={30} height={30} />
+              <span className={own.sampleFace} style={{ background: agentLookBackground(look) }}>
+                <img src={voiceUrlFor(face, look)} alt={words.Name} width={30} height={30} />
               </span>
               <p className={own.sampleAnswer}>{sample.answer}</p>
             </div>

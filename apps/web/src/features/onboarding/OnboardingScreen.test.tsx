@@ -4,6 +4,7 @@ import { burrow, dusty, mara, onboarding } from '@whombat/fixtures';
 import { describe, expect, it, vi } from 'vitest';
 import { createWebFixtureFetch } from '../../app/fixtureFetch';
 import { createFakeAi, type FakeAi } from '../../managed/fake/ai';
+import type { ManagedAgents } from '../../managed/knownAgents';
 import { fixtureServices, mockedServices, renderApp } from '../../test/renderApp';
 import { AI_STEP_TEXT } from './onboardingCopy';
 
@@ -242,11 +243,14 @@ describe('OnboardingScreen (mocked server)', () => {
     await user.click(screen.getByRole('button', { name: 'Continue' }));
     await screen.findByRole('heading', { name: 'Meet your agent' });
     expect(screen.getByText('STEP 3 OF 3')).toBeTruthy();
-    // Dusty greets the person, and only the name is asked: no face to pick.
+    // Dusty greets the person: its name and its look are asked (Dusty picked), no face to pick.
     const name = screen.getByLabelText('NAME') as HTMLInputElement;
     expect(name.value).toBe('Dusty');
-    expect(screen.queryByRole('radiogroup')).toBeNull();
-    expect(document.querySelector('[data-avatar="welcome"]')).toBeTruthy();
+    const looks = screen.getByRole('radiogroup', { name: 'Look' });
+    expect(within(looks).getAllByRole('radio')).toHaveLength(5);
+    expect((within(looks).getByRole('radio', { name: 'Dusty' }) as HTMLInputElement).checked).toBe(true);
+    expect(screen.getAllByRole('radiogroup')).toHaveLength(1);
+    expect((document.querySelector('[data-avatar="welcome"]') as HTMLElement).dataset.look).toBe('dusty');
     await user.clear(name);
     await user.type(name, 'Rex');
     // The tip is the agent's, by its new name.
@@ -295,6 +299,69 @@ describe('OnboardingScreen (mocked server)', () => {
     );
     const body = calls.find((c) => c.path.endsWith('/onboarding/complete'))?.body as Record<string, unknown>;
     expect(body).not.toHaveProperty('packs');
+  });
+
+  it('sends the look picked with the name, and the agent’s pictures show it', async () => {
+    const user = userEvent.setup();
+    const calls: { method: string; path: string; body: unknown }[] = [];
+    const app = renderApp('/onboarding', mockedServices(mockServer({ calls })));
+    await toAiStep(user);
+    await user.click(screen.getByRole('button', { name: AI_STEP_TEXT.skip }));
+    await screen.findByRole('heading', { name: 'Meet your agent' });
+    const looks = screen.getByRole('radiogroup', { name: 'Look' });
+    await user.click(within(looks).getByRole('radio', { name: 'Clover' }));
+    // The big picture and the tip beside the steps are Clover now.
+    expect((document.querySelector('[data-avatar="welcome"]') as HTMLElement).dataset.look).toBe('clover');
+    const pictures = screen.getAllByRole('img', { name: 'Dusty' });
+    expect(pictures).toHaveLength(2);
+    for (const picture of pictures) expect(picture.dataset.look).toBe('clover');
+    // A name to try fills the field.
+    await user.click(
+      within(screen.getByRole('group', { name: 'Ideas' })).getByRole('button', { name: 'Clover' }),
+    );
+    expect((screen.getByLabelText('NAME') as HTMLInputElement).value).toBe('Clover');
+    await user.click(screen.getByRole('button', { name: 'Open Acme Corp' }));
+    await waitFor(() => expect(app.location()).not.toMatch(/^\/onboarding/));
+    expect(
+      calls.filter((c) => c.method === 'PATCH' && c.path.endsWith('/onboarding')).map((c) => c.body),
+    ).toContainEqual({ agentName: 'Clover', agentLook: 'clover' });
+  });
+
+  it('starts with a look and a name nobody has when another of the person’s Whombats has Dusty', async () => {
+    const user = userEvent.setup();
+    const calls: { method: string; path: string; body: unknown }[] = [];
+    const services = mockedServices(mockServer({ calls }));
+    const boxes = [
+      { device: 'dev_home', name: 'Home', assistantName: 'Dusty', assistantLook: 'dusty' as const },
+    ];
+    const agents: ManagedAgents = {
+      list: () => boxes,
+      remember: () => {},
+      keepName: () => {},
+      subscribe: () => () => {},
+    };
+    // Only what onboarding reads of a box's session: which Whombat this is and the others' agents.
+    Object.assign(services, { managed: { applianceId: 'dev_here', agents } });
+    renderApp('/onboarding', services);
+    await toAiStep(user);
+    await user.click(screen.getByRole('button', { name: AI_STEP_TEXT.skip }));
+    await screen.findByRole('heading', { name: 'Meet your agent' });
+    const looks = screen.getByRole('radiogroup', { name: 'Look' });
+    // Dusty is Home's: the first look nobody has is picked, and says where Dusty is.
+    expect((within(looks).getByRole('radio', { name: 'Penny' }) as HTMLInputElement).checked).toBe(true);
+    expect((document.querySelector('[data-look-tile="dusty"]') as HTMLElement).textContent).toContain(
+      'On Home',
+    );
+    expect((screen.getByLabelText('NAME') as HTMLInputElement).value).toBe('Penny');
+    // Dusty's name isn't offered: Home's agent has it.
+    const ideas = within(screen.getByRole('group', { name: 'Ideas' })).getAllByRole('button');
+    expect(ideas.map((b) => b.textContent)).not.toContain('Dusty');
+    await user.click(screen.getByRole('button', { name: 'Open Acme Corp' }));
+    await waitFor(() =>
+      expect(
+        calls.filter((c) => c.method === 'PATCH' && c.path.endsWith('/onboarding')).map((c) => c.body),
+      ).toContainEqual({ agentName: 'Penny', agentLook: 'penny' }),
+    );
   });
 
   it('shows ChatGPT’s device code in steps, with nothing to install: the page to open, the code with a copy button, the countdown and the ChatGPT setting', async () => {

@@ -5,6 +5,7 @@
  */
 import { z } from 'zod';
 import { ConversationId, InviteId, PrincipalId } from '../ids.js';
+import { AgentLookRead } from './agent-look.js';
 import { Count, HexColor, Timestamp } from './common.js';
 import { NotifyLevel } from './conversation.js';
 
@@ -156,6 +157,8 @@ export const ChannelPerson = z.object({
   removed: z.boolean().optional(),
   /** An admin (minor 26): sees every channel. Absent for a member, the owner and the assistant. */
   admin: z.boolean().optional(),
+  /** The assistant's look, so a member sees the same character as the owner (minor 101). Absent for people. */
+  look: AgentLookRead.optional(),
 });
 export type ChannelPerson = z.infer<typeof ChannelPerson>;
 

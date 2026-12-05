@@ -208,7 +208,7 @@ export function AllAutomationsScreen() {
   return (
     <div className={styles.scroll} data-screen="all-automations" data-all-whombats="">
       {ready.map((b) => (
-        <BoxProviders key={b.device} services={b.services} pipe={false}>
+        <BoxProviders key={b.device} services={b.services} look={b.look} pipe={false}>
           <BoxAutomationsReader box={b} now={now} onRead={onRead} />
         </BoxProviders>
       ))}
@@ -232,9 +232,14 @@ export function AllAutomationsScreen() {
           <>
             {mergedRows.length > 0 ? (
               <section className={styles.section} aria-label={w.allAutomationsTitle}>
-                <div className={styles.listCard}>
+                <div className={styles.card}>
                   {mergedRows.map(({ box, row }) => (
-                    <BoxProviders key={`${box.device}:${row.id}`} services={box.services} pipe={false}>
+                    <BoxProviders
+                      key={`${box.device}:${row.id}`}
+                      services={box.services}
+                      look={box.look}
+                      pipe={false}
+                    >
                       <div className={unifiedStyles.boxRow} {...{ [BOX_ATTR]: box.device }}>
                         <AutomationRow
                           burrow={box.burrow}
@@ -250,10 +255,15 @@ export function AllAutomationsScreen() {
             ) : null}
             {mergedSchedules.length > 0 ? (
               <section className={styles.section} aria-label={w.allAutomationsOnlyTells}>
-                <h2 className={styles.sectionTitle}>{w.allAutomationsOnlyTells}</h2>
-                <div className={styles.listCard}>
+                <h2 className={styles.groupTitle}>{w.allAutomationsOnlyTells}</h2>
+                <div className={styles.card}>
                   {mergedSchedules.map(({ box, schedule, timeZone, agentName }) => (
-                    <BoxProviders key={`${box.device}:${schedule.id}`} services={box.services} pipe={false}>
+                    <BoxProviders
+                      key={`${box.device}:${schedule.id}`}
+                      services={box.services}
+                      look={box.look}
+                      pipe={false}
+                    >
                       <AllScheduleItem
                         box={box}
                         schedule={schedule}

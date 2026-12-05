@@ -16,7 +16,7 @@ import styles from './CanvasScreen.module.css';
 import { canvasHeading } from './canvasCopy';
 import { useCollaborators, useMinWidth } from './collab/hooks';
 import { useCanvasCollab } from './collab/session';
-import { collabUserOf, presentPrincipalIds } from './collab/users';
+import { agentLine, collabUserOf, presentPrincipalIds } from './collab/users';
 import { CommentsColumn } from './comments/CommentsColumn';
 import { type SelectionAnchor, selectionAnchor } from './editor/anchors';
 import { CanvasEditor } from './editor/CanvasEditor';
@@ -217,7 +217,7 @@ export function CanvasScreen({ burrow, slug }: CanvasScreenProps) {
                   key={id}
                   className={styles.presenceAvatar}
                   data-kind={p?.kind}
-                  style={p?.kind === 'agent' ? { borderColor: 'var(--face-dusty)' } : undefined}
+                  style={p?.kind === 'agent' ? { borderColor: agentLine(p.look) } : undefined}
                 >
                   <PrincipalAvatar principal={p} size={24} label={p?.name} />
                 </span>

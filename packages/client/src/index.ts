@@ -8,6 +8,7 @@
 
 export * from './agentFace';
 export * from './agentKeys';
+export * from './agentLook';
 export * from './agentManage';
 export * from './agentName';
 export * from './agentPermissions';

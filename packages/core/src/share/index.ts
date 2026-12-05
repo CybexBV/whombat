@@ -109,9 +109,12 @@ export const SharedSnapshot = z.strictObject({
   /** The thread's title; it is inside the sealed copy only (link previews say nothing about it). */
   title: Text(200),
   sharedAt: EpochMs,
-  /** The names readers see: the person's first name and the assistant's name and face. */
+  /**
+   * The names readers see: the person's first name and the assistant's name, face and look. The look is plain text so a
+   * look this version doesn't know still opens (it shows as Dusty); a box leaves it out for Dusty.
+   */
   person: z.strictObject({ name: Text(80) }),
-  assistant: z.strictObject({ name: Text(80), face: Text(40).optional() }),
+  assistant: z.strictObject({ name: Text(80), face: Text(40).optional(), look: Text(40).optional() }),
   messages: z.array(SharedMessage).min(1).max(SHARE_MAX_MESSAGES),
   pictures: z.array(SharedPicture).max(SHARE_MAX_PICTURES),
 });

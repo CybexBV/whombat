@@ -7,7 +7,8 @@
  * full swipe runs, and ⋯ More beside it — iOS's own menu on iPhone, a sheet elsewhere — with *Ask {assistant} to handle
  * it*, *Talk to {assistant} about it*, *Remind me tomorrow* and *Stop watching this*; a long press opens the same. A tap
  * opens its sheet with every button (with two pages, its page on the right); what the assistant is on opens its thread;
- * a heads-up its place. Live through `home.changed`; pull to refresh.
+ * a heads-up its place. Live through `home.changed`; pull to refresh. Above it all, once, the notice when another of the
+ * owner's Whombats' agents has this one's name.
  */
 
 import type { NeedsYouButton, NeedsYouGlyph, NeedsYouListGroupView, NeedsYouListRow } from '@whombat/client';
@@ -83,6 +84,7 @@ import { TabTop } from '../ui/topRow';
 import type { RowWhombat } from './ChatInbox';
 import { useDecisionFeedback } from './feedback';
 import { Section } from './home/Section';
+import { AgentNameClash } from './inbox/AgentNameClash';
 import { DayOff } from './inbox/DayOff';
 import { NeedsYouSheet, useNeedsYouPress } from './NeedsYouSheet';
 
@@ -201,6 +203,8 @@ export function NeedsYouScreen() {
         }
       >
         <View style={{ paddingHorizontal: 16, paddingTop: 10, gap: 16 }}>
+          {/* Another of the owner's Whombats' agents has this one's name: asked once, above everything. */}
+          <AgentNameClash />
           {home.isPending ? (
             <View accessibilityLabel={needsYouWordsHere.loading} style={{ gap: 4 }}>
               <Text size={15.5} color={theme.colors.ink2} style={{ paddingHorizontal: 4 }}>

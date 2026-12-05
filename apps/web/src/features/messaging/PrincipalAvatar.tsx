@@ -85,6 +85,8 @@ export function PrincipalAvatar({
         size={size}
         crop={crop}
         state={state ?? 'idle'}
+        // Its own look where it says one (a channel's agent row); else the Whombat's around it.
+        look={principal.look ?? null}
         label={labelled ? principal.name : undefined}
         className={className}
         style={style}

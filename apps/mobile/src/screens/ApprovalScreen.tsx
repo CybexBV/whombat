@@ -244,7 +244,9 @@ export function ApprovalScreen({ route, navigation }: Props) {
         ) : null}
         <View style={{ gap: 12 }}>
           {/* The agent asking: Dusty's card, the page's width, in its face's place; the line under it names it. */}
-          {!model.automation && model.requesterFace ? <DustyCard card={ASKING_CARD} /> : null}
+          {!model.automation && model.requesterFace ? (
+            <DustyCard card={ASKING_CARD} look={model.requesterLook} />
+          ) : null}
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
             {model.automation ? <AutomationAvatar size={64} label={model.automation.label} /> : null}
             <View style={{ flex: 1, gap: 4 }}>

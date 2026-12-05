@@ -86,3 +86,17 @@ export const AppState = {
   currentState: 'active' as const,
   addEventListener: () => ({ remove: () => {} }),
 };
+
+/** Pull to refresh: drawn as an element, never pulled. */
+export const RefreshControl = host('RefreshControl');
+
+/** What a screen says to a screen reader: nobody listens in a test. */
+export const AccessibilityInfo = {
+  announceForAccessibility: () => {},
+  isScreenReaderEnabled: async () => false,
+  isReduceMotionEnabled: async () => false,
+  addEventListener: () => ({ remove: () => {} }),
+};
+
+/** Android's toast: shown to nobody in a test. */
+export const ToastAndroid = { show: () => {}, SHORT: 0, LONG: 1 };

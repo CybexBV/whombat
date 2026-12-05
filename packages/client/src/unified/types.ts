@@ -1,4 +1,5 @@
 import type {
+  AgentLook,
   BurrowAccent,
   BurrowIsolationRisk,
   BurrowPurpose,
@@ -31,6 +32,8 @@ export interface WhombatPoolSnapshot {
   isolationRisk: BurrowIsolationRisk;
   host: string | null;
   assistantName: string | null;
+  /** Its agent's look (absent or null until known: before the first bootstrap). */
+  assistantLook?: AgentLook | null;
   status: WhombatPoolStatus;
   /** Number of items waiting on the viewer (matches `HomeSummary.needsYou`). */
   waitingCount: number;

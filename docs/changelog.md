@@ -5,6 +5,11 @@ them once they have been tried on Beta.
 
 ## 5 December 2026
 
+- Your assistant can look like Dusty or one of his four friends, Penny, Clover, Bram and Romy: pick one when you set
+  up a Whombat or in Settings under its name. With several Whombats, give each its own name and look, with name ideas
+  that skip the ones you already use, and see whose is whose in All Whombats.
+- When two of your Whombats' assistants have the same name, the app asks once whether you want to pick another.
+- All automations across your Whombats sits in a card with its heading, like one Whombat's list.
 - A supplier’s monthly bills of the same amount each find their own payment in To do, by the bill number the payment
   names.
 - Finance asks about a year end in To do only once the year is over; you can still fill it in early under Reports →

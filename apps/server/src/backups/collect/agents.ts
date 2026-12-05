@@ -7,7 +7,7 @@ import type { BackupAgentsLine } from '@whombat/core';
 import { and, asc, inArray } from 'drizzle-orm';
 import { agentSchedules, commandAllowances, grants } from '../../db/schema/index';
 import { iso } from '../../lib/time';
-import { agentRuntimeOf, faceOf } from '../../read/principals';
+import { agentRuntimeOf, faceOf, lookOf } from '../../read/principals';
 import { type CategoryOut, type CollectScope, liveAgents } from './scope';
 
 const rec = (v: BackupAgentsLine) => v as BackupAgentsLine & { type: string } & Record<string, unknown>;
@@ -46,6 +46,7 @@ export async function collectAgents(scope: CollectScope, out: CategoryOut): Prom
         handle: a.handle,
         name: a.name.slice(0, 80),
         face: faceOf(a),
+        look: lookOf(a),
         runtime: {
           provider: runtime.provider,
           model: runtime.model ?? null,

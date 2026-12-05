@@ -1,12 +1,12 @@
 /**
  * Settings → the assistant by its name (docs/decisions/settings-pages.md): one page you scroll, no tabs. Under
- * “‹ Settings”, Dusty standing in the pose of the hour beside its name, then Name and way of talking, then a row each
- * for Memory (what it remembers about you and the notes it reads in every chat), Looks ahead (what it checks on your
- * calendar and mail, on a Whombat that has it) and Council (who sits on the councils it asks), each opening its own
- * page under “‹ {Name}”. `whombat://settings/agent` opens it, `?part=council` one of those pages; an older part opens
- * where it is now (the AI sign-in and the model on AI and model, What it may do on its own page, the keys under it,
- * what runs on How it's doing; `assistantTarget`). You change all of it. Leaving a page with unsaved changes asks
- * first. A failed load says what happened.
+ * “‹ Settings”, the agent standing in its look (Dusty or a friend) in the pose of the hour beside its name, then Name
+ * and look (with the way of talking), then a row each for Memory (what it remembers about you and the notes it reads in
+ * every chat), Looks ahead (what it checks on your calendar and mail, on a Whombat that has it) and Council (who sits
+ * on the councils it asks), each opening its own page under “‹ {Name}”. `whombat://settings/agent` opens it,
+ * `?part=council` one of those pages; an older part opens where it is now (the AI sign-in and the model on AI and model,
+ * What it may do on its own page, the keys under it, what runs on How it's doing; `assistantTarget`). You change all of
+ * it. Leaving a page with unsaved changes asks first. A failed load says what happened.
  */
 
 import { StackActions } from '@react-navigation/native';
@@ -153,8 +153,8 @@ function AssistantPage({ looksAhead }: { looksAhead: boolean }) {
       <View style={{ flex: 1 }}>
         <NameAndFacePart
           {...props}
-          // One Dusty on the page, decorative: the name beside him is what a screen reader says. He scrolls with the
-          // page, so the rows under him get the room.
+          // One figure of the agent on the page, in its look, decorative: the name beside it is what a screen reader
+          // says. It scrolls with the page, so the rows under it get the room.
           before={
             <View style={HEAD_ROW}>
               {figure !== null ? <DustyFigure pose={pose} height={figure} /> : null}

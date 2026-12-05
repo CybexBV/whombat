@@ -519,6 +519,24 @@
   height: 8px;
 }
 
+/* With the agent's badge at the lower right, the state takes the upper right. */
+.markWithAgent .markState {
+  top: -1px;
+  bottom: auto;
+}
+
+/* The Whombat's agent: its small head on its look's tint, ringed in the surface colour (agent-looks.md). */
+.markAgent {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  display: block;
+  overflow: hidden;
+  border-radius: 50%;
+  background-color: var(--mark-ring, var(--sf));
+  box-shadow: 0 0 0 2px var(--mark-ring, var(--sf));
+}
+
 .markOn {
   background: var(--ok);
 }
@@ -552,6 +570,16 @@
   height: 7px;
   border-radius: 50%;
   background: var(--whombat-accent, var(--mut));
+}
+
+/* The agent's head in a tag, ringed in its Whombat's colour where the dot would be. */
+.tagAgent {
+  display: block;
+  flex: none;
+  overflow: hidden;
+  border-radius: 50%;
+  background-color: var(--sf);
+  box-shadow: 0 0 0 1.5px var(--whombat-accent, var(--mut));
 }
 
 /* All Whombats (unified-app.md): what one Whombat's screens don't have. */
@@ -603,6 +631,8 @@
 }
 
 .whoButton {
+  /* The agent's badge on the mark is ringed in the button's own colour. */
+  --mark-ring: var(--sf2);
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -618,6 +648,7 @@
 
 .whoButton:hover,
 .whoButton[aria-expanded="true"] {
+  --mark-ring: var(--sel);
   background: var(--sel);
 }
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Makes the app's Dusty pictures (packages/avatars/art/) from the approved masters in
+# Makes the app's pictures of Dusty and his friends (packages/avatars/art/) from the approved masters in
 # docs/design-handoff/dusty/approved/. Run it after a master is added or replaced, then commit both.
 #
 #   packages/avatars/scripts/export-art.sh        (FFMPEG=/path/to/ffmpeg when it isn't on PATH)
@@ -19,6 +19,12 @@
 # council/<elder>-face.webp (96 × 96, the square in FACES below); the wall gives council/room.webp at its own size.
 # Voice masters (Dusty dressed for a way of talking) are avatar busts and give voices/<face>.webp (240 × 240, a tile up
 # to 80 px on a 3× screen); plain Dusty's is the idle bust.
+#
+# Dusty's friends (docs/decisions/agent-looks.md): approved/friends/<look>/ holds each friend's masters laid out like
+# Dusty's (avatar/, figures/, daily/, cards/asking.webp, voices/) and gives art/looks/<look>/ the same files, the busts
+# named <look>-<state>-160.webp and so on. The device cards are one painting, inspecting.webp (the friend in Dusty's
+# place on his NAS card), put over each of Dusty's device cards through references/05-device-edit-mask.png (white: the
+# device), so every device keeps its own pixels. Then scripts/look-maps.mjs writes the web's and the phone's file maps.
 set -euo pipefail
 
 root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
@@ -85,5 +91,75 @@ webp "$src/avatar/idle.webp" 'format=rgba,scale=240:240:flags=lanczos' 88 "$out/
 for master in "$src"/voices/*.webp; do
   webp "$master" 'format=rgba,scale=240:240:flags=lanczos' 88 "$out/voices/$(basename "$master")"
 done
+
+# A friend's head square, where its ears or head thing reach further than Dusty's (crop=w:h:x:y in the master).
+declare -A HEADS=(
+  [penny]=1100:1100:84:0
+)
+mask="$root/docs/design-handoff/dusty/references/05-device-edit-mask.png"
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/export-art.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+export_friend() { # <approved/friends/<look>/>: one friend's files, as Dusty's above
+  local dir=$1 look dest head master state kind name device card cards
+  look=$(basename "$dir")
+  dest="$out/looks/$look"
+  mkdir -p "$dest/cards" "$dest/figures" "$dest/daily" "$dest/voices"
+  head=${HEADS[$look]:-1056:1056:99:0}
+  for master in "$dir"avatar/*.webp; do
+    state=$(basename "$master" .webp)
+    [ -e "$master" ] && [ "$state" != small ] || continue
+    webp "$master" 'scale=160:160:flags=lanczos' 88 "$dest/$look-$state-160.webp"
+    webp "$master" 'scale=480:480:flags=lanczos' 86 "$dest/$look-$state-480.webp"
+    webp "$master" "crop=$head,scale=120:120:flags=lanczos" 88 "$dest/$look-$state-head.webp"
+  done
+  if [ -f "$dir/avatar/small.webp" ]; then
+    webp "$dir/avatar/small.webp" 'scale=72:72:flags=lanczos' 90 "$dest/$look-small.webp"
+  fi
+  for kind in figures daily; do
+    for master in "$dir$kind"/*.webp; do
+      [ -e "$master" ] || continue
+      name=$(basename "$master" .webp)
+      webp "$master" 'format=rgba,scale=400:600:flags=lanczos' 86 "$dest/$kind/$name@2x.webp"
+      webp "$master" 'format=rgba,scale=600:900:flags=lanczos' 86 "$dest/$kind/$name@3x.webp"
+    done
+  done
+  cards=()
+  if [ -f "$dir/inspecting.webp" ]; then
+    for device in "$src"/cards/*.webp; do
+      name=$(basename "$device" .webp)
+      [ "$name" = asking ] && continue
+      "$ffmpeg" -loglevel error -y -i "$dir/inspecting.webp" -i "$device" -i "$mask" -filter_complex \
+        '[0]format=gbrp[f];[1]format=gbrp[d];[2]format=gray,format=gbrp[m];[f][d][m]maskedmerge' \
+        "$tmp/$look-$name.png"
+      cards+=("$tmp/$look-$name.png")
+    done
+  fi
+  [ -f "$dir/cards/asking.webp" ] && cards+=("$dir/cards/asking.webp")
+  for card in "${cards[@]}"; do
+    name=$(basename "${card%.*}")
+    name=${name#"$look-"}
+    webp "$card" 'scale=720:340:flags=lanczos' 84 "$dest/cards/$name@2x.webp"
+    webp "$card" 'scale=1080:510:flags=lanczos' 84 "$dest/cards/$name@3x.webp"
+  done
+  if [ -f "$dir/avatar/idle.webp" ]; then
+    webp "$dir/avatar/idle.webp" 'format=rgba,scale=240:240:flags=lanczos' 88 "$dest/voices/dusty.webp"
+  fi
+  for master in "$dir"voices/*.webp; do
+    [ -e "$master" ] || continue
+    webp "$master" 'format=rgba,scale=240:240:flags=lanczos' 88 "$dest/voices/$(basename "$master")"
+  done
+}
+# The friends one per process at once: each is as many files as Dusty.
+pids=()
+for dir in "$src"/friends/*/; do
+  export_friend "$dir" &
+  pids+=($!)
+done
+for pid in "${pids[@]}"; do wait "$pid"; done
+# Every friend's file and its SHA-256, which src/looks.test.ts checks: only a new export changes them.
+if [ -d "$out/looks" ]; then
+  (cd "$out/looks" && find . -name '*.webp' | sed 's|^\./||' | LC_ALL=C sort | xargs sha256sum) >"$out/looks/SHA256SUMS"
+fi
+node "$(dirname "$0")/look-maps.mjs"
 
 echo "wrote $(find "$out" -name '*.webp' | wc -l) files to ${out#"$root"/}"

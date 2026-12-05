@@ -99,6 +99,7 @@ function agent(
     handle,
     createdAt: JOINED,
     face: 'dusty',
+    look: 'dusty',
     status,
     doing,
     runtime: { provider: 'claude' },
