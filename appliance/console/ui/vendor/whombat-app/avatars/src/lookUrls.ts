@@ -185,6 +185,56 @@ export const LOOK_STATE_URLS: Readonly<Record<FriendLook, Partial<Record<FaceSta
       'bust-480': new URL('../art/looks/romy/romy-idle-480.webp', import.meta.url).href,
       head: new URL('../art/looks/romy/romy-idle-head.webp', import.meta.url).href,
     },
+    listening: {
+      'bust-160': new URL('../art/looks/romy/romy-listening-160.webp', import.meta.url).href,
+      'bust-480': new URL('../art/looks/romy/romy-listening-480.webp', import.meta.url).href,
+      head: new URL('../art/looks/romy/romy-listening-head.webp', import.meta.url).href,
+    },
+    thinking: {
+      'bust-160': new URL('../art/looks/romy/romy-thinking-160.webp', import.meta.url).href,
+      'bust-480': new URL('../art/looks/romy/romy-thinking-480.webp', import.meta.url).href,
+      head: new URL('../art/looks/romy/romy-thinking-head.webp', import.meta.url).href,
+    },
+    working: {
+      'bust-160': new URL('../art/looks/romy/romy-working-160.webp', import.meta.url).href,
+      'bust-480': new URL('../art/looks/romy/romy-working-480.webp', import.meta.url).href,
+      head: new URL('../art/looks/romy/romy-working-head.webp', import.meta.url).href,
+    },
+    speaking: {
+      'bust-160': new URL('../art/looks/romy/romy-speaking-160.webp', import.meta.url).href,
+      'bust-480': new URL('../art/looks/romy/romy-speaking-480.webp', import.meta.url).href,
+      head: new URL('../art/looks/romy/romy-speaking-head.webp', import.meta.url).href,
+    },
+    needs: {
+      'bust-160': new URL('../art/looks/romy/romy-needs-160.webp', import.meta.url).href,
+      'bust-480': new URL('../art/looks/romy/romy-needs-480.webp', import.meta.url).href,
+      head: new URL('../art/looks/romy/romy-needs-head.webp', import.meta.url).href,
+    },
+    done: {
+      'bust-160': new URL('../art/looks/romy/romy-done-160.webp', import.meta.url).href,
+      'bust-480': new URL('../art/looks/romy/romy-done-480.webp', import.meta.url).href,
+      head: new URL('../art/looks/romy/romy-done-head.webp', import.meta.url).href,
+    },
+    sorry: {
+      'bust-160': new URL('../art/looks/romy/romy-sorry-160.webp', import.meta.url).href,
+      'bust-480': new URL('../art/looks/romy/romy-sorry-480.webp', import.meta.url).href,
+      head: new URL('../art/looks/romy/romy-sorry-head.webp', import.meta.url).href,
+    },
+    asleep: {
+      'bust-160': new URL('../art/looks/romy/romy-asleep-160.webp', import.meta.url).href,
+      'bust-480': new URL('../art/looks/romy/romy-asleep-480.webp', import.meta.url).href,
+      head: new URL('../art/looks/romy/romy-asleep-head.webp', import.meta.url).href,
+    },
+    welcome: {
+      'bust-160': new URL('../art/looks/romy/romy-welcome-160.webp', import.meta.url).href,
+      'bust-480': new URL('../art/looks/romy/romy-welcome-480.webp', import.meta.url).href,
+      head: new URL('../art/looks/romy/romy-welcome-head.webp', import.meta.url).href,
+    },
+    celebrate: {
+      'bust-160': new URL('../art/looks/romy/romy-celebrate-160.webp', import.meta.url).href,
+      'bust-480': new URL('../art/looks/romy/romy-celebrate-480.webp', import.meta.url).href,
+      head: new URL('../art/looks/romy/romy-celebrate-head.webp', import.meta.url).href,
+    },
   },
 };
 
@@ -192,4 +242,5 @@ export const LOOK_SMALL_URLS: Readonly<Partial<Record<FriendLook, string>>> = {
   penny: new URL('../art/looks/penny/penny-small.webp', import.meta.url).href,
   clover: new URL('../art/looks/clover/clover-small.webp', import.meta.url).href,
   bram: new URL('../art/looks/bram/bram-small.webp', import.meta.url).href,
+  romy: new URL('../art/looks/romy/romy-small.webp', import.meta.url).href,
 };
