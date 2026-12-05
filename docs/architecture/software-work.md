@@ -57,6 +57,20 @@ Whombat with a T3 Code connection does this for its own jobs, over its own sign-
   `t3_watches.finish`, and wakes the agent once per new state (event `finish`); the `finished` wake already carries the
   state it found at the end (`finishAtEnd`).
 
+## Software development (`apps/server/src/software/`)
+
+Settings → Software development is the owner's choice of how coding work runs in T3 Code
+([software-development.md](../decisions/software-development.md)). The burrow keeps the switch (`burrows.software`) and
+the setup (`burrows.software_setup`, `SoftwareSetup` in `@whombat/core`): per kind of work (`WORK_KINDS`) a builder, its
+reviewers, whether they must agree and a fallback; the council when none is named; and the standing rules (pull first,
+full access, the usual finish line per repository). Anything left out is Default, T3 Code's own choice. `software.get`
+reads it with what T3 Code can run now (`council/setups.ts` `t3Providers`, the same cached `orchestrator_capabilities`
+the council reads), marks saved models it can't run (`missingModels`) and lists the repositories of T3 Code's projects;
+`software.save` keeps each model with T3 Code's names for it. `software.setOn` needs a working T3 Code connection and
+moves `burrows.projects` with it: on where projects may run, off always, so projects run only inside software
+development (`setProjects` refuses to turn them on alone). The assistant reads the page through its settings tools and
+may only suggest a change, which waits for the owner's yes (access `ask`).
+
 ## Projects (`apps/server/src/projects/`)
 
 A project is Whombat running a large piece of work from interview to Beta ([projects.md](../decisions/projects.md)).
@@ -72,7 +86,7 @@ never put away as quiet while the project is open (`chats/thread-state.ts`). Onc
 follows it (`projects/follow.ts`) until this box's build has it, with no time limit; a milestone that changes none of the
 runtime's files, or another repository's, is done once it landed, and the project finishes when every milestone is.
 
-Projects are switched on per Whombat (`burrows.projects`, Beta only); off, nothing below runs. The interview happens in
+Projects are switched on per Whombat (`burrows.projects`, Beta only), and only while software development is on (below); off, nothing below runs. The interview happens in
 the person's own turns through the agent's project tools (`projects/tools.ts`): `project_start` opens the record in the
 thread, `project_brief` fills the brief and picks the T3 Code project and its repository, and `project_roadmap`
 (refused while anything is missing, or an optimisation stage has no named check) drafts the plan, one step per

@@ -114,6 +114,10 @@ export const WORK_SETTINGS = {
   'councils.resetSetup': NONE,
   'councils.saveSetup': NONE,
   'councils.setup': read('agent.council', 'Read the council: who sits on it, with which model and effort'),
+  // Software development is the owner's to set: the assistant reads it, and a change it suggests waits for their yes.
+  'software.get': read('dev.software', 'Read which AI builds and reviews each kind of coding work'),
+  'software.setOn': ask('dev.software', 'Turn software development on or off'),
+  'software.save': ask('dev.software', 'Change which AI builds and reviews each kind of coding work'),
 
   'conversations.bootstrap': NONE,
   'conversations.get': NONE,

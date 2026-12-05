@@ -15,6 +15,7 @@ import { channelRoutes } from '../channels/routes';
 import { clientRoutes } from '../clients/routes';
 import { connectionCatalogRoutes } from '../connections/routes';
 import { councilRoutes } from '../council/routes';
+import { softwareRoutes } from '../software/routes';
 import { delegationRoutes } from '../delegate/routes';
 import { deploymentRoutes } from '../deployments/routes';
 import { deviceSkillRoutes } from '../devices/routes';
@@ -113,6 +114,8 @@ export const ROUTES: RouteDef[] = [
   // The person's prompts (prompts.md).
   ...promptRoutes,
   ...councilRoutes,
+  // Settings → Software development (software.md).
+  ...softwareRoutes,
   ...delegationRoutes,
   // One Whombat: task chats, Home, Watch, changes and widgets (one-whombat-assistant.md).
   ...oneWhombatRoutes,
