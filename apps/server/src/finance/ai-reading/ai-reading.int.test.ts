@@ -2143,4 +2143,93 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
       await setAiReading(adminAId, { enabled: true, ...LOCAL });
     }
   });
+
+  it('stops a read Finance asked for once the owner fills the document in while the model works', async () => {
+    const scan = await dossierForDocument(
+      await uploadFile({
+        name: 'running-filled.pdf',
+        bytes: scannedPdf('running-filled', 1),
+        purpose: 'dossier',
+        administrationId: adminAId,
+      }),
+    );
+    expect(scan.aiRead?.status).toBe('reading');
+    const { read, dispatch } = await readOf(scan.id);
+    await onlyQueued(dispatch.id);
+    const claimed = await t.services.runtime.claim({
+      runnerId: RUNNER,
+      providers: ['claude', 'codex', 'local'],
+      engines: ['hermes', 'digger'],
+      waitMs: 0,
+    });
+    expect(claimed?.dispatch.id).toBe(dispatch.id);
+
+    const filled = await call('PATCH', `/dossiers/${scan.id}/fields`, {
+      expectedVersion: scan.version,
+      fields: { ...scan.fields, supplier: { ...scan.fields.supplier, name: 'Drukkerij Voorbeeld' } },
+    });
+    expect(filled.statusCode, filled.body).toBe(200);
+    // Stopped there and then: the model is stopped, and the dossier says the read ended.
+    const [turn] = await db().select().from(dispatches).where(eq(dispatches.id, dispatch.id));
+    expect(turn?.state).toBe('cancelled');
+    const [ended] = await db().select().from(financeAiReads).where(eq(financeAiReads.id, read.id));
+    expect(ended).toMatchObject({ state: 'failed', problem: 'stopped' });
+    const after = await getDossier(scan.id);
+    expect(after.aiRead).toMatchObject({ status: 'failed', problem: 'stopped' });
+
+    // What the model reports afterwards changes nothing on the document.
+    const late = await report(dispatch.id, {
+      kind: 'purchase_invoice',
+      fields: { documentType: 'invoice', invoiceNumber: 'RF-2026-01', currency: 'EUR' },
+    });
+    expect(late.isError || (late.body as { stored?: boolean }).stored === false).toBe(true);
+    const last = await getDossier(scan.id);
+    expect(last).toMatchObject({ version: after.version, status: after.status });
+    expect(last.aiRead?.suggested ?? []).toEqual([]);
+  });
+
+  it('doesn’t count the report of a read Finance asked for when its document no longer waits for it', async () => {
+    const scan = await dossierForDocument(
+      await uploadFile({
+        name: 'report-unwanted.pdf',
+        bytes: scannedPdf('report-unwanted', 1),
+        purpose: 'dossier',
+        administrationId: adminAId,
+      }),
+    );
+    const { read, dispatch } = await readOf(scan.id);
+    await onlyQueued(dispatch.id);
+    const claimed = await t.services.runtime.claim({
+      runnerId: RUNNER,
+      providers: ['claude', 'codex', 'local'],
+      engines: ['hermes', 'digger'],
+      waitMs: 0,
+    });
+    expect(claimed?.dispatch.id).toBe(dispatch.id);
+    // The supplier was filled in by the owner without the change ending the read (a change from before the read ran).
+    await db()
+      .update(financeDossiers)
+      .set({
+        fields: { ...scan.fields, supplier: { ...scan.fields.supplier, name: 'Drukkerij Voorbeeld' } },
+        evidence: {
+          'supplier.name': { source: 'person', documentId: null, page: null, path: null, text: null },
+        },
+        updatedAt: new Date(read.startedAt.getTime() + 1000),
+      })
+      .where(eq(financeDossiers.id, scan.id));
+
+    const res = await report(dispatch.id, {
+      kind: 'purchase_invoice',
+      fields: { documentType: 'invoice', invoiceNumber: 'RU-2026-01', currency: 'EUR' },
+    });
+    expect(res.isError || (res.body as { stored?: boolean }).stored === false).toBe(true);
+    const [ended] = await db().select().from(financeAiReads).where(eq(financeAiReads.id, read.id));
+    expect(ended).toMatchObject({ state: 'failed', problem: 'stopped' });
+    const [turn] = await db().select().from(dispatches).where(eq(dispatches.id, dispatch.id));
+    expect(turn?.state).toBe('cancelled');
+    const after = await getDossier(scan.id);
+    expect(after.aiRead).toMatchObject({ status: 'failed', problem: 'stopped' });
+    expect(after.aiRead?.suggested ?? []).toEqual([]);
+    expect(after.fields.invoiceNumber).toBeNull();
+  });
 });

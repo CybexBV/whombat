@@ -157,7 +157,7 @@ decision gets a row in the section it belongs to.
 | FIN-2200…FIN-2214 | One plain choice per supplier in To do teaches its account and VAT at once and drafts its waiting invoices again. (`finance.md`) |
 | FIN-2215 | An invoice's own Dutch rate beats a learned Dutch rate; against a learned VAT-free or reverse-charge code it still asks. (`finance.md`) |
 | FIN-2216…FIN-2218 | A learned reverse charge applies only where the invoice places the supplier, KOR too; a stopped business's card skips what routing moves; *Something else…* lists only open accounts. (`finance.md`) |
-| FIN-2290…FIN-2294 | Shared-mail AI reading needs every business its folder serves now on one model and route; waiting reads start on tap, not once filled in unless the owner asked; calm To do hint. (`finance.md`) |
+| FIN-2290…FIN-2294 | Shared-mail AI reading needs every business its folder serves now on one model and route; waiting reads start on tap and stop once filled in unless the owner asked; calm To do hint. (`finance.md`) |
 | FIN-2295 | A waiting scan's AI read goes on when the first business it is given agreed to that read; a move between businesses still stops it. (`finance.md`) |
 | FIN-2296 | An AI read's file is checked against the owner's consent again once loaded, right before it goes out; so is the turn's context. (`finance.md`) |
 | FIN-2240 | A business stops trading on `endedOn` (never deleted), recorded in settings history and gated at minor 91; clearing it undoes it. (`finance.md`) |

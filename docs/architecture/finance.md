@@ -2456,11 +2456,12 @@ business, or every business the unrouted document's sources serve, a mail folder
 source still reads that folder) still has
 the read's choice (on, same model, same route) and that the document is not private, not put aside and not a typed receipt. Loading a
 file takes a moment, so a fetched file is checked again once it is loaded, right before it goes out, and the context
-once its pictures are made, before the turn starts. When the turn is handed to a
-runner and for each file it fetches, the read also goes on only while the dossier is unchanged since the read was asked
-for or still waits for reading (`readStillWanted`), so a read Finance asked for that waited in the queue never takes a
-document the owner filled in meanwhile; a read the owner asked for (`aiRead.askedByOwner`, matched to the read by its
-start) goes on whatever changed on the document meanwhile. A refusal at the start ends the read (`finance_stop_ai_read`), and a refused file stops the turn in the runner, which removes the
+once its pictures are made, before the turn starts. When the turn is handed to a runner, for each file it fetches and
+when its report comes in, the read also goes on only while the dossier is unchanged since the read was asked for or
+still waits for reading (`readStillWanted`), so a read Finance asked for never takes, nor fills in, a document the owner
+filled in meanwhile: the save that leaves the document no longer waiting ends that read at once (`saveDossier`); a read
+the owner asked for (`aiRead.askedByOwner`, matched to the read by its start) goes on whatever changed on the document
+meanwhile. A refusal at the start ends the read (`finance_stop_ai_read`), and a refused file stops the turn in the runner, which removes the
 files it already fetched, so a document is never read in part. The AI gateway's relay (`gateway/relay.ts`) forwards a
 `finance_read` turn only through the connection and address the read agreed to, and only while the read passes the same
 consent check against that connection, asked right before it forwards (`financeReadRelayAllowed`), else 403.
