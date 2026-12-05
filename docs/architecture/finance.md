@@ -1065,7 +1065,11 @@ event and tell the owner's apps.
 `counterparties.ts` finds or makes a supplier or customer. It looks by VAT id, then registration id, then IBAN, then
 name as compared (`normalizeCounterpartyName`). It adds what a new sighting knows that the row didn't. A row whose own
 VAT id or registration id differs from the sighting's is another business: the sighting adds nothing to it and is
-kept as a business of its own, without an IBAN another business already has.
+kept as a business of its own, without an IBAN another business already has. A posted payment of one supplier's or
+customer's items teaches that row the bank line's IBAN (`booking/learn-iban.ts`, from `afterPosting`), up to ten: never
+an IBAN that isn't well formed, one a payment provider collects on for many shops (the line's name says “via” or names
+Mollie, Stripe, PayPal and the like, core's `collectedByProvider`), a batch's, one of the burrow's own accounts, or one
+any counterparty already holds.
 
 ## Imports
 
@@ -2425,6 +2429,34 @@ action. A bank line and a document
 relate when the line doesn't name another of the business's own bank accounts and core's `scoreBankMatch` finds the exact
 amount and one more sign (an invoice number, payment reference, IBAN or name) in the same business, and exactly one
 fits.
+
+**A payment and the one invoice it pays** (from `FINANCE_PAYMENT_PAIRS_MINOR`, 86; `todo-pairs.ts`, core's
+`finance/payment-pairs.ts`). A waiting payment (a `new` line without a draft or an open question, on a day the books
+take, in the books' currency, not a batch, not to another of the business's own accounts) *fits* an invoice when the
+money is exactly what it comes to (once booked, what is still open on it after pending drafts) the right way, it is
+dated from 14 days before to 60 days after the invoice's date, and the double check on costs calls the two the same
+party (`pairParties`: the line's account is the party's, it names the invoice's number or payment reference in full,
+else the names match; an account another party is known by is another party). Invoices are the dossiers not booked yet
+(`needs_review`, `ready`, `proposed`, not set aside) and the open items of booked ones (receipts and items two documents
+share left out); a line fits only its own business's invoices, and an invoice that waits for “Which business?” fits any
+business's line. A pair is a line and an invoice that each fit only the other. To do reads the pairs only when its page
+has a bank line, a ready draft or a “Which business?” question, from what it read already plus what its scope left out:
+a business's To do adds the dossiers in staging, and staging's To do reads every business's waiting lines, their
+dossiers, open items, own accounts and posting bounds (without reservations, which only ever pairs less). Then:
+
+- a `ready` invoice draft whose booking leaves one open item the payment settles exactly (`draftSettledBy`), and its
+  payment's row, carry `pair` with the line, the dossier and the draft (`proposal`: id and version);
+- a payment of a booked invoice carries `pair` with the item (`itemRef`, `side`, `open`);
+- “Which business?” carries `paidFrom` (the paying business and its line) and suggests that business, unless the
+  routing's candidates leave it out.
+
+`finance.bookPair` (`booking/book-pair.ts`, owner only, no assistant form) books what the row showed in the command's
+one transaction, or refuses as `stale`: with the draft, the invoice is booked as *Book* books it (`approveDraft`,
+`booking/approve-draft.ts`, which `finance_approve_proposal` uses too), then the payment of the item that booking made
+is drafted as *Pays an invoice* drafts it (`payBankLineItem`) and booked; with an item, only the payment. The payment
+must take exactly what is open. The tap's key books the invoice under `<key>-inv` and the payment under `<key>-pay`, so
+the same tap again answers the first one (`replay`). The web offers *Book invoice and payment* (or *Book payment*) as
+the row's first, highlighted button; *Book all* books the draft alone, and the payment then pairs with its item.
 
 From `FINANCE_YEAR_END_MINOR` (48), outside staging, To do also returns `yearEnd`: one row per business (narrowed to the
 query's) and fiscal year whose year-end checklist is open and not yet handed to the accountant, with how many of its
