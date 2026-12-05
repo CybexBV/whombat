@@ -176,6 +176,10 @@ decision gets a row in the section it belongs to.
 | FIN-2284 | A document dated before its business's first day never holds up a VAT return's *Filed*, also with a draft someone made. (`finance.md`) |
 | FIN-2285 | A document set aside as before the books moves to another business only after *Reopen*; its page hides the Business card until then. (`finance.md`) |
 | FIN-2286 | A draft approval refuses for its document (from before the books, or one a stopped business will lose) holds nothing of an invoice anywhere. (`finance.md`) |
+| FIN-2380, FIN-2381 | To do asks “Questions for you”, Bank lists “Payments not booked yet”, and screens call a bank line a payment; statements and imports keep “line”. (`finance.md`) |
+| FIN-2382 | A mailed document's first page with text says whether it is an invoice; a deed, minutes or a contract named there is none, whatever later pages say. (`finance.md`) |
+| FIN-2383 | Once after that update, untouched mail documents stored before it that don't read like an invoice now are put aside by Finance; Reopen brings one back. (`finance.md`) |
+| FIN-2384 | To do's rows of a document Finance can't place or read offer Not an invoice. (`finance.md`) |
 | HRM-01 | Whombat House is gone: its service, screens, contracts, data and pushes; Home Assistant stays a connection like any other. (`house-removed.md`) |
 | HRM-02…HRM-09 | What House left that may still arrive stays readable and is refused or ignored: its backup category and schemas, checkpoint source, topic, upload target, refs and ids. (`house-removed.md`) |
 | HRM-10, HRM-11 | House's migrations stay for good and its tables one more release, unused and named by no code outside the schema. (`house-removed.md`) |
