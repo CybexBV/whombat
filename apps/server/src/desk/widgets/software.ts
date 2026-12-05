@@ -58,6 +58,7 @@ import {
 import { cachedRead, getJson, ReadProblem, withDeadline } from '../../things/kinds/read';
 import { list, rec, str } from '../../things/words';
 import { deskFleet } from '../glance';
+import { type BranchThread, namedNews, nameShip, threadBranches } from './software-changes';
 import {
   fleetOnce,
   hostOf,
@@ -764,6 +765,43 @@ async function readCode(services: Services, row: CatalogConnectionRow, now: Date
   };
 }
 
+/**
+ * The top-level threads by the branch each works on (T3 Code's page of a thread names it; the list doesn't), the newest
+ * first, with each one's card key, title and project.
+ */
+async function readBranchThreads(
+  services: Services,
+  row: CatalogConnectionRow,
+  code: CodeRead,
+  now: Date,
+): Promise<Map<string, BranchThread[]>> {
+  const top = code.threads.filter((t) => !t.parent).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const branches = await threadBranches(
+    row.id,
+    top.map((t) => t.id),
+    (id) =>
+      callT3(services, row, 't3_thread_read', { threadId: id, limit: 1, maxCharsPerItem: 1 }).then(
+        (body) => str(rec(rec(body).thread).branch) ?? null,
+      ),
+    now.getTime(),
+  );
+  const out = new Map<string, BranchThread[]>();
+  for (const t of top) {
+    const branch = branches.get(t.id);
+    if (!branch) continue;
+    const project =
+      code.projects.get(t.projectId) ?? code.snapshot?.projects.find((p) => p.id === t.projectId)?.title;
+    const on = out.get(branch) ?? [];
+    on.push({
+      key: flowKey(code.connectionId, t.id),
+      title: (t.title || '').slice(0, 120),
+      ...(project ? { project } : {}),
+    });
+    out.set(branch, on);
+  }
+  return out;
+}
+
 const atWork = (status: string) => (AT_WORK as readonly string[]).includes(status);
 const startingStates = new Set(['preparing', 'queued', 'starting']);
 
@@ -901,6 +939,8 @@ export interface SoftwareParts {
   /** Active task Whombat's own assistant is running right now, if any. */
   whombatWork?: string | null | undefined;
   ship: DeskFlowShip | null;
+  /** The threads at work on each branch the builds name, to call each change on its way by its thread. */
+  branchThreads?: ReadonlyMap<string, readonly BranchThread[]> | undefined;
   buildsMissing: boolean;
   buildsDown: boolean;
   /** The machines the software is made on, or why there are none. */
@@ -943,6 +983,11 @@ export async function readSoftware(
     settle(fleetOnce(burrowId, ctx.now.getTime(), () => deskFleet(services, burrowId, SOURCE_DEADLINE_MS))),
   ]);
   const shipNow = ship?.value ?? (builds ? keptShip(builds.id, ctx.now) : null);
+  // Only a feed that says its changes needs to know which branch each thread works on.
+  const branchThreads =
+    shipNow?.changes?.length && code?.value && t3
+      ? await readBranchThreads(services, t3, code.value, ctx.now).catch(() => undefined)
+      : undefined;
   const key = softwarePageKey(ctx, opts);
   // After the builds, which name the machines they run on.
   const machines = await readMachines(
@@ -968,6 +1013,7 @@ export async function readSoftware(
     whombatCouncil: council,
     whombatWork,
     ship: shipNow,
+    ...(branchThreads ? { branchThreads } : {}),
     buildsMissing: !builds,
     buildsDown: !!ship?.down,
     machines,
@@ -1302,7 +1348,7 @@ export function softwareView(id: string, p: SoftwareParts): Resolved {
   const whombat: DeskFlowWhombat | undefined = whombatActive
     ? { active: true, ...(p.whombatWork ? { what: p.whombatWork.slice(0, 120) } : {}) }
     : undefined;
-  const ship = p.ship ? withShipEtas(p.ship, p.now) : null;
+  const ship = p.ship ? nameShip(withShipEtas(p.ship, p.now), p.branchThreads ?? new Map()) : null;
   const missing = [
     ...(p.modelsMissing ? (['models'] as const) : []),
     ...(p.codeMissing ? (['code'] as const) : []),
@@ -1334,7 +1380,7 @@ export function softwareView(id: string, p: SoftwareParts): Resolved {
     sinks: flow.sinks,
     ...(whombat ? { whombat } : {}),
     ...(machines.length ? { machines } : p.machines?.state ? { machinesState: p.machines.state } : {}),
-    ...(p.news ? { news: p.news } : {}),
+    ...(p.news ? { news: namedNews(p.news, ship) } : {}),
     ...(missing.length ? { missing } : {}),
     ...(down.length ? { down } : {}),
   };
@@ -1373,6 +1419,9 @@ export function lockedFlows(
               ...(v.ship.release.candidate ? { candidate: job(v.ship.release.candidate) } : {}),
             },
             apps: v.ship.apps.map((a) => ({ ...a, job: job(a.job) })),
+            ...(v.ship.changes
+              ? { changes: v.ship.changes.map(({ title: _t, branch: _b, project: _p, ...c }) => c) }
+              : {}),
           },
         }
       : {}),

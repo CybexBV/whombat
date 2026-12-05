@@ -14,6 +14,7 @@ import {
   FIXTURE_FLOWS_VIEW_EMPTY,
   FIXTURE_FLOWS_VIEW_LOCKED,
   FIXTURE_FLOWS_VIEW_OLDER,
+  FIXTURE_FLOWS_VIEW_PIPELINE,
   FIXTURE_FLOWS_VIEW_QUIET,
   FIXTURE_FLOWS_VIEW_STILL,
   FIXTURE_FLOWS_VIEW_WHOMBAT,
@@ -518,16 +519,27 @@ describe('the Software page', () => {
       'Dusty started 2 of these',
       'Sorting receipts from mail',
       // The sentence at the top and the newest event.
-      '7 threads at work, 1 waits for you, the council is in round 2 and finance-receipts is landing.',
-      'house-wave-5 passed its tests on thetitan',
+      '7 threads at work, 1 waits for you, the council is in round 2 and “Finance books receipts from mail” is joining.',
+      '“House wave 5: room list” passed its checks on thetitan',
       'How to build the dev flows screen',
       'Round 2 of 4',
       'Agrees',
-      '+3 waiting',
-      'whombat-20261027.4',
+      // The changes on their way, named after their threads, the furthest along first.
+      'On its way',
+      '4 changes · 1 being fixed',
+      'Joined · in the release being built',
+      'Passed its checks · joining now',
+      'A check found a problem · being fixed',
+      '+1 more: “House wave 6: room screens”',
+      // The releases by their day and number, the apps and the day's safety net.
+      'Being built with 1 change · then Beta',
+      '27 Oct · no. 3',
+      '26 Oct · no. 2',
       'since 13:58',
       'moves on your word',
-      'Mac Studio',
+      'Building for TestFlight',
+      'problems caught',
+      'Last night’s full check passed · 03:12',
       // The machines, their figures and what of the page runs on them.
       'the-falcon',
       'AMD EPYC 7713 64-Core',
@@ -671,8 +683,60 @@ describe('the Software page', () => {
     expect(html).toMatch(/data-maker="openai" data-idle="true"/);
     // Three threads and Whombat take Claude's tokens; the quiet thread isn't lit.
     expect(html.match(/data-fed="claude"/g)).toHaveLength(4);
-    expect(html.match(/data-state="live"/g)?.length).toBeGreaterThanOrEqual(1);
-    expect(html).toContain(fillWords(SCREEN_WORDS.flows.running, { n: 1 }));
+    expect(html.match(/data-tone="live"/g)?.length).toBeGreaterThanOrEqual(1);
+    expect(html).toContain(SCREEN_WORDS.flows.way.one);
+  });
+
+  it('draws the tests, the land and CI for a builds feed without the changes on their way', () => {
+    const html = page(FIXTURE_FLOWS_VIEW_PIPELINE);
+    const words = SCREEN_WORDS.flows;
+    for (const text of [words.ship, words.land, '+3 waiting', '“finance-receipts” is joining', 'Mac Studio'])
+      expect(html).toContain(text);
+    expect(html).not.toContain(words.way.title);
+    // A failed test run is red there, as it always was.
+    const failed = page({
+      ...FIXTURE_FLOWS_VIEW_PIPELINE,
+      ship: {
+        ...(FIXTURE_FLOWS_VIEW_PIPELINE.ship as NonNullable<DeskFlowsView['ship']>),
+        tests: [{ label: 'thetitan', what: 't3/x', state: 'failed' }],
+      },
+    });
+    expect(failed).toContain('data-alert="bad"');
+  });
+
+  it('keeps red for what needs people: a problem a check caught is amber', () => {
+    const ship = FIXTURE_FLOWS_VIEW.ship as NonNullable<DeskFlowsView['ship']>;
+    const caught = page({
+      ...FIXTURE_FLOWS_VIEW,
+      news: { kind: 'failed', at: ship.release.beta?.at ?? '', what: 'A' },
+    });
+    expect(caught).not.toContain('data-alert="bad"');
+    expect(caught).toMatch(/data-news="failed" data-tone="warn"/);
+    expect(caught).toContain('data-tone="fix" data-change="c_notes00000"');
+    const stopped = page({
+      ...FIXTURE_FLOWS_VIEW,
+      ship: {
+        ...ship,
+        release: { ...ship.release, candidate: { label: 'r', state: 'failed', at: ship.release.beta?.at } },
+      },
+    });
+    expect(stopped).toContain('data-alert="bad"');
+    expect(stopped).toContain(SCREEN_WORDS.flows.release.stoppedTitle);
+    const night = page({ ...FIXTURE_FLOWS_VIEW, ship: { ...ship, night: { state: 'failed', others: 2 } } });
+    expect(night).toContain('data-alert="bad"');
+    expect(night).toContain(SCREEN_WORDS.flows.night.failed);
+    expect(night).toContain(fillWords(SCREEN_WORDS.flows.night.othersMany, { n: 2 }));
+  });
+
+  it('shows on each thread’s card how its change is getting on', () => {
+    const html = page(FIXTURE_FLOWS_VIEW);
+    const card = (id: string) =>
+      html.slice(html.indexOf(`data-thread="${id}"`)).split('data-thread=')[1] ?? '';
+    expect(card('th_notes')).toContain(SCREEN_WORDS.flows.change.chipFixing);
+    expect(card('th_finance')).toContain(SCREEN_WORDS.flows.change.joining);
+    // A thread without a change keeps its last step.
+    expect(card('th_installer')).toContain('Asks you: keep the old image on the download page?');
+    expect(card('th_installer')).not.toContain('data-chip');
   });
 
   it('draws a plain room without the paintings', () => {
@@ -688,6 +752,8 @@ describe('the Software page', () => {
     const open = FIXTURE_FLOWS_VIEW;
     for (const t of open.threads) if (t.step) expect(html).not.toContain(t.step);
     for (const branch of open.ship?.land.queue ?? []) expect(html).not.toContain(branch);
+    for (const c of open.ship?.changes ?? []) if (c.title) expect(html).not.toContain(c.title);
+    expect(html).toContain(SCREEN_WORDS.flows.change.hidden);
     expect(html).not.toContain('Sorting receipts from mail');
     expect(html.match(/data-thread=/g)).toHaveLength(open.threads.length);
     expect(html.match(/data-from=/g)?.length).toBe(page(open).match(/data-from=/g)?.length);
