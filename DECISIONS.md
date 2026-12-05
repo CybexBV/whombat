@@ -295,6 +295,7 @@ decision gets a row in the section it belongs to.
 | FT-01…FT-24 | Work is tested with `fast-test`; Repositories and the build servers are gone. (`fast-testing.md`) |
 | FAC-01…FAC-11 | Whombat is the foreman of software work in T3 Code: a finish line per job it checks itself, and a big plan waits for the person. (`factory.md`) |
 | PRJ-01…PRJ-42 | A project is a record tied to one plan, behind a Beta switch; Whombat runs its approved milestones in T3 Code, gates each landing, wakes its agent and pauses on a brake. (`projects.md`) |
+| SDV-01…SDV-24 | Settings → Software development: the owner sets which AI builds and reviews each kind of coding work, and every coding job and project follows it. (`software-development.md`) |
 | CM-01…CM-13 | A live council's or checklist's card moves to its thread's end with its next news. (`card-moves.md`) |
 | CTC-01…CTC-17 | Chat rows, threads and cards follow the final design. (`chat-threads-cards.md`) |
 | AGH-* | **The agent's `gh` is run by Whombat for it**; the token never reaches the agent. (`agent-gh.md`) |
@@ -452,4 +453,4 @@ decision gets a row in the section it belongs to.
 | US-01…US-04 | Small pull requests run only the unit tests their change reaches. (`ci-selection.md`) |
 | RTC-01…RTC-04 | CI runs the CLI's database tests and the Hermes plugin's tests on the pin. (`runtime-ci.md`) |
 | FKC-01…FKC-02 | Fakes keep to the contract: a test fails when the app left part of a fake's answer out. (`fake-contracts.md`) |
-| UNI-01…UNI-09 | `app.whombat.com` unifies multiple purpose-built Whombats over each box's encrypted door, with shared sockets and unified Inbox/Chat. (`unified-app.md`) |
+| UNI-01…UNI-13 | `app.whombat.com` holds several Whombats over each box's door: the name switches them, All Whombats shows every Chat and Inbox as one. (`unified-app.md`) |

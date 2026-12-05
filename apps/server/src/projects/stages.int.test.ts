@@ -5,7 +5,7 @@
  * sends the same lead back and the third failed try stops the milestone; and a project's own wake starts only a council
  * its roadmap names, which no council time-out ends while the project runs. Postgres because each step is a commit.
  */
-import { api, buildPath, type ProjectStage } from '@whombat/core';
+import { api, buildPath, type ProjectStage, type SoftwareKindSetup } from '@whombat/core';
 import { and, eq, isNull } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createPlan, startPlanStep, updatePlanStep } from '../commands/plans';
@@ -694,5 +694,93 @@ describe('councils', () => {
       .where(eq(projects.id, projectId));
     await sweepCouncils(t.services);
     expect(await lead()).not.toBe('working');
+  });
+});
+
+describe('who builds a stage', () => {
+  const sol = { provider: 'codex', model: 'gpt-6.1-sol', effort: 'xhigh' };
+  const opus = { provider: 'claudeAgent', model: 'claude-opus-5-5', effort: 'high' };
+  /** Cursor is switched off in the stand-in: its company can't run now. */
+  const cursor = { provider: 'cursor', model: 'cursor-fast', effort: null };
+  const kind = (k: Partial<SoftwareKindSetup>): SoftwareKindSetup => ({
+    builder: null,
+    reviewers: [],
+    mustAgree: false,
+    fallback: null,
+    ...k,
+  });
+  const told = async () =>
+    (
+      await db()
+        .select({ text: messages.text })
+        .from(messages)
+        .where(and(eq(messages.conversationId, IDS.dmDusty), eq(messages.authorId, IDS.dusty)))
+    ).map((x) => x.text);
+
+  it('launches the lead and its reviewer as the milestone’s copy of Settings names them', async () => {
+    const { projectId } = await aProject({
+      software: { backend: kind({ builder: sol, reviewers: [opus, { ...sol, effort: 'high' }] }) },
+    });
+    await projectsPass(t.services);
+    const lead = await thread(projectId, 'lead');
+    expect((await launchOf(lead))?.args.modelSelection).toMatchObject({
+      instanceId: 'codex',
+      model: 'gpt-6.1-sol',
+      options: expect.arrayContaining([{ id: 'reasoningEffort', value: 'xhigh' }]),
+    });
+    await hand(projectId, 'backend', await push());
+    const review = await thread(projectId, 'review');
+    const call = await launchOf(review);
+    expect(call?.args.modelSelection).toMatchObject({ instanceId: 'claudeAgent', model: 'claude-opus-5-5' });
+    // The first reviewer starts the others, and passes only when every one of them does.
+    expect(String(call?.args.message)).toContain('"providerInstanceId":"codex","model":"gpt-6.1-sol"');
+    expect(String(call?.args.message)).not.toContain('"model":"claude-opus-5-5"');
+  });
+
+  it('builds with the fallback when the builder can’t run, and says so', async () => {
+    const { projectId } = await aProject({
+      software: { backend: kind({ builder: cursor, fallback: opus }) },
+    });
+    await projectsPass(t.services);
+    const lead = await thread(projectId, 'lead');
+    expect((await launchOf(lead))?.args.modelSelection).toMatchObject({ instanceId: 'claudeAgent' });
+    expect((await told()).some((x) => x.includes('Claude Opus 5.5 at high'))).toBe(true);
+  });
+
+  it('pauses and asks when nothing can build it, and carrying on takes Settings as they are now', async () => {
+    const { projectId } = await aProject({ software: { backend: kind({ builder: cursor }) } });
+    const before = t3.calls.filter((c) => c.name === 't3_thread_launch').length;
+    await projectsPass(t.services);
+    let { project } = await milestone(projectId);
+    expect(project).toMatchObject({ state: 'paused', pausedWhy: 'model' });
+    expect(t3.calls.filter((c) => c.name === 't3_thread_launch')).toHaveLength(before);
+    expect((await told()).some((x) => x.includes('Software development'))).toBe(true);
+
+    // Mara picks another builder in Settings and tells it to carry on.
+    await db()
+      .update(burrows)
+      .set({
+        software: true,
+        softwareSetup: {
+          kinds: { backend: kind({ builder: sol }) },
+          council: { seats: [], rounds: null, target: null },
+          rules: { pullFirst: true, fullAccess: true, finishLines: [] },
+          updatedAt: null,
+        },
+      })
+      .where(eq(burrows.id, t.burrowId));
+    try {
+      expect((await t.commit(IDS.mara, resumeProject, { projectId })).status).toBe('ok');
+      await projectsPass(t.services);
+      ({ project } = await milestone(projectId));
+      expect(project.state).toBe('running');
+      const lead = await thread(projectId, 'lead');
+      expect((await launchOf(lead))?.args.modelSelection).toMatchObject({ instanceId: 'codex' });
+    } finally {
+      await db()
+        .update(burrows)
+        .set({ software: false, softwareSetup: null })
+        .where(eq(burrows.id, t.burrowId));
+    }
   });
 });

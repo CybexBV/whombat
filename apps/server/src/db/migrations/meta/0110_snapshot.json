@@ -1,6 +1,6 @@
 {
-  "id": "f819c2b3-9f0c-4c28-b391-f445b6c75374",
-  "prevId": "cb260d9f-3e23-4875-9693-d3e223646ccb",
+  "id": "92b68208-b3aa-47be-a4c8-180e7e8202b0",
+  "prevId": "b4bdc89f-481e-4aa9-bc03-73662a8adb50",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -10259,6 +10259,12 @@
           "notNull": true,
           "default": "'{}'::text[]"
         },
+        "work_kind": {
+          "name": "work_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "provider": {
           "name": "provider",
           "type": "text",
@@ -16368,12 +16374,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "before_start_at": {
-          "name": "before_start_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
         "arrived_on": {
           "name": "arrived_on",
           "type": "date",
@@ -20292,97 +20292,6 @@
             "burrow_id",
             "currency",
             "day"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.finance_setup_dismissals": {
-      "name": "finance_setup_dismissals",
-      "schema": "",
-      "columns": {
-        "burrow_id": {
-          "name": "burrow_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "admin_id": {
-          "name": "admin_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "key": {
-          "name": "key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "dismissed_at": {
-          "name": "dismissed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "dismissed_by": {
-          "name": "dismissed_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "finance_setup_dismissals_burrow_id_burrows_id_fk": {
-          "name": "finance_setup_dismissals_burrow_id_burrows_id_fk",
-          "tableFrom": "finance_setup_dismissals",
-          "tableTo": "burrows",
-          "columnsFrom": [
-            "burrow_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "finance_setup_dismissals_admin_id_finance_administrations_id_fk": {
-          "name": "finance_setup_dismissals_admin_id_finance_administrations_id_fk",
-          "tableFrom": "finance_setup_dismissals",
-          "tableTo": "finance_administrations",
-          "columnsFrom": [
-            "admin_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "finance_setup_dismissals_dismissed_by_principals_id_fk": {
-          "name": "finance_setup_dismissals_dismissed_by_principals_id_fk",
-          "tableFrom": "finance_setup_dismissals",
-          "tableTo": "principals",
-          "columnsFrom": [
-            "dismissed_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "finance_setup_dismissals_pk": {
-          "name": "finance_setup_dismissals_pk",
-          "columns": [
-            "admin_id",
-            "key"
           ]
         }
       },
@@ -37425,6 +37334,19 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "software": {
+          "name": "software",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "software_setup": {
+          "name": "software_setup",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},

@@ -145,6 +145,12 @@ export const SETTINGS_PAGES = {
     about:
       'the AI programs, Digger (on Beta), the AI gateway and a custom AI model (an OpenAI-compatible service over https like OpenRouter or Google Gemini, or a model server on your network)',
   },
+  'dev.software': {
+    where: 'Settings → Software development',
+    path: 'settings?tab=software',
+    about:
+      'software development through T3 Code: on or off, projects, which AI builds and reviews each kind of coding work at which effort, the council when none is named, and the rules every coding job keeps',
+  },
   'advanced.spend': {
     where: 'Usage',
     path: 'settings?tab=advanced&part=spend',
@@ -321,6 +327,11 @@ export const SETTINGS_PAGES_NL: Record<SettingsPageId, Pick<SettingsPage, 'where
     where: 'Instellingen → AI en model → AI op deze Whombat',
     about:
       'de AI-programma’s, Digger (op Beta), de AI-gateway en een eigen AI-model (OpenAI-compatibel over https of lokaal op je netwerk)',
+  },
+  'dev.software': {
+    where: 'Instellingen → Softwareontwikkeling',
+    about:
+      'softwareontwikkeling via T3 Code: aan of uit, projecten, welke AI elk soort programmeerwerk bouwt en nakijkt met welke inspanning, de raad als er geen genoemd wordt, en de regels voor elke programmeerklus',
   },
   'advanced.spend': {
     where: 'Verbruik',

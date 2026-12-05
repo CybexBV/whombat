@@ -105,6 +105,10 @@ const CLIENT_EN = {
   'settings.page.ai.line': 'Sign-in, model and effort, web search',
   'settings.page.ai.terms':
     'ai sign-in claude chatgpt model effort ai programs gateway custom model web search brave usage cost spend advanced whombat engine digger',
+  'settings.page.software.title': 'Software development',
+  'settings.page.software.line': 'Which AI builds and reviews code in T3 Code, projects, rules',
+  'settings.page.software.terms':
+    'software development coding code t3 code builder reviewers review fallback council projects roadmap repository finish line pull request land beta full access pull',
   'settings.page.may.title': 'What {Name} may do',
   'settings.page.may.line': 'Permissions, keys, your home network',
   'settings.page.may.terms':
@@ -1312,6 +1316,10 @@ const CLIENT_NL: Record<ClientMessageKey, MessageValue> = {
   'settings.page.ai.line': 'Inloggen, model en inspanning, zoeken op internet',
   'settings.page.ai.terms':
     'ai inloggen claude chatgpt model inspanning ai-programma’s gateway eigen model zoeken brave gebruik kosten geavanceerd whombat engine digger',
+  'settings.page.software.title': 'Softwareontwikkeling',
+  'settings.page.software.line': 'Welke AI code bouwt en nakijkt in T3 Code, projecten, regels',
+  'settings.page.software.terms':
+    'softwareontwikkeling programmeren code t3 code bouwer nakijkers nakijken invaller raad projecten roadmap repository eindstreep pull request landen beta volledige toegang software development',
   'settings.page.may.title': 'Wat {Name} mag doen',
   'settings.page.may.line': 'Rechten, sleutels, je thuisnetwerk',
   'settings.page.may.terms':

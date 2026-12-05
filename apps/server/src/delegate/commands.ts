@@ -70,6 +70,7 @@ import {
   readyTasks,
   togetherWith,
 } from './state';
+import { TaskSpec } from './task-spec';
 import { inputFingerprint, verificationOf, verificationPassed } from './verification';
 import { wakeFor } from './wake';
 
@@ -97,27 +98,7 @@ export const CHECKS_STUCK_NOTE = `Its checks haven’t started after ${CHECKS_ST
 /** A delegation nothing moved on for this long ends by itself (a checklist nobody handed over, an agent gone quiet). */
 export const DELEGATION_QUIET_DAYS = 7;
 
-/** One task as a command takes it: the agent's words, and the AI resolved from what T3 Code runs. */
-export const TaskSpec = z.object({
-  title: z.string().min(1).max(DELEGATION_TASK_TITLE_MAX),
-  why: z.string().max(DELEGATION_WHY_MAX).nullable(),
-  brief: z.string().min(1).max(DELEGATION_BRIEF_MAX),
-  picked: z.boolean(),
-  /** The number of the task it comes after, on the card as it will be. */
-  after: N.nullable(),
-  provider: z.string().min(1).max(40).nullable(),
-  model: z.string().min(1).max(80).nullable(),
-  modelLabel: z.string().min(1).max(60).nullable(),
-  /** Its model's options in T3 Code (a council's builder seat's effort, CNL-60). */
-  options: z
-    .array(z.object({ id: z.string().min(1).max(40), value: z.union([z.string().max(40), z.boolean()]) }))
-    .max(8)
-    .nullable()
-    .default(null),
-  /** The parts it changes (DLG-24). */
-  areas: z.array(z.string().min(1).max(DELEGATION_AREA_MAX)).max(DELEGATION_AREAS_MAX).default([]),
-});
-export type TaskSpec = z.input<typeof TaskSpec>;
+export { TaskSpec } from './task-spec';
 
 const ENDED: readonly DelegationTaskState[] = ['done', 'failed', 'stopped', 'timed_out'];
 const NOT_STARTED: readonly DelegationTaskState[] = ['offered', 'queued', 'skipped'];
@@ -373,6 +354,7 @@ function newTaskRows(
       modelLabel: spec.modelLabel,
       options: spec.options,
       areas: spec.areas,
+      workKind: spec.workKind,
       state: state(spec),
       createdAt: now,
     };

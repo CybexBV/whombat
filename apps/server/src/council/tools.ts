@@ -19,6 +19,7 @@ import { projectOfChatThread } from '../projects/context';
 import { projectCouncilFor } from '../projects/councils';
 import { loadPrincipalRow } from '../read/principals';
 import { turnRuntime } from '../runtime/turn-runtime';
+import { softwareFor } from '../software/choose';
 import { PERSONS_TURN } from '../t3code/brief';
 import { personWordsFor } from '../t3code/follow';
 import { callT3 } from '../things/kinds/business/t3code';
@@ -88,6 +89,10 @@ async function personsTurn(ctx: ToolContext) {
   return turn ?? null;
 }
 
+/** The note under a card when Settings' council can't sit now. */
+const SETTINGS_SEATS_GONE =
+  'The council in Settings → Software development can’t sit in T3 Code now, so T3 Code’s own council sits.';
+
 const councilStart: ToolHandler<'council_start'> = async (ctx, input) => {
   const { services } = ctx;
   const turn = await personsTurn(ctx);
@@ -135,13 +140,29 @@ const councilStart: ToolHandler<'council_start'> = async (ctx, input) => {
   } catch {
     return refuse('unavailable', 'T3 Code can’t be reached now, so the council can’t start.');
   }
-  // Who sits on it: the members the person named for this council alone, else always T3 Code's own council (its lead
-  // sits its skill's members; Whombat starts with the ones it sat last time and follows). How it runs is the skill's too.
-  const t3Council = !input.members?.length;
-  const seats = t3Council
+  // Who sits on it: the members the person named for this council alone, else the ones Settings → Software
+  // development names, else T3 Code's own council (its lead sits its skill's members; Whombat starts with the ones it
+  // sat last time and follows). How it runs is the skill's too, unless Settings or the person set rounds or a score.
+  const software = await softwareFor(services, ctx.burrowId);
+  const settingsSeats = !input.members?.length && (software?.council.seats.length ?? 0) >= 2;
+  const fromSettings = settingsSeats
+    ? pickSeats(
+        providers,
+        (software?.council.seats ?? []).map((m) => ({
+          provider: m.provider,
+          model: m.model,
+          effort: m.effort ?? undefined,
+        })),
+      )
+    : null;
+  // Settings' members that can't sit now give way to T3 Code's own council, and the card says so.
+  const settingsNote = fromSettings && !fromSettings.ok ? [SETTINGS_SEATS_GONE] : [];
+  const t3Council = !input.members?.length && !fromSettings?.ok;
+  const picked = t3Council
     ? t3CouncilSeats(providers, await lastT3Council(services.db, ctx.burrowId))
-    : pickSeats(providers, input.members ?? []);
-  if (!seats.ok) return refuse(seats.reason, seats.message);
+    : (fromSettings ?? pickSeats(providers, input.members ?? []));
+  if (!picked.ok) return refuse(picked.reason, picked.message);
+  const seats = { ...picked, notes: [...settingsNote, ...picked.notes] };
   let project: { id: string; title: string; root: string } | null = null;
   if (input.project) {
     const projects = await t3Projects(services, connection).catch(() => null);
@@ -155,7 +176,10 @@ const councilStart: ToolHandler<'council_start'> = async (ctx, input) => {
   }
   if (input.kind === 'improve' && !project)
     return refuse('no_project', 'A council that improves something needs its project in T3 Code: name it.');
-  const made = councilDefaults({ target: input.target, rounds: input.rounds });
+  const made = councilDefaults({
+    target: input.target ?? software?.council.target ?? undefined,
+    rounds: input.rounds ?? software?.council.rounds ?? undefined,
+  });
   // The lead is the chat's own AI, as this turn runs it; only a company T3 Code can't run gives way to the first seat.
   const builderSeat = 0;
   const agent = await loadPrincipalRow(services.db, ctx.agentId);

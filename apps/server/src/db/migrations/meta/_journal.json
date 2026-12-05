@@ -761,22 +761,36 @@
     {
       "idx": 108,
       "version": "7",
-      "when": 1796485719271,
-      "tag": "0108_finance_home_setup",
+      "when": 1796486946757,
+      "tag": "0108_software",
       "breakpoints": true
     },
     {
       "idx": 109,
       "version": "7",
-      "when": 1796485721730,
-      "tag": "0109_finance_setup_dismissals",
+      "when": 1796488571857,
+      "tag": "0109_delegation_work_kind",
       "breakpoints": true
     },
     {
       "idx": 110,
       "version": "7",
-      "when": 1796485724296,
-      "tag": "0110_finance_before_start",
+      "when": 1796491616324,
+      "tag": "0110_finance_home_setup",
+      "breakpoints": true
+    },
+    {
+      "idx": 111,
+      "version": "7",
+      "when": 1796491618552,
+      "tag": "0111_finance_setup_dismissals",
+      "breakpoints": true
+    },
+    {
+      "idx": 112,
+      "version": "7",
+      "when": 1796491620700,
+      "tag": "0112_finance_before_start",
       "breakpoints": true
     }
   ]

@@ -44,6 +44,7 @@ import {
 import { api, type ChatRoom, type ChatThread, type ConversationLink, type ThreadView } from '@whombat/core';
 import { memo, type ReactNode, useCallback, useMemo, useState } from 'react';
 import { AccessibilityInfo, FlatList, Platform, RefreshControl, ScrollView, View } from 'react-native';
+import { rowOn } from '../all/model';
 import { useBurrowBase, useNow } from '../data/BurrowProvider';
 import {
   type InboxActionId,
@@ -123,7 +124,6 @@ export function ChatInbox({
   newChat: { label: string; selected: boolean; onPress: () => void };
 }) {
   const { rawLocale } = useI18n();
-  const inboxWordsHere = inboxWords(rawLocale);
   const chatCopyHere = chatCopy(rawLocale);
 
   const { t: tMobile } = useMobileT();
@@ -132,80 +132,18 @@ export function ChatInbox({
   // The list runs on under iOS's tab bar or to the window's edge; the button and the last row stay clear of that.
   const bottomRoom = useBottomRoom();
   const qc = useQueryClient();
-  const { queries } = useWhombat();
-  const { slug, people, timeZone, me, mode } = useBurrowBase();
+  const { slug, mode } = useBurrowBase();
   const now = useNow();
-  const words = useAgentWords();
   const beside = useBeside();
-  const chatThreads = useChatThreads(slug, room, { state: 'open', conversationId, enabled: !channel });
-  const channelThreads = useChannelThreads(slug, channel ? conversationId : null, { state: 'open' });
-  const threads = channel ? channelThreads : chatThreads;
-  // A channel's thread is a Chat thread without a room: its rows are made the same way.
-  const listed = useMemo(
-    () =>
-      channel
-        ? channelThreads.threads.map((t) => ({ ...t, room: 'chat' }) as unknown as ChatThread)
-        : chatThreads.threads,
-    [channel, channelThreads.threads, chatThreads.threads],
-  );
-  const chatUnread = useThreadUnread(slug, room, !channel);
-  const channelUnread = useChannelUnread(slug, conversationId, channel);
-  const unread = channel ? channelUnread : chatUnread;
-  const settleChat = useSettleThread();
-  const settleChannel = useChannelSettle(slug, channel ? conversationId : null);
-  const markChatUnread = useMarkThreadUnread(slug);
-  const markChannelUnread = useMarkChannelThreadUnread(slug);
-  const markUnread = channel ? markChannelUnread : markChatUnread;
-  const readChatThread = useReadThread(slug);
-  const readChannelThread = useReadChannelThread(slug);
-  const readThread = channel ? readChannelThread : readChatThread;
-  const prefetch = usePrefetchThread(slug);
-  const [filter, setFilter] = useState<InboxFilter>('all');
-  // What the assistant handed to T3 Code from each thread, and its own work as it happens: each row says where it stands.
-  const handoffs = useHandoffs(slug, channel ? null : conversationId);
-  const liveWork = useThreadWork(slug, conversationId, true, people);
-  // What waits in a channel waits for the owner, who alone answers its cards: a member's rows say so.
-  const owner = useIsOwner();
-  const ownerName = useOwnerName();
-
   // The thread open beside the list (two pages) is being read: it never shows as new.
   const openRootId =
     beside?.name === 'Thread'
       ? ((beside.params as { messageId?: string } | undefined)?.messageId ?? null)
       : null;
-  const rows = useMemo(() => {
-    const all = inboxRows(listed, unread, {
-      me: me.id,
-      agentId: people.agent?.id,
-      agentName: words.Name,
-      nameOf: (id) => people.get(id)?.name,
-      now,
-      timeZone,
-      openRootId,
-      locale: rawLocale,
-      handoffs,
-      // The assistant's own live turn or a run there; T3 Code's work comes from `handoffs`.
-      live: (rootId) => {
-        const work = liveWork(rootId);
-        return !!work && work.by !== 't3code';
-      },
-    });
-    return owner ? all : memberInboxRows(all, ownerName ?? '…', rawLocale);
-  }, [
-    listed,
-    unread,
-    me.id,
-    people,
-    words.Name,
-    now,
-    timeZone,
-    openRootId,
-    rawLocale,
-    handoffs,
-    liveWork,
-    owner,
-    ownerName,
-  ]);
+  const { rows, threads } = useInboxRows({ room, conversationId, channel, openRootId });
+  const mark = useInboxMarks({ room, conversationId, channel });
+  const prefetch = usePrefetchThread(slug);
+  const [filter, setFilter] = useState<InboxFilter>('all');
   const counts = inboxCounts(rows);
   const shown = inboxFiltered(rows, filter);
 
@@ -222,37 +160,13 @@ export function ChatInbox({
     (rootId: string) => navigation.navigate('Thread', { messageId: rootId, back }),
     [navigation, back],
   );
-  // Read to its end: the thread's newest page (cached, or asked for) says which message that is.
-  const markRead = useCallback(
-    (rootId: string) => {
-      void qc
-        .fetchQuery(
-          queries.endpoint(api.messages.thread, {
-            params: { burrow: slug, messageId: rootId },
-            query: threadQuery(),
-          }),
-        )
-        .then((view: ThreadView) => {
-          const last = view.replies.at(-1)?.id ?? view.root.id;
-          readThread({ conversationId, rootId, messageId: last });
-        })
-        .catch((error: unknown) => showToast(errorText(error, rawLocale)));
-    },
-    [qc, queries, slug, readThread, conversationId, rawLocale],
-  );
   const act = useCallback(
     (rootId: string, id: InboxActionId) => {
       switch (id) {
         case 'settle':
-          if (channel) settleChannel(rootId, true);
-          else settleChat({ rootId, room }, true);
-          return;
         case 'mark_unread':
-          markUnread({ conversationId, rootId });
-          AccessibilityInfo.announceForAccessibility(inboxWordsHere.markedUnread);
-          return;
         case 'mark_read':
-          markRead(rootId);
+          mark(rootId, id);
           return;
         case 'copy_link': {
           const url = webUrl(messageLinkPath({ id: rootId, threadRootId: null }, where, slug));
@@ -264,21 +178,7 @@ export function ChatInbox({
           return;
       }
     },
-    [
-      channel,
-      settleChannel,
-      settleChat,
-      room,
-      markUnread,
-      conversationId,
-      markRead,
-      webUrl,
-      where,
-      slug,
-      navigation,
-      inboxWordsHere.markedUnread,
-      rawLocale,
-    ],
+    [mark, webUrl, where, slug, navigation, rawLocale],
   );
   // Elsewhere than iPhone a row's menu is a sheet, for the row it was opened on.
   const [menuFor, setMenuFor] = useState<{ rootId: string; spec: NativeMenuSpec } | null>(null);
@@ -401,12 +301,162 @@ export function ChatInbox({
 }
 
 /**
+ * A room's open threads as its list's rows (newest activity first), each with what the list knows of it: the shared
+ * `inboxRows` over the room's threads, what is new in them, their hand-overs and the assistant's live work. Chat's list
+ * draws them, and All Whombats gathers every Whombat's.
+ */
+export function useInboxRows({
+  room,
+  conversationId,
+  channel = false,
+  openRootId,
+}: {
+  room: ChatRoom;
+  conversationId: string;
+  channel?: boolean;
+  /** The thread open beside the list: being read, it never shows as new. */
+  openRootId: string | null;
+}) {
+  const { rawLocale } = useI18n();
+  const { slug, people, timeZone, me } = useBurrowBase();
+  const now = useNow();
+  const words = useAgentWords();
+  const chatThreads = useChatThreads(slug, room, { state: 'open', conversationId, enabled: !channel });
+  const channelThreads = useChannelThreads(slug, channel ? conversationId : null, { state: 'open' });
+  const threads = channel ? channelThreads : chatThreads;
+  // A channel's thread is a Chat thread without a room: its rows are made the same way.
+  const listed = useMemo(
+    () =>
+      channel
+        ? channelThreads.threads.map((t) => ({ ...t, room: 'chat' }) as unknown as ChatThread)
+        : chatThreads.threads,
+    [channel, channelThreads.threads, chatThreads.threads],
+  );
+  const chatUnread = useThreadUnread(slug, room, !channel);
+  const channelUnread = useChannelUnread(slug, conversationId, channel);
+  const unread = channel ? channelUnread : chatUnread;
+  // What the assistant handed to T3 Code from each thread, and its own work as it happens: each row says where it stands.
+  const handoffs = useHandoffs(slug, channel ? null : conversationId);
+  const liveWork = useThreadWork(slug, conversationId, true, people);
+  // What waits in a channel waits for the owner, who alone answers its cards: a member's rows say so.
+  const owner = useIsOwner();
+  const ownerName = useOwnerName();
+  const rows = useMemo(() => {
+    const all = inboxRows(listed, unread, {
+      me: me.id,
+      agentId: people.agent?.id,
+      agentName: words.Name,
+      nameOf: (id) => people.get(id)?.name,
+      now,
+      timeZone,
+      openRootId,
+      locale: rawLocale,
+      handoffs,
+      // The assistant's own live turn or a run there; T3 Code's work comes from `handoffs`.
+      live: (rootId) => {
+        const work = liveWork(rootId);
+        return !!work && work.by !== 't3code';
+      },
+    });
+    return owner ? all : memberInboxRows(all, ownerName ?? '…', rawLocale);
+  }, [
+    listed,
+    unread,
+    me.id,
+    people,
+    words.Name,
+    now,
+    timeZone,
+    openRootId,
+    rawLocale,
+    handoffs,
+    liveWork,
+    owner,
+    ownerName,
+  ]);
+  return { rows, listed, threads, unread };
+}
+
+/**
+ * What a row's swipes and menu do to its thread in a room: settle it (Undo in the toast), mark it unread, or read to its
+ * end. Chat's list adds the thread's link and Share.
+ */
+export function useInboxMarks({
+  room,
+  conversationId,
+  channel = false,
+}: {
+  room: ChatRoom;
+  conversationId: string;
+  channel?: boolean;
+}): (rootId: string, id: 'settle' | 'mark_unread' | 'mark_read') => void {
+  const { rawLocale } = useI18n();
+  const inboxWordsHere = inboxWords(rawLocale);
+  const qc = useQueryClient();
+  const { queries } = useWhombat();
+  const { slug } = useBurrowBase();
+  const settleChat = useSettleThread();
+  const settleChannel = useChannelSettle(slug, channel ? conversationId : null);
+  const markChatUnread = useMarkThreadUnread(slug);
+  const markChannelUnread = useMarkChannelThreadUnread(slug);
+  const markUnread = channel ? markChannelUnread : markChatUnread;
+  const readChatThread = useReadThread(slug);
+  const readChannelThread = useReadChannelThread(slug);
+  const readThread = channel ? readChannelThread : readChatThread;
+  // Read to its end: the thread's newest page (cached, or asked for) says which message that is.
+  const markRead = useCallback(
+    (rootId: string) => {
+      void qc
+        .fetchQuery(
+          queries.endpoint(api.messages.thread, {
+            params: { burrow: slug, messageId: rootId },
+            query: threadQuery(),
+          }),
+        )
+        .then((view: ThreadView) => {
+          const last = view.replies.at(-1)?.id ?? view.root.id;
+          readThread({ conversationId, rootId, messageId: last });
+        })
+        .catch((error: unknown) => showToast(errorText(error, rawLocale)));
+    },
+    [qc, queries, slug, readThread, conversationId, rawLocale],
+  );
+  return useCallback(
+    (rootId, id) => {
+      switch (id) {
+        case 'settle':
+          if (channel) settleChannel(rootId, true);
+          else settleChat({ rootId, room }, true);
+          return;
+        case 'mark_unread':
+          markUnread({ conversationId, rootId });
+          AccessibilityInfo.announceForAccessibility(inboxWordsHere.markedUnread);
+          return;
+        case 'mark_read':
+          markRead(rootId);
+          return;
+      }
+    },
+    [
+      channel,
+      settleChannel,
+      settleChat,
+      room,
+      markUnread,
+      conversationId,
+      markRead,
+      inboxWordsHere.markedUnread,
+    ],
+  );
+}
+
+/**
  * All · Waiting n · Working n · Done n · Unread n as light chips (30dp, padded to 44 for the finger), the chosen one on
  * `sf2`, scrolling sideways when the phone is too narrow for them; a number only when there is one, Waiting's in the
  * warning's ink, Working's in ink, Done's green and Unread's blue. At the end of the row a quiet “Settled ›” opens the
  * room's settled threads. A hairline under the row.
  */
-function FilterBar({
+export function FilterBar({
   filter,
   counts,
   onChange,
@@ -415,7 +465,8 @@ function FilterBar({
   filter: InboxFilter;
   counts: { unread: number; waiting: number; working: number; done: number };
   onChange: (f: InboxFilter) => void;
-  onSettled: () => void;
+  /** Opens the settled threads; without it there is no Settled at the end (All Whombats has none to show). */
+  onSettled?: () => void;
 }) {
   const { rawLocale } = useI18n();
   const inboxWordsHere = inboxWords(rawLocale);
@@ -489,30 +540,38 @@ function FilterBar({
           );
         })}
       </ScrollView>
-      <Touchable
-        onPress={onSettled}
-        accessibilityRole="button"
-        accessibilityLabel={settleWordsHere.settled}
-        feedback="wash"
-        ringRadius={10}
-        style={{
-          marginLeft: 'auto',
-          minHeight: 44,
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: 2,
-          paddingLeft: 10,
-          paddingRight: 8,
-          borderRadius: 10,
-        }}
-      >
-        <Text size={13} color={theme.colors.mut} numberOfLines={1}>
-          {settleWordsHere.settled}
-        </Text>
-        <ChevronRight size={14} color={theme.colors.mut} strokeWidth={1.8} />
-      </Touchable>
+      {onSettled ? (
+        <Touchable
+          onPress={onSettled}
+          accessibilityRole="button"
+          accessibilityLabel={settleWordsHere.settled}
+          feedback="wash"
+          ringRadius={10}
+          style={{
+            marginLeft: 'auto',
+            minHeight: 44,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 2,
+            paddingLeft: 10,
+            paddingRight: 8,
+            borderRadius: 10,
+          }}
+        >
+          <Text size={13} color={theme.colors.mut} numberOfLines={1}>
+            {settleWordsHere.settled}
+          </Text>
+          <ChevronRight size={14} color={theme.colors.mut} strokeWidth={1.8} />
+        </Touchable>
+      ) : null}
     </View>
   );
+}
+
+/** Which Whombat a row is from, in All Whombats: its name and the colour of its dot. */
+export interface RowWhombat {
+  name: string;
+  color: string;
 }
 
 interface InboxRowProps {
@@ -529,6 +588,8 @@ interface InboxRowProps {
   onMenu: (rootId: string, spec: NativeMenuSpec) => void;
   /** The clock for a T3 Code job's minutes. */
   nowMs: number;
+  /** In All Whombats: the Whombat it is from, a dot and its name in grey before the time. */
+  whombat?: RowWhombat | null;
 }
 
 /**
@@ -540,7 +601,7 @@ interface InboxRowProps {
  * under it starts where the words do. The whole row is the button; swiped left it settles, right it is marked unread
  * or read; held, its menu.
  */
-const InboxRowView = memo(function InboxRowView({
+export const InboxRowView = memo(function InboxRowView({
   row,
   swipe,
   marksAway,
@@ -551,6 +612,7 @@ const InboxRowView = memo(function InboxRowView({
   onAct,
   onMenu,
   nowMs,
+  whombat = null,
 }: InboxRowProps) {
   const { rawLocale } = useI18n();
   const inboxWordsHere = inboxWords(rawLocale);
@@ -611,7 +673,11 @@ const InboxRowView = memo(function InboxRowView({
       onPressIn={() => onPressIn(row.rootId)}
       {...(hasNativeMenu || actions.length === 0 ? null : { onLongPress: () => onMenu(row.rootId, spec) })}
       feedback="wash"
-      accessibilityLabel={inboxRowLabel(row, rawLocale)}
+      accessibilityLabel={
+        whombat
+          ? rowOn(inboxRowLabel(row, rawLocale), whombat.name, rawLocale)
+          : inboxRowLabel(row, rawLocale)
+      }
       accessibilityState={{ selected }}
       // Screen readers can't swipe or hold: the row's actions carry what the swipes and the menu do.
       accessibilityActions={actions.map((a) => ({ name: a.id, label: a.title }))}
@@ -652,6 +718,7 @@ const InboxRowView = memo(function InboxRowView({
               </Text>
             ) : null}
           </Text>
+          {whombat ? <WhombatTag whombat={whombat} /> : null}
           <Text
             size={11.5}
             mono
@@ -718,6 +785,8 @@ function sameRow(a: InboxRowProps, b: InboxRowProps): boolean {
     a.onOpen === b.onOpen &&
     a.onPressIn === b.onPressIn &&
     a.onAct === b.onAct &&
+    a.whombat?.name === b.whombat?.name &&
+    a.whombat?.color === b.whombat?.color &&
     // Only a T3 Code job's clock follows the time.
     (a.row.status?.since == null || a.nowMs === b.nowMs)
   );
@@ -757,6 +826,23 @@ function StatusChip({ status, nowMs }: { status: RowStatus; nowMs: number }) {
   );
 }
 
+/** A row's Whombat in All Whombats: a 6dp dot in its colour and its name in grey. The row's label says it. */
+function WhombatTag({ whombat }: { whombat: RowWhombat }) {
+  const theme = useTheme();
+  return (
+    <View
+      importantForAccessibility="no-hide-descendants"
+      accessibilityElementsHidden
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 0, maxWidth: '40%' }}
+    >
+      <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: whombat.color }} />
+      <Text size={12} color={theme.colors.mut} numberOfLines={1} style={{ flexShrink: 1 }}>
+        {whombat.name}
+      </Text>
+    </View>
+  );
+}
+
 /** The count of new messages: a blue pill (18dp, at least 20 wide), its number light. The row's label says it. */
 function NewCount({ n }: { n: number }) {
   const theme = useTheme();
@@ -783,7 +869,7 @@ function NewCount({ n }: { n: number }) {
 }
 
 /** A filter with nothing in it: a tick in a circle, its words and, for some, a line under them. */
-function InboxEmpty({ filter }: { filter: InboxFilter }) {
+export function InboxEmpty({ filter }: { filter: InboxFilter }) {
   const { rawLocale } = useI18n();
   const theme = useTheme();
   const words = inboxEmpty(filter, rawLocale);

@@ -134,6 +134,36 @@ export function BurrowProvider({
   );
 }
 
+/** What a `BurrowProvider` gives its screens, taken whole so it can be given again somewhere else. */
+export interface BurrowContexts {
+  base: BurrowBase;
+  bootstrap: Bootstrap;
+  now: NowStore;
+}
+
+/**
+ * The burrow as the provider above gives it, for one place that draws another Whombat's rows among this one's (All
+ * Whombats): read once where that Whombat's provider is, given again around each of its rows.
+ */
+export function useBurrowContexts(): BurrowContexts {
+  const base = useBurrowBase();
+  const bootstrap = useContext(BootstrapContext);
+  const now = useContext(NowContext);
+  if (!bootstrap || !now) throw new Error('useBurrowContexts() must be used inside <BurrowProvider>');
+  return useMemo(() => ({ base, bootstrap, now }), [base, bootstrap, now]);
+}
+
+/** Gives a burrow read with `useBurrowContexts` again: no reads or subscriptions of its own. */
+export function BurrowContextsProvider({ value, children }: { value: BurrowContexts; children: ReactNode }) {
+  return (
+    <NowContext.Provider value={value.now}>
+      <BaseContext.Provider value={value.base}>
+        <BootstrapContext.Provider value={value.bootstrap}>{children}</BootstrapContext.Provider>
+      </BaseContext.Provider>
+    </NowContext.Provider>
+  );
+}
+
 /** Everything but the bootstrap; doesn't re-render with every message (AP-900). */
 export function useBurrowBase(): BurrowBase {
   const value = useContext(BaseContext);

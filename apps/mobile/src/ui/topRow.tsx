@@ -7,6 +7,7 @@
  */
 import { type ReactNode, useContext } from 'react';
 import { View } from 'react-native';
+import { useAllOn } from '../all/host';
 import { placeOfScreen } from '../data/places';
 import { useIsOwner } from '../data/role';
 import { tabWords } from '../data/shell';
@@ -37,9 +38,11 @@ export function TabTop({
   const theme = useTheme();
   const navigation = useAppNavigation();
   // Places and Search are the owner's: a member has only Chat's channels and their Settings (members-channels.md).
+  // All Whombats has neither: they are one Whombat's, which the person picks in the switcher to see them.
   const owner = useIsOwner();
+  const all = useAllOn();
   const tabRoot = useContext(TabRootContext);
-  const tab = owner ? tabRoot : null;
+  const tab = owner && !all ? tabRoot : null;
   const { rawLocale } = useI18n();
   const { t } = useMobileT();
   const here = tab ? tabWords(rawLocale)[tab] : title;

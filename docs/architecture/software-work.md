@@ -57,6 +57,42 @@ Whombat with a T3 Code connection does this for its own jobs, over its own sign-
   `t3_watches.finish`, and wakes the agent once per new state (event `finish`); the `finished` wake already carries the
   state it found at the end (`finishAtEnd`).
 
+## Software development (`apps/server/src/software/`)
+
+Settings → Software development is the owner's choice of how coding work runs in T3 Code
+([software-development.md](../decisions/software-development.md)). The burrow keeps the switch (`burrows.software`) and
+the setup (`burrows.software_setup`, `SoftwareSetup` in `@whombat/core`): per kind of work (`WORK_KINDS`) a builder, its
+reviewers, whether they must agree and a fallback; the council when none is named; and the standing rules (pull first,
+full access, the usual finish line per repository). Anything left out is Default, T3 Code's own choice. `software.get`
+reads it with what T3 Code can run now (`council/setups.ts` `t3Providers`, the same cached `orchestrator_capabilities`
+the council reads), marks saved models it can't run (`missingModels`) and lists the repositories of T3 Code's projects;
+`software.save` keeps each model with T3 Code's names for it. `software.setOn` needs a working T3 Code connection and
+moves `burrows.projects` with it: on where projects may run, off always, so projects run only inside software
+development (`setProjects` refuses to turn them on alone). The assistant reads the page through its settings tools and
+may only suggest a change, which waits for the owner's yes (access `ask`).
+
+While it is on, every coding job reads it (`software/choose.ts`, `software/handover.ts`). The agent's turns say so
+(`softwareDevelopment` in the dispatch context), and each `t3_thread_launch` names its kind of work as `workKind` and
+each checklist task its `kind`; Whombat takes `workKind` (and `defaultModel`) out before T3 Code sees the call.
+`chooseModel` picks who builds from the kind's builder and what T3 Code runs now: the builder at its effort (its own
+effort when it no longer takes that one), T3 Code's own choice when the model is gone, the fallback when the builder's
+company can't run, and otherwise nothing, so the launch is refused and the agent asks the person. A `modelSelection`
+or `defaultModel` the agent passes for the person stands. The launch gets the standing rules (`withRules`: full access,
+a worktree from origin, a line to pull first), a change without a finish line gets its repository's usual one, and the
+call's answer ends with who builds it, which the agent names in its line. A checklist's task takes its builder when it
+is offered (`delegate/tools.ts`), so the card shows it and the person can change it there; its launches keep the
+standing rules too. A council started with no members sits Settings' members, rounds and score
+(`council/tools.ts`), and T3 Code's own council when they can't sit now. A project copies the setup per stage
+(`projects/models.ts`, the project's own where the interview found it needs something else, kept in its brief) onto
+the milestones not started yet when the person approves the roadmap; its lead and its review launch from that copy
+(`projects/drive.ts`, `projects/stages.ts`), a fallback or a gone model is told once in the project's thread, and a
+stage nothing can build pauses the project (`model`), which takes Settings as they are when the person carries on.
+A job's reviewers are written into its brief (`software/review.ts`): its own thread starts one reviewer thread per
+model in T3 Code with `delegate_task` once its change is ready, and with must-agree goes further only when all pass,
+for at most three rounds, then stops with the plan marker so the agent asks the person; without it, one round of
+points. A checklist task keeps its kind (`delegation_tasks.work_kind`) for this. A project's review thread runs on the
+stage's first reviewer and starts the others, passing only when every one does.
+
 ## Projects (`apps/server/src/projects/`)
 
 A project is Whombat running a large piece of work from interview to Beta ([projects.md](../decisions/projects.md)).
@@ -72,7 +108,7 @@ never put away as quiet while the project is open (`chats/thread-state.ts`). Onc
 follows it (`projects/follow.ts`) until this box's build has it, with no time limit; a milestone that changes none of the
 runtime's files, or another repository's, is done once it landed, and the project finishes when every milestone is.
 
-Projects are switched on per Whombat (`burrows.projects`, Beta only); off, nothing below runs. The interview happens in
+Projects are switched on per Whombat (`burrows.projects`, Beta only), and only while software development is on (below); off, nothing below runs. The interview happens in
 the person's own turns through the agent's project tools (`projects/tools.ts`): `project_start` opens the record in the
 thread, `project_brief` fills the brief and picks the T3 Code project and its repository, and `project_roadmap`
 (refused while anything is missing, or an optimisation stage has no named check) drafts the plan, one step per

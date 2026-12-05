@@ -1063,6 +1063,11 @@ export const DispatchContext = z.object({
    * sends T3 Code threads in it (Whombat t3code.md): true only in a turn their own message started. Absent otherwise.
    */
   t3PersonWords: z.boolean().optional(),
+  /**
+   * Software development is on (Whombat software-development.md): each `t3_thread_launch` and delegated task names its
+   * kind of work, and Whombat picks the AI that builds it. Absent otherwise (and from an older server).
+   */
+  softwareDevelopment: z.boolean().optional(),
   /** The council whose members answered or whose builder finished (trigger `council`; Whombat council.md). */
   council: CouncilDispatchContext.nullable().optional(),
   /**

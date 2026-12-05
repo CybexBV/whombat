@@ -15,7 +15,7 @@ describe('Settings as one list of pages', () => {
   it('puts every page under one heading, in order', () => {
     expect(SETTINGS_PAGE_LIST.map((p) => p.heading)).toEqual([
       ...Array(5).fill('you'),
-      ...Array(4).fill('assistant'),
+      ...Array(5).fill('assistant'),
       ...Array(2).fill('connected'),
       ...Array(9).fill('whombat'),
     ]);
@@ -38,7 +38,14 @@ describe('Settings as one list of pages', () => {
   });
 
   it('leaves out what a Whombat doesn’t have', () => {
-    const all = settingsPagesHere({ managed: true, news: true, screens: true, people: true, finance: true });
+    const all = settingsPagesHere({
+      managed: true,
+      news: true,
+      screens: true,
+      people: true,
+      finance: true,
+      software: true,
+    });
     expect(all).toEqual([...SETTINGS_PAGE_IDS]);
     const fewer = settingsPagesHere({ managed: false, news: false, screens: false });
     expect(fewer).not.toContain('links');
@@ -47,6 +54,11 @@ describe('Settings as one list of pages', () => {
     expect(fewer).not.toContain('people');
     // Finance only for the owner of a box that speaks it; never a member's.
     expect(fewer).not.toContain('finance');
+    // Software development only for the owner; the phone doesn't pass it, so it isn't listed there.
+    expect(fewer).not.toContain('software');
+    expect(
+      settingsPagesHere({ managed: true, news: false, screens: false, software: true, member: true }),
+    ).not.toContain('software');
     expect(
       settingsPagesHere({ managed: true, news: false, screens: false, finance: true, member: true }),
     ).not.toContain('finance');

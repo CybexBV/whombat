@@ -196,6 +196,9 @@ export const EVENT_TYPES = {
   'burrow.digger_new_chats_changed': 'System',
   'burrow.digger_all_turns_changed': 'System',
   'burrow.projects_changed': 'System',
+  // Settings → Software development (Whombat software.md): the switch, and what it says (kinds, models, rules).
+  'burrow.software_changed': 'System',
+  'burrow.software_setup_changed': 'System',
   'profile.changed': 'System',
   'notes.changed': 'Keys',
   'schedule.created': 'System',

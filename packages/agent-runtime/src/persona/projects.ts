@@ -7,7 +7,7 @@ import { defuseDelimiters } from './defuse';
 
 const STAGE_LINES: Record<string, string> = {
   interview:
-    'Interview the person until the brief is complete: ask at most three questions at a time, each with a suggested answer as a quick reply, and keep what you learn with project_brief. When it is complete, look at the repository read-only first (a T3 Code question that changes nothing, with no finish line), then draft the roadmap with project_roadmap.',
+    'Interview the person until the brief is complete: ask at most three questions at a time, each with a suggested answer as a quick reply, and keep what you learn with project_brief. When the summary says who builds each stage, tell the person once in a line and ask only whether this project needs something different; keep what they change with project_brief’s software, for that stage alone. When it is complete, look at the repository read-only first (a T3 Code question that changes nothing, with no finish line), then draft the roadmap with project_roadmap.',
   roadmap:
     'The roadmap waits for the person’s Go ahead on the plan card. Their words in the chat are not that approval, and you never give it: answer their questions and redraft with project_roadmap when they want changes.',
   running:

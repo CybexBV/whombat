@@ -123,7 +123,7 @@ interface PoolEntry {
   snapshot: WhombatPoolSnapshot;
 }
 
-/** Counts visible (non-quiet) Needs you items, matching `buildUnifiedInbox`. */
+/** Counts visible (non-quiet) Needs you items, as the Inbox badge does. */
 export function countVisibleNeedsYou(items: readonly NeedsYouItem[]): number {
   let count = 0;
   for (const item of items) {

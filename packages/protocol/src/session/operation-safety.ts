@@ -560,6 +560,9 @@ const TABLE = {
   'councils.setup': READ,
   'councils.saveSetup': RECEIPT,
   'councils.resetSetup': DESTRUCTIVE,
+  'software.get': READ,
+  'software.setOn': RECEIPT,
+  'software.save': RECEIPT,
   // The delegation card (Whombat delegate.md): a tick is the same tick again; handing over starts the tasks once (a
   // second press is refused); stopping stops threads on the person's computer. Choosing a task's AI is the same choice
   // again; the models are a read.

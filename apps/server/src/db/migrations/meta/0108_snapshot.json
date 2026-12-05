@@ -1,5 +1,5 @@
 {
-  "id": "f8d56717-9bdc-42f4-a8bb-8746b287de47",
+  "id": "a64ed6d8-8e71-46a8-936a-a5ca4e801a38",
   "prevId": "0c843fa9-6fd6-4ad7-8c63-98258a7c6de3",
   "version": "7",
   "dialect": "postgresql",
@@ -13942,12 +13942,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "ended_on": {
-          "name": "ended_on",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
         "vat_period": {
           "name": "vat_period",
           "type": "text",
@@ -15267,20 +15261,6 @@
         },
         "default_vat_code": {
           "name": "default_vat_code",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::jsonb"
-        },
-        "default_vat_rate": {
-          "name": "default_vat_rate",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::jsonb"
-        },
-        "supplier_choice": {
-          "name": "supplier_choice",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true,
@@ -37328,6 +37308,19 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "software": {
+          "name": "software",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "software_setup": {
+          "name": "software_setup",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},

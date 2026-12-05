@@ -1,0 +1,57 @@
+diff --git a/lib/module/PropsRegistryGarbageCollector.js b/lib/module/PropsRegistryGarbageCollector.js
+index 462351cca2fdde6223058cb368ba99447eb370c4..0b3316623e748c56a9ef8b1cee37b83e75a84117 100644
+--- a/lib/module/PropsRegistryGarbageCollector.js
++++ b/lib/module/PropsRegistryGarbageCollector.js
+@@ -17,15 +17,18 @@ export const PropsRegistryGarbageCollector = {
+       return;
+     }
+     this.viewsMap.set(viewTag, component);
+-    this.viewsCount++;
+-    if (this.viewsCount === 1) {
++    // [whombat patch] Count the views by the map: a nested pair (a GestureDetector round an Animated.View) shares
++    // one tag and registers once but unregisters twice, so a separate counter drifted below the real number,
++    // stopped the sync while views were still registered, and later dropped their settled props unsynced, leaving
++    // React to put an animated view back where it was (upstream counts them the same way now).
++    if (this.viewsMap.size === 1 && this.intervalId === null) {
+       this.registerInterval();
+     }
+   },
+   unregisterView(viewTag) {
+-    this.viewsMap.delete(viewTag);
+-    this.viewsCount--;
+-    if (this.viewsCount === 0) {
++    // [whombat patch] Only a view that was registered counts; stop when none is left.
++    const deleted = this.viewsMap.delete(viewTag);
++    if (deleted && this.viewsMap.size === 0) {
+       this.unregisterInterval();
+     }
+   },
+diff --git a/src/PropsRegistryGarbageCollector.ts b/src/PropsRegistryGarbageCollector.ts
+index f917ce5a8586c02855f1d8d9ae73154592d22510..c1d1599b8604e0ccf96a7e9cb5aa1706ff751b27 100644
+--- a/src/PropsRegistryGarbageCollector.ts
++++ b/src/PropsRegistryGarbageCollector.ts
+@@ -25,16 +25,19 @@ export const PropsRegistryGarbageCollector = {
+       return;
+     }
+     this.viewsMap.set(viewTag, component);
+-    this.viewsCount++;
+-    if (this.viewsCount === 1) {
++    // [whombat patch] Count the views by the map: a nested pair (a GestureDetector round an Animated.View) shares
++    // one tag and registers once but unregisters twice, so a separate counter drifted below the real number,
++    // stopped the sync while views were still registered, and later dropped their settled props unsynced, leaving
++    // React to put an animated view back where it was (upstream counts them the same way now).
++    if (this.viewsMap.size === 1 && this.intervalId === null) {
+       this.registerInterval();
+     }
+   },
+ 
+   unregisterView(viewTag: number) {
+-    this.viewsMap.delete(viewTag);
+-    this.viewsCount--;
+-    if (this.viewsCount === 0) {
++    // [whombat patch] Only a view that was registered counts; stop when none is left.
++    const deleted = this.viewsMap.delete(viewTag);
++    if (deleted && this.viewsMap.size === 0) {
+       this.unregisterInterval();
+     }
+   },

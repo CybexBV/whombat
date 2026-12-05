@@ -13,6 +13,7 @@ import {
   type DelegateUpdateOutput,
   type McpToolName,
   newId,
+  WorkKind,
 } from '@whombat/core';
 import { eq } from 'drizzle-orm';
 import { loadCouncil, loadMembers, roundIn } from '../council/commands';
@@ -22,6 +23,7 @@ import type { CouncilRow, CouncilSeat } from '../db/schema/index';
 import { messages } from '../db/schema/index';
 import { ApiError, conflict } from '../lib/errors';
 import type { ToolContext, ToolHandler } from '../mcp/tools';
+import { choiceLine, chooseBuilder, softwareFor, t3Caps } from '../software/choose';
 import { callT3 } from '../things/kinds/business/t3code';
 import { ownTurn } from '../vault/self-serve';
 import { mergeOnCard } from './card';
@@ -112,7 +114,40 @@ async function specsOf(
 ): Promise<TaskSpec[] | Refusal> {
   let providers: T3Provider[] | null = null;
   const specs: TaskSpec[] = [];
+  // Software development: a task the person named no AI for is built by its kind's builder.
+  const setup = await softwareFor(ctx.services, ctx.burrowId);
+  const caps =
+    setup && tasks.some((t) => !t.provider) && !builder ? await t3Caps(ctx.services, ctx.burrowId) : null;
   for (const t of tasks) {
+    if (setup && !t.provider && !builder) {
+      if (!t.kind)
+        return refuse(
+          'invalid',
+          `Name each task’s kind of work (kind): ${WorkKind.options.join(', ')}. Nothing was offered.`,
+        );
+      const choice = chooseBuilder(setup, t.kind, caps);
+      if (choice.use === 'wait')
+        return refuse(
+          'unavailable',
+          `${choiceLine(t.kind, choice)} Ask the person: wait, name another AI for it, or let T3 Code choose. Nothing was offered.`,
+        );
+      if (choice.use === 'model') {
+        specs.push({
+          title: t.title,
+          why: t.why ?? null,
+          brief: t.brief,
+          picked: t.picked ?? true,
+          after: t.after ?? null,
+          provider: choice.selection.instanceId,
+          model: choice.selection.model,
+          modelLabel: choice.label.slice(0, 60),
+          options: choice.selection.options,
+          areas: t.areas ?? [],
+          workKind: t.kind ?? null,
+        });
+        continue;
+      }
+    }
     // A council's plan: its builder seat builds it, with its effort, unless the person named another (CNL-60).
     if (!t.provider && builder) {
       specs.push({
@@ -126,6 +161,7 @@ async function specsOf(
         modelLabel: builder.label,
         options: builder.options,
         areas: t.areas ?? [],
+        workKind: t.kind ?? null,
       });
       continue;
     }
@@ -155,6 +191,7 @@ async function specsOf(
       modelLabel: seat?.label ?? null,
       options: null,
       areas: t.areas ?? [],
+      workKind: t.kind ?? null,
     });
   }
   return specs;

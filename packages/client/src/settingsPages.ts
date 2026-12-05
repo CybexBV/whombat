@@ -25,6 +25,7 @@ export type SettingsPageId =
   | 'people'
   | 'assistant'
   | 'ai'
+  | 'software'
   | 'may'
   | 'skills'
   | 'connections'
@@ -48,6 +49,7 @@ export const SETTINGS_PAGE_LIST: readonly { id: SettingsPageId; heading: Setting
   { id: 'people', heading: 'you' },
   { id: 'assistant', heading: 'assistant' },
   { id: 'ai', heading: 'assistant' },
+  { id: 'software', heading: 'assistant' },
   { id: 'may', heading: 'assistant' },
   { id: 'skills', heading: 'assistant' },
   { id: 'connections', heading: 'connected' },
@@ -201,6 +203,11 @@ export interface SettingsPagesHere {
    */
   finance?: boolean;
   /**
+   * Software development (Whombat software.md): the owner's, on or off, since this page is where it is turned on.
+   * Absent: not shown, as on the phone, which doesn't have the page.
+   */
+  software?: boolean;
+  /**
    * The viewer is a member, not the owner: only their own pages — Profile, Notifications, Look and language, Sign-in and
    * security.
    */
@@ -222,7 +229,7 @@ export const MEMBER_SETTINGS_PAGES: readonly SettingsPageId[] = [
 
 /**
  * The pages this Whombat shows, in order: Shared links only on a box, News and weather and Screens where they apply,
- * Finance for the owner of a box that speaks it.
+ * Finance for the owner of a box that speaks it, Software development for the owner.
  */
 export function settingsPagesHere(here: SettingsPagesHere): SettingsPageId[] {
   return SETTINGS_PAGE_IDS.filter((id) => {
@@ -230,6 +237,7 @@ export function settingsPagesHere(here: SettingsPagesHere): SettingsPageId[] {
       return MEMBER_SETTINGS_PAGES.includes(id) || (id === 'people' && !!here.admin && !!here.people);
     if (id === 'people') return here.people === true;
     if (id === 'finance') return here.finance === true;
+    if (id === 'software') return here.software === true;
     if (id === 'links') return here.managed;
     if (id === 'news') return here.news;
     if (id === 'screens') return here.screens;

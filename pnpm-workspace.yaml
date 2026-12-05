@@ -43,3 +43,8 @@ patchedDependencies:
   # iPhone's tab badges in the tokens' colours with readable text in both themes (docs/decisions/phone-shell-final.md):
   # iOS's badge text colour through the tab's appearance, which react-native-screens leaves out (`[whombat patch]`).
   react-native-screens@4.26.2: patches/react-native-screens@4.26.2.patch
+  # Animated views left where an animation once had them (Chat's list stuck a third off screen after a room went back):
+  # Reanimated 4.5.1 counted its views apart from its map, a GestureDetector round an Animated.View unregistered twice,
+  # and the count drifted until the settled-props sync stopped and dropped final values unsynced. The patch counts by
+  # the map, as upstream does now (`[whombat patch]`); drop it on the next Reanimated upgrade.
+  react-native-reanimated@4.5.1: patches/react-native-reanimated@4.5.1.patch

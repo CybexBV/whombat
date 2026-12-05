@@ -26,6 +26,18 @@ export const PROJECTS = splitPairs({
     'I paused “{title}”: work for step {step} reached the main branch before I checked it. Have a look, then tell me to go on.',
     'Ik heb “{title}” gepauzeerd: werk voor stap {step} stond al op de hoofdbranch voordat ik het had gecontroleerd. Kijk even en zeg dan dat ik verder kan.',
   ],
+  'project.paused.model': [
+    'I paused “{title}” at step {step}: the AI set to build it can’t run in T3 Code now and has no fallback. Tell me to wait, or pick another in Settings → Software development, then tell me to carry on.',
+    'Ik heb “{title}” gepauzeerd bij stap {step}: de AI die het moet bouwen kan nu niet draaien in T3 Code en er is geen vervanger. Zeg dat ik moet wachten, of kies een andere bij Instellingen → Softwareontwikkeling en zeg dan dat ik verder kan.',
+  ],
+  'project.model.fellBack': [
+    'Step {step} of “{title}”: {builder} can’t run in T3 Code now, so {fallback} builds it instead.',
+    'Stap {step} van “{title}”: {builder} kan nu niet draaien in T3 Code, dus {fallback} bouwt het.',
+  ],
+  'project.model.gone': [
+    'Step {step} of “{title}”: {builder} isn’t in T3 Code any more, so T3 Code picks who builds it.',
+    'Stap {step} van “{title}”: {builder} zit niet meer in T3 Code, dus T3 Code kiest wie het bouwt.',
+  ],
   'project.bundle.intro': [
     'A few choices for “{title}”. I’ll go with my suggestion unless you say otherwise:',
     'Een paar keuzes voor “{title}”. Ik ga voor mijn voorstel, tenzij je iets anders zegt:',

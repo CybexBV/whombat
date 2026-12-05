@@ -16,6 +16,8 @@ import {
 import type { GhCheckRun } from '../github/adapter';
 import { githubScope } from '../managed/providers/github-adapter';
 import type { Services } from '../services';
+import { chooseReviewer, t3Caps } from '../software/choose';
+import { reviewLines, withReviewers } from '../software/review';
 import { readLastAnswer } from '../t3code/answer';
 import { launchTitle, needsOf, stateArgs, threadStateOf } from '../t3code/threads';
 import { callT3 } from '../things/kinds/business/t3code';
@@ -30,6 +32,7 @@ import {
 } from './commands';
 import { leadThread } from './gate';
 import { launchProjectThread, projectCommit, stillWorking } from './launch';
+import { stageSetup } from './models';
 import {
   checkNumber,
   loadProject,
@@ -258,6 +261,11 @@ async function review(
       return;
     }
     if (!project.t3ProjectId) return;
+    // The stage's reviewer as the milestone's copy of Settings names it, else T3 Code's own choice.
+    const k = stageSetup(m, s);
+    const reviewer = k.reviewers[0] ?? null;
+    const caps = reviewer ? await t3Caps(services, project.burrowId) : null;
+    const ai = reviewer ? chooseReviewer(reviewer, caps) : null;
     const out = await launchProjectThread(services, project, {
       milestoneId: m.stepId,
       stage: s,
@@ -266,8 +274,13 @@ async function review(
       call: {
         ...placeArgs({ kind: 'worktree', projectId: project.t3ProjectId, baseRef: commit }),
         title: launchTitle('Review', stepTitle),
-        message: reviewBrief(project, m, s, commit, stepTitle),
+        // The stage's other reviewers are started by this one, and every one of them must pass.
+        message: withReviewers(
+          reviewBrief(project, m, s, commit, stepTitle),
+          reviewLines(k, caps, 'project'),
+        ) as string,
         runtimeMode: 'full-access',
+        ...(ai?.use === 'model' ? { modelSelection: ai.selection } : {}),
       },
     });
     if (out.status === 'refused')
