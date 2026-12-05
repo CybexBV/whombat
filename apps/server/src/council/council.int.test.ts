@@ -555,6 +555,10 @@ describe('a review, stopping and running out of time', () => {
     // T3 Code refused Muse's seat: the lead went on with two.
     const muse = [...t3.threads.values()].at(-1) as T3StubThread;
     t3.threads.delete(muse.id);
+    const leadThread = t3.threads.get(lead) as T3StubThread;
+    leadThread.steps = leadThread.steps.filter(
+      (x) => x.subagentId !== `node:${muse.id.slice('thread:'.length)}`,
+    );
     t3.finish(sol as string, 'Fine.\nScore: 8/10');
     t3.finish(opus as string, 'Fine.\nScore: 7/10');
     t3.finish(lead, 'Two of three reviewed it: 8 and 7. Muse could not run.');
@@ -1058,6 +1062,104 @@ describe('T3 Code’s own council', () => {
     ]);
     expect(String(launches().at(-1)?.args.message)).toContain('"model":"gpt-6-astra"');
     expect((await press('stop', third.councilId)).statusCode).toBe(200);
+  });
+});
+
+describe('a review whose lead sits other reviewers than Whombat guessed', () => {
+  // T3 Code's council skill sat Sol, Opus and Neon while Whombat expected others, and T3 Code's thread list left the
+  // reviewers out (5 December 2026): the card follows the lead's own timeline all the same.
+  beforeAll(async () => {
+    t3.knobs.listHidesSubagents = true;
+    // A wake an earlier council left queued would take this one's news.
+    await db()
+      .update(dispatches)
+      .set({ state: 'done' })
+      .where(and(eq(dispatches.agentId, IDS.dusty), eq(dispatches.state, 'queued')));
+  });
+  afterAll(() => {
+    t3.knobs.listHidesSubagents = false;
+  });
+
+  it('follows their rounds and scores live, and wakes the agent when the lead is done', async () => {
+    const before = new Set((await wakesOf()).map((w) => w.id));
+    const wakes = async () => (await wakesOf()).filter((w) => !before.has(w.id));
+    const a = await turn();
+    const res = await a.call('council_start', {
+      kind: 'review',
+      title: 'Review the plan',
+      question: 'Do you agree with this plan?',
+      intro: 'I asked the council to look at it.',
+      project: 'Demo site',
+    });
+    await a.end();
+    expect(res).toMatchObject({ status: 'started' });
+    const councilId = res.councilId as string;
+    const lead = (await leadOf(councilId)).threadId;
+    const sol = t3.delegate(lead, {
+      title: 'Council · GPT 6.2 Sol · look 1',
+      model: 'gpt-6.2-sol',
+      answer: null,
+    });
+    const opus = t3.delegate(lead, {
+      title: 'Council · Claude Opus 5.5 · look 1',
+      model: 'claude-opus-5-5',
+      answer: null,
+    });
+    const neon = t3.delegate(lead, {
+      title: 'Council · Gemini 4 Neon · look 1',
+      model: 'gemini-4-neon',
+      answer: null,
+    });
+    waitsForReviewers(lead);
+    await pass();
+    let { card } = await liveCard(councilId);
+    expect(card).toMatchObject({ stage: 'research', round: 1 });
+    // The seats' order is the last council's; who sits is what the lead started.
+    const sitting = () => card.members.filter((m) => !m.waiting).map((m) => [m.name, m.state, m.score]);
+    expect(sitting().sort()).toEqual([
+      ['Claude Opus 5.5', 'working', null],
+      ['GPT 6.2 Sol', 'working', null],
+      ['Gemini 4 Neon', 'working', null],
+    ]);
+    // A long answer is read whole from the lead's timeline: its score is at its end.
+    t3.finish(sol, `${'Right direction, wrong order. '.repeat(1200)}\nScore: 6/10`);
+    await pass();
+    ({ card } = await liveCard(councilId));
+    expect(card.members.find((m) => m.name === 'GPT 6.2 Sol')).toMatchObject({ state: 'done', score: 6 });
+    t3.finish(opus, 'Too big.\nScore: 5/10');
+    await pass();
+    ({ card } = await liveCard(councilId));
+    expect(sitting().sort()).toEqual([
+      ['Claude Opus 5.5', 'done', 5],
+      ['GPT 6.2 Sol', 'done', 6],
+      ['Gemini 4 Neon', 'working', null],
+    ]);
+    expect(await wakes()).toEqual([]);
+    t3.finish(neon, 'Safety first.\nScore: 4/10');
+    (t3.threads.get(lead) as T3StubThread).delegating = false;
+    t3.finish(lead, 'The council does not agree with the plan as it stands.');
+    await pass();
+    ({ card } = await liveCard(councilId));
+    // A seat of the guess that nobody sat shows as taking no part.
+    expect(
+      sitting()
+        .filter(([, state]) => state !== 'failed')
+        .sort(),
+    ).toEqual([
+      ['Claude Opus 5.5', 'done', 5],
+      ['GPT 6.2 Sol', 'done', 6],
+      ['Gemini 4 Neon', 'done', 4],
+    ]);
+    const [wake, more] = await wakes();
+    expect(wake?.state).toBe('queued');
+    expect(more).toBeUndefined();
+    const context = await buildDispatchContext(t.services, wake as NonNullable<typeof wake>);
+    expect(context.council).toMatchObject({ councilId, event: 'finished' });
+    expect((await press('stop', councilId)).statusCode).toBe(200);
+    await db()
+      .update(dispatches)
+      .set({ state: 'done' })
+      .where(and(eq(dispatches.agentId, IDS.dusty), eq(dispatches.state, 'queued')));
   });
 });
 
