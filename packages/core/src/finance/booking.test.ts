@@ -321,6 +321,13 @@ describe('a purchase invoice', () => {
     expect(code(from(null, null), 'eu_services')).toBe('review');
     // What is saved of the supplier places it when the invoice doesn't.
     expect(code(from(null, null), 'eu_services', { vatId: 'BE0123456789' })).toBe('eu_services');
+    // What the invoice shows beats what is saved: a Swiss address with no VAT id is outside the EU, also for a supplier
+    // saved with a Belgian VAT id, and a Belgian address fits a supplier saved as Swiss.
+    expect(code(from(null, 'CH'), 'eu_services', { vatId: 'BE0123456789' })).toBe('review');
+    expect(code(from(null, 'CH'), 'non_eu_services', { vatId: 'BE0123456789' })).toBe('non_eu_services');
+    expect(code(from(null, 'BE'), 'eu_services', { vatId: 'CHE123456789', country: 'CH' })).toBe(
+      'eu_services',
+    );
     // A sale likewise, by where the buyer is.
     const sale = (vatId: string) =>
       ok(

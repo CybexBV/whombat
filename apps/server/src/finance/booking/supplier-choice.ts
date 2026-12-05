@@ -163,11 +163,16 @@ function cardOptions(chart: readonly ChartAccount[], days: readonly string[]): F
   return out;
 }
 
-/** What the owner chose for the same supplier in another business, as a choice here (never applied by itself). */
+/**
+ * What the owner chose for the same supplier in another business, as a choice here (never applied by itself). An
+ * account picked with *Something else…* there is suggested only when this business has it open on every day the card's
+ * drafts book on (`days`), as the picker lists it: else the card would preselect an account it can't show.
+ */
 function suggestionFor(
   adminId: string,
   party: { defaultAccountCode: Record<string, string>; supplierChoice: Record<string, SupplierChoiceRecord> },
   charts: ReadonlyMap<string, readonly ChartAccount[]>,
+  days: readonly string[],
 ): { choice: SupplierChoiceKey; accountCode: string | null } | null {
   const here = charts.get(adminId) ?? [];
   const sameHere = (code: string | null, elsewhere: string) => {
@@ -175,7 +180,13 @@ function suggestionFor(
     if (!there) return null;
     const plain = choiceOfAccount(there);
     if (plain) return { choice: plain, accountCode: null };
-    const match = here.find((a) => a.code === there.code && a.name === there.name && fitsSupplierAccount(a));
+    const match = here.find(
+      (a) =>
+        a.code === there.code &&
+        a.name === there.name &&
+        fitsSupplierAccount(a) &&
+        supplierAccountOpen(a, days),
+    );
     return match ? { choice: 'other' as const, accountCode: match.code } : null;
   };
   const others = Object.entries(party.supplierChoice)
@@ -273,8 +284,8 @@ export async function loadSupplierCards(
           ? chart.find((a) => a.role === 'suspense')
           : chart.find((a) => a.code === record.accountCode)
         : undefined;
-    const suggestion = changeable ? null : suggestionFor(adminId, party, charts);
     const days = [...new Set(group.map((d) => d.entryDate))].sort();
+    const suggestion = changeable ? null : suggestionFor(adminId, party, charts, days);
     cards.push({
       administrationId: adminId,
       counterpartyId,

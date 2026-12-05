@@ -10,7 +10,8 @@
  * - a press is stale when the card showed another choice or another account for *Something else…*;
  * - the answer counts as ready only what To do puts in *Ready*;
  * - *Let my accountant decide* keeps reverse charge for a supplier that is also a customer;
- * - a card names no account of the chart that isn't open on its invoices' days, as the choice adds one then;
+ * - a card names no account of the chart that isn't open on its invoices' days, as the choice adds one then, and
+ *   suggests none from another business either;
  * - a reverse-charge booking teaches its rate, so the supplier's next invoice drafts complete;
  * - a choice that learned EU reverse charge from most invoices leaves a Swiss one's VAT to the owner;
  * - a stopped business's card leaves out what it holds after its stop day (routing moves it), and the choice too.
@@ -253,6 +254,38 @@ describe('a supplier card', () => {
     const elsewhere = (await todo(second)).supplierCards?.find((c) => c.counterpartyId === telco);
     expect(elsewhere).toMatchObject({ suggested: 'phone_internet', chosen: null });
     expect((await partyRow(telco)).defaultAccountCode[second]).toBeUndefined();
+  });
+
+  it('suggests an account picked in another business only while it is open on the card’s days here', async () => {
+    const first = await business('SuggestFirst');
+    const second = await business('SuggestSecond');
+    const ads = await seedParty(first, 'Voorbeeld Reclame B.V.', { country: 'NL', vatId: 'NL001122343B01' });
+    const invoice = (adminId: string, n: number) =>
+      seedDossier({
+        adminId,
+        counterpartyId: ads,
+        issueDate: `2026-06-0${n}`,
+        invoiceNumber: `AD-${adminId.slice(-4)}-${n}`,
+        net: 10000,
+        vat: 2100,
+        vatRate: '21',
+        supplierName: 'Voorbeeld Reclame B.V.',
+        supplierVatId: 'NL001122343B01',
+      });
+    await draftForDossier(await invoice(first, 1));
+    await draftForDossier(await invoice(second, 2));
+    // *Something else…* in the first business, on the advertising account both charts have.
+    const done = await choose(first, ads, 'other', null, { accountCode: '4500' });
+    if (done.status !== 'ok') throw new Error('choice failed');
+    const cardHere = async () => (await todo(second)).supplierCards?.find((c) => c.counterpartyId === ads);
+    expect(await cardHere()).toMatchObject({ suggested: 'other', suggestedAccountCode: '4500' });
+
+    // The second business closed that account before its invoice: the picker leaves it out, so nothing is suggested.
+    await db()
+      .update(financeAccounts)
+      .set({ activeUntil: '2026-05-31' })
+      .where(and(eq(financeAccounts.adminId, second), eq(financeAccounts.code, '4500')));
+    expect(await cardHere()).toMatchObject({ suggested: null, suggestedAccountCode: null, chosen: null });
   });
 
   it('books on the suspense account on purpose when the accountant decides', async () => {
