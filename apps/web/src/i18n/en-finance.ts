@@ -13,6 +13,7 @@ import { EN_FINANCE_PACKAGE } from './en-finance-package';
 import { EN_FINANCE_PAIRS } from './en-finance-pairs';
 import { EN_FINANCE_RECEIPTS } from './en-finance-receipts';
 import { EN_FINANCE_SAME_SUPPLIER } from './en-finance-same-supplier';
+import { EN_FINANCE_SETUP } from './en-finance-setup';
 import { EN_FINANCE_SUPPLIER_CHOICE } from './en-finance-supplier-choice';
 import { EN_FINANCE_VAT_FILING } from './en-finance-vat-filing';
 import { EN_FINANCE_VAT_SCHEME } from './en-finance-vat-scheme';
@@ -1352,4 +1353,5 @@ export const EN_FINANCE = {
   ...EN_FINANCE_SAME_SUPPLIER,
   ...EN_FINANCE_GROUPS,
   ...EN_FINANCE_SUPPLIER_CHOICE,
+  ...EN_FINANCE_SETUP,
 } as const;

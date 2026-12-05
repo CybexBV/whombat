@@ -39,6 +39,7 @@ import { fixtureCanAnswer } from './financeFixtureAnswers';
 import { type FixtureBankLinks, fixtureTodoLinks } from './financeFixtureBankLink';
 import type { FixtureDeadlinesStore } from './financeFixtureDeadlines';
 import { type FixtureSupplierCards, fixtureSupplierCardsAnswer } from './financeFixtureSupplierChoice';
+import { type FixtureSetupDismissals, fixtureNeeds, fixtureTodoTop } from './financeFixtureTodoTop';
 import {
   comparisonRows,
   openQuestions,
@@ -140,12 +141,14 @@ function fixturePairs(world: World) {
 
 /**
  * Everything that waits, one item per subject, in To do's order: the box's own placing (core's `placeTodo`) over the
- * fixture world, with each item's objects filled in as the box fills them.
+ * fixture world, with each item's objects filled in as the box fills them. A payment that waits only for its invoice
+ * waits under that invoice's row, except in the bank lines' own list (`paymentsUnderInvoice` false).
  */
 export function todoItems(
   world: World,
   today = new Date().toISOString().slice(0, 10),
   deadlines?: FixtureDeadlinesStore,
+  paymentsUnderInvoice = true,
 ): FinanceTodoItem[] {
   const questions = openQuestions(world);
   const differences = world.admins.flatMap((a) =>
@@ -233,6 +236,7 @@ export function todoItems(
     overdueInvoices: overdueInputs,
     deadlines: deadlineInputs,
     relatedDossierOf,
+    paymentsUnderInvoice,
   });
   const pairs = fixturePairs(world);
   const readyDraftOf = new Map(
@@ -332,6 +336,7 @@ export function todoItems(
           ? { dossier: null, bankLine: paidBy }
           : null,
       ...(pair ? { pair } : {}),
+      ...(place.paymentsHere ? { paymentsHere: place.paymentsHere } : {}),
       ...(payerLine
         ? { paidFrom: { administrationId: payerLine.administrationId, bankLine: payerLine } }
         : {}),
@@ -349,12 +354,13 @@ export function todoAnswer(
   deadlines?: FixtureDeadlinesStore,
   links?: FixtureBankLinks,
   suppliers?: FixtureSupplierCards,
+  dismissed: FixtureSetupDismissals = new Map(),
 ) {
   const only = query.get('administrationId');
   const staging = query.get('staging') === 'true' || query.get('staging') === '1';
   const group = query.get('group');
   const onlyFilter = query.get('only');
-  const scoped = todoItems(world, today, deadlines).filter(
+  const scoped = todoItems(world, today, deadlines, onlyFilter !== 'bank').filter(
     (i) => (!only || i.administrationId === only) && (!staging || i.administrationId === null),
   );
   const counts: FinanceTodoCounts = {
@@ -369,9 +375,11 @@ export function todoAnswer(
         (!staging || d.administrationId === null),
     ).length,
   };
+  const needs = fixtureNeeds(world, query.get('period'));
   const rows = scoped.filter(
     (i) =>
       (!group || i.group === group) &&
+      needs(i) &&
       (!onlyFilter ||
         (onlyFilter === 'bank' && i.bankLine !== null && i.question === null) ||
         (onlyFilter === 'overdue' && i.kind === 'overdue_invoice') ||
@@ -426,6 +434,10 @@ export function todoAnswer(
     // Suppliers waiting for one plain choice, on the first page too.
     ...(suppliers && start === 0
       ? { supplierCards: fixtureSupplierCardsAnswer(suppliers, only, staging) }
+      : {}),
+    // What is missing from the books and the next VAT returns, on the first page too.
+    ...(!staging && start === 0
+      ? fixtureTodoTop(world, scoped, only, today, dismissed, deadlines, links)
       : {}),
   };
 }
@@ -503,6 +515,8 @@ export function businessFigures(
           at: latest.length ? (latest.map((s) => s.toDate).sort()[0] as string) : null,
           accounts: banks.length,
           unexplained: gaps.length ? gaps.reduce((n, s) => n + (s.gap?.amount ?? 0), 0) : null,
+          withoutStatements: banks.filter((b) => !world.statements.some((s) => s.bankAccountId === b.id))
+            .length,
         }
       : null,
     result: {

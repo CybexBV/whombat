@@ -623,7 +623,7 @@ document's payment, profit and loss as a file, the Inbox opening To do). No migr
 | FIN-1452 | **A `ready` dossier without a draft, and a `new` dossier with a problem, are `look` items;** a `new` dossier without a problem only counts as being read. | Both need the owner to look; one still being read has nothing to act on yet. |
 | FIN-1453 | **To do's order is group (ready, choice, look), then date with undated items last, then key;** the cursor is `group|date|key`. | Stable paging, the oldest work first. |
 | FIN-1454 | **To do reads at most 5,000 rows of each kind, oldest first.** | A bounded read; a box that far behind sees its oldest work first and the rest as it clears. |
-| FIN-1455 | **A bank line and a document are related when `scoreBankMatch` finds the exact amount plus a number, reference, IBAN or name, in one business, and exactly one fits;** two fits relate nothing. | A wrong link is worse than none; the owner decides when it isn't clear. |
+| FIN-1455 | **Superseded in part by FIN-2263:** a line related to a document in To do waits under that document's row. **A bank line and a document are related when `scoreBankMatch` finds the exact amount plus a number, reference, IBAN or name, in one business, and exactly one fits;** two fits relate nothing. | A wrong link is worse than none; the owner decides when it isn't clear. |
 | FIN-1456 | **To do's suggested business is routing's when it asks with one candidate it had evidence for** (not `no_evidence`, not `not_ours`). | Only a lean with a reason is worth a one-tap answer. |
 | FIN-1457 | **`finance.todo` takes an optional `reason`** that keeps only questions with it, the counts staying over everything. A small contract addition. | An Inbox item opens To do on its own reason. |
 | FIN-1458 | **A document's payment is the bank line a proposed or booked line's proposal settles its item with, else its one fitting `new` line without a draft (no proposal), else none.** | The page shows what pays the document, and what probably will. |
@@ -1329,7 +1329,7 @@ to John at home, and *Private* refused on every invoice that had Whombat's own d
 
 Found on Home after the first months of mail came in: one cloud supplier's two dozen invoices each waited on the
 suspense account with the same two questions, the account and the VAT. Session minor 88
-(`FINANCE_SUPPLIER_CHOICE_MINOR`), migration 0107.
+(`FINANCE_SUPPLIER_CHOICE_MINOR`), migration `0107_finance_home_setup`.
 
 | ID | Decision | Why |
 |---|---|---|
@@ -1365,7 +1365,7 @@ documents untouched. Session minor 93 (`FINANCE_AI_SHARED_MAIL_MINOR`).
 ## Stopping a business
 
 John, 2026-12-05, after setting up Home with an inactive holding company: a business that no longer trades needs a stop
-date instead of hard deletion. Session minor 90 (`FINANCE_BUSINESS_STOP_MINOR`), migration `0106_finance_business_ended`.
+date instead of hard deletion. Session minor 90 (`FINANCE_BUSINESS_STOP_MINOR`), migration `0107_finance_home_setup`.
 
 | ID | Decision | Why |
 |---|---|---|
@@ -1374,3 +1374,22 @@ date instead of hard deletion. Session minor 90 (`FINANCE_BUSINESS_STOP_MINOR`),
 | FIN-2242 | **Bank lines, deadlines, VAT periods and year-end checklists stop after the stop period; what is due up to and including it stays.** Bank lines dated after `endedOn` are skipped by matching, To do, status counts and 14-day waiting reminders (and reopened when `endedOn` is cleared or moved later), while ledger bookings on later days stay open so the final VAT or corporate tax return can still settle. Deadlines, VAT periods and year-end checklists keep the period or fiscal year holding `endedOn` (none when `endedOn < startDate`) and stop for later ones, refusing new deadline or year-end saves past it. | A stopped company still files and settles its last VAT return and final year-end, while post-stop periods and bank lines must not nag the owner. |
 | FIN-2243 | **Overview shows a stopped business calmly without alarms, and mail sources keep listing it.** Past `endedOn`, Overview displays a muted stopped badge with the stop date, caps result to `endedOn`, hides the VAT tile once past the final period with no open return, suppresses threshold notes, stalled bank-link alarms, post-stop statement-gap alarms and the empty filing-dates prompt, and keeps mail sources listing the business so pre-end documents can still arrive. | Stopped companies stay visible for reference without orange warnings or nagging prompts, and shared mailboxes may still deliver older invoices. |
 | FIN-2244 | **Imports recognise other businesses by `vatTaxNumber` as well as `vatId`.** `othersVatIds` in `imports/read.ts` collects both `vatId` and `vatTaxNumber` from every other administration on the box. | Matches routing, where a Dutch B.V.'s VAT tax number counts as its VAT id without nagging the owner to duplicate it. |
+
+## The top of To do: setup facts, the next VAT return, payments under their invoice
+
+John, 2026-12-05, after a week of Finance on Home: To do held about 450 rows, oldest first, with nothing saying what
+stood in the way of the next VAT return, and 39 of its rows were payments waiting for an invoice that was in To do too.
+One business had no bank statements at all and another's stopped in early December. Session minor 91
+(`FINANCE_TODO_SETUP_MINOR`), migration `0108_finance_setup_dismissals`.
+
+| ID | Decision | Why |
+|---|---|---|
+| FIN-2260 | **To do opens with what stands in the way, in this order:** a bank link that needs the owner, what is missing from the books, each business's next VAT return, the other parts' cards (the suppliers', then a group of businesses'), the year end; then the three groups, oldest first as before (FIN-1453). All but the groups come on a group's first page outside staging and leave with an Inbox item's filter. | The owner sees first what makes the rest count. One page read carries it, and the groups keep their order. |
+| FIN-2261 | **The next VAT return is the earliest period begun by today whose return is due today or later and that nobody marked filed or done.** Its line counts what of the whole To do books in its days, as the return dates it: documents, bank lines alone and other items (a difference). Counts only, no amounts. | The return due soonest is the one the owner works towards; a filed one is done. Counting by the return's own dating keeps the line, the filter and the return in step. |
+| FIN-2262 | **“Only what a period needs” keeps the items whose booking day falls in that period, as the VAT return dates them:** a document by its draft's day unless that waits on its arrival, else by the return's rule (a late purchase by the day it arrived, every day it may fall on while that is asked); a bank line, its draft or a question about it by its day; overdue invoices, dates to keep and own-money questions by none. The counts stay the scope's. | One rule with the return, so what the filter shows is what holds the return up. |
+| FIN-2263 | **A payment that only waits for its invoice waits under that invoice's row while the invoice is in To do** (`paymentsHere`, “its payment is here too”) and comes back once the invoice is booked, set aside or otherwise leaves. It stays on the Bank tab and in the bank lines' own list (`only: bank`), where the Bank tab reads its hint (FIN-1501). | Two rows for one piece of work doubled To do; booking the invoice is what lets the payment go. The bank side still shows every line. |
+| FIN-2264 | **The setup list is read from facts, per business, each with one import as its action:** a bank account the bank link doesn't read and that has no statement; one whose statements stop before the next return's period ends and before today; no opening balance in force (did the business exist before its books' first day? then the accountant's file of the year before); return periods before the next one that no filing, done mark or accountant's figures settle (did the accountant file them? then those returns). | Each is something the books can't know by themselves, and each changes what the return and the bank side count. |
+| FIN-2265 | **The owner leaves a setup fact out for good, per business and key** (`finance.setupDismiss`, owner only, no assistant form; `finance_setup_dismissals`). Stopping statements are keyed by account and period, so a later period asks again; leaving out earlier returns covers every period up to the last one named. | A “no” must stay no; a new period is a new question. |
+| FIN-2266 | **The opening-balance question asks whenever no opening balance is in force,** not from signs that the business existed before. | The books can't tell whether a business is new; the owner answers it once. |
+| FIN-2267 | **The overview's bank tile says “No statements yet · Import” instead of an amount when none of the business's accounts has a statement, and counts the accounts without one otherwise** (`withoutStatements`). | The books' balance shown as the bank's read as €0,00 in the bank. |
+| FIN-2268 | **Session minor 91 gates `setup`, `vatLines`, `period`, `paymentsHere`, `withoutStatements` and `finance.setupDismiss`;** below it To do keeps every payment in a row of its own and sends none of the top. | An older app decodes every answer and still sees every line it can act on. |

@@ -47,6 +47,7 @@ import {
   FINANCE_RECEIPTS_MINOR,
   FINANCE_REMATCH_MINOR,
   FINANCE_SUPPLIER_CHOICE_MINOR,
+  FINANCE_TODO_SETUP_MINOR,
   FINANCE_VAT_FILED_MINOR,
   FINANCE_VAT_SCHEME_MINOR,
   FINANCE_YEAR_END_MINOR,
@@ -167,6 +168,13 @@ export const readsFinanceSupplierChoice = (minor: number | undefined): boolean =
 /** Whether the caller reads a business's `endedOn` date (stopping a business from a day). */
 export const readsFinanceBusinessStop = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_BUSINESS_STOP_MINOR;
+
+/**
+ * Whether the caller reads To do's setup list, the next return's line and its period filter, a payment under its
+ * invoice (`paymentsHere`) and the overview bank's accounts without statements.
+ */
+export const readsFinanceTodoSetup = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_TODO_SETUP_MINOR;
 
 const RELEASE_B_LOOK_REASONS: ReadonlySet<DraftLookReasonCode> = new Set([
   'vat_unconfirmed',

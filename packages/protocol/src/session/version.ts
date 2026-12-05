@@ -172,6 +172,9 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * `finance.dossiersAnswerGroup` and `paidFrom` on a document's page.
  * Minor 90 (`FINANCE_BUSINESS_STOP_MINOR`) is stopping a Finance business from a day (`endedOn` on a business,
  * omitted below this minor).
+ * Minor 91 (`FINANCE_TODO_SETUP_MINOR`) is To do starting with what the next VAT return needs: its `setup` list and
+ * `finance.setupDismiss`, `vatLines`, the `period` filter, a payment waiting under its invoice (`paymentsHere`) and the
+ * overview bank's `withoutStatements`.
  * Minor 93 (`FINANCE_AI_SHARED_MAIL_MINOR`) is AI reading on shared mail folders and reading waiting documents on
  * tap: `finance.aiReadingReadWaiting`, `waiting` and `sharedBlocked` on `finance.aiReadingModels`, `waiting` on
  * `finance.aiReadingSet`, and `aiConsent` on `finance.dossiersGet`.
@@ -448,6 +451,15 @@ export const FINANCE_BUSINESS_GROUPS_MINOR = 89;
  * (the last day the business trades in Whombat). Below it the field is omitted and the web hides and never sends it.
  */
 export const FINANCE_BUSINESS_STOP_MINOR = 90;
+
+/**
+ * Session protocol minor (major 5) for To do that starts with what the next VAT return needs: on its first page the
+ * setup list of each business (`setup`, left out for good with `finance.setupDismiss`) and the next return's line
+ * (`vatLines`); the `period` filter; a payment that only waits for its invoice counted on the invoice's row
+ * (`paymentsHere`) instead of a row of its own; and the overview bank's accounts without statements
+ * (`withoutStatements`). Below it all are left out and every payment keeps its own row.
+ */
+export const FINANCE_TODO_SETUP_MINOR = 91;
 
 /**
  * Session protocol minor (major 5) for Finance AI reading on shared mail folders and reading waiting documents on tap:

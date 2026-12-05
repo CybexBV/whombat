@@ -59,6 +59,7 @@ import {
   FINANCE_SAME_SUPPLIER_MINOR,
   FINANCE_SUPPLIER_CHOICE_MINOR,
   FINANCE_TODO_MINOR,
+  FINANCE_TODO_SETUP_MINOR,
   FINANCE_VAT_FILED_MINOR,
   FINANCE_VAT_SCHEME_MINOR,
   FINANCE_YEAR_END_MINOR,
@@ -153,6 +154,7 @@ describe('version negotiation', () => {
     expect(FINANCE_SUPPLIER_CHOICE_MINOR).toBe(88);
     expect(FINANCE_AI_SHARED_MAIL_MINOR).toBe(93);
     expect(FINANCE_BUSINESS_STOP_MINOR).toBe(90);
+    expect(FINANCE_TODO_SETUP_MINOR).toBe(91);
     expect(SCREENS_IN_APP_MINOR).toBe(87);
     // 76 to 85 were Whombat House's, retired with it.
     expect(FINANCE_PAYMENT_PAIRS_MINOR).toBe(86);

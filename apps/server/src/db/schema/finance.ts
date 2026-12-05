@@ -239,7 +239,6 @@ export const financeBankAccounts = pgTable(
   (t) => [uniqueIndex('finance_bank_accounts_iban_idx').on(t.burrowId, t.iban)],
 );
 
-/** Suppliers and customers, shared by the burrow's administrations (one supplier can bill several). */
 /** The owner's choice on a supplier's card in one business, and what it set (`finance_counterparties.supplier_choice`). */
 export interface SupplierChoiceRecord {
   choice: SupplierChoiceKey;
@@ -252,6 +251,7 @@ export interface SupplierChoiceRecord {
   at: string;
 }
 
+/** Suppliers and customers, shared by the burrow's administrations (one supplier can bill several). */
 export const financeCounterparties = pgTable(
   'finance_counterparties',
   {

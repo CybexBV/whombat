@@ -9,7 +9,6 @@ import {
   FINANCE_ADMINISTRATIONS_MAX,
   FINANCE_LIST_MAX,
   FinanceAdministrationId,
-  FinanceBusinessFigures,
   FinanceTodoCounts,
   FinanceTodoItem,
   FinanceTodoStrip,
@@ -17,7 +16,16 @@ import {
   TodoGroup,
 } from '../domain/finance.js';
 import { FINANCE_BANK_LINKS_MAX, FinanceTodoBankLink } from '../domain/finance-bank-link.js';
+import { FinanceBusinessFigures } from '../domain/finance-figures.js';
+import {
+  FINANCE_SETUP_MAX,
+  FinanceSetupDismissed,
+  FinanceSetupFact,
+  FinanceSetupKey,
+  FinanceTodoVatLine,
+} from '../domain/finance-setup.js';
 import { FINANCE_SUPPLIER_CARDS_MAX, FinanceSupplierCard } from '../domain/finance-supplier-choice.js';
+import { PeriodKey } from '../domain/finance-types.js';
 import { FinanceTodoYearEnd, YEAR_END_OPEN_MAX } from '../domain/finance-year-end.js';
 import { BurrowParam, endpoint, limitQuery, QueryBool } from './endpoint.js';
 import { FINANCE_BUSINESS_GROUPS_MAX, FinanceBusinessGroup } from './finance-which-business.js';
@@ -42,6 +50,11 @@ export const FinanceTodoQuery = z.object({
    * from FINANCE_DEADLINES_MINOR).
    */
   only: z.enum(['bank', 'overdue', 'deadlines']).optional(),
+  /**
+   * Only what a VAT return of this period needs: the items whose booking day falls in it, as the return dates them
+   * (from FINANCE_TODO_SETUP_MINOR); the counts stay over everything.
+   */
+  period: PeriodKey.optional(),
   ...Page,
 });
 export const FinanceTodoList = z.object({
@@ -68,6 +81,10 @@ export const FinanceTodoList = z.object({
    * (from session minor 88). Their drafts the card covers are left out of `items` and `counts` while it waits.
    */
   supplierCards: z.array(FinanceSupplierCard).max(FINANCE_SUPPLIER_CARDS_MAX).optional(),
+  /** On the first page: what stands in the way of each business's next return, not left out (from session minor 91). */
+  setup: z.array(FinanceSetupFact).max(FINANCE_SETUP_MAX).optional(),
+  /** On the first page: each business's next VAT return and how much of To do books in it (from session minor 91). */
+  vatLines: z.array(FinanceTodoVatLine).max(FINANCE_ADMINISTRATIONS_MAX).optional(),
 });
 export type FinanceTodoList = z.infer<typeof FinanceTodoList>;
 
@@ -77,6 +94,10 @@ export const FinanceOverview = z.object({
   businesses: z.array(FinanceBusinessFigures).max(FINANCE_ADMINISTRATIONS_MAX),
 });
 export type FinanceOverview = z.infer<typeof FinanceOverview>;
+
+/** Leave one setup fact out of To do for good (owner only). */
+export const FinanceSetupDismissBody = z.strictObject({ key: FinanceSetupKey });
+export type FinanceSetupDismissBody = z.infer<typeof FinanceSetupDismissBody>;
 
 export const financeTodoEndpoints = {
   todo: endpoint({
@@ -98,5 +119,15 @@ export const financeTodoEndpoints = {
     params: B,
     query: FinanceOverviewQuery,
     response: FinanceOverview,
+  }),
+  setupDismiss: endpoint({
+    id: 'finance.setupDismiss',
+    method: 'POST',
+    path: `${P}/administrations/:administrationId/setup/dismiss`,
+    summary:
+      'Leave one fact of To do’s setup list out for good (owner only): a bank account without statements, statements that stop early, the opening balance or earlier returns.',
+    params: B.extend({ administrationId: FinanceAdministrationId }),
+    body: FinanceSetupDismissBody,
+    response: FinanceSetupDismissed,
   }),
 };

@@ -69,7 +69,8 @@ export interface DatedDraft extends RuleDating {
   dossierId: string | null;
 }
 
-const DATING_ADMIN = {
+/** The business fields `datingRules` reads, as a select. */
+export const DATING_ADMIN = {
   id: financeAdministrations.id,
   vatPeriod: financeAdministrations.vatPeriod,
   startDate: financeAdministrations.startDate,

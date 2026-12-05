@@ -76,6 +76,7 @@ import {
 } from './financeFixtureSameSupplier';
 import { fixtureSupplierChoice, seedSupplierCards } from './financeFixtureSupplierChoice';
 import { businessFigures, fixtureCanPaysItem, todoAnswer, todoItems } from './financeFixtureTodo';
+import type { FixtureSetupDismissals } from './financeFixtureTodoTop';
 import { createVatFilingFixture } from './financeFixtureVatFiling';
 import { fixtureAnswerGroup, fixtureBusinessGroups, seedWhichBusiness } from './financeFixtureWhichBusiness';
 import {
@@ -208,6 +209,8 @@ export function createFinanceFixtures(
   const corrected = new Set<string>();
   const vatAnswers = new Map<string, unknown>();
   const vatFiling = createVatFilingFixture(world);
+  // What the owner left out of To do's setup list, by business.
+  const setupDismissed: FixtureSetupDismissals = new Map();
   /**
    * The bank line that pays a document, as the box finds it: one of its business for the invoice's total, naming its
    * number or its supplier, with that line's draft or booking.
@@ -707,7 +710,7 @@ export function createFinanceFixtures(
       }
       // To do and the overview's figures, from the stand-in in financeFixtureTodo.ts.
       case f.todo.id: {
-        const page = todoAnswer(world, query, today(), deadlines, links, suppliers);
+        const page = todoAnswer(world, query, today(), deadlines, links, suppliers, setupDismissed);
         // “Which business?” in groups, on the first page of everything or of that question's own list.
         const groupsShown =
           !q('cursor') &&
@@ -1684,6 +1687,13 @@ export function createFinanceFixtures(
       case f.bankLinkRemove.id: {
         links.links = links.links.filter((l) => l.id !== params.linkId);
         return json({ ok: true });
+      }
+      case f.setupDismiss.id: {
+        const a = adminOf(params.administrationId);
+        if (!a) return notFound();
+        const { key } = await body<{ key: string }>(req);
+        setupDismissed.set(a.id, (setupDismissed.get(a.id) ?? new Set()).add(key));
+        return json({ administrationId: a.id, key });
       }
       case f.bankLinkAccountRemove.id:
         return ((link) => (link ? json(link) : notFound()))(fixtureForget(links, params));
