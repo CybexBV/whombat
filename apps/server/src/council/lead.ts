@@ -57,11 +57,129 @@ export function childrenOf(body: unknown, leadThreadId: string): ListedChild[] {
     .sort((a, b) => (a.createdAt ?? '').localeCompare(b.createdAt ?? ''));
 }
 
+/** A reviewer as the lead thread's own timeline shows it: its `subagent` item, where its answer arrives. */
+export interface TimelineChild extends ListedChild {
+  /** Its item in the lead's timeline, where T3 Code puts the reviewer's result once it ended. */
+  itemId: string;
+  position: number;
+  /** The start of its result as the read brought it, and where the rest goes on when T3 Code cut it off. */
+  text: string;
+  more: number | null;
+}
+
+/** What one read of the lead's timeline found: the reviewers it handed out, and who runs each (by its title). */
+export interface TimelinePage {
+  children: TimelineChild[];
+  /** The AI each `delegate_task` call asked for, by the title it gave. */
+  seats: Map<string, { provider: string | null; model: string | null; at: string | null }>;
+  /** Where the read ended, and whether more items come after it. */
+  last: number | null;
+  hasMore: boolean;
+}
+
+/** T3 Code's thread id for a `subagent` item: `node:delegated-task:…` is the thread `thread:delegated-task:…`. */
+export function subagentThreadId(item: Record<string, unknown>): string | null {
+  const node = str(item.subagentId);
+  if (node?.startsWith('node:')) return `thread:${node.slice('node:'.length)}`;
+  const id = str(item.itemId);
+  return id?.startsWith('turn-item:') ? `thread:${id.slice('turn-item:'.length)}` : null;
+}
+
+/** The AI a `delegate_task` call asked for, from the call's item (its input may be cut off after `target`). */
+function delegateSeat(text: string): { title: string; provider: string | null; model: string | null } | null {
+  if (!/"toolName"\s*:\s*"[^"]*delegate_task"/.test(text)) return null;
+  const title = /"title"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(text)?.[1];
+  // The target's own fields, before its options (which hold a block of their own) or the brief after it.
+  const at = text.search(/"target"\s*:\s*\{/);
+  const target = at < 0 ? '' : text.slice(at, at + 400);
+  if (!title) return null;
+  const field = (name: string) => new RegExp(`"${name}"\\s*:\\s*"([^"]+)"`).exec(target)?.[1] ?? null;
+  let words = title;
+  try {
+    words = JSON.parse(`"${title}"`) as string;
+  } catch {
+    // An escape cut in half: the title as it reads.
+  }
+  return { title: words, provider: field('providerInstanceId'), model: field('model') };
+}
+
+/**
+ * The lead's reviewers in one read of its timeline (`t3_thread_read`, view `activity`): each `subagent` item whose title
+ * makes it a reviewer, with the AI its `delegate_task` call asked for. The lead's own timeline is what Whombat reads
+ * anyway, so this finds them however T3 Code's thread list shows another program's threads.
+ */
+export function timelineOf(body: unknown, known: TimelinePage['seats'] = new Map()): TimelinePage {
+  const seats = new Map(known);
+  const children: TimelineChild[] = [];
+  const items = list(rec(body).items).map(rec);
+  for (const item of items) {
+    const type = str(item.type);
+    if (type === 'dynamic_tool' || type === 'mcp_tool_call') {
+      const seat = delegateSeat(str(item.text) ?? '');
+      if (seat)
+        seats.set(seat.title, { provider: seat.provider, model: seat.model, at: str(item.updatedAt) });
+    }
+  }
+  for (const item of items) {
+    if (str(item.type) !== 'subagent') continue;
+    const threadId = subagentThreadId(item);
+    const itemId = str(item.itemId);
+    const title = str(item.title) ?? '';
+    if (!threadId || !itemId || typeof item.position !== 'number' || !reviewerTitle(title)) continue;
+    const seat = seats.get(title);
+    const more =
+      item.textTruncated === true && typeof item.nextTextOffset === 'number' ? item.nextTextOffset : null;
+    children.push({
+      threadId: threadId.slice(0, 300),
+      title: title.slice(0, 300),
+      provider: seat?.provider?.slice(0, 40) ?? null,
+      model: seat?.model?.slice(0, 80) ?? null,
+      status: str(item.status) ?? '',
+      items: 0,
+      createdAt: seat?.at ?? null,
+      updatedAt: str(item.updatedAt),
+      itemId,
+      position: item.position,
+      text: str(item.text) ?? '',
+      more,
+    });
+  }
+  const last = items.reduce<number | null>(
+    (at, i) => (typeof i.position === 'number' && (at === null || i.position > at) ? i.position : at),
+    null,
+  );
+  return { children, seats, last, hasMore: rec(body).hasMore === true };
+}
+
+/**
+ * The reviewers from both of T3 Code's sources, one row each: the lead's timeline first (it always has them), the
+ * thread list adding who runs each and the ones an older T3 Code shows only there.
+ */
+export function mergeChildren(
+  timeline: readonly TimelineChild[],
+  listed: readonly ListedChild[],
+): (ListedChild | TimelineChild)[] {
+  const merged: (ListedChild | TimelineChild)[] = timeline.map((c) => {
+    const twin = listed.find((l) => l.threadId === c.threadId);
+    return twin
+      ? {
+          ...c,
+          provider: twin.provider ?? c.provider,
+          model: twin.model ?? c.model,
+          createdAt: twin.createdAt ?? c.createdAt,
+          items: twin.items,
+        }
+      : c;
+  });
+  for (const l of listed) if (!timeline.some((c) => c.threadId === l.threadId)) merged.push(l);
+  return merged.sort((a, b) => (a.createdAt ?? '').localeCompare(b.createdAt ?? ''));
+}
+
 /** What a reviewer's thread status means for its row; `working` for anything that hasn't ended. */
 export function childState(status: string): 'working' | 'done' | 'failed' | 'stopped' {
   if (status === 'completed') return 'done';
   if (status === 'failed' || status === 'rolled_back') return 'failed';
-  if (status === 'interrupted' || status === 'cancelled') return 'stopped';
+  if (status === 'interrupted' || status === 'cancelled' || status === 'declined') return 'stopped';
   return 'working';
 }
 

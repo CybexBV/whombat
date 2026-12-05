@@ -107,7 +107,9 @@ Setup and operation: `docs/github.md`.
   Whombat reads along. The lead thread is watched with the T3 Code watch (`t3_watches.council_id`,
   `councils.builder_thread_id`; its row in `council_members` has role `builder`). The card shows the seats only, never
   the lead: while a round runs, a seat whose reviewer hasn't started yet is on it as `waiting` (“Getting ready”). On every
-  watcher pass the sweep lists the lead thread's children (`t3_thread_list` with `includeSubagents`), places each on
+  watcher pass the sweep finds the lead's reviewers in the lead thread's own timeline (its `subagent` items, with the AI
+  each `delegate_task` call asked for, read from just before the first reviewer still open) and in T3 Code's thread list
+  (`t3_thread_list` with `includeSubagents`), either one enough, places each on
   its seat and round (by its title “Council · <seat> · <look|plan|check> <n>”, else by its model and its order,
   `council/lead.ts`), reads an ended one's answer up to 12,000 characters with its `Score: n/10` and `Verdict:` lines,
   and keeps the rows, the stage, the rounds used and the history in one commit (`council.sync`), which wakes nobody. A
