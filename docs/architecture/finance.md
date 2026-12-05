@@ -2528,16 +2528,17 @@ role, rejected draft, reversed booking, or waiting draft), and (from session min
 `FINANCE_RATES_BEFORE_START_MINOR`) `suggestedRate` on ready foreign receipts whose rate is suggested from a linked
 money-out bank line or stored ECB quote, so To do shows the real reason and its settling
 action. Documents dated before their business's `startDate` are never drafted (`before_start` refusal in
-`dossierDraft`); outside staging and reason filters at minor 92+, eligible waiting pre-start documents (including open
-questions and untouched rule-made drafts, excluding edited, person or assistant drafts) are grouped once per business
+`dossierDraft`); outside staging, reason filters and the filter to a VAT period at minor 92+, eligible waiting pre-start
+documents (including open questions and untouched rule-made drafts, excluding edited, person or assistant drafts) are
+grouped once per business
 under `beforeStart` (up to 100 summaries oldest first) with one-tap `finance.dossiersSetAsideBeforeStart`. A bank line and a document
 relate when the line doesn't name another of the business's own bank accounts and core's `scoreBankMatch` finds the exact
 amount and one more sign (an invoice number, payment reference, IBAN or name) in the same business, and exactly one
 fits. From `FINANCE_TODO_SETUP_MINOR` (91) a bank line whose only wait is that document (`relatedDossierOf`) leaves To
-do while the document's own item is in it: that item carries `paymentsHere` (how many such lines wait under it), and
-the line comes back once the document is booked, set aside or otherwise leaves To do. The bank lines' own list
-(`only: 'bank'`, which the Bank tab reads for its hints) keeps every line in its row, and so does an older app. The
-line stays on the Bank tab and in `finance.bankLines` throughout.
+do while the document's own item is in it (beside `period`, while that period holds the item): that item carries
+`paymentsHere` (how many such lines wait under it), and the line comes back once the document is booked, set aside or
+otherwise leaves To do. The bank lines' own list (`only: 'bank'`, which the Bank tab reads for its hints) keeps every
+line in its row, and so does an older app. The line stays on the Bank tab and in `finance.bankLines` throughout.
 
 **The top of To do** (from `FINANCE_TODO_SETUP_MINOR`, 91, with the deadlines minor; `todo-top.ts`, core's
 `finance/setup.ts`). On the first page of a group (no cursor), outside staging, To do also returns, for the businesses
@@ -2545,9 +2546,9 @@ in scope:
 
 - `vatLines`: each business's next VAT return (`nextVatReturn`: the earliest period begun by today whose return is due
   today or later, from the deadlines `loadBusinessDeadlines` resolves, and that no live `finance_vat_filings` row or
-  done mark settles), with its period, due day and how many items of the whole To do (every group) book in its days:
-  `documents` (about a document), `bankLines` (about a bank line alone) and `others` (a difference). A business that
-  files no returns has none.
+  done mark settles), with its period, due day and how many items of the whole To do (every group) book in its days,
+  counted as `period` lists them: `documents` (about a document, and each invoice a supplier's card covers once),
+  `bankLines` (about a bank line alone) and `others` (a difference). A business that files no returns has none.
 - `setup`: what stands in the way of the books and that return, per business in the businesses' order, as facts with
   their own keys (`FinanceSetupFact`): each bank account the bank link doesn't read without any statement
   (`no_statements:<account>`); each such account whose statements stop (`statementGaps`' `after`) before the next
@@ -2565,8 +2566,11 @@ in scope:
 (`booksInPeriod`): a document by its draft's day unless that draft waits on the day it arrived, else by the return's
 rules (`bookingDayOf`: its invoice date, a late purchase's arrival, every day it may fall on while the owner is still
 asked); a bank line, its draft or a question about it by its day; a difference at its period's end. Overdue invoices,
-deadlines and receipts asking how they were paid book in no period. The counts stay those of the scope. An older app
-sends no `period` and gets none of the top.
+deadlines and receipts asking how they were paid book in no period. Beside it a payment waits under its invoice only
+when the period holds the invoice (core's `placeTodo` with `shows`), else it has a row of its own there;
+`supplierCards` keeps only the cards with an invoice that books in the period (one the card covers while it waits for
+the first choice, or, once chosen, one of that supplier's waiting drafts Whombat made); and `beforeStart` isn't sent.
+The counts stay those of the scope. An older app sends no `period` and gets none of the top.
 
 **A payment and the one invoice it pays** (from `FINANCE_PAYMENT_PAIRS_MINOR`, 86; `todo-pairs.ts`, core's
 `finance/payment-pairs.ts`). A waiting payment (a `new` line without a draft or an open question, on a day the books
@@ -3637,7 +3641,8 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   section (`YearEndTodo.tsx`) listing To do's `yearEnd` rows: the year, the business and how many questions are
   answered, with *Open* leading to Reports → For your accountant for that fiscal year. A row whose payments wait under
   it says so (“its payment is here too”).
-  From minor 88, without a filter, the *Suppliers* card (`SupplierCards.tsx`) shows each of To do's `supplierCards`: the
+  From minor 88, without an Inbox item's filter, the *Suppliers* card (`SupplierCards.tsx`) shows each of To do's
+  `supplierCards` (beside *Only what Q4 needs*, those the box sends for that period): the
   supplier, how many invoices, “What is this for?”, the plain choices as toggle buttons, *Something else…* (an account
   picker of the chart's cost and asset accounts without a role) and *Let my accountant decide*, with the suggestion
   selected and marked as chosen in another business; under them what the choice does (“24 invoices get 4220 Software en
