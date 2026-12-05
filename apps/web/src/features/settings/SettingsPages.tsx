@@ -49,6 +49,7 @@ import { PhoneAppPanel } from '../mobile';
 import { PromptsPart } from '../prompts/PromptsPart';
 import { usePrompts } from '../prompts/usePrompts';
 import { SkillsLibraryTab } from '../skills';
+import { SoftwarePage } from '../software/SoftwarePage';
 import { ConnectionsTab } from './ConnectionsTab';
 import { LanguageSection } from './LanguageSection';
 import { ManagedDevices, useApplianceStatus } from './ManagedTabs';
@@ -157,6 +158,8 @@ export function SettingsPageBody(props: SettingsPageBodyProps): ReactNode {
       );
     case 'ai':
       return <AiPage burrow={burrow} title={pageWords.ai.title} machine={row('machine')} />;
+    case 'software':
+      return <SoftwarePage burrow={burrow} />;
     case 'may':
       return (
         <PartBody>

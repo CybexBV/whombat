@@ -8,6 +8,7 @@ import { NL_ACTIONS } from './nl-actions';
 import { NL_FINANCE } from './nl-finance';
 import { NL_MEMBERS } from './nl-members';
 import { NL_SERVERS } from './nl-servers';
+import { NL_SOFTWARE } from './nl-software';
 import { NL_VAULT } from './nl-vault';
 
 export const NL = {
@@ -3210,4 +3211,5 @@ export const NL = {
   ...NL_VAULT,
   ...NL_ACTIONS,
   ...NL_FINANCE,
+  ...NL_SOFTWARE,
 } as const satisfies Record<keyof typeof EN, MessageEntry>;

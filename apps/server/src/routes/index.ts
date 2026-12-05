@@ -42,6 +42,7 @@ import type { Services } from '../services';
 import { shareRoutes } from '../shares/routes';
 import { skillHubRoutes } from '../skills/hub-routes';
 import { libraryRoutes } from '../skills/library-routes';
+import { softwareRoutes } from '../software/routes';
 import { teamReportRoutes } from '../team-reports/routes';
 import { thingRoutes } from '../things/routes';
 import { trackerRoutes } from '../trackers/routes';
@@ -113,6 +114,8 @@ export const ROUTES: RouteDef[] = [
   // The person's prompts (prompts.md).
   ...promptRoutes,
   ...councilRoutes,
+  // Settings → Software development (software.md).
+  ...softwareRoutes,
   ...delegationRoutes,
   // One Whombat: task chats, Home, Watch, changes and widgets (one-whombat-assistant.md).
   ...oneWhombatRoutes,

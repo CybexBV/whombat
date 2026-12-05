@@ -10,13 +10,21 @@ The AI programs, Digger (on Beta), the AI gateway and a custom AI model (an Open
 - Use Digger to run the assistant, or switch back — `burrows.setDiggerAllTurns` · change
 - Use Digger for new private chats only, or switch off — `burrows.setDiggerNewChats` · change
 - Set a custom AI model (https service or network server; may need a key) — `burrows.setLocalModel` · theirs: send them there
-- Let Whombat run projects through T3 Code, or stop — `burrows.setProjects` · theirs: send them there
 - Turn on web search with a Brave Search key — `burrows.setWebSearch` · theirs: send them there
 - Test the custom AI model — `burrows.testLocalModel` · theirs: send them there
 - Check the web search key again — `burrows.testWebSearch` · read, checks again now
 - Install an AI program on this Whombat — `clients.install` · change, always asks
 - Read which AI programs are installed — `clients.list` · read
 - Remove an AI program from this Whombat — `clients.remove` · change, always asks
+
+## Settings → Software development (`dev.software`)
+
+Software development through T3 Code: on or off, projects, which AI builds and reviews each kind of coding work at which effort, the council when none is named, and the rules every coding job keeps.
+
+- Let Whombat run projects through T3 Code, or stop — `burrows.setProjects` · theirs: send them there
+- Read which AI builds and reviews each kind of coding work — `software.get` · read
+- Change which AI builds and reviews each kind of coding work — `software.save` · change, always asks
+- Turn software development on or off — `software.setOn` · change, always asks
 
 ## Usage (`advanced.spend`)
 

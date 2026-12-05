@@ -103,6 +103,7 @@ export * from './service-works.js';
 export * from './session.js';
 export * from './signins.js';
 export * from './skills.js';
+export * from './software.js';
 export * from './spend.js';
 export * from './sun.js';
 export * from './task-card.js';

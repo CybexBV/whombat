@@ -29,6 +29,7 @@ import {
   SetLocalModelBody,
   SetProjectsBody,
   slugify,
+  softwareOn,
   TestLocalModelBody,
   toneFor,
   topics,
@@ -551,6 +552,8 @@ export const setDiggerAllTurns = defineCommand({
   },
 });
 
+const PROJECTS_NEED_SOFTWARE_TEXT = 'Turn software development on first: projects are part of it.';
+
 const PROJECTS_BETA_ONLY_TEXT =
   'Projects can only be switched on while this Whombat gets Beta updates (Settings → This Whombat → About → Updates).';
 
@@ -565,6 +568,9 @@ export const setProjects = defineCommand({
   async apply(tx, ctx, input) {
     if (input.projects === projectsOn(ctx.burrow))
       return { burrowId: ctx.burrow.id, eventId: null as string | null };
+    // Projects are part of software development: they run only while it is on.
+    if (input.projects && !softwareOn(ctx.burrow))
+      throw new ApiError('conflict', PROJECTS_NEED_SOFTWARE_TEXT, { details: { code: 'software_off' } });
     if (input.projects && !betaOnlyAllowed(await updateChannelOf(ctx.services), ctx.services.config.NODE_ENV))
       throw new ApiError('conflict', PROJECTS_BETA_ONLY_TEXT, { details: { code: 'beta_only' } });
     const [row] = await tx

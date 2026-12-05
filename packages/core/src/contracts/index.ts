@@ -57,6 +57,7 @@ import { searchEndpoints } from './search.js';
 import { serviceEndpoints } from './services.js';
 import { shareEndpoints } from './shares.js';
 import { skillLibraryEndpoints } from './skills-library.js';
+import { softwareEndpoints } from './software.js';
 import { spendEndpoints } from './spend.js';
 import { teamReportEndpoints } from './team-reports.js';
 import { trackerEndpoints } from './tracker.js';
@@ -170,6 +171,7 @@ export * from './search.js';
 export * from './services.js';
 export * from './shares.js';
 export * from './skills-library.js';
+export * from './software.js';
 export * from './spend.js';
 export * from './team-reports.js';
 export * from './tracker.js';
@@ -235,6 +237,7 @@ export interface Api {
   keptSites: typeof keptSiteEndpoints;
   prompts: typeof promptEndpoints;
   councils: typeof councilEndpoints;
+  software: typeof softwareEndpoints;
   delegations: typeof delegationEndpoints;
   home: typeof homeEndpoints;
   overview: typeof overviewEndpoints;
@@ -349,6 +352,8 @@ export const api: Api = {
   prompts: promptEndpoints,
   /** The council's Go ahead and Stop (Whombat council.md CNL-20, CNL-43). */
   councils: councilEndpoints,
+  /** Settings → Software development (Whombat software.md): the switch, the builders and reviewers, the rules. */
+  software: softwareEndpoints,
   /** The delegation card's checklist, hand-over and Stop (Whombat delegate.md). */
   delegations: delegationEndpoints,
   // One Whombat (Whombat one-whombat.md, 0.80, CT-336…CT-343): session ops too, feature `shell.assistant`.
