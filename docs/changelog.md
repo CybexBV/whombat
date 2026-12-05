@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 5 December 2026
 
+- The Software page shows each change on its way to your Whombat, named after the thread working on it: being
+  checked, joining, then in the next release. A problem a check catches shows in amber while it is fixed, red only
+  when something needs you, and “How it works” explains the steps.
 - Booking a payment with its invoice in one tap in Finance's To do also works when another supplier has a bill of the
   same amount open.
 - Finance's To do offers to book a payment with an invoice in one tap only when it is sure: not when the payment names
