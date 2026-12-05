@@ -17,7 +17,7 @@ import {
   type ReauthReason,
   VAULT_ASK_DECLINE,
 } from '@whombat/core';
-import { and, desc, eq, inArray, isNull, lt, notInArray, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { applyContext, loadBurrowRow } from '../commit/pipeline';
 import type { ApplyContext } from '../commit/types';
@@ -467,7 +467,7 @@ export class GuideService {
 
   /**
    * With the account's Google connected, its open guide cards that Google settles (`doneByGoogle`: the app setup's
-   * steps and trouble card, a repair, a topic it now covers) are closed in every burrow where the person has a Chat.
+   * steps and trouble card, a topic it now covers) are closed in every burrow where the person has a Chat.
    * Left open they kept their threads waiting for the person. Nobody is woken: the connection itself says it works.
    * Never throws. Returns how many were closed.
    */
@@ -476,23 +476,12 @@ export class GuideService {
       const connection = await connectionOfAccount(this.services.db, accountId, 'google');
       if (connection?.status !== 'active') return 0;
       const label = `Connected as ${connection.email}`.slice(0, 200);
-      // Another maker's connection that needs a repair: its repair card can't be told from Google's, so both stay.
-      const [otherRepair] = await this.services.db
-        .select({ id: connections.id })
-        .from(connections)
-        .where(
-          and(
-            eq(connections.accountId, accountId),
-            notInArray(connections.provider, ['google', 'imap']),
-            eq(connections.status, 'needs_reauth'),
-          ),
-        )
-        .limit(1);
       let closed = 0;
       for (const { burrowId, personId } of await recentPlaces(this.services, accountId)) {
         const { result } = await this.services.pipeline.transact(burrowId, async (session) => {
           const place = await personalPlace(session.tx, burrowId, personId);
           if (!place) return 0;
+          // Every one of them: open cards expire after a week, so a Chat never holds many.
           const rows = await session.tx
             .select()
             .from(messages)
@@ -503,12 +492,9 @@ export class GuideService {
                 sql`${messages.card}->>'kind' = 'guide' and ${messages.card}->>'state' = 'open'`,
                 inArray(sql`${messages.card}->>'guide'`, [...GOOGLE_SETTLED_GUIDES]),
               ),
-            )
-            .limit(500);
+            );
           const done = rows.filter(
-            (row) =>
-              row.card?.kind === 'guide' &&
-              doneByGoogle(row.card, connection.services, { otherRepairs: !!otherRepair }),
+            (row) => row.card?.kind === 'guide' && doneByGoogle(row.card, connection.services),
           );
           if (!done.length) return 0;
           const now = this.services.clock();

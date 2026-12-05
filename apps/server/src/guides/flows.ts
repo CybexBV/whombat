@@ -642,37 +642,26 @@ export function retrySteps(
 }
 
 /** The guides whose open cards a Google connection may settle (`doneByGoogle`). */
-export const GOOGLE_SETTLED_GUIDES = [
-  'google_app',
-  'repair',
-  'welcome',
-  'email',
-  'calendar',
-  'files',
-] as const;
+export const GOOGLE_SETTLED_GUIDES = ['google_app', 'welcome', 'email', 'calendar', 'files'] as const;
 
 /**
  * Whether a working Google connection with `services` leaves nothing for an open guide card to do: the Google app setup
  * (every step, “I’m stuck” and its trouble card) is done by any connection; a topic's cards, and the welcome's mail
- * card, once the connection has the topic's services; a repair once it has the services the repair asked for back, and
- * only while no other maker's connection needs one (`otherRepairs`): a Microsoft repair card looks the same.
+ * card, once the connection has the topic's services. A repair card isn't: it doesn't say whose connection it repairs
+ * (a Microsoft one looks the same), so only its own sign-in ends it.
  */
 export function doneByGoogle(
-  card: Pick<GuideCard, 'guide' | 'node' | 'standing' | 'blocks'>,
+  card: Pick<GuideCard, 'guide' | 'node' | 'standing'>,
   services: readonly ConnectorService[],
-  opts: { otherRepairs?: boolean } = {},
 ): boolean {
   if (card.standing) return false;
-  const hasAll = (wanted: readonly ConnectorService[]) => wanted.every((s) => services.includes(s));
   const has = (topic: string) =>
-    hasAll((GUIDE_TOPIC_SERVICES as Partial<Record<string, readonly ConnectorService[]>>)[topic] ?? []);
+    ((GUIDE_TOPIC_SERVICES as Partial<Record<string, readonly ConnectorService[]>>)[topic] ?? []).every((s) =>
+      services.includes(s),
+    );
   switch (card.guide) {
     case 'google_app':
       return true;
-    case 'repair': {
-      const connect = card.blocks.find((b) => b.type === 'connect');
-      return !opts.otherRepairs && connect?.type === 'connect' && hasAll(connect.services);
-    }
     case 'welcome':
       return card.node === 'mail' && has('email');
     case 'email':

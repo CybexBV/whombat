@@ -5,7 +5,7 @@
  * connecting Google from a guide (the result lands in the DM), the repair message's rate limit and the suggestions'
  * rules.
  */
-import { api, buildPath, type GuideCard, newId } from '@whombat/core';
+import { api, buildPath, type GuideCard } from '@whombat/core';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { waitingThreads } from '../chats/thread-state';
@@ -307,52 +307,29 @@ describe('Google connected closes its open setup cards', () => {
     expect(await waiting(stepId)).toBe(false);
   });
 
-  it('leaves a repair card open while another maker’s connection still needs one', async () => {
-    /** Connects Google from Settings, the way back carrying no guide card. */
-    async function connectFromSettings() {
-      const start = await t.api.inject({
-        method: 'POST',
-        url: `${api.connections.startGoogle.base}${api.connections.startGoogle.path}`,
-        headers: { cookie: moss.maraCookie },
-        payload: { services: ['mail'], returnTo: '/moss-co/settings?tab=connections' },
-      });
-      expect((await finishGoogle(new URL(start.json().authorizeUrl))).status).toBe(200);
-    }
-    const state = async (id: string) =>
-      (await t.services.db.select().from(messages).where(eq(messages.id, id)))[0]?.card;
-    const microsoftId = newId('connection');
-    await t.services.db.insert(connections).values({
-      id: microsoftId,
-      accountId: await accountOf(IDS.mara),
-      provider: 'microsoft',
-      externalId: 'ms-mara',
-      email: 'mara@example.com',
-      services: ['mail'],
-      refreshTokenEnc: 'sealed',
-      status: 'needs_reauth',
+  it('leaves a repair card to its own sign-in', async () => {
+    const [repair] = await t.services.guides.postTo(
+      moss.burrowId,
+      moss.mara,
+      async () => [repairStep('revoked', ['mail'], 'microsoft')],
+      { notify: false },
+    );
+    if (!repair) throw new Error('no repair card');
+    // Connected from Settings: Google, while the card may be Microsoft's (it looks the same as Google's).
+    const start = await t.api.inject({
+      method: 'POST',
+      url: `${api.connections.startGoogle.base}${api.connections.startGoogle.path}`,
+      headers: { cookie: moss.maraCookie },
+      payload: { services: ['mail'], returnTo: '/moss-co/settings?tab=connections' },
     });
-    const post = async (step: ReturnType<typeof repairStep>) => {
-      const [id] = await t.services.guides.postTo(moss.burrowId, moss.mara, async () => [step], {
-        notify: false,
-      });
-      if (!id) throw new Error('no repair card');
-      return id;
-    };
-    // A Microsoft repair card asks the same as a Google one: neither is Google's to close while Microsoft needs one.
-    const microsoftRepair = await post(repairStep('revoked', ['mail'], 'microsoft'));
-    const googleRepair = await post(repairStep('revoked', ['mail']));
-    await connectFromSettings();
-    expect(await state(microsoftRepair)).toMatchObject({ state: 'open' });
-    expect(await state(googleRepair)).toMatchObject({ state: 'open' });
-
-    await t.services.db.delete(connections).where(eq(connections.id, microsoftId));
-    await connectFromSettings();
-    expect(await state(googleRepair)).toMatchObject({ state: 'done' });
+    expect((await finishGoogle(new URL(start.json().authorizeUrl))).status).toBe(200);
+    const [row] = await t.services.db.select().from(messages).where(eq(messages.id, repair));
+    expect(row?.card).toMatchObject({ guide: 'repair', state: 'open' });
     // Out of the way of the suggestions below.
     await t.services.db
       .update(messages)
       .set({ card: sql`jsonb_set(${messages.card}, '{state}', '"expired"')` })
-      .where(eq(messages.id, microsoftRepair));
+      .where(eq(messages.id, repair));
   });
 });
 

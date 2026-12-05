@@ -235,18 +235,13 @@ describe('coming back from Google', () => {
     expect(only(retrySteps('email', 'no_app', ['mail'])).card).toBeNull();
   });
 
-  it('a working connection settles the Google setup, a repair and the topics it covers, nothing else', () => {
+  it('a working connection settles the Google setup and the topics it covers, nothing else', () => {
     const card = (guide: string, node: string, standing?: boolean) => ({ guide, node, standing, blocks: [] });
-    const repair = cardOf(only([repairStep('revoked', ['mail'])]));
     const mail = ['mail'] as const;
     expect(doneByGoogle(card('google_app', 'stuck_3.personal.none'), mail)).toBe(true);
     expect(doneByGoogle(card('google_app', 'step_5.external.email'), mail)).toBe(true);
-    // A repair once the connection has what it asked for back, and only while no other maker's connection needs one:
-    // a Microsoft repair card looks the same.
-    expect(doneByGoogle(repair, mail)).toBe(true);
-    expect(doneByGoogle(repair, ['calendar'])).toBe(false);
-    expect(doneByGoogle(repair, ['mail', 'calendar'], { otherRepairs: true })).toBe(false);
-    expect(doneByGoogle(card('google_app', 'connect'), mail, { otherRepairs: true })).toBe(true);
+    // A repair card doesn't say whose connection it repairs (a Microsoft one looks the same): only its own sign-in ends it.
+    expect(doneByGoogle(cardOf(only([repairStep('revoked', ['mail'])])), ['mail', 'calendar'])).toBe(false);
     expect(doneByGoogle(card('email', 'connect'), mail)).toBe(true);
     expect(doneByGoogle(card('welcome', 'mail'), mail)).toBe(true);
     // Not what the connection lacks, other guides, or a standing card's controls.
