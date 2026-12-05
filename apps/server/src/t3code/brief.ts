@@ -4,7 +4,7 @@
  *
  * - `takeFinishLine` validates and removes the Whombat-only `finishLine` argument before a call reaches T3 Code.
  * - `finishBriefLines` / `withFinishBrief` append how far to go, what never to do, what to note in the report, and
- *   either the big-job plan stop + council rules or (in an automation's turn) the scheduled-run rule.
+ *   either the big-job plan stop + the council-only-when-asked rule or (in an automation's turn) the scheduled-run rule.
  * - `isPlanWait` / `stripPlanWait` detect and strip `PLAN_WAIT_MARKER` as the last non-empty line of a thread's answer.
  * - `PERSONS_TURN` and `goAheadTargetThread` back the guard that keeps non-person turns from sending a waiting plan on.
  */
@@ -41,8 +41,10 @@ const REPORT_LINE =
 
 const BIG_JOB_LINE = `Big job: if this changes a contract, the protocol, a migration, security, keys, the commit pipeline or money, spans several areas, or is more than about a day’s work, stop once before building. End with the plan in plain words for the person, with ${PLAN_WAIT_MARKER} alone (verbatim, no quotes or backticks) as the very last line. Wait for their go-ahead or changes in a later message.`;
 
+// A council is several strong models per round, and the person decides when that is worth it: a job sits one only
+// on their word, never by the kind of change.
 const COUNCIL_LINE =
-  'Council: sit the council (your council skill) before building a change to a contract, the protocol, a migration, security, keys, the commit pipeline or money, or work across several areas; when two credible diagnoses disagree and the choice changes the fix; or when the person asks. Skip it for a clear bug with a failing test, copy, dependency bumps whose tests pass, small changes that are easy to undo, factual questions, or something it settled this week.';
+  'Council: sit the council (your council skill) only when the person asked for one: for this job, or this brief says they did. Never start one on your own, whatever the change; when you think one would help, say so in your plan or report.';
 
 // A scheduled run lands and releases with nobody awake to look; a change that is hard to take back waits for the
 // person at a pull request instead, as the plan stop makes it wait in their own turns.
