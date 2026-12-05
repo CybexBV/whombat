@@ -3,6 +3,7 @@ package collect
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -144,17 +145,29 @@ func TestIncusCollector(t *testing.T) {
 	if err := x.run(ctx); err != nil {
 		t.Fatal(err)
 	}
-	// Second sample 2 s later.
+	// Second sample 2 s later, plus the time the second round takes: the rates are checked over that real interval,
+	// which a slow, busy machine stretches well past 2 s.
 	x.mu.Lock()
 	for k, s := range x.prev {
 		s.at = s.at.Add(-2 * time.Second)
 		x.prev[k] = s
 	}
+	firstAt := map[string]time.Time{"ci/job-1": x.prev["ci/job-1"].at, "web": x.prev["web"].at}
 	x.mu.Unlock()
 	writeTree(t, kroot, map[string]string{"proc/spl/kstat/zfs/tank/objset-0x1": objset(1000+4000, 5000+8000)})
 	round.Store(2)
 	if err := x.run(ctx); err != nil {
 		t.Fatal(err)
+	}
+	x.mu.Lock()
+	dt := map[string]float64{}
+	for id, at := range firstAt {
+		dt[id] = x.prev[id].at.Sub(at).Seconds()
+	}
+	x.mu.Unlock()
+	// near: a rate is v per second over the interval, within its rounding (CPU to 0.1) or a byte.
+	near := func(got *float64, v, dt, tol float64) bool {
+		return got != nil && dt >= 2 && math.Abs(*got-v/dt) <= tol
 	}
 	p := x.snapshot()
 	if p == nil || p.Version != "6.0.4" || len(p.Guests) != 5 {
@@ -168,13 +181,13 @@ func TestIncusCollector(t *testing.T) {
 	if job.Kind != "vm" || job.Name != "job-1" || job.Image != "debian/13" || job.VCPU != 12 || job.MemConfigBytes != 36<<30 {
 		t.Errorf("job-1: %+v", job)
 	}
-	// 2e9 ns over ~2 s on 12 vCPUs = 8.3 %.
-	if job.CPUPct == nil || *job.CPUPct < 8 || *job.CPUPct > 8.7 {
-		t.Errorf("job-1 cpu = %v", job.CPUPct)
+	// 2e9 ns on 12 vCPUs: 8.3 % over 2 s.
+	if !near(job.CPUPct, 2e9/(1e9*12)*100, dt["ci/job-1"], 0.051) {
+		t.Errorf("job-1 cpu = %v over %.3f s", deref(job.CPUPct), dt["ci/job-1"])
 	}
-	// Only the Incus-managed NIC (enp5s0) counts: 2000 B in ~2 s.
-	if job.NetRxBps == nil || *job.NetRxBps < 900 || *job.NetRxBps > 1100 {
-		t.Errorf("job-1 rx = %v", job.NetRxBps)
+	// Only the Incus-managed NIC (enp5s0) counts: 2000 B.
+	if !near(job.NetRxBps, 2000, dt["ci/job-1"], 1) {
+		t.Errorf("job-1 rx = %v over %.3f s", deref(job.NetRxBps), dt["ci/job-1"])
 	}
 	if job.Console.Default != proto.ProtoSPICE || job.StartedAt == nil {
 		t.Errorf("job-1 console/start: %+v", job)
@@ -183,8 +196,9 @@ func TestIncusCollector(t *testing.T) {
 	if web.Kind != "container" || web.Console.Default != proto.ProtoShell || *web.SnapshotsCount != 2 || web.MemLimitBytes == nil || *web.MemLimitBytes != 2<<30 {
 		t.Errorf("web: %+v", web)
 	}
-	if web.DiskReadBps == nil || *web.DiskReadBps < 1800 || *web.DiskReadBps > 2200 || web.DiskWriteBps == nil || *web.DiskWriteBps < 3600 || *web.DiskWriteBps > 4400 {
-		t.Errorf("web disk rd=%v wr=%v", web.DiskReadBps, web.DiskWriteBps)
+	// ZFS: 4000 B read and 8000 B written.
+	if !near(web.DiskReadBps, 4000, dt["web"], 1) || !near(web.DiskWriteBps, 8000, dt["web"], 1) {
+		t.Errorf("web disk rd=%v wr=%v over %.3f s", deref(web.DiskReadBps), deref(web.DiskWriteBps), dt["web"])
 	}
 	tmpl := g["ci/tmpl-c"]
 	if tmpl.State != proto.StateStopped || tmpl.Image != "ubuntu/24.04" || tmpl.CPUPct != nil || tmpl.MemUsedBytes != nil || *tmpl.SnapshotsCount != 1 {
@@ -443,4 +457,12 @@ func TestIncusEventStream(t *testing.T) {
 	if len(ops) != 1 || ops[0].ID != "web" || ops[0].Type != "Creating instance snapshot" || ops[0].Status != "no space left on device" || ops[0].OK {
 		t.Errorf("failed operations %+v", ops)
 	}
+}
+
+// deref shows a measured value, or <nil> when there is none.
+func deref(p *float64) any {
+	if p == nil {
+		return nil
+	}
+	return *p
 }
