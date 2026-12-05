@@ -53,6 +53,13 @@ describe('paymentFits', () => {
     expect(paymentFits(payment({ amount: 11858 }), invoice({ amount: -11858 }))).toBe(true);
   });
 
+  it('pairs no credit note read below zero', () => {
+    expect(paymentFits(payment(), invoice({ kind: 'purchase_credit_note', amount: -11858 }))).toBe(false);
+    expect(
+      paymentFits(payment({ amount: 11858 }), invoice({ kind: 'sales_credit_note', amount: -11858 })),
+    ).toBe(false);
+  });
+
   it('never pairs a receipt', () => {
     expect(paymentFits(payment(), invoice({ kind: 'receipt' }))).toBe(false);
   });
