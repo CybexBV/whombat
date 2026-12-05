@@ -26,6 +26,8 @@ import {
   addDays,
   chartTemplate,
   FORM_SPECIFIC_ROLES,
+  isAllowedDeadlineYear,
+  isCalendarDate,
   MULTI_ROLES,
   ROLE_ACCOUNT_TYPES,
   roleFitsAccountType,
@@ -440,6 +442,10 @@ export const financeCreateAdministration = financeCommand({
       throw conflict(`Finance keeps at most ${FINANCE_ADMINISTRATIONS_MAX} administrations.`);
     if (await nameTaken(tx, burrowId, input.name, null))
       throw financeError('name_taken', 'Another administration has that name.');
+    if (input.endedOn !== undefined && input.endedOn !== null) {
+      if (!isCalendarDate(input.endedOn) || !isAllowedDeadlineYear(Number(input.endedOn.slice(0, 4))))
+        throw badRequest('The stopped-on date isn’t a real calendar date.');
+    }
     const { chart: rawChart, vatSchemes: inputVatSchemes, ...facts } = input;
     const resolvedSchemes = resolveVatSchemesOnCreate({
       startDate: facts.startDate,
@@ -460,6 +466,7 @@ export const financeCreateAdministration = financeCommand({
         burrowId,
         ...facts,
         ...defaultIcpKorColumns(facts),
+        endedOn: facts.endedOn ?? null,
         legalForm,
         formKind,
         vatFiling: resolvedSchemes.vatFiling,
@@ -516,6 +523,7 @@ const ROUTING_FIELDS: ReadonlySet<string> = new Set([
   'registrationId',
   'addresses',
   'matchByAddress',
+  'endedOn',
 ]);
 
 export const financeUpdateAdministration = financeCommand({
@@ -534,6 +542,13 @@ export const financeUpdateAdministration = financeCommand({
     await checkVersion(tx, row, input.expectedVersion, input.protocolMinor);
     const existingSchemes = await loadAdminVatSchemes(tx, row);
     const { vatSchemes: inputVatSchemes, ...restChanges } = input.changes;
+    if (restChanges.endedOn !== undefined && restChanges.endedOn !== null) {
+      if (
+        !isCalendarDate(restChanges.endedOn) ||
+        !isAllowedDeadlineYear(Number(restChanges.endedOn.slice(0, 4)))
+      )
+        throw badRequest('The stopped-on date isn’t a real calendar date.');
+    }
     const nextChanges = { ...restChanges, ...resolveIcpKorSettings(row, restChanges) };
     // Free-text legalForm rule: untouched default or empty takes the confirmed form's words (cleared for Other).
     if (nextChanges.formKind !== undefined && nextChanges.formKind !== row.formKind) {
@@ -667,6 +682,18 @@ export const financeUpdateAdministration = financeCommand({
         to: addDays(row.startDate, -1),
       });
     }
+    // Clearing or moving `endedOn` later opens `new` bank lines in the newly open span for matching.
+    if (
+      changed.endedOn &&
+      row.endedOn !== null &&
+      (updated.endedOn === null || updated.endedOn > row.endedOn)
+    ) {
+      const openFrom = addDays(row.endedOn, 1);
+      await reopenBankLinesForMatching(tx, ctx, row.id, {
+        from: openFrom < updated.startDate ? updated.startDate : openFrom,
+        to: updated.endedOn,
+      });
+    }
     // Changing the form supersedes unedited pending answer drafts that no longer fit.
     let freedAnswerDrafts = 0;
     if (changed.formKind) {
@@ -696,7 +723,12 @@ export const financeUpdateAdministration = financeCommand({
         ...(redraftedDrafts > 0 ? { redraftedDrafts } : {}),
       },
     });
-    publishFinanceChanged(ctx, ownerId, row.id, ['administrations']);
+    publishFinanceChanged(
+      ctx,
+      ownerId,
+      row.id,
+      changed.endedOn ? ['administrations', 'bank', 'reports'] : ['administrations'],
+    );
     if (Object.keys(changed).some((f) => ROUTING_FIELDS.has(f))) routeWaitingAgainAfter(ctx);
     if (Object.keys(changed).some((f) => HOME_REFRESH_ADMIN_FIELDS.has(f))) {
       publishHomeChanged(ctx, [ownerId], ['needsYou']);

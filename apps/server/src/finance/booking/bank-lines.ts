@@ -566,9 +566,9 @@ export async function reopenBankLinesForMatching(
   tx: Tx,
   ctx: Pick<ApplyContext, 'burrow' | 'background' | 'services'>,
   adminId: string,
-  range: { from: string; to: string },
+  range: { from: string; to?: string | null },
 ): Promise<string[]> {
-  if (range.from > range.to) return [];
+  if (range.to && range.from > range.to) return [];
   const closed = await tx
     .select({ startsOn: financePeriods.startsOn, endsOn: financePeriods.endsOn })
     .from(financePeriods)
@@ -593,7 +593,7 @@ export async function reopenBankLinesForMatching(
         eq(financeBankLines.status, 'new'),
         isNull(financeBankLines.proposalId),
         gte(financeBankLines.bookingDate, range.from),
-        lte(financeBankLines.bookingDate, range.to),
+        ...(range.to ? [lte(financeBankLines.bookingDate, range.to)] : []),
         ...(inClosed ? [inClosed] : []),
         // Lines that had a draft rejected by the owner, posted (and later reversed), or still live stay untouched.
         sql`not exists (select 1 from ${financeProposals} p where p.bank_line_id = ${financeBankLines.id} and p.status in ('rejected', 'posted', 'draft', 'approved'))`,

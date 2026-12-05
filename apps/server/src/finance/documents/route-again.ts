@@ -8,27 +8,32 @@
  * round does the same for every box, so an update whose routing places more reaches the invoices already waiting.
  */
 import { type DossierKind, FinanceDossierId, type FinanceRouting, type JsonObject } from '@whombat/core';
-import { routedAdministration } from '@whombat/core/finance';
-import { and, asc, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
+import { administrationActiveOn, routedAdministration } from '@whombat/core/finance';
+import { and, asc, eq, inArray, isNotNull, isNull, notInArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApplyContext } from '../../commit/types';
 import type { Db, Tx } from '../../db/client';
 import {
+  financeAdministrations,
   financeDocumentSources,
   financeDossierDocuments,
   financeDossiers,
   financeMailSources,
   financeModule,
+  financeProposals,
+  financeQuestions,
 } from '../../db/schema/index';
 import type { Services } from '../../services';
 import { dayIn } from '../dates';
 import { loggedError } from '../log';
-import { financeCommand, financeEnabled } from '../module';
+import { financeCommand, financeEnabled, publishFinanceChanged } from '../module';
 import { financePrincipal } from '../principal';
+import { followReceiptPayment } from '../receipts/follow';
 import { type RoutingAdministration, routeFor, routingAdministrations, sourceHints } from '../routing/facts';
 import { lockDossier } from './commands';
 import { meantForDossier } from './intake';
 import { creditedInvoice, linkWaitingCreditNotes } from './plan';
+import { closeQuestions } from './questions';
 import { routed, saveDossier } from './save';
 import type { DossierRow } from './views';
 
@@ -50,6 +55,62 @@ function waits(row: DossierRow): boolean {
     row.routing?.decision === 'ask' &&
     !Object.values(row.evidence).some((e) => e.source === 'assistant')
   );
+}
+
+/**
+ * Whether a dossier is an untouched rule-routed document sitting in a stopped business on a day after its `endedOn`
+ * (or without an issue date), so stopping that business routes it again. Anything answered, edited, typed, booked,
+ * set aside or carrying an owner/assistant/edited draft stays as the owner left it.
+ */
+async function untouchedInStoppedBusiness(
+  tx: Reader,
+  row: DossierRow,
+  admins: readonly RoutingAdministration[],
+): Promise<{ ok: true; ruleDraftIds: string[] } | { ok: false }> {
+  if (row.adminId === null) return { ok: false };
+  const admin = admins.find((a) => a.id === row.adminId);
+  if (!admin?.endedOn || administrationActiveOn(admin, row.fields.issueDate)) return { ok: false };
+  if (
+    SETTLED.includes(row.status) ||
+    row.setAsideAt !== null ||
+    row.privateAt !== null ||
+    row.receipt !== null ||
+    row.arrivedOn !== null ||
+    row.routing?.decision !== 'assigned' ||
+    row.routing.rule === null ||
+    row.routing.rule === 'person' ||
+    row.routing.rule === 'assistant' ||
+    Object.values(row.evidence).some((e) => e.source === 'person' || e.source === 'assistant')
+  ) {
+    return { ok: false };
+  }
+  const [answered, proposals] = await Promise.all([
+    tx
+      .select({ id: financeQuestions.id })
+      .from(financeQuestions)
+      .where(and(eq(financeQuestions.dossierId, row.id), eq(financeQuestions.status, 'answered')))
+      .limit(1),
+    tx
+      .select({
+        id: financeProposals.id,
+        status: financeProposals.status,
+        madeBy: financeProposals.madeBy,
+        edited: financeProposals.edited,
+        version: financeProposals.version,
+      })
+      .from(financeProposals)
+      .where(
+        and(
+          eq(financeProposals.dossierId, row.id),
+          inArray(financeProposals.status, ['draft', 'approved', 'posted', 'rejected']),
+        ),
+      ),
+  ]);
+  if (answered.length > 0) return { ok: false };
+  if (proposals.some((p) => p.status !== 'draft' || p.madeBy !== 'rule' || p.edited || p.version > 1)) {
+    return { ok: false };
+  }
+  return { ok: true, ruleDraftIds: proposals.map((p) => p.id) };
 }
 
 /**
@@ -107,9 +168,33 @@ export const financeRouteAgain = financeCommand({
   schema: z.object({ dossierId: FinanceDossierId }),
   async apply(tx, ctx, input, { ownerId }): Promise<{ moved: boolean }> {
     const row = await lockDossier(tx, ctx, input.dossierId);
-    if (!waits(row)) return { moved: false };
-    const routing = await routingNow(tx, row, await routingAdministrations(tx, ctx.burrow.id));
+    const admins = await routingAdministrations(tx, ctx.burrow.id);
+    const waiting = waits(row);
+    const fromStopped = waiting ? null : await untouchedInStoppedBusiness(tx, row, admins);
+    if (!waiting && !fromStopped?.ok) return { moved: false };
+    const routing = await routingNow(tx, row, admins);
     if (same(routing, row.routing)) return { moved: false };
+    if (fromStopped?.ok) {
+      if (fromStopped.ruleDraftIds.length > 0) {
+        await tx
+          .update(financeProposals)
+          .set({ status: 'superseded', version: sql`${financeProposals.version} + 1`, updatedAt: ctx.now })
+          .where(inArray(financeProposals.id, fromStopped.ruleDraftIds));
+        await followReceiptPayment(tx, ctx, row.id, ownerId);
+        publishFinanceChanged(ctx, ownerId, row.adminId, ['proposals', 'bank']);
+      }
+      const oldVatQs = await tx
+        .select()
+        .from(financeQuestions)
+        .where(
+          and(
+            eq(financeQuestions.dossierId, row.id),
+            eq(financeQuestions.status, 'open'),
+            eq(financeQuestions.reason, 'unknown_vat'),
+          ),
+        );
+      if (oldVatQs.length > 0) await closeQuestions(tx, ctx, oldVatQs, { by: null });
+    }
     const adminId = routedAdministration(routing);
     let next: DossierRow = { ...row, adminId, routing, version: row.version + 1 };
     if (adminId && !next.relatedDossierId)
@@ -120,16 +205,18 @@ export const financeRouteAgain = financeCommand({
       settled: { by: null },
       from: row.adminId,
     });
-    if (!saved.row.adminId) return { moved: false };
-    await routed(ctx, saved.row);
-    await linkWaitingCreditNotes(tx, ctx, saved.row);
-    return { moved: true };
+    if (saved.row.adminId) {
+      await routed(ctx, saved.row);
+      await linkWaitingCreditNotes(tx, ctx, saved.row);
+    }
+    return { moved: saved.row.adminId !== row.adminId };
   },
 });
 
 /**
- * Routes the burrow's waiting dossiers again (oldest first, at most `ROUTE_AGAIN_MAX`), each that routing now sees
- * otherwise by its own command; one that fails is logged and waits for the next change.
+ * Routes the burrow's waiting dossiers — and any untouched rule-routed dossiers sitting in a stopped business after
+ * its `endedOn` (or without an issue date) — again (oldest first, at most `ROUTE_AGAIN_MAX`), each that routing now
+ * sees otherwise by its own command; one that fails is logged and waits for the next change.
  */
 export async function routeWaitingAgain(
   services: Services,
@@ -137,25 +224,54 @@ export async function routeWaitingAgain(
 ): Promise<{ looked: number; changed: number; moved: number }> {
   const done = { looked: 0, changed: 0, moved: 0 };
   if (!(await financeEnabled(services.db, burrowId))) return done;
-  const rows = await services.db
-    .select()
-    .from(financeDossiers)
-    .where(
-      and(
-        eq(financeDossiers.burrowId, burrowId),
-        isNull(financeDossiers.adminId),
-        isNull(financeDossiers.setAsideAt),
-        isNull(financeDossiers.privateAt),
-        notInArray(financeDossiers.status, SETTLED),
-        sql`${financeDossiers.routing}->>'decision' = 'ask'`,
-        sql`not exists (select 1 from jsonb_each(${financeDossiers.evidence}) e where e.value->>'source' = 'assistant')`,
-      ),
-    )
-    .orderBy(asc(financeDossiers.createdAt), asc(financeDossiers.id))
-    .limit(ROUTE_AGAIN_MAX);
+  const admins = await routingAdministrations(services.db, burrowId);
+  const stoppedIds = admins.filter((a) => a.endedOn).map((a) => a.id);
+  const [waitingRows, stoppedRows] = await Promise.all([
+    services.db
+      .select()
+      .from(financeDossiers)
+      .where(
+        and(
+          eq(financeDossiers.burrowId, burrowId),
+          isNull(financeDossiers.adminId),
+          isNull(financeDossiers.setAsideAt),
+          isNull(financeDossiers.privateAt),
+          notInArray(financeDossiers.status, SETTLED),
+          sql`${financeDossiers.routing}->>'decision' = 'ask'`,
+          sql`not exists (select 1 from jsonb_each(${financeDossiers.evidence}) e where e.value->>'source' = 'assistant')`,
+        ),
+      )
+      .orderBy(asc(financeDossiers.createdAt), asc(financeDossiers.id))
+      .limit(ROUTE_AGAIN_MAX),
+    stoppedIds.length === 0
+      ? []
+      : services.db
+          .select({ dossier: financeDossiers })
+          .from(financeDossiers)
+          .innerJoin(financeAdministrations, eq(financeAdministrations.id, financeDossiers.adminId))
+          .where(
+            and(
+              eq(financeDossiers.burrowId, burrowId),
+              inArray(financeDossiers.adminId, stoppedIds),
+              isNotNull(financeAdministrations.endedOn),
+              isNull(financeDossiers.setAsideAt),
+              isNull(financeDossiers.privateAt),
+              isNull(financeDossiers.receipt),
+              isNull(financeDossiers.arrivedOn),
+              notInArray(financeDossiers.status, SETTLED),
+              sql`${financeDossiers.routing}->>'decision' = 'assigned'`,
+              sql`${financeDossiers.routing}->>'rule' not in ('person', 'assistant')`,
+              sql`(${financeDossiers.fields}->>'issueDate' is null or ${financeDossiers.fields}->>'issueDate' > ${financeAdministrations.endedOn}::text)`,
+              sql`not exists (select 1 from jsonb_each(${financeDossiers.evidence}) e where e.value->>'source' in ('person', 'assistant'))`,
+            ),
+          )
+          .orderBy(asc(financeDossiers.createdAt), asc(financeDossiers.id))
+          .limit(ROUTE_AGAIN_MAX)
+          .then((list) => list.map((x) => x.dossier)),
+  ]);
+  const rows = [...waitingRows, ...stoppedRows].slice(0, ROUTE_AGAIN_MAX);
   done.looked = rows.length;
   if (rows.length === 0) return done;
-  const admins = await routingAdministrations(services.db, burrowId);
   const actorId = await financePrincipal.ensure(services, burrowId);
   for (const row of rows) {
     try {

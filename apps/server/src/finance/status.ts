@@ -4,7 +4,7 @@
  * documents waiting in staging for an administration. Counts only. Read outside any transaction.
  */
 import type { FinanceAdministrationSummary, FinanceCounts, FinanceStatus } from '@whombat/core';
-import { and, asc, count, eq, inArray, isNull, max, sql } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, isNull, lte, max, or, sql } from 'drizzle-orm';
 import {
   financeAdministrations,
   financeBankLines,
@@ -18,6 +18,7 @@ import type { Services } from '../services';
 import { financeDir } from './archive';
 import { diskEncrypted } from './disk';
 import { financeEnabled } from './module';
+import { readsFinanceBusinessStop } from './views';
 
 /** Dossiers someone still has to look at: a document Whombat couldn't read waits for the owner's fields too. */
 const TO_REVIEW = ['new', 'needs_review', 'error'];
@@ -31,6 +32,7 @@ async function countBy(
 export async function financeStatus(
   services: Pick<Services, 'db' | 'config'>,
   burrowId: string,
+  protocolMinor?: number,
 ): Promise<FinanceStatus> {
   const db = services.db;
   const [enabled, encrypted, admins] = await Promise.all([
@@ -61,7 +63,17 @@ export async function financeStatus(
       db
         .select({ key: financeBankLines.adminId, n: count() })
         .from(financeBankLines)
-        .where(and(eq(financeBankLines.burrowId, burrowId), eq(financeBankLines.status, 'new')))
+        .innerJoin(financeAdministrations, eq(financeAdministrations.id, financeBankLines.adminId))
+        .where(
+          and(
+            eq(financeBankLines.burrowId, burrowId),
+            eq(financeBankLines.status, 'new'),
+            or(
+              isNull(financeAdministrations.endedOn),
+              lte(financeBankLines.bookingDate, financeAdministrations.endedOn),
+            ),
+          ),
+        )
         .groupBy(financeBankLines.adminId),
     ),
     countBy(
@@ -102,12 +114,14 @@ export async function financeStatus(
         sql`${financeDossiers.status} not in ('duplicate', 'not_invoice', 'booked')`,
       ),
     );
+  const knowsBusinessStop = readsFinanceBusinessStop(protocolMinor);
   const administrations: FinanceAdministrationSummary[] = admins.map((a) => ({
     id: a.id,
     name: a.name,
     legalName: a.legalName,
     baseCurrency: a.baseCurrency,
     officialFiler: a.officialFiler,
+    ...(knowsBusinessStop ? { endedOn: a.endedOn ?? null } : {}),
     closedThrough: closedThrough.get(a.id) ?? null,
     counts: counts(a.id),
   }));
