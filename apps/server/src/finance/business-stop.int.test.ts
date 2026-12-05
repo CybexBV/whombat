@@ -26,9 +26,10 @@ import {
   financeProposals,
   financeQuestions,
 } from '../db/schema/index';
-import { TEST_BURROW_ID } from '../seed/test-world';
+import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { financeVatKit } from '../test/finance-vat';
 import { useTestServer } from '../test/harness';
+import { financeApproveProposal } from './commands/booking';
 import { routeWaitingAgain } from './documents/route-again';
 import { businessIdentity } from './imports/read';
 import { questionGroups, waitingLineGroups } from './inbox';
@@ -618,5 +619,65 @@ describe('stopping a business from a date', () => {
     const id = await businessIdentity(db(), oldRow as typeof financeAdministrations.$inferSelect);
     // ActiveCo has vatId: null and vatTaxNumber: 'NL000088877B01' — must be recognized in othersVatIds.
     expect(id.othersVatIds).toContain('NL000088877B01');
+  });
+
+  it('refuses a rule draft that stopping the business will route again, and books the owner’s own', async () => {
+    await setEndedOn(oldCoId, null);
+    const routing: FinanceRouting = {
+      decision: 'assigned',
+      rule: 'buyer_vat_id',
+      evidence: [{ field: 'buyer.vatId', value: 'NL000099998B57' }],
+      candidates: [oldCoId],
+      reason: null,
+    };
+    const october = async (invoiceNumber: string) => {
+      const id = await seedDossier({
+        adminId: oldCoId,
+        counterpartyId: supplierId,
+        issueDate: '2025-10-15',
+        invoiceNumber,
+        net: 10000,
+        vat: 2100,
+        vatRate: '21',
+      });
+      await db()
+        .update(financeDossiers)
+        .set({
+          fields: purchaseFields('2025-10-15', { vatId: 'NL000099998B57', name: 'Oude Voorbeeld B.V.' }),
+          routing,
+        })
+        .where(eq(financeDossiers.id, id));
+      return draftForDossier(id);
+    };
+    const ruleDraft = await october('RACE-RULE');
+    const ownDraft = await october('RACE-OWN');
+    await db()
+      .update(financeProposals)
+      .set({ edited: true, version: 2 })
+      .where(eq(financeProposals.id, ownDraft.id));
+
+    // The stop is saved in another tab; routing again hasn't run yet.
+    await db()
+      .update(financeAdministrations)
+      .set({ endedOn: '2025-09-30' })
+      .where(eq(financeAdministrations.id, oldCoId));
+    const approve = (proposalId: string, expectedVersion: number) =>
+      t.commit(IDS.mara, financeApproveProposal, {
+        proposalId,
+        expectedVersion,
+        idempotencyKey: `race-${proposalId}`,
+      });
+    await expect(approve(ruleDraft.id, ruleDraft.version)).rejects.toMatchObject({
+      extra: { details: expect.objectContaining({ code: 'draft_outdated', reason: 'business_stopped' }) },
+    });
+    const [kept] = await db().select().from(financeProposals).where(eq(financeProposals.id, ruleDraft.id));
+    expect(kept?.status).toBe('draft');
+    // The owner's own draft is theirs to book.
+    const own = await approve(ownDraft.id, 2);
+    expect(own.status).toBe('ok');
+    await db()
+      .update(financeAdministrations)
+      .set({ endedOn: null })
+      .where(eq(financeAdministrations.id, oldCoId));
   });
 });

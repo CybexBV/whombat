@@ -718,7 +718,9 @@ that came by mail counts with the businesses its mail folder (`sourceRef.mailSou
 routing now sees otherwise is saved by one `finance_route_again` command, signed by Finance's signer and planned as the
 intake plans a new one (superseding any untouched version-1 rule draft and withdrawing stale `unknown_vat` questions
 when moving out of a stopped business), so it may become ready or ask “Which business?”; a round where nothing changed
-only reads. One whose fields the
+only reads. Until it has moved, approval refuses the untouched rule draft of such a document in a stopped business
+(`documents/stopped.ts`, `draft_outdated` with `business_stopped`), so a tab that still shows it can't book it there;
+the owner's own answers and drafts stay bookable. One whose fields the
 assistant changed stays: routing never moves a dossier on the assistant's word. The hourly round (first soon after a
 start) does the same for every box with Finance on, so an update whose routing places more reaches the invoices that
 already wait.
