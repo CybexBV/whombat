@@ -641,6 +641,35 @@ export function retrySteps(
   ];
 }
 
+/**
+ * Whether a working Google connection with `services` leaves nothing for an open guide card to do: the Google app setup
+ * (every step, “I’m stuck” and its trouble card) and a repair are done by any connection; a topic's cards, and the
+ * welcome's mail card, once the connection has the topic's services.
+ */
+export function doneByGoogle(
+  card: Pick<GuideCard, 'guide' | 'node' | 'standing'>,
+  services: readonly ConnectorService[],
+): boolean {
+  if (card.standing) return false;
+  const has = (topic: string) =>
+    ((GUIDE_TOPIC_SERVICES as Partial<Record<string, readonly ConnectorService[]>>)[topic] ?? []).every((s) =>
+      services.includes(s),
+    );
+  switch (card.guide) {
+    case 'google_app':
+    case 'repair':
+      return true;
+    case 'welcome':
+      return card.node === 'mail' && has('email');
+    case 'email':
+    case 'calendar':
+    case 'files':
+      return has(card.guide);
+    default:
+      return false;
+  }
+}
+
 /** What follows a working connection: nothing; the connection's own card says it works. */
 export function followUps(_f: GuideFacts, _services: readonly ConnectorService[]): Step[] {
   return [];

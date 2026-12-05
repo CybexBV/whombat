@@ -8,6 +8,7 @@ import { parseAppForm } from './app-form';
 import * as copy from './copy';
 import {
   actionable,
+  doneByGoogle,
   type GuideFacts,
   type GuidePost,
   GuideRefusal,
@@ -231,6 +232,25 @@ describe('coming back from Google', () => {
     expect(mismatch.text).toBe(copy.CONNECT_ERROR_TEXT.client_user_mismatch);
     expect(cardOf(mismatch).body).toBe(copy.CONNECT_ERROR_FIX.client_user_mismatch);
     expect(only(retrySteps('email', 'no_app', ['mail'])).card).toBeNull();
+  });
+
+  it('a working connection settles the Google setup, a repair and the topics it covers, nothing else', () => {
+    const card = (guide: string, node: string, standing?: boolean) => ({ guide, node, standing });
+    const mail = ['mail'] as const;
+    expect(doneByGoogle(card('google_app', 'stuck_3.personal.none'), mail)).toBe(true);
+    expect(doneByGoogle(card('google_app', 'step_5.external.email'), mail)).toBe(true);
+    expect(doneByGoogle(card('repair', 'reconnect'), mail)).toBe(true);
+    expect(doneByGoogle(card('email', 'connect'), mail)).toBe(true);
+    expect(doneByGoogle(card('welcome', 'mail'), mail)).toBe(true);
+    // Not what the connection lacks, other guides, or a standing card's controls.
+    expect(doneByGoogle(card('files', 'suggest'), mail)).toBe(false);
+    expect(doneByGoogle(card('files', 'connect'), ['files'])).toBe(false);
+    expect(doneByGoogle(card('files', 'connect'), ['files', 'docs', 'sheets'])).toBe(true);
+    expect(doneByGoogle(card('welcome', 'mail'), ['calendar'])).toBe(false);
+    expect(doneByGoogle(card('welcome', 'found'), mail)).toBe(false);
+    expect(doneByGoogle(card('add_connection', 'connect'), mail)).toBe(false);
+    expect(doneByGoogle(card('secret', 'ask'), mail)).toBe(false);
+    expect(doneByGoogle(card('email', 'suggest', true), mail)).toBe(false);
   });
 });
 

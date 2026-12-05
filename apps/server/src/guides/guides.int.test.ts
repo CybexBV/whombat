@@ -8,6 +8,7 @@
 import { api, buildPath, type GuideCard } from '@whombat/core';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { waitingThreads } from '../chats/thread-state';
 import { createBurrow } from '../commands/burrows';
 import { finishScanForTests } from '../connections/discover';
 import { foundStateOf, tellFound } from '../connections/found-scans';
@@ -24,6 +25,7 @@ import {
 import { IDS } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
 import { sessionFor } from '../test/tokens';
+import { appStep } from './flows';
 
 const t = useTestServer({ seed: true, app: true });
 
@@ -256,6 +258,53 @@ describe('connecting Google from a guide (AG-05, AG-08)', () => {
       .update(messages)
       .set({ card: { ...(rows.at(-1)?.card as GuideCard), state: 'expired' } })
       .where(eq(messages.id, rows.at(-1)?.id ?? ''));
+  });
+});
+
+describe('Google connected closes its open setup cards', () => {
+  /** Whether the thread `rootId` of Mara's Chat in Moss Co waits for her. */
+  async function waiting(rootId: string): Promise<boolean> {
+    const room = {
+      burrowId: moss.burrowId,
+      conversationId: moss.maraDm,
+      agentId: moss.maraAgent,
+      personId: moss.mara,
+    };
+    return (await waitingThreads(t.services.db, room, [rootId])).has(rootId);
+  }
+
+  it('closes the “I’m stuck” trouble card when Google is connected from Settings', async () => {
+    // The Google setup's “Test it” step, a thread of its own in Mara's Chat; she picks “I’m stuck” by mistake.
+    const [stepId] = await t.services.guides.postTo(
+      moss.burrowId,
+      moss.mara,
+      async () => [appStep(3, 'personal', 'none')],
+      { notify: false },
+    );
+    if (!stepId) throw new Error('no step card');
+    expect((await act(stepId, { actionId: 'stuck' })).status).toBe(200);
+    const trouble = await lastCard(moss.maraDm);
+    expect(trouble.card).toMatchObject({ guide: 'google_app', node: 'stuck_3.personal.none', state: 'open' });
+    expect(trouble.threadRootId).toBe(stepId);
+    expect(await waiting(stepId)).toBe(true);
+
+    // Connected from Settings: the way back carries no guide card.
+    const start = await t.api.inject({
+      method: 'POST',
+      url: `${api.connections.startGoogle.base}${api.connections.startGoogle.path}`,
+      headers: { cookie: moss.maraCookie },
+      payload: { services: ['mail', 'calendar'], returnTo: '/moss-co/settings?tab=connections' },
+    });
+    expect(start.statusCode).toBe(200);
+    const back = await finishGoogle(new URL(start.json().authorizeUrl));
+    expect(back.status).toBe(200);
+
+    const [closed] = await t.services.db.select().from(messages).where(eq(messages.id, trouble.id));
+    expect(closed?.card).toMatchObject({
+      state: 'done',
+      answer: { label: expect.stringMatching(/^Connected as /) },
+    });
+    expect(await waiting(stepId)).toBe(false);
   });
 });
 

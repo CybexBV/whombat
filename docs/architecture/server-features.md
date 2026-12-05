@@ -25,7 +25,7 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   thread where the
   assistant looked into a problem by itself settles when that problem went away (`resolved`). Never while a turn of
   the agent is queued or running in it or it waits for the person (a pending approval card, an unanswered question, an
-  open guide card), though the person's own Settle, of one or all, goes through when only the agent's question waits,
+  open guide card nobody has written under since), though the person's own Settle, of one or all, goes through when only the agent's question waits,
   and tells their Inbox and the assistant's status at once; quiet days leave a Looks ahead finding's thread until its
   date has passed (`dueFindingThreads`). Any new message in it opens it again in the same commit (`postMessage`); Open again keeps it open
   from the round until then (`kept_open_at`). Settling leaves the thread's Hermes session alone. The apps show only

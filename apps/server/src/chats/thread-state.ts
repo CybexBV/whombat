@@ -190,8 +190,9 @@ export async function endedJobs(
  * The threads that wait for the person: a pending approval whose card is in it (a yes or no, a key the agent asked for,
  * a Vault entry it wants to use), a customer's feature request still waiting for their decision, a question of the agent's in it that nobody (the person, or in a channel anyone in it) has answered in the thread since
  * (the same rule as Home's Needs you: a week unanswered, it waits no more, and a settled thread waits for nothing),
- * or a guide card still open there. With `questions: false` the agent's questions don't count: only what the person
- * must answer before the thread may settle by their hand.
+ * or a guide card still open there that nobody has written under since (the card keeps its buttons, but a person who
+ * wrote on has moved past it). With `questions: false` the agent's questions don't count: only what the person must
+ * answer before the thread may settle by their hand.
  */
 export async function waitingThreads(
   db: Db,
@@ -234,7 +235,10 @@ export async function waitingThreads(
      where g.conversation_id = ${room.conversationId}
        and g.card->>'kind' = 'guide' and g.card->>'state' = 'open'
        and coalesce((g.card->>'standing')::boolean, false) = false
-       and ${among(sql`coalesce(g.thread_root_id, g.id)`, rootIds)}`);
+       and ${among(sql`coalesce(g.thread_root_id, g.id)`, rootIds)}
+       and not exists (select 1 from messages r join principals p on p.id = r.author_id
+             where r.conversation_id = g.conversation_id and p.kind = 'person' and r.ord > g.ord
+               and r.deleted_at is null and r.thread_root_id = coalesce(g.thread_root_id, g.id))`);
   return new Set(rows.map((r) => r.root_id));
 }
 
