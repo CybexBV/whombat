@@ -140,6 +140,26 @@ describe('paymentPairs', () => {
     expect(paymentFits(cleaner, invoice())).toBe(false);
     expect(paymentFits(cleaner, invoice({ counterpartyIbans: ['NL02ABNA0123400003'] }))).toBe(true);
     expect(paymentFits({ ...cleaner, nameHolderIds: ['fcp_1'] }, invoice())).toBe(true);
+    // Two firms of that name: only the invoice party's own account says which one paid.
+    expect(paymentFits({ ...cleaner, nameHolderIds: ['fcp_1', 'fcp_2'] }, invoice())).toBe(false);
+  });
+
+  it('pairs nothing with a payment that names two of the invoices it fits', () => {
+    const glass = invoice({
+      id: 'fds_glass',
+      counterpartyId: 'fcp_glass',
+      counterpartyName: 'Voorbeeld Glas B.V.',
+      invoiceNumber: 'VG-1',
+      paymentReference: 'VG-98765',
+    });
+    const both = payment({
+      counterpartyName: 'Voorbeeld Bank',
+      counterpartyIban: null,
+      description: 'F-77001 VG-98765',
+    });
+    expect(paymentFits(both, invoice())).toBe(true);
+    expect(paymentFits(both, glass)).toBe(true);
+    expect(paymentPairs([both], [invoice(), glass]).invoiceOf.size).toBe(0);
   });
 
   it('counts an invoice in no business against every business’s payments', () => {
@@ -216,6 +236,25 @@ describe('paymentPairs', () => {
       const september = fee('fds_sep', '2027-09-11');
       const payment = { ...debit('fbl_sep', '2027-09-15'), description: 'Klant 1234567 termijn sep' };
       expect(paymentPairs([payment], [august, september]).invoiceOf.size).toBe(0);
+    });
+
+    it('counts a bill by what it came to, also one paid in part, and one nobody is known to have sent', () => {
+      const august = fee('fds_aug', '2027-08-12');
+      // An older bill of the same amount, 105 of it paid: what is left open is less.
+      const partPaid = { ...fee('fds_jul', '2027-07-12'), amount: 500, billed: 605 };
+      expect(paymentPairs([debit('fbl_sep', '2027-09-15')], [partPaid, august]).invoiceOf.size).toBe(0);
+      // An open receipt of the same amount whose sender isn't known.
+      const receipt = {
+        ...fee('fds_bon', '2027-08-20'),
+        counterpartyId: null,
+        invoiceNumber: null,
+        paid: true,
+      };
+      expect(paymentPairs([debit('fbl_sep', '2027-09-15')], [receipt, august]).invoiceOf.size).toBe(0);
+      expect(
+        paymentPairs([debit('fbl_sep', '2027-09-15')], [{ ...receipt, administrationId: 'fad_b' }, august])
+          .invoiceOf.size,
+      ).toBe(1);
     });
 
     it('pairs nothing when a payment names two of the bills', () => {

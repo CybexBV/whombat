@@ -51,6 +51,8 @@ export interface SettledItemFacts {
    * notes, or opening import lines), used by the short-reference rule's exact-amount leg.
    */
   original: number;
+  /** What the bill came to, a credit note's too (whose `original` the short-reference rule reads as nothing). */
+  billed?: number;
   /**
    * Day of the item's last active journal line (`YYYY-MM-DD`), for the two-year window.
    * Null for an open item taken in full by pending drafts (being paid now, always within the window).
@@ -237,6 +239,7 @@ async function readSettledItems(
       paymentReference: f?.paymentReference ?? null,
       currency: currencyOf.get(s.adminId) ?? 'EUR',
       original: Math.max(0, rawOriginal),
+      billed: Math.abs(rawOriginal),
       lastDate: s.lastDate,
     };
   });
@@ -269,6 +272,7 @@ export function fullyReservedSettledItems(
       paymentReference: item.paymentReference ?? null,
       currency: item.currency,
       original: Math.abs(item.open),
+      billed: Math.abs(item.original),
       lastDate: null,
     });
   }

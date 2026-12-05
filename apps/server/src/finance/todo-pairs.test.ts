@@ -81,6 +81,7 @@ const item = (over: Partial<OpenItemRow> = {}): OpenItemRow => ({
 
 const world = (over: Partial<PairWorld> = {}): PairWorld => ({
   lines: [line()],
+  counterLines: [],
   dossiers: [],
   items: [],
   reservations: undefined,
@@ -92,6 +93,7 @@ const world = (over: Partial<PairWorld> = {}): PairWorld => ({
   heldLineIds: new Set(),
   settled: [],
   nameHolders: new Map(),
+  counterparties: [{ id: 'fcp_1', name: 'Paperclip Supplies BV' }],
   ...over,
 });
 
@@ -185,6 +187,35 @@ describe('findTodoPairs', () => {
   it('pairs nothing for a direct debit the bank reversed', () => {
     const back = line({ id: 'fbl_2', amount: 11_858, bookingDate: '2027-05-21' });
     expect(findTodoPairs(world({ lines: [line(), back], dossiers: [dossier()] })).ofLine.size).toBe(0);
+  });
+
+  it('pairs nothing while the supplier has a receipt of the same amount, booked or not', () => {
+    const open = item({
+      itemRef: 'fcp_1:~bon1',
+      invoiceNumber: null,
+      documentKind: 'receipt',
+      dossierId: null,
+    });
+    expect(findTodoPairs(world({ dossiers: [dossier()], items: [open] })).ofLine.size).toBe(0);
+    const unbooked = dossier({ id: 'fds_bon', kind: 'receipt', invoiceNumber: null });
+    expect(findTodoPairs(world({ dossiers: [dossier(), unbooked] })).ofLine.size).toBe(0);
+  });
+
+  it('pairs nothing for a payment a booked line of the opposite amount undid', () => {
+    const back = line({ id: 'fbl_2', amount: 11_858, bookingDate: '2027-05-21', status: 'booked' });
+    expect(findTodoPairs(world({ dossiers: [dossier()], counterLines: [back] })).ofLine.size).toBe(0);
+    const later = { ...back, bookingDate: '2027-06-20' };
+    expect(findTodoPairs(world({ dossiers: [dossier()], counterLines: [later] })).ofLine.size).toBe(1);
+  });
+
+  it('pairs nothing the payment’s own check would hold for a look: another party’s name and a short number', () => {
+    const glass = world({
+      lines: [line({ counterpartyName: 'Voorbeeld Glas Holding', description: 'F-77001' })],
+      dossiers: [dossier()],
+    });
+    expect(findTodoPairs(glass).ofLine.size).toBe(1);
+    const known = [...glass.counterparties, { id: 'fcp_2', name: 'Voorbeeld Glas' }];
+    expect(findTodoPairs({ ...glass, counterparties: known }).ofLine.size).toBe(0);
   });
 
   it('pairs a bill of an amount its supplier was paid before only with a payment that names it', () => {

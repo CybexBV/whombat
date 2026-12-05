@@ -28,7 +28,7 @@ import { rootAnswer } from '../managed/root-socket';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { financeVatKit } from '../test/finance-vat';
 import { useTestServer } from '../test/harness';
-import { financeApproveProposal, financeBookPair } from './commands/booking';
+import { financeApproveProposal, financeBankPayItem, financeBookPair } from './commands/booking';
 
 // The payment's part of a tap fails on demand, after the invoice's booking went through.
 const failPayment = vi.hoisted(() => ({ on: false }));
@@ -577,6 +577,114 @@ describe('payment pairs in To do', () => {
     } finally {
       await off(true);
     }
+  });
+
+  it('pairs nothing while the supplier has a receipt of the same amount, booked or not', async () => {
+    const party = await seedParty(adminId, 'Voorbeeld Bouwmarkt B.V.', {
+      accountCode: '4220',
+      vatCode: 'nl_high',
+    });
+    const receipt = await seedDossier({
+      adminId,
+      counterpartyId: party,
+      kind: 'receipt',
+      issueDate: '2026-10-01',
+      invoiceNumber: 'BON-1',
+      net: 3_500,
+      vat: 735,
+      vatRate: '21',
+      supplierName: 'Voorbeeld Bouwmarkt B.V.',
+    });
+    const dossierId = await seedDossier({
+      adminId,
+      counterpartyId: party,
+      issueDate: '2026-10-02',
+      invoiceNumber: 'VBM-2026-9',
+      net: 3_500,
+      vat: 735,
+      vatRate: '21',
+      supplierName: 'Voorbeeld Bouwmarkt B.V.',
+    });
+    const draft = await draftForDossier(dossierId);
+    const lineId = await seedBankLine({
+      adminId,
+      bankAccountId,
+      amount: -4_235,
+      bookingDate: '2026-10-03',
+      counterpartyName: 'Voorbeeld Bouwmarkt B.V.',
+      counterpartyIban: 'NL24ABNA0123400008',
+      description: 'Pinbetaling',
+    });
+    const pairOf = async () => {
+      const items = await todo({ administrationId: adminId });
+      return [row(items, `b:${lineId}`)?.pair, row(items, `p:${draft.id}`)?.pair];
+    };
+    expect(await pairOf()).toEqual([undefined, undefined]);
+    const bon = await draftForDossier(receipt);
+    const booked = await t.commit(IDS.mara, financeApproveProposal, {
+      proposalId: bon.id,
+      expectedVersion: bon.version,
+      idempotencyKey: key(),
+    });
+    expect(booked.status).toBe('ok');
+    expect(await pairOf()).toEqual([undefined, undefined]);
+  });
+
+  it('learns no account under a name two suppliers share', async () => {
+    const party = await seedParty(adminId, 'Voorbeeld Papier B.V.', {
+      accountCode: '4220',
+      vatCode: 'nl_high',
+    });
+    await seedParty(adminId, 'Voorbeeld Papier V.O.F.', { accountCode: '4220', vatCode: 'nl_high' });
+    const dossierId = await seedDossier({
+      adminId,
+      counterpartyId: party,
+      issueDate: '2026-10-05',
+      invoiceNumber: 'VPA-2026-0042',
+      net: 1_000,
+      vat: 210,
+      vatRate: '21',
+      supplierName: 'Voorbeeld Papier B.V.',
+    });
+    const draft = await draftForDossier(dossierId);
+    const approved = await t.commit(IDS.mara, financeApproveProposal, {
+      proposalId: draft.id,
+      expectedVersion: draft.version,
+      idempotencyKey: key(),
+    });
+    expect(approved.status).toBe('ok');
+    const lineId = await seedBankLine({
+      adminId,
+      bankAccountId,
+      amount: -1_210,
+      bookingDate: '2026-10-07',
+      counterpartyName: 'Voorbeeld Papier V.O.F.',
+      counterpartyIban: 'NL35ABNA0123400009',
+      description: 'Factuur VPA-2026-0042',
+    });
+    // Either firm could have this account: no pair, and booking it by hand teaches neither.
+    expect(row(await todo({ administrationId: adminId }), `b:${lineId}`)?.pair).toBeUndefined();
+    const [invoice] = await db().select().from(financeProposals).where(eq(financeProposals.id, draft.id));
+    const itemRef = invoice?.lines.find((l) => l.itemRef)?.itemRef;
+    if (!itemRef) throw new Error('no invoice item');
+    const paid = await t.commit(IDS.mara, financeBankPayItem, {
+      bankLineId: lineId,
+      itemRef,
+      side: 'payable',
+      dossierId,
+      open: 1_210,
+      applied: 1_210,
+      replacesDraft: null,
+    });
+    if (paid.status !== 'ok') throw new Error('not drafted');
+    const payment = paid.result.proposal;
+    const posted = await t.commit(IDS.mara, financeApproveProposal, {
+      proposalId: payment.id,
+      expectedVersion: payment.version,
+      idempotencyKey: key(),
+    });
+    expect(posted.status).toBe('ok');
+    expect(await ibansOf(party)).toEqual([]);
   });
 
   it('pairs nothing when two invoices of the same price could be the one', async () => {
