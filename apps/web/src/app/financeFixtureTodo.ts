@@ -209,6 +209,11 @@ export function todoItems(
       }
     }
   }
+  const endedByAdmin = new Map(world.admins.map((a) => [a.id, a.endedOn ?? null]));
+  const openLines = world.lines.filter((l) => {
+    const end = endedByAdmin.get(l.administrationId);
+    return !end || l.bookingDate <= end;
+  });
   const placed = placeTodo({
     questions,
     dossiers: world.dossiers.map((d) => ({
@@ -222,7 +227,7 @@ export function todoItems(
       setAside: d.setAside,
     })),
     drafts: world.proposals,
-    bankLines: world.lines,
+    bankLines: openLines,
     differences,
     overdueInvoices: overdueInputs,
     deadlines: deadlineInputs,
@@ -444,15 +449,29 @@ export function businessFigures(
     return s ? [s] : [];
   });
   const gaps = latest.filter((s) => s.gap);
-  const year = fiscalYearRange(fiscalYearOf(today, a.fiscalYearStartMonth), a.fiscalYearStartMonth);
-  const from = year.from < a.startDate ? a.startDate : year.from;
-  const result = profitAndLoss(trialBalance(world, a.id, from, today)).result;
-  const period = vatPeriodOf(today, a.vatPeriod);
+  const stopped = Boolean(a.endedOn && today > a.endedOn);
+  const resultEnd = stopped ? (a.endedOn as string) : today;
+  const stoppedBeforeBooks = stopped && resultEnd < a.startDate;
+  const year = fiscalYearRange(fiscalYearOf(resultEnd, a.fiscalYearStartMonth), a.fiscalYearStartMonth);
+  const from = stoppedBeforeBooks ? resultEnd : year.from < a.startDate ? a.startDate : year.from;
+  const result = stoppedBeforeBooks ? 0 : profitAndLoss(trialBalance(world, a.id, from, resultEnd)).result;
+  const period = vatPeriodOf(resultEnd, a.vatPeriod);
   const span = periodRange(period);
   const periodScheme = vatSchemeForRange(a.vatSchemes, span.from, span.to, a.vatFiling);
   const omitDue = a.vatFiling === 'unity' || isNoVatScheme(periodScheme);
   const resolved = answers.deadlines?.resolvedFor(a.id, today) ?? null;
   const resolvedVat = resolved?.deadlines.find((d) => d.kind === 'vat' && d.period === period);
+  const openStoppedVat =
+    stopped &&
+    resolved?.deadlines.some(
+      (d) =>
+        d.kind === 'vat' &&
+        d.doneAt === null &&
+        d.dueDate !== null &&
+        d.dateSource !== 'none' &&
+        (d.reminded || d.dueDate >= today),
+    );
+  const hideVat = stopped && (stoppedBeforeBooks || (!openStoppedVat && today > span.to));
   // As the box: today's period's resolved row (notice date, else standard date), none when it has no return.
   const vatDue = resolved
     ? (resolvedVat?.dueDate ?? undefined)
@@ -482,20 +501,22 @@ export function businessFigures(
       : null,
     result: {
       from,
-      to: today,
+      to: resultEnd,
       amount: result,
       lastYear: null,
-      waitingPayments: world.lines.filter(
-        (l) =>
-          l.administrationId === a.id &&
-          (l.status === 'new' || l.status === 'proposed') &&
-          l.bookingDate >= from &&
-          l.bookingDate <= today,
-      ).length,
-      beforeCorporateTax: a.formKind === 'bv',
+      waitingPayments: stoppedBeforeBooks
+        ? 0
+        : world.lines.filter(
+            (l) =>
+              l.administrationId === a.id &&
+              (l.status === 'new' || l.status === 'proposed') &&
+              l.bookingDate >= from &&
+              l.bookingDate <= resultEnd,
+          ).length,
+      beforeCorporateTax: !stoppedBeforeBooks && a.formKind === 'bv',
     },
     vat:
-      a.baseCurrency === 'EUR'
+      !hideVat && a.baseCurrency === 'EUR'
         ? {
             period,
             amount: answers.vat5g,

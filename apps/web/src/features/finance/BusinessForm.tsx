@@ -37,6 +37,7 @@ import {
 } from '@whombat/core/finance';
 import {
   FINANCE_ADDRESS_MATCH_MINOR,
+  FINANCE_BUSINESS_STOP_MINOR,
   FINANCE_DEADLINES_MINOR,
   FINANCE_EENMANSZAAK_MINOR,
   FINANCE_FORMS_MINOR,
@@ -255,6 +256,7 @@ function Form({
   const matchOn = protocolAtLeast(protocol, FINANCE_ADDRESS_MATCH_MINOR);
   const vatSchemeOnBox = protocolAtLeast(protocol, FINANCE_VAT_SCHEME_MINOR);
   const icpOnBox = protocolAtLeast(protocol, FINANCE_ICP_MINOR);
+  const stopOnBox = protocolAtLeast(protocol, FINANCE_BUSINESS_STOP_MINOR);
   const [draft, setDraft] = useState<Draft>(() =>
     admin
       ? // A business whose kind was never confirmed takes it from the legal form it shows, saved with the next Save.
@@ -328,6 +330,10 @@ function Form({
   };
   const changes = admin ? changedFields(draftOf(admin), savedDraft(draft, draftOf(admin))) : {};
   if (!matchOn) delete changes.matchByAddress;
+  if (!stopOnBox) delete changes.endedOn;
+  const endedOnBefore = admin?.endedOn ?? null;
+  const endedOnNow = draft.endedOn ?? null;
+  const endedOnChanging = stopOnBox && endedOnNow !== endedOnBefore;
   const vatSchemesEdited = vatSchemeOnBox && 'vatSchemes' in changes;
   const vatChanged =
     admin !== null && VAT_FIELDS.some((k) => k in changes && !(k === 'vatFiling' && vatSchemesEdited));
@@ -388,6 +394,7 @@ function Form({
         delete payload.skippedRoles;
       }
       if (!matchOn) delete payload.matchByAddress;
+      if (!stopOnBox) delete payload.endedOn;
       if (!vatSchemeOnBox || !payload.vatSchemes?.length) {
         delete payload.vatSchemes;
       }
@@ -753,6 +760,43 @@ function Form({
             />
           )}
         </Field>
+        {stopOnBox ? (
+          <Field label={t('fin.biz.endedOn')} hint={t('fin.biz.endedOnHint')} full>
+            {(id) => (
+              <>
+                <div className={fin.inline}>
+                  <input
+                    id={id}
+                    className={cx(fin.inp, fin.dateNarrow)}
+                    type="date"
+                    value={draft.endedOn ?? ''}
+                    data-business-ended-on=""
+                    onChange={(e) => set('endedOn', typed(e.target.value))}
+                  />
+                  {draft.endedOn ? (
+                    <button
+                      type="button"
+                      className={fin.btn}
+                      data-business-ended-clear=""
+                      onClick={() => set('endedOn', null)}
+                    >
+                      {t('fin.biz.endedOnClear')}
+                    </button>
+                  ) : null}
+                </div>
+                {endedOnChanging && endedOnNow ? (
+                  <div className={fin.settingsNote} data-business-ended-explain="">
+                    <Notice>{t('fin.biz.endedOnExplain', { date: fmt.day(endedOnNow) })}</Notice>
+                  </div>
+                ) : endedOnChanging && endedOnBefore ? (
+                  <div className={fin.settingsNote} data-business-ended-explain="">
+                    <Notice>{t('fin.biz.endedOnClearing')}</Notice>
+                  </div>
+                ) : null}
+              </>
+            )}
+          </Field>
+        ) : null}
         {admin === null ? (
           <Field label={t('fin.biz.chart')} full>
             {(id) => (
@@ -1269,6 +1313,7 @@ const FIELD_WORDS: Record<string, string> = {
   baseCurrency: 'fin.biz.currency',
   fiscalYearStartMonth: 'fin.biz.yearStarts',
   startDate: 'fin.biz.startDate',
+  endedOn: 'fin.biz.endedOn',
   officialFiler: 'fin.biz.filer',
   officialFilerNote: 'fin.biz.filer',
 };

@@ -151,6 +151,8 @@ export const NL_FINANCE = {
   'fin.ov.drafts': 'Conceptboekingen',
   'fin.ov.differences': 'Verschillen om uit te leggen',
   'fin.ov.calm': 'Er wacht niets.',
+  'fin.ov.stopped': 'Gestopt op {date}',
+  'fin.ov.stopsOn': 'Stopt op {date}',
   'fin.ov.lastClosed': 'Laatst afgesloten maand',
   'fin.ov.noneClosed': 'Nog geen',
   'fin.ov.filer': 'Doet de officiële aangifte',
@@ -840,6 +842,14 @@ export const NL_FINANCE = {
   'fin.biz.yearStarts': 'Boekjaar begint in',
   'fin.biz.startDate': 'Boekhouding begint op',
   'fin.biz.startDateHint': 'Whombat boekt vanaf deze dag. Wat ervoor kwam is de beginbalans.',
+  'fin.biz.endedOn': 'Gestopt op',
+  'fin.biz.endedOnHint':
+    'De laatste dag waarop dit bedrijf actief is in Whombat. Laat leeg zolang het actief is; wis de datum om het ongedaan te maken.',
+  'fin.biz.endedOnClear': 'Datum wissen',
+  'fin.biz.endedOnExplain':
+    'Na {date}: Whombat wijst geen nieuwe documenten meer toe aan dit bedrijf en wijst onaangeraakte documenten van daarna opnieuw toe. Bankregels na die dag, en btw-tijdvakken, deadlines en jaarafsluitingen na die periode, stoppen. Alles tot en met die periode — inclusief de laatste btw-aangifte en jaarafsluiting — blijft staan. Wis de datum op elk moment om het ongedaan te maken.',
+  'fin.biz.endedOnClearing':
+    'Als je deze datum wist, wordt het bedrijf weer actief: wachtende documenten die erbij horen worden weer toegewezen, en bankregels, deadlines en jaarafsluitingen gaan weer door.',
   'fin.biz.chart': 'Rekeningen om mee te beginnen',
   'fin.biz.filer': 'Wie doet de officiële aangifte',
   'fin.biz.filerLine': 'Whombat doet zelf nooit aangifte.',

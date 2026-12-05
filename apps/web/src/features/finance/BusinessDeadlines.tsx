@@ -121,17 +121,20 @@ function defaultPeriodFor(
     const begun = vatPeriodOptions.filter((p) => periodRange(p).from <= todayDay);
     return cur ?? begun.at(-1) ?? vatPeriodOptions[0] ?? vatPeriodOf(todayDay, admin.vatPeriod);
   }
-  if (kind === 'handover') return vatPeriodOf(todayDay, admin.vatPeriod);
-  if (kind === 'ib') return defaultAnnualPeriodFor(todayDay, 1, admin.startDate);
-  return defaultAnnualPeriodFor(todayDay, admin.fiscalYearStartMonth, admin.startDate);
+  if (kind === 'handover') {
+    const cap = admin.endedOn && admin.endedOn < todayDay ? admin.endedOn : todayDay;
+    return vatPeriodOf(cap, admin.vatPeriod);
+  }
+  if (kind === 'ib') return defaultAnnualPeriodFor(todayDay, 1, admin.startDate, admin.endedOn);
+  return defaultAnnualPeriodFor(todayDay, admin.fiscalYearStartMonth, admin.startDate, admin.endedOn);
 }
 
-function notApplicableReason(
-  kind: DeadlineKind,
-  admin: FinanceAdministration,
-  t: FinanceFormat['t'],
-): string {
+function notApplicableReason(kind: DeadlineKind, admin: FinanceAdministration, fmt: FinanceFormat): string {
+  const { t } = fmt;
   if (kind === 'vat') {
+    if (admin.endedOn && today() > admin.endedOn) {
+      return t('fin.dl.vatNoneStopped', { date: fmt.day(admin.endedOn) });
+    }
     if (admin.baseCurrency !== 'EUR') return t('fin.dl.vatNoneCurrency');
     if (admin.vatFiling === 'kor') return t('fin.dl.vatNoneKor');
     if (admin.vatFiling === 'exempt') return t('fin.dl.vatNoneExempt');
@@ -318,7 +321,7 @@ function ObligationSection({
         <>
           <p className={css.rule}>
             {obligation.applicability === 'not_applicable'
-              ? notApplicableReason(obligation.kind, admin, t)
+              ? notApplicableReason(obligation.kind, admin, fmt)
               : t('fin.dl.unconfirmedHint')}
           </p>
           {deadlines.length > 0 ? (

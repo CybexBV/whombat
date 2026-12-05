@@ -187,12 +187,13 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
   const dated = admin ? returns.data?.businesses.find((b) => b.administrationId === admin.id) : undefined;
   // The box's day for the VAT report: a device still on the day before never opens on a return the box has closed.
   const day = report === 'vat' && returns.data ? returns.data.today : today();
-  // Every period since the books' first day, so an older quarter or year opens from the picker too.
+  const pickDay = admin?.endedOn && admin.endedOn < day ? admin.endedOn : day;
+  // Every period since the books' first day, capped at `endedOn` once stopped, so an older quarter or year opens too.
   const periods = !admin
     ? []
     : report === 'vat'
-      ? vatReportPeriods(dated?.reportPeriods, admin.vatPeriod, day, admin.startDate)
-      : periodsSince(admin.vatPeriod, day, admin.startDate);
+      ? vatReportPeriods(dated?.reportPeriods, admin.vatPeriod, pickDay, admin.startDate)
+      : periodsSince(admin.vatPeriod, pickDay, admin.startDate);
   // The VAT return's picker also offers what the box names (minor 72): the periods filed, and those the cadence of their
   // day gave, so a quarter filed before a switch to months stays in reach. Read with the VAT return panel's own view.
   const vatPeriod = report === 'vat' ? (search.period ?? lastFinishedPeriod(periods, day) ?? null) : null;
@@ -205,20 +206,20 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
   const vatChoices = report === 'vat' ? withPeriods(periods, named) : periods;
   const icpCadence = admin.icpPeriod ?? 'quarter';
   // The Opgaaf ICP opens on the last period of its own cadence that is over; quarters and months stay choosable.
-  const icpOwn = periodsSince(icpCadence, day, admin.startDate);
+  const icpOwn = periodsSince(icpCadence, pickDay, admin.startDate);
   const icpPeriods =
     report === 'icp'
       ? [
           ...new Set([
             ...icpOwn,
-            ...periodsSince('quarter', day, admin.startDate),
-            ...periodsSince('month', day, admin.startDate),
+            ...periodsSince('quarter', pickDay, admin.startDate),
+            ...periodsSince('month', pickDay, admin.startDate),
           ]),
         ]
       : periods;
-  const years = fiscalYearsSince(day, admin.startDate, admin.fiscalYearStartMonth);
-  const quarters = admin.vatPeriod === 'year' ? periodsSince('quarter', day, admin.startDate) : [];
-  const year = String(fiscalYearOf(day, admin.fiscalYearStartMonth));
+  const years = fiscalYearsSince(pickDay, admin.startDate, admin.fiscalYearStartMonth);
+  const quarters = admin.vatPeriod === 'year' ? periodsSince('quarter', pickDay, admin.startDate) : [];
+  const year = String(fiscalYearOf(pickDay, admin.fiscalYearStartMonth));
   const byDays = report === 'trial' || report === 'profit_loss' || report === 'accountant';
   // Until the box says which periods the business has, the VAT report reads and saves none: a period carried in from
   // another report or business counts only when it is one of them, else the report opens on its own.

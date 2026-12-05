@@ -160,15 +160,19 @@ function BusinessHead({
   fmt: FinanceFormat;
 }) {
   const { t } = fmt;
+  const endedOn = admin?.endedOn ?? summary.endedOn ?? null;
+  const day = today();
+  const stopped = endedOn !== null && day > endedOn;
   const facts = [
     admin?.registrationId ? t('fin.kvk', { number: admin.registrationId }) : null,
+    !stopped &&
     admin &&
-    !isNoVatScheme(vatSchemeOn(admin.vatSchemes, vatSchemeRefDay(today(), admin.startDate), admin.vatFiling))
+    !isNoVatScheme(vatSchemeOn(admin.vatSchemes, vatSchemeRefDay(day, admin.startDate), admin.vatFiling))
       ? t(`fin.vatEvery.${admin.vatPeriod}`)
       : null,
   ].filter(Boolean);
   return (
-    <div className={cx(fin.ch, fin.bizHead)}>
+    <div className={cx(fin.ch, fin.chWrap, fin.bizHead)}>
       <span className={fin.ic}>
         <Icon icon={Building2} size={18} />
       </span>
@@ -176,6 +180,12 @@ function BusinessHead({
         <h2>{summary.legalName}</h2>
         {facts.length ? <small>{facts.join(' · ')}</small> : null}
       </div>
+      {endedOn ? (
+        <span className={cx(fin.chRight, fin.chipSt, fin.off)} data-business-stopped={endedOn}>
+          <Dot tone="off" />
+          {t(stopped ? 'fin.ov.stopped' : 'fin.ov.stopsOn', { date: fmt.dayShort(endedOn) })}
+        </span>
+      ) : null}
     </div>
   );
 }
@@ -214,6 +224,8 @@ function FiguresCard({
   const deductsOnNoReturnsDays = deductsWithoutReturns || (split?.inputVat ?? 0) !== 0;
   const regular = split?.regular ?? figures?.vat?.amount ?? 0;
   const vatDays = figures?.vat ? periodRange(figures.vat.period) : null;
+  const endedOn = admin?.endedOn ?? summary.endedOn ?? null;
+  const stopped = endedOn !== null && today() > endedOn;
   const korInPeriod =
     !!admin &&
     !!vatDays &&
@@ -363,7 +375,7 @@ function FiguresCard({
           fmt={fmt}
         />
       ) : null}
-      {figures && !figures.vat && admin && isNoVatReturns(admin.vatFiling) ? (
+      {figures && !figures.vat && !stopped && admin && isNoVatReturns(admin.vatFiling) ? (
         <div className={fin.foot} data-overview-vat-note={admin.vatFiling}>
           <p className={stripCss.hint}>
             {t('fin.fig.vatNoReturns')}
