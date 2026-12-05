@@ -998,6 +998,8 @@ const TABLE = {
   'finance.bankPayItems': READ,
   'finance.bankPayItem': NEVER,
   'finance.bookPair': NEVER,
+  // One supplier's choice of account makes its waiting drafts again (session minor 88).
+  'finance.supplierChoice': NEVER,
   'finance.bankAnswers': READ,
   'finance.bankAnswer': NEVER,
   'finance.receiptType': NEVER,

@@ -313,6 +313,8 @@ export const EVENT_TYPES = {
   'finance.bank_line_changed': 'System',
   // The owner saved a year-end checklist: the business, the fiscal year, how many answered and whether it was handed over.
   'finance.year_end_saved': 'System',
+  // The owner's choice on a supplier's card: the business, the supplier's id, the choice and how many drafts followed.
+  'finance.supplier_chosen': 'System',
 } as const satisfies Record<string, AuditKind>;
 export type KnownEventType = keyof typeof EVENT_TYPES;
 

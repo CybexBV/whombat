@@ -72,6 +72,7 @@ import {
 import { evaluateDraftLook, loadLookSnapshot } from './booking/look';
 import { computeCanPaysItem } from './booking/pays-item';
 import { withProblems } from './booking/proposals';
+import { loadSupplierCards } from './booking/supplier-choice';
 import { dayIn } from './dates';
 import { loadBusinessDeadlines, loadOverdueSales } from './deadlines';
 import { toFinanceQuestion } from './documents/views';
@@ -102,6 +103,7 @@ import {
   readsFinancePaymentPairs,
   readsFinancePaysItem,
   readsFinanceReceipts,
+  readsFinanceSupplierChoice,
   readsFinanceVatFiled,
   readsFinanceVatScheme,
   readsFinanceYearEnd,
@@ -710,6 +712,12 @@ export async function financeTodo(
       [...waits].flatMap(([id, wait]) => (wait === 'stale' || vatFiled ? [id] : [])),
     );
 
+    // A supplier's drafts that wait on the suspense account for one plain choice show as that supplier's card instead,
+    // for an app that shows the cards.
+    const suppliers =
+      readsFinanceSupplierChoice(protocolMinor) && !query.staging
+        ? await loadSupplierCards(snapshot, burrowId, { adminId: query.administrationId })
+        : null;
     // Placement always uses live `look` reasons and refusals even when an older app omits those fields on the wire.
     const draftFacts: TodoDraftFacts[] = drafts.map((d, idx) => {
       const row = gathered.draftRows[idx];
@@ -749,8 +757,10 @@ export async function financeTodo(
 
     const placed = placeTodo({
       questions: gathered.questions.map(toFinanceQuestion),
-      dossiers: gathered.dossiers,
-      drafts: draftFacts,
+      dossiers: suppliers
+        ? gathered.dossiers.filter((d) => !suppliers.coveredDossiers.has(d.id))
+        : gathered.dossiers,
+      drafts: suppliers ? draftFacts.filter((d) => !suppliers.covered.has(d.id)) : draftFacts,
       bankLines: lineViews,
       differences: gathered.differences.map(toFinanceDifference),
       ...(deadlinesOn
@@ -852,6 +862,7 @@ export async function financeTodo(
       ...(strips !== undefined ? { strips } : {}),
       ...(yearEnd !== undefined ? { yearEnd } : {}),
       ...(links !== undefined ? { bankLinks: links } : {}),
+      ...(suppliers && !query.cursor ? { supplierCards: suppliers.cards } : {}),
     };
   });
 }

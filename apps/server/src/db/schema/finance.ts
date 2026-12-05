@@ -31,6 +31,7 @@ import type {
   PostalAddress,
   ProposalLine,
   RevenueKind,
+  SupplierChoiceKey,
   VatCode,
   VatManualFigure,
   VatRubricRow,
@@ -237,6 +238,18 @@ export const financeBankAccounts = pgTable(
 );
 
 /** Suppliers and customers, shared by the burrow's administrations (one supplier can bill several). */
+/** The owner's choice on a supplier's card in one business, and what it set (`finance_counterparties.supplier_choice`). */
+export interface SupplierChoiceRecord {
+  choice: SupplierChoiceKey;
+  /** The account it books on; null for *Let my accountant decide*, which books on the suspense account. */
+  accountCode: string | null;
+  /** The VAT it teaches (null: each invoice keeps its own) and the reverse-charge rate with it. */
+  vatCode: VatCode | null;
+  reverseChargeRate: string | null;
+  /** When the owner chose it (ISO time): something booked with it after that makes it the books' own. */
+  at: string;
+}
+
 export const financeCounterparties = pgTable(
   'finance_counterparties',
   {
@@ -253,6 +266,19 @@ export const financeCounterparties = pgTable(
     defaultAccountCode: jsonb('default_account_code').$type<Record<string, string>>().notNull().default({}),
     /** Administration id → the VAT code its bookings usually have. */
     defaultVatCode: jsonb('default_vat_code').$type<Record<string, VatCode>>().notNull().default({}),
+    /**
+     * Administration id → the Dutch rate (`21`, `9`) it charges itself under reverse charge, kept beside a
+     * reverse-charge `defaultVatCode` there: an invoice that shows none (0%) drafts at that rate.
+     */
+    defaultVatRate: jsonb('default_vat_rate').$type<Record<string, string>>().notNull().default({}),
+    /**
+     * Administration id → the owner's choice on its supplier card there (what its invoices are for), which drafts its
+     * invoices and credit notes and can be changed on the card until something is booked with it.
+     */
+    supplierChoice: jsonb('supplier_choice')
+      .$type<Record<string, SupplierChoiceRecord>>()
+      .notNull()
+      .default({}),
     /**
      * When the owner said an invoice of theirs is private: Finance leaves alone the next ones from them by mail that name
      * none of the owner's businesses. The owner's reopen of that invoice clears it.

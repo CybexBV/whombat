@@ -14,6 +14,7 @@ import type { HandlerContext, RouteDef } from '../../routes/define';
 import { countEntries, entryWithTrail, listEntries } from '../booking/entries';
 import { olderPairRefusal } from '../booking/pairs';
 import { listProposals, proposalView } from '../booking/proposals';
+import { financeSupplierChoice } from '../booking/supplier-choice';
 import {
   financeApproveProposal,
   financeCreateProposal,
@@ -140,6 +141,11 @@ export const financeBookingRoutes: RouteDef[] = [
     if (!entry || !reversal) throw notFound('Entry');
     return { entry, reversal };
   }),
+
+  // One plain choice for a supplier's waiting invoices in a business (session minor 88): owner only.
+  financeRoute(F.supplierChoice, (ctx) =>
+    commitAs(ctx, financeSupplierChoice, { counterpartyId: ctx.params.counterpartyId, body: ctx.body }),
+  ),
 
   financeRoute(F.entriesSetVat, async (ctx) => {
     const out = await commitAs(ctx, financeSetEntryVat, {

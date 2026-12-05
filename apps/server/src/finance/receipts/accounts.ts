@@ -126,14 +126,25 @@ export async function ensureReceiptAccount(
 ): Promise<boolean> {
   const wanted = receiptAccount(receipt);
   if (!wanted || receiptCostAccount(chart.accounts, receipt, day)) return false;
+  await addTemplateAccount(tx, ctx, chart, { ...wanted, type: 'expense', role: null }, ownerId);
+  return true;
+}
+
+/**
+ * Adds a template account the chart doesn't have (at the next free code when another account holds the code), recorded
+ * as a chart change. A role another account plays already stays with that account: this one comes in without it.
+ */
+export async function addTemplateAccount(
+  tx: Tx,
+  ctx: ApplyContext,
+  chart: BookingChart,
+  wanted: { code: string; name: string; type: 'asset' | 'expense'; role: AccountRole | null },
+  ownerId: string,
+): Promise<ChartAccount> {
   const codes = new Set(chart.accounts.map((a) => a.code));
   const code = codes.has(wanted.code) ? nextFreeCodeAfter(wanted.code, codes) : wanted.code;
-  const added = await addAccount(tx, ctx, chart.administration.id, {
-    ...wanted,
-    code,
-    type: 'expense',
-    role: null,
-  });
+  const role = wanted.role && chart.accounts.some((a) => a.role === wanted.role) ? null : wanted.role;
+  const added = await addAccount(tx, ctx, chart.administration.id, { ...wanted, code, role });
   await chartChanged(
     tx,
     ctx,
@@ -142,7 +153,7 @@ export async function ensureReceiptAccount(
     { [`accounts.${added.code}`]: { from: null, to: asJson(added) } },
     { added: 1, changed: 0 },
   );
-  return true;
+  return added;
 }
 
 /** Where *Paid with my own money* books for a business's form, or why it can't yet. */

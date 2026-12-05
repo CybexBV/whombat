@@ -93,6 +93,7 @@ import { financePairEndpoints } from './finance-pairs.js';
 import { financePaysItemEndpoints } from './finance-pays-item.js';
 import { financeReceiptEndpoints } from './finance-receipts.js';
 import { FinanceSameSupplier, financeSameSupplierEndpoints } from './finance-same-supplier.js';
+import { financeSupplierChoiceEndpoints } from './finance-supplier-choice.js';
 import { financeTodoEndpoints } from './finance-todo.js';
 import { FinanceDocumentUploadAnswer, FinanceDocumentUploadBody } from './finance-uploads.js';
 import { financeVatFilingEndpoints } from './finance-vat-filing.js';
@@ -1293,6 +1294,7 @@ export const financeEndpoints = {
   }),
   ...financePaysItemEndpoints,
   ...financeBookPairEndpoints,
+  ...financeSupplierChoiceEndpoints,
   ...financeReceiptEndpoints,
   ...financePairEndpoints,
   ...financeAnswerEndpoints,

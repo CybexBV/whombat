@@ -14,11 +14,13 @@ import {
   invoiceNumberOfRef,
   isDossierItemRef,
   isFxRate,
+  isReverseCharge,
   itemRefFor,
   MoneyRangeError,
   normalizeIban,
   normalizeInvoiceNumber,
   type OpenItemFacts,
+  reverseChargeRateOf,
 } from '@whombat/core/finance';
 import { FINANCE_GUARDS_MINOR } from '@whombat/protocol/session';
 import {
@@ -49,6 +51,7 @@ import {
   financePostings,
   financeProposals,
   financeQuestions,
+  type SupplierChoiceRecord,
 } from '../../db/schema/index';
 import { notFound } from '../../lib/errors';
 import { dossiersUsingDossierKey, type LiveTwinInput } from '../documents/twins';
@@ -108,7 +111,7 @@ export async function bookingCounterparty(
   db: Reader,
   chart: BookingChart,
   counterpartyId: string | null,
-): Promise<(BookingCounterparty & { ibans: string[] }) | null> {
+): Promise<(BookingCounterparty & { ibans: string[]; supplierChoice: SupplierChoiceRecord | null }) | null> {
   if (!counterpartyId) return null;
   const [row] = await db
     .select()
@@ -119,15 +122,21 @@ export async function bookingCounterparty(
   const code = row.defaultAccountCode[adminId] ?? null;
   // A default that no longer names an account of the chart is no default.
   const account = code ? (chart.byCode.get(code) ?? null) : null;
-  const vat: VatCode | null = row.defaultVatCode[adminId] ?? account?.defaultVatCode ?? null;
+  const learnedVat = row.defaultVatCode[adminId] ?? null;
+  const vat: VatCode | null = learnedVat ?? account?.defaultVatCode ?? null;
+  // The reverse-charge rate counts only beside the reverse-charge code it was learned with.
+  const rate =
+    learnedVat && isReverseCharge(learnedVat) ? reverseChargeRateOf(row.defaultVatRate[adminId]) : null;
   return {
     id: row.id,
     name: row.name,
     defaultAccountCode: account?.code ?? null,
     defaultVatCode: vat,
+    reverseChargeRate: rate,
     vatId: row.vatId,
     country: row.country,
     ibans: row.ibans,
+    supplierChoice: row.supplierChoice[adminId] ?? null,
   };
 }
 
