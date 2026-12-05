@@ -32,6 +32,7 @@ import {
   financeSameSupplier,
   readsSameSupplier,
 } from '../documents/same-supplier';
+import { supplierHintOn } from '../documents/supplier-hint';
 import { dossierForMinor, dossierWithoutSupplyDate, toFinanceDossier } from '../documents/views';
 import { financeAnswerGroup, readsBusinessGroups } from '../documents/which-business';
 import { dossierRates } from '../fx/page-rates';
@@ -44,6 +45,7 @@ import {
   readsFinanceAiReading,
   readsFinanceAiSharedMail,
   readsFinanceRatesBeforeStart,
+  readsFinanceSupplierHint,
   routingFor,
 } from '../views';
 
@@ -197,6 +199,10 @@ export const financeDocumentRoutes: RouteDef[] = [
       ? await dossierAiConsentFor(services.db, access.burrow.id, row)
       : null;
     const rates = readsEcbRates(protocolMinor) ? await dossierRates(services.db, row) : null;
+    // Who it may be from when its text doesn't say: read live, for the page's one-tap suggestion.
+    const supplierHint = readsFinanceSupplierHint(protocolMinor)
+      ? await supplierHintOn(services.db, row)
+      : null;
     const rateFields = rates
       ? {
           ecbRate: rates.ecbRate,
@@ -213,6 +219,7 @@ export const financeDocumentRoutes: RouteDef[] = [
       ...rateFields,
       ...(paidFrom ? { paidFrom } : {}),
       ...(aiConsent ? { aiConsent } : {}),
+      ...(supplierHint ? { supplierHint } : {}),
     };
   }),
 

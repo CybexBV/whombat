@@ -48,6 +48,7 @@ import {
   FINANCE_RECEIPTS_MINOR,
   FINANCE_REMATCH_MINOR,
   FINANCE_SUPPLIER_CHOICE_MINOR,
+  FINANCE_SUPPLIER_HINT_MINOR,
   FINANCE_TODO_SETUP_MINOR,
   FINANCE_VAT_FILED_MINOR,
   FINANCE_VAT_SCHEME_MINOR,
@@ -165,6 +166,13 @@ export const readsFinanceArrivalLookup = (minor: number | undefined): boolean =>
  */
 export const readsFinanceSupplierChoice = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_SUPPLIER_CHOICE_MINOR;
+
+/**
+ * Whether the caller reads who a purchase is from when its text doesn't say: evidence from its payment or its mail, and
+ * the suggestion on To do and the document's page.
+ */
+export const readsFinanceSupplierHint = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_SUPPLIER_HINT_MINOR;
 
 /** Whether the caller reads a business's `endedOn` date (stopping a business from a day). */
 export const readsFinanceBusinessStop = (minor: number | undefined): boolean =>

@@ -36,6 +36,7 @@ import {
   unlinkElsewhere,
 } from './plan';
 import { type QuestionChanges, type Settled, syncQuestions } from './questions';
+import { withSupplierHint } from './supplier-hint';
 import { currencyOfFields, grossOfFields, NOT_LIVE_DOSSIER_STATUSES } from './twins';
 import type { DossierRow } from './views';
 
@@ -55,6 +56,11 @@ export interface SaveOptions {
    * so the copies settled after it read its mail and text.
    */
   afterWrite?: (row: DossierRow) => Promise<void>;
+  /**
+   * Whether a purchase without a supplier's name gets the one a sure hint gives (`supplier-hint.ts`; default yes). A
+   * person's or the assistant's own change of the supplier's block says no: what they left is theirs.
+   */
+  fillSupplier?: boolean;
 }
 
 export interface Saved {
@@ -108,7 +114,13 @@ export async function saveDossier(
     wanted.kind !== 'receipt' && wanted.aiRead?.receipt
       ? { ...wanted, aiRead: { ...wanted.aiRead, receipt: null } }
       : wanted;
-  const next = moved ? { ...kept, relatedDossierId: await relatedThatFits(tx, kept) } : kept;
+  const related = moved ? { ...kept, relatedDossierId: await relatedThatFits(tx, kept) } : kept;
+  // Who it is from, when its text doesn't say but its payment or its mail does: named before it is planned, so its
+  // supplier, twins and copies are planned with the name.
+  const next =
+    options.fillSupplier === false
+      ? related
+      : await withSupplierHint(tx, ctx, related, options.plan.documentIds ?? []);
   const [before] = options.create
     ? []
     : await tx.select().from(financeDossiers).where(eq(financeDossiers.id, next.id));
@@ -267,8 +279,8 @@ export function changesTwins(before: DossierRow, after: DossierRow): boolean {
   );
 }
 
-/** How Finance plans its own copy again: as any save does, by itself, nothing a person said. */
-const planAgain = (ctx: Pick<ApplyContext, 'now' | 'burrow'>): PlanOptions => ({
+/** How Finance plans its own document again: as any save does, by itself, nothing a person said. */
+export const planAgain = (ctx: Pick<ApplyContext, 'now' | 'burrow'>): PlanOptions => ({
   today: dayIn(ctx.now, ctx.burrow.timeZone),
   promote: true,
   duplicates: 'keep',
