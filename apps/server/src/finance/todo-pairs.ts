@@ -18,6 +18,7 @@
 import type { DossierKind, DossierStatus, FinanceProposal } from '@whombat/core';
 import {
   addDays,
+  bankLineName,
   counterpartyNamesMatch,
   isPaymentPairKind,
   normalizeIban,
@@ -272,8 +273,9 @@ export function findTodoPairs(world: PairWorld): TodoPairs {
   if (lines.length === 0) return NO_PAIRS;
   const payments = lines.map((l): PairPaymentFacts & { nameMatchIds?: string[] } => {
     const iban = normalizeIban(l.counterpartyIban);
-    // Named as the payment's payee: on one a provider collected, the shop before “via”.
-    const payee = payeeName(l.counterpartyName);
+    // Named as the payment's payee: on one a provider collected, the shop before “via”; on a card payment without a
+    // name, the shop its words name, which other parties' names are weighed against as a name is.
+    const payee = payeeName(bankLineName(l));
     const name = payee ? normalizeCounterpartyName(payee) : '';
     return {
       id: l.id,
@@ -384,7 +386,7 @@ export function findTodoPairs(world: PairWorld): TodoPairs {
     invoices.flatMap((i) => (!i.paid && i.amount && i.currency ? [moneyKey(i.amount, i.currency)] : [])),
   );
   for (const p of payments) {
-    const payee = payeeName(p.counterpartyName);
+    const payee = payeeName(bankLineName(p));
     if (!payee || !amounts.has(moneyKey(p.amount, p.currency))) continue;
     p.nameMatchIds = world.counterparties.flatMap((c) =>
       counterpartyNamesMatch(payee, c.name) ? [c.id] : [],

@@ -42,6 +42,7 @@ import {
   FINANCE_NAME_MATCH_MINOR,
   FINANCE_NO_DRAFT_REASON_MINOR,
   FINANCE_NUMBERLESS_MINOR,
+  FINANCE_ONE_PAYMENT_ROW_MINOR,
   FINANCE_PAYMENT_PAIRS_MINOR,
   FINANCE_PAYS_ITEM_MINOR,
   FINANCE_RATES_BEFORE_START_MINOR,
@@ -158,6 +159,13 @@ export const readsFinancePaymentPairs = (minor: number | undefined): boolean =>
  */
 export const readsFinanceArrivalLookup = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_ARRIVAL_LOOKUP_MINOR;
+
+/**
+ * Whether the caller reads one payment in one row of To do: a payment under the item that points to it or the supplier
+ * card that stands for its invoice, and a group of “Which business?” in place of its rows.
+ */
+export const readsFinanceOnePaymentRow = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_ONE_PAYMENT_ROW_MINOR;
 
 /**
  * Whether the caller reads To do's supplier cards (`supplierCards`) and may answer one (`finance.supplierChoice`): only
