@@ -790,8 +790,8 @@ The owner answers through three commands (`documents/commands.ts`), each against
 
 A change to a dossier with a live draft booking deals with the draft in the same transaction: a draft Whombat made by
 itself (`rule`) is superseded, and booking drafts again once the dossier is ready; a draft the owner or the assistant
-made refuses the change with `has_draft` until they reject it (`letDraftGo`). *Private*, *Not an invoice* and
-*duplicate* do the same, and a booked dossier refuses them.
+made or changed (a change makes it theirs, `madeBy`) refuses the change with `has_draft` until they reject it
+(`letDraftGo`). *Private*, *Not an invoice* and *duplicate* do the same, and a booked dossier refuses them.
 
 **Payment on the document's page.** From session minor 90 (`FINANCE_BUSINESS_GROUPS_MINOR`) `dossiersGet` carries
 `paidFrom` (the business and its bank line) for a dossier whose `choose_administration` question is open and whose one
@@ -841,11 +841,11 @@ key (`addressee:<name>|<address>` or `supplier:<counterparty>`), the name most o
 (`groupName`), how many wait, and its documents (at most 200, oldest first) with id, version, supplier, number, day,
 total and the business whose account paid it when To do knows its one payment. The questions stay rows in *Your
 choice* too. The owner's answer is `dossiersAnswerGroup` (`{ by, key, answer, dossiers: [{ id, version }] }`): one
-`finance_answer_group` command, the owner's only. Under the box's write lock, each listed document still at that
-version, still waiting and still in that group (its key worked out again) is answered as alone: `finance_route_dossier`,
-or `putAsidePrivate` without marking its supplier. *Private* for a supplier's group then marks the supplier
-(`markPrivate`) when none of its documents waits for the question any more; a person's group never marks one. The
-answer says `{ done, changed, supplierPrivate }`.
+`finance_answer_group` command, the owner's only. Under the box's write lock the groups are made again from what waits
+now, and each listed document still at that version and still in that group (not one a new bill put in a person's group
+since) is answered as alone: `finance_route_dossier`, or `putAsidePrivate` without marking its supplier. *Private* for
+a supplier's group then marks the supplier (`markPrivate`) when none of its documents waits for the question any more;
+a person's group never marks one. The answer says `{ done, changed, supplierPrivate }`.
 
 `dossiersList` lists dossiers newest first, staging included (`staging=true`). It takes *To do* (`todo`: not booked,
 not “not an invoice”, not a duplicate) and what the owner typed (`q`: the name the list shows, the invoice number, or
