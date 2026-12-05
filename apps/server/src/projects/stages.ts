@@ -16,6 +16,7 @@ import {
 import type { GhCheckRun } from '../github/adapter';
 import { githubScope } from '../managed/providers/github-adapter';
 import type { Services } from '../services';
+import { chooseReviewer, t3Caps } from '../software/choose';
 import { readLastAnswer } from '../t3code/answer';
 import { launchTitle, needsOf, stateArgs, threadStateOf } from '../t3code/threads';
 import { callT3 } from '../things/kinds/business/t3code';
@@ -30,6 +31,7 @@ import {
 } from './commands';
 import { leadThread } from './gate';
 import { launchProjectThread, projectCommit, stillWorking } from './launch';
+import { stageSetup } from './models';
 import {
   checkNumber,
   loadProject,
@@ -258,6 +260,9 @@ async function review(
       return;
     }
     if (!project.t3ProjectId) return;
+    // The stage's reviewer as the milestone's copy of Settings names it, else T3 Code's own choice.
+    const reviewer = stageSetup(m, s).reviewers[0] ?? null;
+    const ai = reviewer ? chooseReviewer(reviewer, await t3Caps(services, project.burrowId)) : null;
     const out = await launchProjectThread(services, project, {
       milestoneId: m.stepId,
       stage: s,
@@ -268,6 +273,7 @@ async function review(
         title: launchTitle('Review', stepTitle),
         message: reviewBrief(project, m, s, commit, stepTitle),
         runtimeMode: 'full-access',
+        ...(ai?.use === 'model' ? { modelSelection: ai.selection } : {}),
       },
     });
     if (out.status === 'refused')

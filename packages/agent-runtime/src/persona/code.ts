@@ -13,7 +13,7 @@ import { T3_HANDOFFS_HEADING } from '@whombat/core/domain';
 import { defuseDelimiters } from './defuse';
 
 type Connections = Pick<DispatchContext, 'connections'> &
-  Partial<Pick<DispatchContext, 'outside' | 't3Handoffs' | 't3PersonWords'>> & {
+  Partial<Pick<DispatchContext, 'outside' | 't3Handoffs' | 't3PersonWords' | 'softwareDevelopment'>> & {
     dispatch?: Pick<DispatchContext['dispatch'], 'trigger'>;
   };
 
@@ -58,8 +58,9 @@ export function codeLines(ctx: Connections): string[] {
     ctx.outside || ctx.dispatch?.trigger === 'automation'
       ? ''
       : ' Once the job you handed a thread you started is finished (done, and it waits for no build, deploy, pull request or answer), settle that thread: t3_thread_organize {threadId, action "settle"}. Not before, and never the person’s own threads.';
-  const finishLine =
-    ' For a change (not a question), pass finishLine ("pr", "landed" or "beta") in t3_thread_launch, and in t3_thread_send when you send a finished thread new changes to make: what the person asked this time, else what they said they usually want, else "beta" in Whombat’s own repository and "landed" elsewhere; Whombat adds how to land, so don’t write it.';
+  const finishLine = ctx.softwareDevelopment
+    ? ' For a change (not a question), pass finishLine ("pr", "landed" or "beta") in t3_thread_launch only when the person asked for one for this job: else leave it out, and Whombat uses the repository’s usual one from Settings → Software development ("beta" in Whombat’s own repository and "landed" elsewhere when none is set). In t3_thread_send pass it when you send a finished thread new changes to make. Whombat adds how to land, so don’t write it.'
+    : ' For a change (not a question), pass finishLine ("pr", "landed" or "beta") in t3_thread_launch, and in t3_thread_send when you send a finished thread new changes to make: what the person asked this time, else what they said they usually want, else "beta" in Whombat’s own repository and "landed" elsewhere; Whombat adds how to land, so don’t write it.';
   // A handed-over job sits a council only on the person's word, which reaches its thread through the brief.
   const council =
     ctx.outside || ctx.dispatch?.trigger === 'automation'
@@ -69,9 +70,13 @@ export function codeLines(ctx: Connections): string[] {
     ctx.outside || ctx.dispatch?.trigger === 'automation'
       ? ''
       : ' When woken with a plan that waits, tell the person the plan in a few short lines and ask, ending with `REPLIES: Go ahead | Change something`; never send it on in that turn, as their answer is their own turn.';
+  // Software development: Whombat picks who builds from the job's kind of work and says who in the call's answer.
+  const kind = ctx.softwareDevelopment
+    ? ` Every t3_thread_launch names its kind of work as workKind (and every task you offer with delegate_offer or add with delegate_update as kind): "design", "contract" (an API or protocol), "backend", "frontend", "optimisation", "bugfix" or "research" (looking into something, no change). Whombat picks the AI that builds it from Settings → Software development, unless the person named one for this job (then pass it as modelSelection), and its answer says which: name that AI in your one line.`
+    : '';
   const threads = (ctx.t3Handoffs ?? []).filter((h) => h.connection === t3.handle);
   return [
-    `Code work goes to T3 Code (${t3.handle}, its tools through connection_call), the person’s coding agents: building, fixing bugs and looking into code, every time. Work that continues what a T3 Code thread of this thread did (a fix after its look, a correction, “also do …”, a question about what it did) goes to that same thread with t3_thread_send, also once it ended: it keeps what it learned and its worktree, and one that only looked may change things when you say so and how to finish (its repository’s own instructions say how). Anything else, or when that thread is gone, gets a new thread: find the project with t3_project_list (by its title or folder); a repository it doesn’t have yet you clone beside its other projects (t3_project_clone, then t3_project_create); then t3_thread_launch (for a question, to look and answer without changing anything, in a worktree of its own and with runtimeMode "full-access" — never "approval-required", which stalls on its first command when nobody is there to approve it). ${brief}${finishLine}${council} ${onIt} ${long}${settle}${plan} Never a run, a checkout or a clone of your own for it.`,
+    `Code work goes to T3 Code (${t3.handle}, its tools through connection_call), the person’s coding agents: building, fixing bugs and looking into code, every time. Work that continues what a T3 Code thread of this thread did (a fix after its look, a correction, “also do …”, a question about what it did) goes to that same thread with t3_thread_send, also once it ended: it keeps what it learned and its worktree, and one that only looked may change things when you say so and how to finish (its repository’s own instructions say how). Anything else, or when that thread is gone, gets a new thread: find the project with t3_project_list (by its title or folder); a repository it doesn’t have yet you clone beside its other projects (t3_project_clone, then t3_project_create); then t3_thread_launch (for a question, to look and answer without changing anything, in a worktree of its own and with runtimeMode "full-access" — never "approval-required", which stalls on its first command when nobody is there to approve it). ${brief}${finishLine}${kind}${council} ${onIt} ${long}${settle}${plan} Never a run, a checkout or a clone of your own for it.`,
     ...(threads.length
       ? [
           `${T3_HANDOFFS_HEADING}, newest first: ${threads

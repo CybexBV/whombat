@@ -1,0 +1,102 @@
+/**
+ * A job the agent hands to T3 Code while software development is on (docs/decisions/software-development.md): the
+ * launch names its kind of work (`workKind`, Whombat's own argument, never sent on), Whombat picks the AI that builds
+ * it, keeps the standing rules (pull first, full access) and gives a change without a finish line its repository's
+ * usual one. The agent reads who builds in the call's answer and names it in its line.
+ */
+import { repoFinishLine, type SoftwareSetup, type T3FinishLine, WorkKind } from '@whombat/core';
+import type { CatalogConnectionRow } from '../connections/types';
+import type { Services } from '../services';
+import { isOwnRepository } from '../t3code/finish';
+import { repoOfProject } from '../t3code/project-repo';
+import { choiceLine, chooseBuilder, KIND_WORDS, modelWords, softwareFor, t3Caps } from './choose';
+
+/** Whombat's own arguments to `t3_thread_launch`, taken out before T3 Code sees the call. */
+const OWN_ARGS = ['workKind', 'defaultModel'] as const;
+
+/** The line a launch's message carries once, when every job starts from the latest code. */
+export const PULL_FIRST_MARK = 'Start from the latest code:';
+const PULL_FIRST_LINE = `${PULL_FIRST_MARK} pull the default branch (or start from origin’s) before you change or judge anything.`;
+
+export type SoftwareHandover =
+  | { ok: true; args: Record<string, unknown>; finishLine: T3FinishLine | undefined; note: string | null }
+  | { ok: false; message: string };
+
+/** The kinds' ids as the agent writes them, for its refusal. */
+const KINDS_TEXT = WorkKind.options.map((k) => `"${k}"`).join(', ');
+
+/** `args` without Whombat's own arguments. */
+export function withoutOwnArgs(args: Record<string, unknown>): Record<string, unknown> {
+  if (!OWN_ARGS.some((k) => Object.hasOwn(args, k))) return args;
+  const out = { ...args };
+  for (const k of OWN_ARGS) delete out[k];
+  return out;
+}
+
+/** The standing rules on a launch's arguments: full access, and a worktree from origin with a line to pull first. */
+export function withRules(
+  args: Record<string, unknown>,
+  rules: SoftwareSetup['rules'],
+  /** A worktree starts from origin; false where the caller picks its own base (a delegation's places). */
+  origin = true,
+) {
+  const out = { ...args };
+  if (rules.fullAccess) out.runtimeMode = 'full-access';
+  if (rules.pullFirst) {
+    const ws = out.workspaceStrategy;
+    if (origin && ws && typeof ws === 'object' && (ws as Record<string, unknown>).type === 'worktree')
+      out.workspaceStrategy = { ...(ws as Record<string, unknown>), startFromOrigin: true };
+    if (typeof out.message === 'string' && out.message.trim() && !out.message.includes(PULL_FIRST_MARK))
+      out.message = `${out.message.trimEnd()}\n\n${PULL_FIRST_LINE}`;
+  }
+  return out;
+}
+
+/**
+ * A `t3_thread_launch` the agent makes, as it goes out under Settings → Software development; any other call, or with
+ * software development off, only loses Whombat's own arguments.
+ */
+export async function softwareHandover(
+  services: Services,
+  call: { burrowId: string; connection: CatalogConnectionRow; reportTurn: boolean },
+  tool: string,
+  raw: Record<string, unknown>,
+  finishLine: T3FinishLine | undefined,
+): Promise<SoftwareHandover> {
+  const args = withoutOwnArgs(raw);
+  if (tool !== 't3_thread_launch' || call.reportTurn) return { ok: true, args, finishLine, note: null };
+  const setup = await softwareFor(services, call.burrowId);
+  if (!setup) return { ok: true, args, finishLine, note: null };
+  const kind = WorkKind.safeParse(raw.workKind);
+  if (!kind.success)
+    return {
+      ok: false,
+      message: `Name the kind of work with workKind: one of ${KINDS_TEXT}. Nothing ran and nobody was asked.`,
+    };
+  let out = withRules(args, setup.rules);
+  let note: string | null = null;
+  // The person named the AI for this job, or chose T3 Code's own: theirs stands.
+  const named = !!out.modelSelection || raw.defaultModel === true;
+  if (!named) {
+    const choice = chooseBuilder(setup, kind.data, await t3Caps(services, call.burrowId));
+    if (choice.use === 'wait')
+      return {
+        ok: false,
+        message: `${modelWords(choice.builder)}, the ${KIND_WORDS[kind.data]} builder in Settings → Software development, can’t run in T3 Code now and has no fallback. Ask the person: wait, use another AI this time (launch again with it as modelSelection), or T3 Code’s own choice (defaultModel: true). Nothing ran.`,
+      };
+    if (choice.use === 'model') out = { ...out, modelSelection: choice.selection };
+    note = choiceLine(kind.data, choice);
+  }
+  // A change without a finish line takes its repository's usual one; a look changes nothing, so it has none.
+  let line = finishLine;
+  if (!line && kind.data !== 'research' && typeof out.projectId === 'string') {
+    const repo = await repoOfProject(services, call.connection, out.projectId).catch(() => '');
+    line = repoFinishLine(setup, repo) ?? (repo ? (isOwnRepository(repo) ? 'beta' : 'landed') : undefined);
+  }
+  return {
+    ok: true,
+    args: out,
+    finishLine: line,
+    note: note ? `${note} Say which AI builds it in your one line.` : null,
+  };
+}

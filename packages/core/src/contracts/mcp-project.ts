@@ -5,6 +5,7 @@
  * roadmap's approval is never a tool: only the person's Go ahead on the plan card gives it.
  */
 import { z } from 'zod';
+import { SoftwareKindSetup } from '../domain/software.js';
 import { PlanId, ProjectId } from '../ids.js';
 import type { McpTool } from './mcp.js';
 
@@ -74,6 +75,11 @@ export const ProjectBriefInput = z.object({
   success: Text.optional(),
   /** The T3 Code project the work happens in: its title, folder or id. */
   project: z.string().trim().min(1).max(300).optional(),
+  /**
+   * Who builds and reviews a stage of this project, only where the person wants something other than Settings →
+   * Software development (the project's summary says what Settings has): T3 Code's provider instance, model and effort.
+   */
+  software: z.partialRecord(ProjectStage, SoftwareKindSetup).optional(),
 });
 export const ProjectBriefOutput = z.discriminatedUnion('status', [
   z.object({ status: z.literal('ok'), missing: z.array(z.string()), message: z.string() }),
