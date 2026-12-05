@@ -109,7 +109,7 @@ Setup and operation: `docs/github.md`.
   the lead: while a round runs, a seat whose reviewer hasn't started yet is on it as `waiting` (“Getting ready”). On every
   watcher pass the sweep finds the lead's reviewers in the lead thread's own timeline (its `subagent` items, with the AI
   each `delegate_task` call asked for, read from just before the first reviewer still open) and in T3 Code's thread list
-  (`t3_thread_list` with `includeSubagents`), either one enough, places each on
+  (`t3_thread_list` with `includeSubagents`, 20 threads a page, `t3code/list-pages.ts`), either one enough, places each on
   its seat and round (by its title “Council · <seat> · <look|plan|check> <n>”, else by its model and its order,
   `council/lead.ts`), reads an ended one's answer up to 12,000 characters with its `Score: n/10` and `Verdict:` lines,
   and keeps the rows, the stage, the rounds used and the history in one commit (`council.sync`), which wakes nobody. A

@@ -24,6 +24,7 @@ import { dbWrite } from '../db/writes';
 import { loadPrincipalRow, shortName } from '../read/principals';
 import type { Services } from '../services';
 import { readLastAnswer } from '../t3code/answer';
+import { listPages } from '../t3code/list-pages';
 import { settleLater } from '../t3code/settle';
 import {
   ANSWER_REST_PAGES,
@@ -337,9 +338,8 @@ export async function launchLead(
  * earliest, as T3 Code tells its lead first (a test sets it).
  */
 export const councilTiming = { answerSettleMs: 20_000 };
-/** The lead's reviewers are listed this many at a time, at most this many pages a pass. */
-const CHILD_PAGE = 100;
-const CHILD_PAGES = 3;
+/** At most this many threads of T3 Code's list are read a pass for the lead's reviewers (`listPages`, a page at a time). */
+const CHILDREN_LISTED = 300;
 /** At most this many reviewers go into one `council.sync`; the rest come with the next pass. */
 const REVIEWERS_PER_SYNC = 80;
 
@@ -349,26 +349,24 @@ async function listChildren(
   connection: CatalogConnectionRow,
   council: CouncilRow,
 ): Promise<ListedChild[]> {
-  const found: ListedChild[] = [];
-  let cursor: number | null = null;
-  for (let page = 0; page < CHILD_PAGES; page++) {
-    const body = await callT3(services, connection, 't3_thread_list', {
+  const listed = await listPages(
+    (args) => callT3(services, connection, 't3_thread_list', args),
+    {
       ...(council.projectId ? { projectId: council.projectId } : { allProjects: true }),
       includeSubagents: true,
-      limit: CHILD_PAGE,
-      ...(cursor !== null ? { cursor } : {}),
-    });
-    found.push(...childrenOf(body, council.builderThreadId as string));
-    const threads = list(rec(body).threads).map(rec);
-    const next = rec(body).nextCursor;
-    if (typeof next !== 'number' || !threads.length) break;
-    // The list is the one last changed first: once a page ends with a thread that last changed before the council
-    // began, nothing after it can be one of its reviewers.
-    const last = threads.at(-1);
-    const changed = str(last?.updatedAt) ?? str(last?.createdAt);
-    if (changed && Date.parse(changed) < council.createdAt.getTime()) break;
-    cursor = next;
-  }
+    },
+    CHILDREN_LISTED,
+    {
+      // The list is the one last changed first: once a page ends with a thread that last changed before the council
+      // began, nothing after it can be one of its reviewers.
+      more: (page) => {
+        const last = list(rec(page).threads).map(rec).at(-1);
+        const changed = str(last?.updatedAt) ?? str(last?.createdAt);
+        return !(changed && Date.parse(changed) < council.createdAt.getTime());
+      },
+    },
+  );
+  const found = childrenOf(listed, council.builderThreadId as string);
   const seen = new Set<string>();
   return found.filter((c) => !seen.has(c.threadId) && !!seen.add(c.threadId));
 }
