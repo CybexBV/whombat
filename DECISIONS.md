@@ -152,6 +152,8 @@ decision gets a row in the section it belongs to.
 | ISG-01…04 | The installer's checksum shows a whole download; it is signed once the release key exists. (`installer-signature.md`) |
 | NM-01…NM-17 | A Whombat moves to Wi-Fi without losing its servers. (`network-move.md`, `network-move-server.md`, `docs/app/decisions/network-move-app.md`) |
 | FIN-* | Finance keeps the owner's books, off until turned on: owner only, the assistant in their own turns and on their card, a journal the database guards, no figures in events. (`finance.md`) |
+| FIN-2184…FIN-2189 | Mail stored without its own date gets it from the mailbox; nothing asks the owner until it was asked, and Whombat's drafts follow the day found. (`finance.md`) |
+| FIN-2220…FIN-2229 | To do groups “Which business?” by addressee or supplier for one answer; *Private* and *Not an invoice* work on Whombat's untouched draft. (`finance.md`) |
 | FIN-2200…FIN-2214 | One plain choice per supplier in To do teaches its account and VAT at once and drafts its waiting invoices again. (`finance.md`) |
 | FIN-2290…FIN-2293 | Shared-source AI reading needs every served business on the same model and route; Settings reads waiting documents only on tap; To do hints calmly when off. (`finance.md`) |
 | FIN-2240 | A business stops trading on `endedOn` (never deleted), recorded in settings history and gated at minor 90; clearing it undoes it. (`finance.md`) |

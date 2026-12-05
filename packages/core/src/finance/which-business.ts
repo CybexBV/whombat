@@ -5,9 +5,9 @@
  * - **By addressee**: documents addressed to the same person, who is none of the businesses. The buyer as read has a
  *   name and an address and nothing a business has: no VAT id or KVK number at all, no legal form, and no business's
  *   name (its legal, former or trade name) in it. The same name (salutations and initials' dots aside) at the same
- *   address (postcode and house number, else street, number and city) is the same addressee. These are household bills
- *   sent to the owner at home; one supplier may send the businesses bills too, so answering this group says nothing
- *   about the supplier.
+ *   address (postcode and house number, else street, number and city; never without a house number) is the same
+ *   addressee. These are household bills sent to the owner at home; one supplier may send the businesses bills too,
+ *   so answering this group says nothing about the supplier.
  * - **By supplier**: what is left, by the supplier Finance could tell.
  *
  * What has neither stays a question of its own. Which documents may be grouped at all is the caller's to say (it reads
@@ -75,21 +75,50 @@ function personName(name: string | null | undefined): string | null {
   return /[a-z]/.test(joined) ? joined : null;
 }
 
-/** The first number in a street line, with the letter right after it (`Voorbeeldstraat 12 a` → `12a`). */
-function houseKey(street: string | null | undefined): string | null {
-  const m = street ? /(\d+)\s*-?\s*([A-Za-z]{1,2}\b)?/.exec(street) : null;
-  return m ? `${m[1]}${(m[2] ?? '').toLowerCase()}` : null;
+/** A number that is part of a street's name (`2e Daalsedijk`, `1ste Jan Steenstraat`), not a house number. */
+const ORDINAL = /^\d+(e|ste|de|st|nd|rd|th)$/i;
+
+const hasLetters = (word: string): boolean => /\p{L}/u.test(word);
+
+/** A house number and what follows it as one key: `12 a`, `12-A` → `12a`; `12-14` stays. */
+const numberKey = (words: readonly string[]): string =>
+  words
+    .join('')
+    .toLowerCase()
+    .replace(/[.,;]+$/, '')
+    .replace(/(\d)-(?=\p{L})/gu, '$1');
+
+/**
+ * A street line as its street and house number: the last word that starts with a digit after the street's name, with
+ * what follows it (`Voorbeeldstraat 12 a`), or a number in front of the name (`12 Example Street`). A number in the
+ * street's own name (`2e Daalsedijk 14`, `Plein 1944 12`) isn't the house number. Null when no house number is read:
+ * two bills at one postcode are only one household when their house numbers say so.
+ */
+function streetAndNumber(line: string | null | undefined): { street: string; number: string } | null {
+  const words = line?.trim().split(/\s+/) ?? [];
+  for (let i = words.length - 1; i >= 1; i--) {
+    const word = words[i] as string;
+    if (!/^\d/.test(word) || ORDINAL.test(word)) continue;
+    const street = words.slice(0, i);
+    return street.some(hasLetters) ? { street: street.join(' '), number: numberKey(words.slice(i)) } : null;
+  }
+  const first = words[0];
+  if (first && /^\d+$/.test(first) && words.slice(1).some(hasLetters)) {
+    return { street: words.slice(1).join(' '), number: first };
+  }
+  return null;
 }
 
 /** An address as one key: postcode and house number, else street, number and city; null when too little is read. */
 function addressKey(address: InvoiceParty['address']): string | null {
   if (!address) return null;
+  const parsed = streetAndNumber(address.street);
+  if (!parsed) return null;
   const postcode = normalizePostcode(address.postcode);
-  const number = houseKey(address.street);
-  if (postcode) return number ? `${postcode} ${number}` : postcode;
-  const street = normalizeName(address.street?.replace(/\d.*$/, '') ?? null);
+  if (postcode) return `${postcode} ${parsed.number}`;
+  const street = normalizeName(parsed.street);
   const city = normalizeName(address.city);
-  return street && number && city ? `${street} ${number} ${city}` : null;
+  return street && city ? `${street} ${parsed.number} ${city}` : null;
 }
 
 /** Whether `name` names one of the businesses: one of its names, or one of its names inside it as whole words. */

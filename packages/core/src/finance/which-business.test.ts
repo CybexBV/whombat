@@ -68,6 +68,20 @@ describe('the person a document is addressed to', () => {
     ).not.toBe(key);
   });
 
+  it('needs a house number: one postcode alone is many households', () => {
+    const atPostcode = (street: string) =>
+      personAddressee(waiting({ address: { ...HOME, street } }).buyer, BUSINESSES);
+    expect(atPostcode('Voorbeeldstraat')).toBeNull();
+    expect(atPostcode('')).toBeNull();
+    // A number in the street's own name is no house number.
+    expect(atPostcode('2e Voorbeelddijk')).toBeNull();
+    expect(atPostcode('2e Voorbeelddijk 14')).toBe('sam de vries|1234AB 14');
+    expect(atPostcode('2e Voorbeelddijk 16')).not.toBe(atPostcode('2e Voorbeelddijk 14'));
+    expect(atPostcode('Plein 1944 12')).toBe('sam de vries|1234AB 12');
+    expect(atPostcode('Voorbeeldstraat 12-a')).toBe(atPostcode('Voorbeeldstraat 12 A'));
+    expect(atPostcode('12 Example Street')).toBe('sam de vries|1234AB 12');
+  });
+
   it('reads street, number and city when there is no postcode', () => {
     const noPostcode = { ...HOME, postcode: null };
     expect(personAddressee(waiting({ address: noPostcode }).buyer, BUSINESSES)).toBe(
